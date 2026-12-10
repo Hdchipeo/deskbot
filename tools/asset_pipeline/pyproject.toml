@@ -1,0 +1,19 @@
+[project]
+name = "deskbot-asset-pipeline"
+version = "0.1.0"
+description = "Deskbot-2 automated microSD asset normalization, LVGL 9.5 binary sprite encoder, and bundle builder"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26.0",
+    "pillow>=10.0.0",
+]
+
+[project.scripts]
+deskbot-pack = "deskbot_assets.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["deskbot_assets"]

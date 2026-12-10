@@ -1,0 +1,34 @@
+# Build artifacts
+build/
+**/build/
+*.o
+*.a
+*.d
+.DS_Store
+*.pyc
+.cache/
+node_modules/
+.wrangler/
+scenarios/dist/
+
+# Lossless CAD archive is tracked; the 140 MB expanded source stays local
+/3D model/DeskBot-2.iges
+
+# Third-party fetched SDKs / libraries
+sim/macos_deskbot_sim/third_party/lvgl/
+sim/mujoco_sim/.venv/
+sim/mujoco_sim/assets/raw_parts/
+tools/asset_pipeline/.venv/
+**/__pycache__/
+firmware/xiaozhi-esp32/build/
+firmware/xiaozhi-esp32/managed_components/
+firmware/xiaozhi-esp32/sdkconfig
+firmware/xiaozhi-esp32/sdkconfig.old
+
+# Local secrets & generated device pairing headers
+.env
+.env.*
+!.env.example
+**/.env.local
+**/deskbot_cloud_local.h
+deskbot_cloud_local.h

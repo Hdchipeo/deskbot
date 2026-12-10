@@ -1,0 +1,94 @@
+{
+  "schema_version": 3,
+  "name": "emo_bored_wait__v4",
+  "family": "emo_bored_wait",
+  "category": "idle_play",
+  "context_mode": "full",
+  "duration_ms": 8000,
+  "loop": false,
+  "priority": 20,
+  "idle_weight": 7,
+  "show_weather_badge": false,
+  "badge_text": "",
+  "tags": "bored,chan,doi,buon ngu",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "silly",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": false,
+      "mouth_override": "none"
+    },
+    {
+      "t_ms": 2450,
+      "emotion": "sleepy",
+      "override_gaze": true,
+      "gaze_x": 0.24,
+      "gaze_y": 0.12,
+      "follow_prop_idx": -1,
+      "use_mouth_override": false,
+      "mouth_override": "none"
+    },
+    {
+      "t_ms": 6600,
+      "emotion": "confused",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": false,
+      "mouth_override": "none"
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": 8.0,
+      "tilt_deg": 8.0,
+      "duration_ms": 420,
+      "ease": "spring_damped"
+    },
+    {
+      "t_ms": 2200,
+      "pan_deg": -8.0,
+      "tilt_deg": -5.0,
+      "duration_ms": 440,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 4400,
+      "pan_deg": 0.0,
+      "tilt_deg": 0.0,
+      "duration_ms": 380,
+      "ease": "min_jerk"
+    }
+  ],
+  "props": [],
+  "emitters": [
+    {
+      "type": "bubbles",
+      "count": 8,
+      "color_hex": "#B56BFF",
+      "accent_hex": "#90E0EF",
+      "origin_x": 233.0,
+      "origin_y": 340.0,
+      "spread_x": 160.0,
+      "speed_y": 54.0,
+      "attach_prop_idx": -1
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 450,
+      "cue": "sigh_relief",
+      "volume_pct": 82,
+      "pitch_semitones": -1,
+      "asset": "notify/water_drop_03.ogg"
+    }
+  ],
+  "media_asset": "sprites/pixel/alarm_clock.bin",
+  "media_placement": "bottom"
+}

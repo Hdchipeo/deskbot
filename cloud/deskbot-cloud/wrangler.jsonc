@@ -1,0 +1,50 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "deskbot-cloud",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-07",
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true
+    }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "DESKBOT_DO",
+        "class_name": "DeskbotSessionDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["DeskbotSessionDO"]
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "deskbot.chotdiy.store",
+      "custom_domain": true
+    },
+    {
+      "pattern": "deskbot-api.chotdiy.store",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "CF_ACCESS_AUD": "25f6b8db19dc07e5868d235226f38c5a58fbd44af2acbc4089f96f450b1efd62",
+    "CF_ACCESS_TEAM_DOMAIN": "cold-hall-c217.cloudflareaccess.com"
+  },
+  "r2_buckets": [
+    {
+      "binding": "SD_STAGING",
+      "bucket_name": "deskbot-sd-staging"
+    }
+  ]
+}

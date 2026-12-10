@@ -1,0 +1,79 @@
+<mujoco model="deskbot2_waveshare_1_75">
+  <compiler angle="degree" coordinate="local" meshdir="meshes" autolimits="true"/>
+
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+
+  <visual>
+    <headlight diffuse="0.72 0.75 0.80" ambient="0.35 0.37 0.42" specular="0.25 0.25 0.25"/>
+    <rgba haze="0.12 0.14 0.18 1"/>
+    <global offwidth="1280" offheight="720"/>
+  </visual>
+
+  <asset>
+    <texture name="desk_grid" type="2d" builtin="checker" rgb1="0.14 0.16 0.20" rgb2="0.18 0.20 0.25"
+             width="512" height="512" mark="edge" markrgb="0.24 0.28 0.36"/>
+    <material name="desk_mat" texture="desk_grid" texrepeat="12 12" reflectance="0.12"/>
+    <material name="base_mat" rgba="0.18 0.20 0.24 1" specular="0.35" shininess="0.4"/>
+    <material name="gimbal_mat" rgba="0.16 0.42 0.68 1" specular="0.5" shininess="0.6"/>
+    <material name="head_shell_mat" rgba="0.90 0.92 0.95 1" specular="0.35" shininess="0.45"/>
+    <material name="display_bezel_mat" rgba="0.08 0.09 0.12 1" specular="0.6" shininess="0.8"/>
+    <material name="amoled_glow_mat" rgba="0.20 0.86 1.00 0.95" emission="0.45" specular="0.8" shininess="0.9"/>
+
+    <mesh name="base_mesh" file="base_mesh.stl"/>
+    <mesh name="pan_gimbal_mesh" file="pan_gimbal_mesh.stl"/>
+    <mesh name="head_shell_mesh" file="head_shell_mesh.stl"/>
+    <mesh name="head_display_mesh" file="head_display_mesh.stl"/>
+  </asset>
+
+  <worldbody>
+    <!-- Studio Lighting -->
+    <light pos="0.25 -0.45 0.55" dir="-0.4 0.8 -1.0" diffuse="0.9 0.92 0.98" specular="0.3 0.3 0.3" castshadow="true"/>
+    <light pos="-0.35 -0.25 0.35" dir="0.7 0.5 -0.6" diffuse="0.45 0.50 0.60" castshadow="false"/>
+
+    <!-- Desk Surface -->
+    <geom name="desk_floor" type="plane" size="0.6 0.6 0.01" material="desk_mat"/>
+
+    <!-- Hero Camera looking straight at DeskBot-2 front (-Y face) from slight 3/4 elevation -->
+    <camera name="hero_front" pos="0.065 -0.215 0.105" xyaxes="0.95 0.30 0 -0.09 0.28 0.95"/>
+    <camera name="side_profile" pos="0.220 -0.030 0.065" xyaxes="0.15 0.99 0 -0.08 0.01 1.0"/>
+
+    <!-- 1. Stationary Desk Base -->
+    <body name="deskbot_base" pos="0 0 0">
+      <geom name="base_geom" type="mesh" mesh="base_mesh" material="base_mat" contype="0" conaffinity="0"/>
+
+      <!-- 2. Pan Turret / MG90S Servo Gimbal (Z-axis Yaw, soft limits -65..+65 deg) -->
+      <body name="pan_turret" pos="0.00000 0.00000 0.01452">
+        <inertial pos="0 0.003 0.018" mass="0.038" diaginertia="1.2e-5 1.2e-5 0.9e-5"/>
+        <joint name="pan_joint" type="hinge" axis="0 0 1" range="-65 65" damping="0.008" frictionloss="0.002"/>
+        <geom name="pan_gimbal_geom" type="mesh" mesh="pan_gimbal_mesh" material="gimbal_mat" contype="0" conaffinity="0"/>
+
+        <!-- 3. Head Shell + Waveshare 1.75" Round AMOLED (-X axis Pitch: +deg tilts front -Y face UP) -->
+        <body name="head_body" pos="0.00000 0.00000 0.03690">
+          <inertial pos="0 -0.002 0.006" mass="0.085" diaginertia="5.2e-5 5.2e-5 5.0e-5"/>
+          <joint name="tilt_joint" type="hinge" axis="-1 0 0" range="-20 30" damping="0.010" frictionloss="0.002"/>
+          <geom name="head_shell_geom" type="mesh" mesh="head_shell_mesh" material="head_shell_mat" contype="0" conaffinity="0"/>
+          <geom name="head_display_geom" type="mesh" mesh="head_display_mesh" material="display_bezel_mat" contype="0" conaffinity="0"/>
+
+          <!-- Live emotion indicator accents on the 1.75" Round AMOLED front face (-Y) -->
+          <geom name="left_eye_glow" type="capsule" fromto="-0.0085 -0.0242 0.002 -0.0085 -0.0242 0.012"
+                size="0.0038" material="amoled_glow_mat" contype="0" conaffinity="0"/>
+          <geom name="right_eye_glow" type="capsule" fromto="0.0085 -0.0242 0.002 0.0085 -0.0242 0.012"
+                size="0.0038" material="amoled_glow_mat" contype="0" conaffinity="0"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <!-- Realistic MG90S micro-servo position actuators (~1.8 kg-cm = 0.18 N-m stall torque) -->
+  <actuator>
+    <position name="mg90s_pan"  joint="pan_joint"  kp="1.4" kv="0.06" ctrlrange="-1.1345 1.1345" forcerange="-0.18 0.18"/>
+    <position name="mg90s_tilt" joint="tilt_joint" kp="1.8" kv="0.07" ctrlrange="-0.3491 0.5236" forcerange="-0.18 0.18"/>
+  </actuator>
+
+  <sensor>
+    <jointpos name="pan_angle_rad"  joint="pan_joint"/>
+    <jointpos name="tilt_angle_rad" joint="tilt_joint"/>
+    <jointvel name="pan_vel_rps"    joint="pan_joint"/>
+    <jointvel name="tilt_vel_rps"   joint="tilt_joint"/>
+  </sensor>
+</mujoco>

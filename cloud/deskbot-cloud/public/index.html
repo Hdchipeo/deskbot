@@ -1,0 +1,1332 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deskbot-2 Cloud Dashboard · chotdiy.store</title>
+  <style>
+    :root {
+      --bg: #05070d;
+      --card: #0e1422;
+      --card2: #141d31;
+      --border: #23304d;
+      --cyan: #35dcff;
+      --mint: #00ffa3;
+      --pink: #ff77b7;
+      --amber: #ffd166;
+      --red: #ff595e;
+      --text: #e8eefc;
+      --muted: #8ea0c6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+    }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--border);
+      background: rgba(14, 20, 34, 0.92); backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.05rem; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--red); box-shadow: 0 0 10px var(--red); }
+    .dot.on { background: var(--mint); box-shadow: 0 0 12px var(--mint); }
+    .pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem;
+      background: var(--card2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 20px 0; }
+    .tab-btn {
+      padding: 9px 15px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); cursor: pointer; font-weight: 600; font-size: 0.9rem;
+    }
+    .tab-btn.active { background: rgba(53, 220, 255, 0.14); color: var(--cyan); border-color: var(--cyan); }
+    main { max-width: 1240px; margin: 0 auto; padding: 16px 20px 40px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 15px;
+    }
+    .card h3 { margin: 0 0 10px; font-size: 0.98rem; color: var(--cyan); }
+    .stat-val { font-size: 1.45rem; font-weight: 700; color: var(--text); }
+    .stat-sub { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
+    input, select, button {
+      font: inherit; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--card2); color: var(--text); padding: 8px 11px;
+    }
+    button { cursor: pointer; font-weight: 600; transition: opacity 0.15s; }
+    button:hover { opacity: 0.88; }
+    button.pri { background: linear-gradient(135deg, #00b4d8, #35dcff); color: #04101c; border: none; }
+    button.ok { background: var(--mint); color: #031910; border: none; }
+    button.warn { background: var(--amber); color: #1b1300; border: none; }
+    button.danger { background: rgba(255, 89, 94, 0.18); color: var(--red); border-color: var(--red); }
+    .list { display: flex; flex-direction: column; gap: 7px; max-height: 410px; overflow-y: auto; }
+    .item {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 9px 11px; border-radius: 10px; background: var(--card2); border: 1px solid #1c2842; font-size: 0.88rem;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; }
+    .dropzone {
+      border: 2px dashed var(--border); border-radius: 12px; padding: 18px; text-align: center;
+      color: var(--muted); cursor: pointer; margin-bottom: 12px;
+    }
+    .dropzone.drag { border-color: var(--cyan); background: rgba(53, 220, 255, 0.08); color: var(--text); }
+    .login-wrap {
+      max-width: 420px; margin: 10vh auto; background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 24px;
+    }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed; right: 18px; bottom: 18px; background: var(--card2); border: 1px solid var(--cyan);
+      padding: 11px 16px; border-radius: 11px; max-width: 380px; z-index: 50; font-size: 0.88rem;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    }
+    .meter-track {
+      width: 100%; height: 14px; background: #0a101d; border: 1px solid var(--border);
+      border-radius: 999px; overflow: hidden; margin: 5px 0 10px;
+    }
+    .meter-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, var(--mint), var(--cyan));
+      transition: width 0.12s ease-out;
+    }
+    .meter-fill.warn { background: linear-gradient(90deg, var(--amber), #ff9f1c); }
+    .meter-fill.clip { background: linear-gradient(90deg, #ff7b00, var(--red)); }
+    .rec-dot {
+      display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+      background: var(--red); animation: recPulse 1s infinite; margin-right: 6px;
+    }
+    @keyframes recPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+    .banner-warn {
+      padding: 8px 11px; border-radius: 9px; background: rgba(255, 209, 102, 0.12);
+      border: 1px solid var(--amber); color: var(--amber); font-size: 0.84rem; margin-bottom: 10px;
+    }
+    .banner-err {
+      padding: 8px 11px; border-radius: 9px; background: rgba(255, 89, 94, 0.14);
+      border: 1px solid var(--red); color: var(--red); font-size: 0.84rem; margin-top: 8px;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="login-wrap hidden">
+    <h2 style="margin-top:0;color:var(--cyan)">Deskbot-2 Cloud</h2>
+    <p style="color:var(--muted);font-size:0.9rem">
+      Đăng nhập qua Cloudflare Access hoặc nhập Access Key quản trị để kết nối <b>deskbot.chotdiy.store</b>.
+    </p>
+    <div class="row" style="margin-top:14px">
+      <input id="loginKey" type="password" placeholder="Nhập DASHBOARD_ADMIN_KEY" style="flex:1" />
+      <button class="pri" onclick="doLogin()">Đăng nhập</button>
+    </div>
+    <p id="loginErr" style="color:var(--red);font-size:0.84rem;margin-bottom:0"></p>
+  </div>
+
+  <div id="appView" class="hidden">
+    <header>
+      <div class="brand">
+        <span id="devDot" class="dot"></span>
+        <span>DESKBOT-2 CLOUD</span>
+        <span id="devState" class="pill">Offline</span>
+        <span id="authBadge" class="pill">Auth</span>
+      </div>
+      <div class="row">
+        <label style="font-size:0.84rem;color:var(--muted)">Device:</label>
+        <input id="deviceId" value="deskbot-01" style="width:128px" />
+        <button onclick="connectWs()">Kết nối</button>
+        <button onclick="refreshStatus()">Làm mới</button>
+        <button id="logoutBtn" class="danger hidden" onclick="doLogout()">Đăng xuất</button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('sd', this)">Thẻ microSD & Upload</button>
+      <button class="tab-btn" onclick="switchTab('ctrl', this)">Điều khiển & Kịch bản</button>
+      <button class="tab-btn" onclick="switchTab('music', this)">Music Jukebox</button>
+      <button class="tab-btn" onclick="switchTab('rtc', this)">Báo thức PCF85063</button>
+      <button class="tab-btn" onclick="switchTab('mic', this)">Debug Micro</button>
+      <button class="tab-btn" onclick="switchTab('pair', this)">Ghép nối & Logs</button>
+    </div>
+
+    <main>
+      <!-- TAB 1: SD FILE MANAGER -->
+      <section id="tab-sd" class="panel active">
+        <div class="grid">
+          <div class="card">
+            <h3>Trình duyệt & Nạp file lên microSD</h3>
+            <div id="dropzone" class="dropzone">
+              Kéo thả file (.ogg, .wav, .gif, .dbs, .png, .jpg, .bin) vào đây hoặc bấm để chọn
+              <input id="filePick" type="file" class="hidden" />
+            </div>
+            <div class="row" style="margin-bottom:10px">
+              <select id="convPreset" style="flex:1">
+                <option value="raw">Giữ nguyên định dạng (.ogg/.gif/.dbs/.bin)</option>
+                <option value="sprite64">Chuyển ảnh PNG/JPG -> Sprite LVGL9 64×64 (.bin)</option>
+                <option value="eye120">Chuyển ảnh PNG/JPG -> Eye Overlay 120×120 (.bin)</option>
+                <option value="wall466">Chuyển ảnh PNG/JPG -> Wallpaper Tròn 466×466 (.bin)</option>
+              </select>
+              <input id="dstPath" placeholder="Đích trên SD, vd: media/sprites/custom.bin" style="flex:1.4" />
+            </div>
+            <div class="row">
+              <button class="pri" onclick="stageAndPushFile()">Tải lên Staging & Đẩy xuống Deskbot</button>
+              <button onclick="sendRpc('sd_rescan')">Rescan Catalog/Jukebox</button>
+            </div>
+            <p id="uploadInfo" class="stat-sub" style="margin-top:8px"></p>
+          </div>
+
+          <div class="card">
+            <h3>Điều hướng thư mục microSD</h3>
+            <div class="row" style="margin-bottom:8px">
+              <input id="sdPath" value="scenarios" style="flex:1" />
+              <button class="pri" onclick="loadSdDir()">Mở thư mục</button>
+              <button onclick="mkdirSd()">+ Thư mục</button>
+            </div>
+            <div class="row" style="margin-bottom:10px;gap:6px">
+              <button onclick="jumpSd('')">/</button>
+              <button onclick="jumpSd('scenarios')">scenarios</button>
+              <button onclick="jumpSd('music')">music</button>
+              <button onclick="jumpSd('sounds/sfx')">sfx</button>
+              <button onclick="jumpSd('sounds/alarms')">alarms</button>
+              <button onclick="jumpSd('sounds/relax')">relax</button>
+              <button onclick="jumpSd('media/gifs')">gifs</button>
+              <button onclick="jumpSd('media/sprites')">sprites</button>
+              <button onclick="jumpSd('media/wallpapers')">wallpapers</button>
+              <button onclick="jumpSd('recordings')">recordings</button>
+            </div>
+            <div id="sdList" class="list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: LIVE CONTROL -->
+      <section id="tab-ctrl" class="panel">
+        <div class="grid">
+          <div class="card">
+            <h3>Trạng thái phần cứng</h3>
+            <div class="stat-val" id="telBatt">--%</div>
+            <div class="stat-sub" id="telMem">Heap: -- · PSRAM: -- · SD: -- MB</div>
+            <div class="stat-sub" id="telInfo">Scenarios: -- · Pack: -- · Theme: --</div>
+          </div>
+          <div class="card">
+            <h3>Giao diện Mắt & Sound Pack</h3>
+            <div class="row" style="margin-bottom:8px">
+              <select id="eyeThemeSel" style="flex:1">
+                <option value="emo_classic">emo_classic</option>
+                <option value="warm_amber">warm_amber</option>
+                <option value="kawaii_sakura">kawaii_sakura</option>
+                <option value="cyber_mint">cyber_mint</option>
+                <option value="matrix_pixel">matrix_pixel</option>
+                <option value="golden_sunset">golden_sunset</option>
+                <option value="ice_crystal">ice_crystal</option>
+                <option value="night_red">night_red</option>
+              </select>
+              <button class="pri" onclick="applyEyeTheme()">Đổi Theme Mắt</button>
+            </div>
+            <div class="row">
+              <select id="packSel" style="flex:1">
+                <option value="deskbot_core">deskbot_core</option>
+                <option value="droid_sci_fi">droid_sci_fi</option>
+                <option value="synth">synth (Flash)</option>
+              </select>
+              <button class="ok" onclick="applySoundPack()">Đổi Sound Pack</button>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Hiển thị GIF / Wallpaper SD</h3>
+            <div class="row" style="margin-bottom:8px">
+              <input id="mediaPath" value="gifs/meme/mind_blown.gif" style="flex:1" />
+              <select id="mediaLayer">
+                <option value="foreground">Foreground</option>
+                <option value="background">Background</option>
+              </select>
+            </div>
+            <div class="row">
+              <button class="pri" onclick="showMedia()">Hiển thị</button>
+              <button class="danger" onclick="sendRpc('show_media', {path:'hide_all'})">Ẩn tất cả</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h3 style="margin:0">Thư viện Kịch bản Family trên SD</h3>
+            <div class="row">
+              <input id="scenTag" placeholder="Lọc tag/tên (vd: tet, lofi, happy)" />
+              <button class="pri" onclick="loadScenarios()">Tải danh sách</button>
+              <button class="danger" onclick="sendRpc('stop_scenario')">Dừng kịch bản</button>
+            </div>
+          </div>
+          <div id="scenList" class="list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: MUSIC JUKEBOX -->
+      <section id="tab-music" class="panel">
+        <div class="card" style="margin-bottom:14px">
+          <h3>Trình phát nhạc microSD</h3>
+          <div class="stat-val" id="jbNow">Chưa phát nhạc</div>
+          <div class="stat-sub" id="jbMeta">Thể loại: -- · BPM: --</div>
+          <div class="row" style="margin-top:12px">
+            <button onclick="sendRpc('jukebox',{action:'prev'})">⏮ Trước</button>
+            <button class="ok" onclick="sendRpc('jukebox',{action:'resume'})">▶ Tiếp</button>
+            <button onclick="sendRpc('jukebox',{action:'pause'})">⏸ Tạm dừng</button>
+            <button onclick="sendRpc('jukebox',{action:'next'})">⏭ Kế</button>
+            <button class="danger" onclick="sendRpc('jukebox',{action:'stop'})">⏹ Dừng</button>
+            <label style="font-size:0.84rem">Âm lượng:</label>
+            <input id="jbVol" type="number" min="10" max="100" value="72" style="width:74px" />
+            <button onclick="sendRpc('jukebox',{action:'volume',volume_pct:Number(jbVol.value)})">Áp dụng</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h3 style="margin:0">Playlist trên microSD</h3>
+            <div class="row">
+              <select id="jbGenre">
+                <option value="all">Tất cả</option>
+                <option value="lofi">lofi</option>
+                <option value="chiptune">chiptune</option>
+                <option value="synthwave">synthwave</option>
+                <option value="ambient">ambient</option>
+                <option value="acoustic">acoustic</option>
+                <option value="holiday">holiday</option>
+              </select>
+              <label><input id="jbShuffle" type="checkbox" /> Shuffle</label>
+              <label><input id="jbRepeat" type="checkbox" /> Repeat 1</label>
+              <button class="pri" onclick="loadTracks()">Tải nhạc</button>
+            </div>
+          </div>
+          <div id="trackList" class="list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: RTC ALARMS -->
+      <section id="tab-rtc" class="panel">
+        <div class="grid">
+          <div class="card">
+            <h3>Đồng hồ PCF85063 & Hẹn giờ</h3>
+            <div class="stat-val" id="rtcClock">--:--:--</div>
+            <div class="stat-sub" id="rtcMeta">RTC: -- · TZ: UTC+7</div>
+            <div class="row" style="margin-top:10px">
+              <button class="pri" onclick="syncBrowserTime()">Đồng bộ giờ trình duyệt -> RTC</button>
+              <button class="warn" onclick="sendRpc('alarm',{action:'snooze',snooze_min:5})">Snooze 5p</button>
+              <button class="danger" onclick="sendRpc('alarm',{action:'dismiss'})">Tắt chuông</button>
+            </div>
+            <div class="row" style="margin-top:10px">
+              <input id="tmMin" type="number" min="1" max="1440" value="15" style="width:84px" />
+              <input id="tmLabel" value="Pomodoro" style="flex:1" />
+              <button class="ok" onclick="sendRpc('alarm',{action:'timer',timer_min:Number(tmMin.value),label:tmLabel.value})">Đặt Timer</button>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Thêm / Sửa Lịch (8 slot NVS)</h3>
+            <div class="row" style="margin-bottom:8px">
+              <input id="alHour" type="number" min="0" max="23" value="7" style="width:72px" />
+              <span>:</span>
+              <input id="alMin" type="number" min="0" max="59" value="0" style="width:72px" />
+              <select id="alKind" style="flex:1">
+                <option value="alarm">Báo thức (alarm)</option>
+                <option value="reminder">Nhắc việc (reminder)</option>
+                <option value="relax">Thư giãn (relax)</option>
+              </select>
+            </div>
+            <div class="row" style="margin-bottom:8px">
+              <input id="alLabel" placeholder="Nhãn, vd: Thuc day" style="flex:1" />
+              <input id="alSound" placeholder="alarms/sunrise_harp.ogg" style="flex:1" />
+            </div>
+            <div class="row">
+              <input id="alScen" placeholder="morning_wakeup" style="flex:1" />
+              <button class="pri" onclick="addAlarm()">Lưu lịch</button>
+              <button onclick="loadAlarms()">Tải lịch</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Danh sách lịch đã lưu</h3>
+          <div id="alarmList" class="list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: MIC DEBUG & SD RECORDER -->
+      <section id="tab-mic" class="panel">
+        <div class="grid">
+          <div class="card">
+            <h3>Đo tín hiệu Micro trực tiếp (ES7210 4-Kênh)</h3>
+            <div id="micInputWarn" class="banner-warn hidden">
+              I2S Micro Input đang tạm nghỉ (AudioInputTask chưa đọc từ ES7210). Hãy đánh thức thiết bị hoặc chuyển sang chế độ Listening để đo trực tiếp.
+            </div>
+            <div id="refClipWarn" class="banner-err hidden" style="margin-top:0;margin-bottom:10px">
+              Cảnh báo: Echo Reference (MIC3) bị clip! Hãy giảm <b>Echo Ref Gain</b> (về 0–6 dB) để tránh Deskbot tự nghe giọng chính mình.
+            </div>
+            <div id="spkVolWarn" class="banner-warn hidden" style="margin-top:0;margin-bottom:10px">
+              Lưu ý: Âm lượng Loa đang cao — loa trên mạch dễ méo tiếng & rung PCB làm AEC khó triệt vọng. Khuyến nghị đặt 65–80% khi đàm thoại.
+            </div>
+
+            <div class="row" style="justify-content:space-between">
+              <span style="font-size:0.84rem;font-weight:600">MIC1 (Raw Slot 0)</span>
+              <span id="mic1LvlTxt" class="mono stat-sub">-- dBFS · Peak --</span>
+            </div>
+            <div class="meter-track"><div id="mic1Bar" class="meter-fill"></div></div>
+
+            <div class="row" style="justify-content:space-between">
+              <span style="font-size:0.84rem;font-weight:600">MIC2 (Raw Slot 2)</span>
+              <span id="mic2LvlTxt" class="mono stat-sub">-- dBFS · Peak --</span>
+            </div>
+            <div class="meter-track"><div id="mic2Bar" class="meter-fill"></div></div>
+
+            <div class="row" style="justify-content:space-between">
+              <span style="font-size:0.84rem;font-weight:600;color:var(--cyan)">MIC_OUT (Sau xử lý → AFE)</span>
+              <span id="micLvlTxt" class="mono stat-sub">-- dBFS · RMS -- · Peak --</span>
+            </div>
+            <div class="meter-track"><div id="micBar" class="meter-fill"></div></div>
+
+            <div class="row" style="justify-content:space-between">
+              <span style="font-size:0.84rem;font-weight:600">Echo REF (MIC3 Slot 1)</span>
+              <span id="refLvlTxt" class="mono stat-sub">-- dBFS · Peak -- · Clips --</span>
+            </div>
+            <div class="meter-track"><div id="refBar" class="meter-fill"></div></div>
+
+            <div id="micTechInfo" class="mono stat-sub" style="margin-bottom:4px">
+              SR: -- / -- Hz · Mode: -- · DC: -- · MicClips: -- · RefClips: -- · Drops: --
+            </div>
+            <div id="micTtsMusicInfo" class="mono stat-sub" style="margin-bottom:10px">
+              TTS Check: MIC -- (Clips --) · REF -- · Music DSP: --
+            </div>
+            <div class="row">
+              <label style="font-size:0.86rem"><input id="micLivePoll" type="checkbox" checked onchange="toggleMicPoll()" /> Tự động đo 1s</label>
+              <button class="pri" onclick="refreshMicStatus()">Đọc ngay</button>
+              <button onclick="resetMicStats()">Reset Peak/Clip</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Cài đặt Micro & Khử vọng AEC (Lưu NVS)</h3>
+            <div class="row" style="margin-bottom:8px">
+              <label style="font-size:0.84rem;color:var(--muted);min-width:98px">Chế độ Mic:</label>
+              <select id="micCfgMode" style="flex:1">
+                <option value="dual_sum">Dual-Mic: MIC1 + MIC2 (Khuyên dùng)</option>
+                <option value="mic1">Chỉ MIC1 (Slot 0)</option>
+                <option value="mic2">Chỉ MIC2 (Slot 2)</option>
+              </select>
+            </div>
+            <div class="row" style="margin-bottom:8px">
+              <label style="font-size:0.84rem;color:var(--muted);min-width:98px">MIC1 Gain:</label>
+              <select id="micCfgGain1" style="flex:1">
+                <option value="0">0 dB</option><option value="3">3 dB</option><option value="6">6 dB</option>
+                <option value="9">9 dB</option><option value="12">12 dB</option><option value="15">15 dB</option>
+                <option value="18">18 dB</option><option value="21">21 dB</option><option value="24" selected>24 dB</option>
+                <option value="27">27 dB</option><option value="30">30 dB</option>
+                <option value="34.5">34.5 dB</option><option value="36">36 dB</option><option value="37.5">37.5 dB (Max)</option>
+              </select>
+              <label style="font-size:0.84rem;color:var(--muted)">MIC2:</label>
+              <select id="micCfgGain2" style="flex:1">
+                <option value="0">0 dB</option><option value="3">3 dB</option><option value="6">6 dB</option>
+                <option value="9">9 dB</option><option value="12">12 dB</option><option value="15">15 dB</option>
+                <option value="18">18 dB</option><option value="21">21 dB</option><option value="24" selected>24 dB</option>
+                <option value="27">27 dB</option><option value="30">30 dB</option>
+                <option value="34.5">34.5 dB</option><option value="36">36 dB</option><option value="37.5">37.5 dB (Max)</option>
+              </select>
+            </div>
+            <div class="row" style="margin-bottom:8px">
+              <label style="font-size:0.84rem;color:var(--muted);min-width:98px">Echo Ref Gain:</label>
+              <select id="micCfgRefGain" style="flex:1">
+                <option value="0">0 dB</option>
+                <option value="3">3 dB</option><option value="6">6 dB</option><option value="9">9 dB</option>
+                <option value="12">12 dB</option><option value="15">15 dB</option><option value="18">18 dB</option>
+                <option value="21">21 dB</option>
+                <option value="24" selected>24 dB (Chuẩn Waveshare 1.75 — khuyên dùng)</option>
+                <option value="27">27 dB</option><option value="30">30 dB</option>
+              </select>
+            </div>
+            <div class="row" style="margin-bottom:8px">
+              <label style="font-size:0.84rem;color:var(--muted);min-width:98px">Digital Boost:</label>
+              <input id="micCfgDigGain" type="range" min="0" max="18" step="1" value="3" style="flex:1;padding:0" oninput="document.getElementById('micCfgDigVal').textContent='+'+this.value+' dB'" />
+              <span id="micCfgDigVal" class="mono pill">+3 dB</span>
+            </div>
+            <div class="row" style="margin-bottom:8px">
+              <label style="font-size:0.84rem;color:var(--muted);min-width:98px">Noise Gate:</label>
+              <input id="micCfgGateDb" type="range" min="-60" max="-20" step="1" value="-48" style="flex:1;padding:0" oninput="document.getElementById('micCfgGateVal').textContent=this.value+' dBFS'" />
+              <span id="micCfgGateVal" class="mono pill">-48 dBFS</span>
+            </div>
+            <div class="row" style="margin-bottom:10px">
+              <label style="font-size:0.84rem;color:var(--muted);min-width:98px">Âm lượng Loa:</label>
+              <input id="micCfgSpkVol" type="range" min="10" max="100" step="5" value="75" style="flex:1;padding:0" oninput="document.getElementById('micCfgSpkVal').textContent=this.value+'%'" />
+              <span id="micCfgSpkVal" class="mono pill">75%</span>
+            </div>
+            <div class="row" style="margin-bottom:12px">
+              <label style="font-size:0.84rem"><input id="micCfgHpf" type="checkbox" checked /> HPF khử DC (80 Hz)</label>
+              <label style="font-size:0.84rem"><input id="micCfgGate" type="checkbox" checked /> Noise Gate (Chống tạp âm)</label>
+              <label style="font-size:0.84rem"><input id="micCfgLimiter" type="checkbox" /> Soft Limiter</label>
+              <label style="font-size:0.84rem"><input id="micCfgAec" type="checkbox" checked /> Device AEC (Full-Duplex; tắt = chỉ ngắt lời bằng "Hi, Joy")</label>
+            </div>
+            <div class="row">
+              <button class="ok" onclick="saveMicConfig()">Áp dụng & Lưu NVS</button>
+              <button onclick="loadMicConfig()">Đọc từ thiết bị</button>
+              <button class="warn" onclick="resetMicConfig()">Mặc định</button>
+            </div>
+            <p class="stat-sub" style="margin:8px 0 0">
+              Gợi ý: giữ đỉnh <b>Echo REF</b> trong khoảng -15 .. -3 dBFS (0 clip) và <b>MIC_OUT</b> nói thường đạt -20 .. -6 dBFS để ngắt lời nhạy mà không tự nghe lại loa.
+            </p>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px">
+          <h3>Ghi âm Micro vào thẻ microSD (.WAV)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <select id="micRecMode" style="flex:1.4">
+              <option value="mic_out">MIC_OUT sau xử lý (Mono 16-bit — khuyên dùng)</option>
+              <option value="mic_ref">Stereo kiểm tra AEC (L=MIC_OUT, R=Echo Ref)</option>
+              <option value="dual_raw">Stereo so sánh 2 Mic thô (L=MIC1, R=MIC2)</option>
+              <option value="mic1">MIC1 thô (Mono)</option>
+              <option value="mic2">MIC2 thô (Mono)</option>
+              <option value="ref">Echo Reference MIC3 thô (Mono)</option>
+            </select>
+            <label style="font-size:0.84rem;color:var(--muted)">Giây:</label>
+            <input id="micRecDur" type="number" min="5" max="300" value="15" style="width:82px" />
+            <input id="micRecName" placeholder="Tên file tùy chọn (trống = tự đặt theo giờ)" style="flex:1" />
+            <button id="micStartBtn" class="ok" onclick="startMicRecord()">● Bắt đầu ghi âm</button>
+            <button id="micStopBtn" class="danger" onclick="stopMicRecord()" disabled>⏹ Dừng & Lưu</button>
+          </div>
+          <div id="micRecStateRow" class="stat-sub" style="font-weight:600;color:var(--text)">Trạng thái: Sẵn sàng</div>
+          <div class="meter-track"><div id="micRecProg" class="meter-fill"></div></div>
+          <div id="micRecProgressText" class="mono stat-sub">0.0s / 15s · 0 KB</div>
+          <div id="micRecLast" class="mono stat-sub" style="margin-top:6px"></div>
+          <div id="micRecErr" class="banner-err hidden"></div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h3 style="margin:0">Bản ghi trên microSD (/sdcard/recordings/) & Nghe thử</h3>
+            <div class="row">
+              <button class="pri" onclick="loadMicRecordings()">Làm mới danh sách</button>
+              <button class="danger" onclick="stopDeskbotAudio()">⏹ Dừng loa Deskbot</button>
+            </div>
+          </div>
+          <div style="margin-bottom:12px;padding:10px;border-radius:10px;background:var(--card2);border:1px solid var(--border)">
+            <div class="row" style="justify-content:space-between">
+              <span style="font-size:0.85rem;color:var(--muted)">Trình phát trên Web:</span>
+              <span id="micNowPlaying" class="pill">Chưa chọn bản ghi</span>
+            </div>
+            <audio id="micAudioPlayer" controls style="width:100%;margin-top:8px"></audio>
+          </div>
+          <div id="micRecList" class="list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 6: PAIRING & LOGS -->
+      <section id="tab-pair" class="panel">
+        <div class="card" style="margin-bottom:14px">
+          <h3>Thông số ghép nối Firmware Deskbot-2</h3>
+          <p class="stat-sub">Dùng công cụ MCP <span class="mono">self.deskbot.cloud_bridge</span> (hoặc giao diện chat Xiaozhi) để cấu hình <span class="mono">ws_url</span>, <span class="mono">device_id</span> và <span class="mono">secret</span> (<span class="mono">DEVICE_PAIR_SECRET</span> trên Cloudflare):</p>
+          <pre class="mono" style="background:var(--card2);padding:12px;border-radius:10px;overflow-x:auto">WSS Endpoint : wss://deskbot-api.chotdiy.store/ws/device
+Pull Base URL: https://deskbot-api.chotdiy.store/device/pull/
+Dashboard URL: https://deskbot.chotdiy.store</pre>
+        </div>
+        <div class="card">
+          <h3>Log RPC thời gian thực</h3>
+          <div id="logBox" class="list mono"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    let ws = null;
+    let pending = new Map();
+    let stagedPayload = null;
+    let micPollTimer = null;
+    let micPollInFlight = false;
+    let wasMicRecording = false;
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.add("hidden"), 4200);
+    }
+
+    function addLog(line) {
+      const box = document.getElementById("logBox");
+      const div = document.createElement("div");
+      div.className = "item";
+      div.textContent = `[${new Date().toLocaleTimeString()}] ${line}`;
+      box.prepend(div);
+      while (box.children.length > 50) box.removeChild(box.lastChild);
+    }
+
+    function switchTab(id, btn) {
+      document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+      document.getElementById("tab-" + id).classList.add("active");
+      btn.classList.add("active");
+      if (id === "mic") {
+        enterMicTab();
+      } else {
+        leaveMicTab();
+      }
+    }
+
+    async function checkAuth() {
+      const r = await fetch("/api/auth/me");
+      const d = await r.json();
+      if (d.authenticated) {
+        document.getElementById("loginView").classList.add("hidden");
+        document.getElementById("appView").classList.remove("hidden");
+        document.getElementById("authBadge").textContent = `${d.mode}: ${d.email}`;
+        if (d.mode === "session") document.getElementById("logoutBtn").classList.remove("hidden");
+        connectWs();
+        refreshStatus();
+      } else {
+        document.getElementById("loginView").classList.remove("hidden");
+        document.getElementById("appView").classList.add("hidden");
+      }
+    }
+
+    async function doLogin() {
+      const key = document.getElementById("loginKey").value.trim();
+      const r = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key }),
+      });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        document.getElementById("loginErr").textContent = e.error || "Sai khóa truy cập";
+        return;
+      }
+      location.reload();
+    }
+
+    async function doLogout() {
+      await fetch("/api/auth/logout", { method: "POST" });
+      location.reload();
+    }
+
+    function setOnline(on) {
+      const dot = document.getElementById("devDot");
+      const st = document.getElementById("devState");
+      dot.classList.toggle("on", Boolean(on));
+      st.textContent = on ? "Online" : "Offline";
+      st.style.color = on ? "var(--mint)" : "var(--red)";
+    }
+
+    function updateTelemetry(t) {
+      if (!t) return;
+      if (t.batt !== undefined) document.getElementById("telBatt").textContent = `${t.batt}% ${t.chg ? "(Sạc)" : ""}`;
+      if (t.heap !== undefined) {
+        document.getElementById("telMem").textContent =
+          `Heap: ${Math.round(t.heap / 1024)}KB · PSRAM: ${Math.round((t.psram || 0) / 1024)}KB · SD Free: ${t.sd_free_mb ?? "--"} MB`;
+      }
+      if (t.scenarios !== undefined) {
+        document.getElementById("telInfo").textContent =
+          `Scenarios: ${t.scenarios} · Pack: ${t.pack || "--"} · Theme: ${t.theme || "--"}`;
+      }
+      if (t.local_time) {
+        document.getElementById("rtcClock").textContent = t.local_time;
+      }
+    }
+
+    function connectWs() {
+      if (ws) try { ws.close(); } catch {}
+      const dev = document.getElementById("deviceId").value.trim() || "deskbot-01";
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws/client?device=${encodeURIComponent(dev)}`);
+      ws.onmessage = (ev) => {
+        let msg = null;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        if (msg.type === "status_snapshot" || msg.type === "presence") {
+          setOnline(msg.online);
+          if (msg.telemetry) updateTelemetry(msg.telemetry);
+          return;
+        }
+        if (msg.type === "telemetry" || msg.type === "hello") {
+          setOnline(true);
+          updateTelemetry(msg);
+          return;
+        }
+        if (msg.type === "sd_pull_ack") {
+          toast(`Deskbot đã ghi xong ${msg.dst_path || ""} (${msg.ok ? "OK" : "Lỗi"})`);
+          addLog(`sd_pull_ack: ${JSON.stringify(msg)}`);
+          loadSdDir();
+          return;
+        }
+        if (msg.type === "rpc_reply" && msg.req_id && pending.has(msg.req_id)) {
+          const { resolve, timer } = pending.get(msg.req_id);
+          clearTimeout(timer);
+          pending.delete(msg.req_id);
+          resolve(msg);
+        }
+      };
+      ws.onopen = () => addLog(`WebSocket kết nối tới ${dev}`);
+      ws.onclose = () => addLog("WebSocket đã đóng");
+    }
+
+    function sendRpc(cmd, params = {}, timeoutMs = 12000) {
+      return new Promise((resolve) => {
+        if (!ws || ws.readyState !== 1) {
+          toast("WebSocket chưa kết nối");
+          resolve({ ok: false, error: "WS disconnected" });
+          return;
+        }
+        const req_id = Math.random().toString(36).slice(2, 10);
+        const timer = setTimeout(() => {
+          pending.delete(req_id);
+          resolve({ ok: false, error: "Timeout waiting for Deskbot-2" });
+        }, timeoutMs);
+        pending.set(req_id, { resolve, timer });
+        ws.send(JSON.stringify({ type: "rpc", req_id, cmd, params }));
+      });
+    }
+
+    async function refreshStatus() {
+      const dev = document.getElementById("deviceId").value.trim() || "deskbot-01";
+      const r = await fetch(`/api/device/${encodeURIComponent(dev)}/status`);
+      if (r.ok) {
+        const d = await r.json();
+        setOnline(d.online);
+        if (d.telemetry) updateTelemetry(d.telemetry);
+      }
+      const rpc = await sendRpc("get_status");
+      if (rpc.ok && rpc.data) {
+        updateTelemetry(rpc.data);
+        loadSdDir();
+      }
+    }
+
+    function jumpSd(p) {
+      document.getElementById("sdPath").value = p;
+      loadSdDir();
+    }
+
+    async function loadSdDir() {
+      const path = document.getElementById("sdPath").value.trim();
+      const res = await sendRpc("sd_list", { path, max_items: 120 });
+      const box = document.getElementById("sdList");
+      box.innerHTML = "";
+      if (!res.ok) {
+        box.innerHTML = `<div class="item">${res.error || "Không đọc được SD"}</div>`;
+        return;
+      }
+      const items = res.data?.items || [];
+      if (items.length === 0) {
+        box.innerHTML = `<div class="item" style="color:var(--muted)">Thư mục trống</div>`;
+        return;
+      }
+      for (const it of items) {
+        const row = document.createElement("div");
+        row.className = "item";
+        const full = path ? `${path.replace(/\/+$/, "")}/${it.name}` : it.name;
+        const left = document.createElement("div");
+        left.className = "mono";
+        left.textContent = it.dir ? `📁 ${it.name}/` : `📄 ${it.name} (${it.size} B)`;
+        row.appendChild(left);
+        const btns = document.createElement("div");
+        btns.className = "row";
+        if (it.dir) {
+          const b = document.createElement("button");
+          b.textContent = "Mở";
+          b.onclick = () => jumpSd(full);
+          btns.appendChild(b);
+        } else {
+          if (/\.(gif|png|bin)$/i.test(it.name) && full.startsWith("media/")) {
+            const p = document.createElement("button");
+            p.className = "pri";
+            p.textContent = "Hiện";
+            p.onclick = () => sendRpc("show_media", { path: full.replace(/^media\//, ""), layer: "foreground", duration_sec: 12 });
+            btns.appendChild(p);
+          }
+          const d = document.createElement("button");
+          d.className = "danger";
+          d.textContent = "Xóa";
+          d.onclick = async () => {
+            if (!confirm(`Xóa ${full} trên thẻ SD?`)) return;
+            const rr = await sendRpc("sd_delete", { path: full });
+            toast(rr.ok ? `Đã xóa ${full}` : rr.error);
+            loadSdDir();
+          };
+          btns.appendChild(d);
+        }
+        row.appendChild(btns);
+        box.appendChild(row);
+      }
+    }
+
+    async function mkdirSd() {
+      const p = prompt("Nhập đường dẫn thư mục cần tạo trên SD:", document.getElementById("sdPath").value + "/custom");
+      if (!p) return;
+      const r = await sendRpc("sd_mkdir", { path: p });
+      toast(r.ok ? `Đã tạo ${p}` : r.error);
+      loadSdDir();
+    }
+
+    // Browser LVGL 9.5 RGB565 / RGB565A8 encoder
+    function encodeLvgl9Bin(imgData, withAlpha) {
+      const w = imgData.width, h = imgData.height;
+      const cf = withAlpha ? 0x14 : 0x12;
+      const hdr = new ArrayBuffer(12);
+      const dv = new DataView(hdr);
+      dv.setUint8(0, 0x19); dv.setUint8(1, cf); dv.setUint16(2, 0, true);
+      dv.setUint16(4, w, true); dv.setUint16(6, h, true); dv.setUint16(8, w * 2, true); dv.setUint16(10, 0, true);
+      const n = w * h;
+      const out = new Uint8Array(12 + n * (withAlpha ? 3 : 2));
+      out.set(new Uint8Array(hdr), 0);
+      const d = imgData.data;
+      const alphaOff = 12 + n * 2;
+      for (let i = 0; i < n; i++) {
+        const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], a = d[i * 4 + 3];
+        const v = ((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3);
+        out[12 + i * 2] = v & 0xff;
+        out[12 + i * 2 + 1] = (v >> 8) & 0xff;
+        if (withAlpha) out[alphaOff + i] = a;
+      }
+      return out.buffer;
+    }
+
+    async function handleFileSelect(file) {
+      if (!file) return;
+      const preset = document.getElementById("convPreset").value;
+      const base = file.name.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
+      if (preset === "raw") {
+        const buf = await file.arrayBuffer();
+        stagedPayload = { bytes: buf, name: file.name };
+        let sub = "media/gifs/meme/";
+        if (/\.ogg$|\.wav$/i.test(file.name)) sub = "music/lofi/";
+        else if (/\.dbs$/i.test(file.name)) sub = "scenarios/custom/";
+        else if (/\.bin$/i.test(file.name)) sub = "media/sprites/";
+        document.getElementById("dstPath").value = sub + file.name;
+        document.getElementById("uploadInfo").textContent = `Sẵn sàng: ${file.name} (${buf.byteLength} bytes)`;
+        return;
+      }
+      const dim = preset === "wall466" ? 466 : (preset === "eye120" ? 120 : 64);
+      const withAlpha = preset !== "wall466";
+      const bmp = await createImageBitmap(file);
+      const cv = document.createElement("canvas");
+      cv.width = dim; cv.height = dim;
+      const ctx = cv.getContext("2d");
+      ctx.clearRect(0, 0, dim, dim);
+      if (!withAlpha) {
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, dim, dim);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(dim / 2, dim / 2, dim / 2, 0, Math.PI * 2);
+        ctx.clip();
+      }
+      const scale = Math.min(dim / bmp.width, dim / bmp.height);
+      const dw = bmp.width * scale, dh = bmp.height * scale;
+      ctx.drawImage(bmp, (dim - dw) / 2, (dim - dh) / 2, dw, dh);
+      if (!withAlpha) ctx.restore();
+      const binBuf = encodeLvgl9Bin(ctx.getImageData(0, 0, dim, dim), withAlpha);
+      stagedPayload = { bytes: binBuf, name: base + ".bin" };
+      const folder = preset === "wall466" ? "media/wallpapers/" : (preset === "eye120" ? "media/eyes/overlays/" : "media/sprites/");
+      document.getElementById("dstPath").value = folder + base + ".bin";
+      document.getElementById("uploadInfo").textContent = `Đã chuyển LVGL9 ${dim}×${dim} (${binBuf.byteLength} bytes)`;
+    }
+
+    async function stageAndPushFile() {
+      if (!stagedPayload) { toast("Hãy chọn file trước"); return; }
+      const dev = document.getElementById("deviceId").value.trim() || "deskbot-01";
+      const dst = document.getElementById("dstPath").value.trim();
+      if (!dst) { toast("Nhập đường dẫn đích trên SD"); return; }
+      const r = await fetch(`/api/device/${encodeURIComponent(dev)}/stage?dst=${encodeURIComponent(dst)}`, {
+        method: "POST",
+        body: stagedPayload.bytes,
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) {
+        toast("Staging thất bại: " + (d.error || r.status));
+        return;
+      }
+      addLog(`Staged ${d.dst_path} (${d.size}B, sha256=${d.sha256.slice(0, 12)}...) -> gửi sd_pull`);
+      const rpc = await sendRpc("sd_pull", { file_id: d.file_id, dst_path: d.dst_path, sha256: d.sha256, size: d.size });
+      toast(rpc.ok ? `Deskbot đã lưu ${d.dst_path}` : (rpc.error || "Đã gửi lệnh tải"));
+    }
+
+    function applyEyeTheme() {
+      sendRpc("set_eye_theme", { theme: document.getElementById("eyeThemeSel").value, blink_sound: true }).then((r) => {
+        toast(r.ok ? "Đã đổi Eye Theme" : r.error);
+      });
+    }
+
+    function applySoundPack() {
+      sendRpc("set_sound_pack", { pack: document.getElementById("packSel").value }).then((r) => {
+        toast(r.ok ? "Đã đổi Sound Pack" : r.error);
+      });
+    }
+
+    function showMedia() {
+      sendRpc("show_media", {
+        path: document.getElementById("mediaPath").value.trim(),
+        layer: document.getElementById("mediaLayer").value,
+        duration_sec: 15,
+      }).then((r) => toast(r.ok ? "Đang hiển thị trên AMOLED" : r.error));
+    }
+
+    async function loadScenarios() {
+      const tag = document.getElementById("scenTag").value.trim();
+      const res = await sendRpc("list_scenarios", { category: "all", tag });
+      const box = document.getElementById("scenList");
+      box.innerHTML = "";
+      const fams = res.data?.sd_families || [];
+      for (const f of fams) {
+        const row = document.createElement("div");
+        row.className = "item";
+        row.innerHTML = `<div><b>${f.family}</b> <span class="pill">${f.category} · ${f.variants}v · ${f.ctx}</span><div class="stat-sub">${f.tags || ""}</div></div>`;
+        const b = document.createElement("button");
+        b.className = "pri";
+        b.textContent = "Phát";
+        b.onclick = () => sendRpc("play_scenario", { name: f.family, duration_sec: 12 }).then((r) => toast(r.ok ? `Playing ${f.family}` : r.error));
+        row.appendChild(b);
+        box.appendChild(row);
+      }
+      if (!fams.length) box.innerHTML = `<div class="item">Không có kịch bản khớp</div>`;
+    }
+
+    async function loadTracks() {
+      const genre = document.getElementById("jbGenre").value;
+      const res = await sendRpc("jukebox", { action: "list", genre });
+      const box = document.getElementById("trackList");
+      box.innerHTML = "";
+      const tracks = res.data?.tracks || [];
+      for (const tr of tracks) {
+        const row = document.createElement("div");
+        row.className = "item";
+        row.innerHTML = `<div><b>${tr.title}</b> <span class="pill">${tr.genre} · ${tr.bpm} BPM</span><div class="mono stat-sub">${tr.path}</div></div>`;
+        const b = document.createElement("button");
+        b.className = "ok";
+        b.textContent = "Phát";
+        b.onclick = async () => {
+          const rr = await sendRpc("jukebox", {
+            action: "play",
+            query: tr.path,
+            genre,
+            volume_pct: Number(document.getElementById("jbVol").value),
+            shuffle: document.getElementById("jbShuffle").checked,
+            repeat_one: document.getElementById("jbRepeat").checked,
+          });
+          if (rr.ok && rr.data) {
+            document.getElementById("jbNow").textContent = rr.data.title || tr.title;
+            document.getElementById("jbMeta").textContent = `${rr.data.genre || tr.genre} · ${rr.data.bpm || tr.bpm} BPM`;
+          }
+        };
+        row.appendChild(b);
+        box.appendChild(row);
+      }
+    }
+
+    async function loadAlarms() {
+      const res = await sendRpc("alarm", { action: "list" });
+      if (!res.ok || !res.data) { toast(res.error || "Không đọc được RTC"); return; }
+      const d = res.data;
+      document.getElementById("rtcClock").textContent = d.local_time || "--:--:--";
+      document.getElementById("rtcMeta").textContent = `PCF85063: ${d.rtc_present ? "OK" : "SW"} · TZ: ${(d.tz_offset_min / 60)}h · Ringing: ${d.ringing}`;
+      const box = document.getElementById("alarmList");
+      box.innerHTML = "";
+      for (const a of (d.alarms || [])) {
+        const row = document.createElement("div");
+        row.className = "item";
+        row.innerHTML = `<div><b>#${a.id} ${a.time}</b> · ${a.label} <span class="pill">${a.enabled ? "Bật" : "Tắt"}</span><div class="mono stat-sub">${a.sound} · ${a.scenario}</div></div>`;
+        const del = document.createElement("button");
+        del.className = "danger";
+        del.textContent = "Xóa";
+        del.onclick = () => sendRpc("alarm", { action: "delete", id: a.id }).then(loadAlarms);
+        row.appendChild(del);
+        box.appendChild(row);
+      }
+      if (!(d.alarms || []).length) box.innerHTML = `<div class="item">Chưa có báo thức nào</div>`;
+    }
+
+    function addAlarm() {
+      sendRpc("alarm", {
+        action: "set",
+        hour: Number(document.getElementById("alHour").value),
+        minute: Number(document.getElementById("alMin").value),
+        kind: document.getElementById("alKind").value,
+        label: document.getElementById("alLabel").value.trim(),
+        sound: document.getElementById("alSound").value.trim(),
+        scenario: document.getElementById("alScen").value.trim(),
+        days: 127,
+      }).then(loadAlarms);
+    }
+
+    function syncBrowserTime() {
+      const tzHr = Math.round(-new Date().getTimezoneOffset() / 60);
+      const epoch_utc = Math.floor(Date.now() / 1000);
+      sendRpc("alarm", { action: "set_time", tz_offset_hr: tzHr, epoch_utc }).then((r) => {
+        toast(r.ok ? "Đã đồng bộ giờ vào PCF85063" : r.error);
+        loadAlarms();
+      });
+    }
+
+    function dbfsToPercent(dbfs) {
+      const clamped = Math.max(-60, Math.min(0, Number(dbfs ?? -96)));
+      return Math.round(((clamped + 60) / 60) * 100);
+    }
+
+    function applyMicBar(elId, dbfs, peak) {
+      const el = document.getElementById(elId);
+      el.style.width = dbfsToPercent(dbfs) + "%";
+      el.classList.remove("warn", "clip");
+      if (peak >= 32700 || dbfs >= -3) el.classList.add("clip");
+      else if (dbfs >= -12) el.classList.add("warn");
+    }
+
+    function renderMicStatus(d) {
+      if (!d) return;
+      document.getElementById("micInputWarn").classList.toggle("hidden", Boolean(d.input_active));
+      const refWarnEl = document.getElementById("refClipWarn");
+      const refClipping = d.ref_clip_recent !== undefined
+        ? Boolean(d.ref_clip_recent)
+        : (Number(d.ref_clips || 0) >= 4);
+      refWarnEl.classList.toggle("hidden", !refClipping);
+      if (refClipping) {
+        const rg = Number(d.ref_gain_db ?? 0);
+        refWarnEl.textContent = rg > 0
+          ? "Cảnh báo: Echo Reference (MIC3) đang bị clip! Hãy giảm Echo Ref Gain (về 0–6 dB) để tránh Deskbot tự nghe giọng chính mình."
+          : "Cảnh báo: Echo Reference (MIC3) đang bị clip dù Echo Ref Gain = 0 dB! Hãy giảm Âm lượng Loa xuống 70–85% để tránh vỡ đường hồi tiếp AEC.";
+      }
+
+      const spkWarnEl = document.getElementById("spkVolWarn");
+      const spkPct = Number(d.speaker_volume ?? 0);
+      const spkTooHigh = spkPct > 85;
+      spkWarnEl.classList.toggle("hidden", !spkTooHigh);
+      if (spkTooHigh) {
+        spkWarnEl.textContent = `Lưu ý: Âm lượng Loa đang ở ${spkPct}% — loa trên mạch dễ méo tiếng & rung PCB làm AEC khó triệt vọng. Khuyến nghị đặt 65–80% khi đàm thoại.`;
+      }
+
+      applyMicBar("mic1Bar", d.mic1_dbfs, d.mic1_peak);
+      applyMicBar("mic2Bar", d.mic2_dbfs, d.mic2_peak);
+      applyMicBar("micBar", d.mic_dbfs, d.mic_peak);
+      applyMicBar("refBar", d.ref_dbfs, d.ref_peak);
+
+      document.getElementById("mic1LvlTxt").textContent =
+        `${Number(d.mic1_dbfs ?? -96).toFixed(1)} dBFS · Peak ${d.mic1_peak ?? 0} (Hold ${d.mic1_peak_hold ?? 0})`;
+      document.getElementById("mic2LvlTxt").textContent =
+        `${Number(d.mic2_dbfs ?? -96).toFixed(1)} dBFS · Peak ${d.mic2_peak ?? 0} (Hold ${d.mic2_peak_hold ?? 0})`;
+      document.getElementById("micLvlTxt").textContent =
+        `${Number(d.mic_dbfs ?? -96).toFixed(1)} dBFS · RMS ${Number(d.mic_rms ?? 0).toFixed(4)} · Peak ${d.mic_peak ?? 0} (Hold ${d.mic_peak_hold ?? 0})`;
+      document.getElementById("refLvlTxt").textContent =
+        `${Number(d.ref_dbfs ?? -96).toFixed(1)} dBFS · Peak ${d.ref_peak ?? 0} (Hold ${d.ref_peak_hold ?? 0}) · Clips ${d.ref_clips ?? 0}`;
+      const gateStr = d.noise_gate_enabled === undefined ? "--" : (d.noise_gate_enabled ? `${d.noise_gate_db ?? -48}dBFS` : "OFF");
+      document.getElementById("micTechInfo").textContent =
+        `SR: ${d.sample_rate ?? "--"} / ${d.measured_sr ?? "--"} Hz · Mode: ${d.mic_mode || "--"} · G1/G2/Ref/Dig: ${d.mic1_gain_db ?? "--"}/${d.mic2_gain_db ?? "--"}/${d.ref_gain_db ?? "--"}/+${d.digital_gain_db ?? "--"}dB · Gate: ${gateStr} · MicClips: ${d.mic_clips ?? 0} · RefClips: ${d.ref_clips ?? 0} · Drops: ${d.ring_drops ?? 0}`;
+      const ttsRefPk = Number(d.tts_ref_peak_hold ?? 0);
+      const refTtsDb = ttsRefPk > 0 ? (20 * Math.log10(ttsRefPk / 32768)).toFixed(1) : "-96.0";
+      document.getElementById("micTtsMusicInfo").textContent =
+        `TTS Check: MIC Peak ${d.tts_mic_peak_hold ?? 0} (Clips ${d.tts_mic_clips ?? 0}) · REF Peak ${ttsRefPk} (${refTtsDb} dBFS) | Music DSP: ${d.music_state || "--"} · sc=${Number(d.music_score ?? 0).toFixed(2)} · per=${Number(d.music_per ?? 0).toFixed(2)} · nf=${Number(d.music_nf ?? 0).toFixed(5)} · bpm=${Number(d.music_bpm ?? 0).toFixed(1)}`;
+
+      const isRec = Boolean(d.recording);
+      document.getElementById("micStartBtn").disabled = isRec || !d.sd_mounted;
+      document.getElementById("micStopBtn").disabled = !isRec;
+
+      const stateRow = document.getElementById("micRecStateRow");
+      stateRow.innerHTML = "";
+      if (d.state === "recording") {
+        const dot = document.createElement("span");
+        dot.className = "rec-dot";
+        stateRow.appendChild(dot);
+        stateRow.appendChild(document.createTextNode(`Đang ghi (${d.mode || "mic_out"}): ${d.active_path || ""}`));
+      } else if (d.state === "finalizing") {
+        stateRow.textContent = `Đang hoàn tất & đóng file WAV: ${d.active_path || ""}`;
+      } else {
+        stateRow.textContent = d.sd_mounted ? "Trạng thái: Sẵn sàng" : "Trạng thái: Chưa gắn thẻ microSD";
+      }
+
+      const limMs = Math.max(1000, Number(d.duration_limit_sec || 15) * 1000);
+      const elMs = Number(d.elapsed_ms || 0);
+      const pct = isRec ? Math.min(100, Math.round((elMs / limMs) * 100)) : 0;
+      document.getElementById("micRecProg").style.width = pct + "%";
+      document.getElementById("micRecProgressText").textContent = isRec
+        ? `${(elMs / 1000).toFixed(1)}s / ${d.duration_limit_sec}s · ${Math.round((d.bytes_written || 0) / 1024)} KB · drops=${d.ring_drops || 0}`
+        : `0.0s / ${document.getElementById("micRecDur").value || 15}s · Sẵn sàng`;
+
+      document.getElementById("micRecLast").textContent = d.last_path
+        ? `Gần nhất: ${d.last_path} (${Math.round((d.last_bytes || 0) / 1024)} KB, ${((d.last_duration_ms || 0) / 1000).toFixed(1)}s, drops=${d.last_drops || 0})`
+        : "";
+
+      const errEl = document.getElementById("micRecErr");
+      if (d.last_error) {
+        errEl.textContent = "Lỗi ghi âm: " + d.last_error;
+        errEl.classList.remove("hidden");
+      } else {
+        errEl.classList.add("hidden");
+      }
+
+      if (wasMicRecording && !isRec) {
+        loadMicRecordings();
+      }
+      wasMicRecording = isRec;
+    }
+
+    function applyMicConfigToForm(c) {
+      if (!c) return;
+      if (c.mic_mode) document.getElementById("micCfgMode").value = c.mic_mode;
+      if (c.mic1_gain_db !== undefined) document.getElementById("micCfgGain1").value = String(Number(c.mic1_gain_db));
+      if (c.mic2_gain_db !== undefined) document.getElementById("micCfgGain2").value = String(Number(c.mic2_gain_db));
+      if (c.ref_gain_db !== undefined) document.getElementById("micCfgRefGain").value = String(Number(c.ref_gain_db));
+      if (c.digital_gain_db !== undefined) {
+        const dg = Math.round(Number(c.digital_gain_db));
+        document.getElementById("micCfgDigGain").value = String(dg);
+        document.getElementById("micCfgDigVal").textContent = `+${dg} dB`;
+      }
+      if (c.speaker_volume !== undefined) {
+        const sv = Number(c.speaker_volume);
+        document.getElementById("micCfgSpkVol").value = String(sv);
+        document.getElementById("micCfgSpkVal").textContent = `${sv}%`;
+      }
+      if (c.hpf_enabled !== undefined) document.getElementById("micCfgHpf").checked = Boolean(c.hpf_enabled);
+      if (c.noise_gate_enabled !== undefined) document.getElementById("micCfgGate").checked = Boolean(c.noise_gate_enabled);
+      if (c.noise_gate_db !== undefined) {
+        const ng = Math.round(Number(c.noise_gate_db));
+        document.getElementById("micCfgGateDb").value = String(ng);
+        document.getElementById("micCfgGateVal").textContent = `${ng} dBFS`;
+      }
+      if (c.limiter_enabled !== undefined) document.getElementById("micCfgLimiter").checked = Boolean(c.limiter_enabled);
+      if (c.aec_enabled !== undefined) document.getElementById("micCfgAec").checked = Boolean(c.aec_enabled);
+    }
+
+    async function loadMicConfig() {
+      const res = await sendRpc("mic_debug", { action: "get_config" }, 8000);
+      if (res.ok && res.data) {
+        applyMicConfigToForm(res.data);
+      }
+    }
+
+    async function saveMicConfig() {
+      const payload = {
+        action: "set_config",
+        mic_mode: document.getElementById("micCfgMode").value,
+        mic1_gain_db: Number(document.getElementById("micCfgGain1").value),
+        mic2_gain_db: Number(document.getElementById("micCfgGain2").value),
+        ref_gain_db: Number(document.getElementById("micCfgRefGain").value),
+        digital_gain_db: Number(document.getElementById("micCfgDigGain").value),
+        noise_gate_enabled: document.getElementById("micCfgGate").checked,
+        noise_gate_db: Number(document.getElementById("micCfgGateDb").value),
+        speaker_volume: Number(document.getElementById("micCfgSpkVol").value),
+        hpf_enabled: document.getElementById("micCfgHpf").checked,
+        limiter_enabled: document.getElementById("micCfgLimiter").checked,
+        aec_enabled: document.getElementById("micCfgAec").checked,
+      };
+      const res = await sendRpc("mic_debug", payload, 10000);
+      if (!res.ok) {
+        toast("Lưu cấu hình thất bại: " + (res.error || "Lỗi"));
+        return;
+      }
+      applyMicConfigToForm(res.data);
+      addLog(`Đã áp dụng & lưu NVS mic config: ${JSON.stringify(res.data)}`);
+      toast("Đã áp dụng cấu hình Micro & lưu NVS!");
+      refreshMicStatus();
+    }
+
+    async function resetMicConfig() {
+      const res = await sendRpc("mic_debug", { action: "reset_config" }, 10000);
+      if (!res.ok) {
+        toast("Không khôi phục được: " + (res.error || "Lỗi"));
+        return;
+      }
+      applyMicConfigToForm(res.data);
+      toast("Đã khôi phục cấu hình chuẩn v3 (24/24 dB · Ref 24 dB · +3 dB · Gate -48 dBFS)");
+      refreshMicStatus();
+    }
+
+    async function refreshMicStatus() {
+      if (micPollInFlight || !ws || ws.readyState !== 1) return;
+      micPollInFlight = true;
+      try {
+        const res = await sendRpc("mic_debug", { action: "status" }, 5000);
+        if (res.ok && res.data) {
+          renderMicStatus(res.data);
+        }
+      } finally {
+        micPollInFlight = false;
+      }
+    }
+
+    function toggleMicPoll() {
+      if (micPollTimer) {
+        clearInterval(micPollTimer);
+        micPollTimer = null;
+      }
+      const tabActive = document.getElementById("tab-mic").classList.contains("active");
+      if (tabActive && document.getElementById("micLivePoll").checked) {
+        micPollTimer = setInterval(refreshMicStatus, 1000);
+      }
+    }
+
+    function enterMicTab() {
+      loadMicConfig();
+      refreshMicStatus();
+      loadMicRecordings();
+      toggleMicPoll();
+    }
+
+    function leaveMicTab() {
+      if (micPollTimer) {
+        clearInterval(micPollTimer);
+        micPollTimer = null;
+      }
+    }
+
+    async function resetMicStats() {
+      const res = await sendRpc("mic_debug", { action: "reset_stats" });
+      if (res.ok && res.data) {
+        renderMicStatus(res.data);
+        toast("Đã reset Peak & Clip counter");
+      } else {
+        toast(res.error || "Không reset được");
+      }
+    }
+
+    async function startMicRecord() {
+      const dur = Math.max(5, Math.min(300, Number(document.getElementById("micRecDur").value) || 15));
+      const mode = document.getElementById("micRecMode").value;
+      const filename = document.getElementById("micRecName").value.trim();
+      const res = await sendRpc("mic_debug", { action: "start", duration_sec: dur, mode, filename }, 15000);
+      if (!res.ok) {
+        toast("Không bắt đầu ghi được: " + (res.error || "Lỗi"));
+        return;
+      }
+      addLog(`Bắt đầu ghi âm micro (${mode}, ${dur}s)`);
+      renderMicStatus(res.data);
+    }
+
+    async function stopMicRecord() {
+      const res = await sendRpc("mic_debug", { action: "stop" }, 15000);
+      if (res.ok && res.data) {
+        renderMicStatus(res.data);
+        toast(res.data.last_path ? `Đã lưu ${res.data.last_path}` : "Đã dừng ghi âm");
+        loadMicRecordings();
+      } else {
+        toast(res.error || "Không dừng được");
+      }
+    }
+
+    async function stopDeskbotAudio() {
+      const res = await sendRpc("mic_debug", { action: "stop_play" });
+      toast(res.ok ? "Đã dừng phát trên loa Deskbot" : (res.error || "Lỗi"));
+    }
+
+    function genFileIdHex16() {
+      const arr = new Uint8Array(8);
+      crypto.getRandomValues(arr);
+      return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function pushRecordingToWeb(recPath, forDownload) {
+      const dev = document.getElementById("deviceId").value.trim() || "deskbot-01";
+      const fileId = genFileIdHex16();
+      toast(`Đang tải ${recPath} từ Deskbot lên Cloud...`);
+      const rpc = await sendRpc("sd_push", { src_path: recPath, file_id: fileId }, 45000);
+      if (!rpc.ok) {
+        toast("Tải lên thất bại: " + (rpc.error || "Lỗi"));
+        addLog(`sd_push failed (${recPath}): ${rpc.error}`);
+        return;
+      }
+      addLog(`sd_push OK: ${recPath} (${rpc.data?.size || 0}B -> ${fileId})`);
+      const baseUrl = `/api/device/${encodeURIComponent(dev)}/download/${fileId}`;
+      if (forDownload) {
+        const a = document.createElement("a");
+        a.href = baseUrl + "?dl=1";
+        a.download = recPath.split("/").pop() || `${fileId}.wav`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast("Đang tải file .WAV về máy");
+      } else {
+        const player = document.getElementById("micAudioPlayer");
+        document.getElementById("micNowPlaying").textContent = recPath.split("/").pop() || recPath;
+        player.src = baseUrl;
+        player.play().catch(() => {});
+        toast("Đã nạp file vào trình phát Web");
+      }
+    }
+
+    async function loadMicRecordings() {
+      const res = await sendRpc("mic_debug", { action: "list" }, 12000);
+      const box = document.getElementById("micRecList");
+      box.innerHTML = "";
+      if (!res.ok) {
+        const div = document.createElement("div");
+        div.className = "item";
+        div.textContent = res.error || "Không đọc được thư mục recordings/";
+        box.appendChild(div);
+        return;
+      }
+      const list = res.data?.recordings || [];
+      if (list.length === 0) {
+        const div = document.createElement("div");
+        div.className = "item";
+        div.style.color = "var(--muted)";
+        div.textContent = "Chưa có bản ghi nào trong /sdcard/recordings/";
+        box.appendChild(div);
+        return;
+      }
+      for (const rec of list) {
+        const row = document.createElement("div");
+        row.className = "item";
+
+        const info = document.createElement("div");
+        const title = document.createElement("b");
+        title.className = "mono";
+        title.textContent = rec.name;
+        const meta = document.createElement("div");
+        meta.className = "mono stat-sub";
+        const kb = (Number(rec.size || 0) / 1024).toFixed(1);
+        const dt = rec.mtime > 1704067200 ? new Date(rec.mtime * 1000).toLocaleString() : "RTC chưa đồng bộ";
+        meta.textContent = `${rec.path} · ${kb} KB · ${dt}`;
+        info.appendChild(title);
+        info.appendChild(meta);
+        row.appendChild(info);
+
+        const btns = document.createElement("div");
+        btns.className = "row";
+
+        const bSpk = document.createElement("button");
+        bSpk.className = "ok";
+        bSpk.textContent = "Phát loa Deskbot";
+        bSpk.onclick = async () => {
+          const r = await sendRpc("mic_debug", { action: "play", path: rec.path, volume_pct: 90 });
+          toast(r.ok ? `Đang phát ${rec.name} trên Deskbot` : (r.error || "Lỗi phát loa"));
+        };
+
+        const bWeb = document.createElement("button");
+        bWeb.className = "pri";
+        bWeb.textContent = "Nghe trên Web";
+        bWeb.onclick = () => pushRecordingToWeb(rec.path, false);
+
+        const bDl = document.createElement("button");
+        bDl.textContent = "Tải .WAV";
+        bDl.onclick = () => pushRecordingToWeb(rec.path, true);
+
+        const bDel = document.createElement("button");
+        bDel.className = "danger";
+        bDel.textContent = "Xóa";
+        bDel.onclick = async () => {
+          if (!confirm(`Xóa bản ghi ${rec.path} trên thẻ microSD?`)) return;
+          const rr = await sendRpc("sd_delete", { path: rec.path });
+          toast(rr.ok ? `Đã xóa ${rec.name}` : (rr.error || "Không xóa được"));
+          loadMicRecordings();
+        };
+
+        btns.appendChild(bSpk);
+        btns.appendChild(bWeb);
+        btns.appendChild(bDl);
+        btns.appendChild(bDel);
+        row.appendChild(btns);
+        box.appendChild(row);
+      }
+    }
+
+    const dz = document.getElementById("dropzone");
+    const fp = document.getElementById("filePick");
+    dz.onclick = () => fp.click();
+    fp.onchange = (e) => handleFileSelect(e.target.files[0]);
+    dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("drag"); };
+    dz.ondragleave = () => dz.classList.remove("drag");
+    dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove("drag"); handleFileSelect(e.dataTransfer.files[0]); };
+
+    checkAuth();
+  </script>
+</body>
+</html>

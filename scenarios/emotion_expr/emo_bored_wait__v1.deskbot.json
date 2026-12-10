@@ -1,0 +1,101 @@
+{
+  "schema_version": 3,
+  "name": "emo_bored_wait__v1",
+  "family": "emo_bored_wait",
+  "category": "idle_play",
+  "context_mode": "full",
+  "duration_ms": 6500,
+  "loop": false,
+  "priority": 20,
+  "idle_weight": 7,
+  "show_weather_badge": false,
+  "badge_text": "",
+  "tags": "bored,chan,doi,buon ngu",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "sleepy",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": false,
+      "mouth_override": "none"
+    },
+    {
+      "t_ms": 1700,
+      "emotion": "confused",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "wavy_squiggle"
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": -10.0,
+      "tilt_deg": 6.0,
+      "duration_ms": 380,
+      "ease": "ease_out_back"
+    },
+    {
+      "t_ms": 1800,
+      "pan_deg": 8.0,
+      "tilt_deg": 3.0,
+      "duration_ms": 420,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 3600,
+      "pan_deg": 0.0,
+      "tilt_deg": 0.0,
+      "duration_ms": 380,
+      "ease": "min_jerk"
+    }
+  ],
+  "props": [
+    {
+      "icon": "hourglass",
+      "foreground": true,
+      "color_hex": "#A8DADC",
+      "accent_hex": "#FFD166",
+      "path": "bob_vertical",
+      "cx": 356.0,
+      "cy": 118.0,
+      "amp_x": 10.0,
+      "amp_y": 8.0,
+      "freq_hz": 0.45,
+      "phase": 0.0,
+      "scale": 0.9,
+      "start_ms": 0,
+      "end_ms": 0
+    }
+  ],
+  "emitters": [
+    {
+      "type": "zzz_float",
+      "count": 8,
+      "color_hex": "#A8DADC",
+      "accent_hex": "#FFD166",
+      "origin_x": 233.0,
+      "origin_y": 110.0,
+      "spread_x": 160.0,
+      "speed_y": 54.0,
+      "attach_prop_idx": -1
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 120,
+      "cue": "yawn_stretch",
+      "volume_pct": 82,
+      "pitch_semitones": -2,
+      "asset": "notify/chime_soft_02.ogg"
+    }
+  ],
+  "media_asset": "gifs/meme/loading_brain.gif",
+  "media_placement": "top"
+}

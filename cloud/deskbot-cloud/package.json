@@ -1,0 +1,10 @@
+{
+  "name": "deskbot-cloud",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/sync_ui.mjs && node --check src/worker.mjs",
+    "check": "node --check src/worker.mjs"
+  }
+}

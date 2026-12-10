@@ -1,0 +1,119 @@
+{
+  "schema_version": 3,
+  "name": "coffee_break__v3",
+  "family": "coffee_break",
+  "category": "food",
+  "context_mode": "full",
+  "duration_ms": 7500,
+  "loop": true,
+  "priority": 22,
+  "idle_weight": 12,
+  "show_weather_badge": true,
+  "badge_text": "COFFEE TIME",
+  "tags": "coffee,ca phe,tea,tra sua",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "happy",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": 0,
+      "use_mouth_override": true,
+      "mouth_override": "open_laugh"
+    },
+    {
+      "t_ms": 2200,
+      "emotion": "loving",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "kissy"
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": 0.0,
+      "tilt_deg": 10.0,
+      "duration_ms": 340,
+      "ease": "ease_out_back"
+    },
+    {
+      "t_ms": 1600,
+      "pan_deg": -14.0,
+      "tilt_deg": -3.0,
+      "duration_ms": 380,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 3400,
+      "pan_deg": 10.0,
+      "tilt_deg": 4.0,
+      "duration_ms": 380,
+      "ease": "min_jerk"
+    }
+  ],
+  "props": [
+    {
+      "icon": "butterfly",
+      "foreground": false,
+      "color_hex": "#FFB347",
+      "accent_hex": "#FFFFFF",
+      "path": "figure8",
+      "cx": 352.0,
+      "cy": 336.0,
+      "amp_x": 16.0,
+      "amp_y": 12.0,
+      "freq_hz": 0.75,
+      "phase": 0.8,
+      "scale": 1.1,
+      "start_ms": 0,
+      "end_ms": 0
+    },
+    {
+      "icon": "neon_heart",
+      "foreground": false,
+      "color_hex": "#FFFFFF",
+      "accent_hex": "#FFB347",
+      "path": "pulse_only",
+      "cx": 116.0,
+      "cy": 334.0,
+      "amp_x": 8.0,
+      "amp_y": 6.0,
+      "freq_hz": 0.5,
+      "phase": 1.2,
+      "scale": 0.85,
+      "start_ms": 200,
+      "end_ms": 0
+    }
+  ],
+  "emitters": [
+    {
+      "type": "sparkles",
+      "count": 12,
+      "color_hex": "#FFB347",
+      "accent_hex": "#FFFFFF",
+      "origin_x": 233.0,
+      "origin_y": 110.0,
+      "spread_x": 160.0,
+      "speed_y": 54.0,
+      "attach_prop_idx": -1
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 120,
+      "cue": "emo_relaxed",
+      "volume_pct": 82,
+      "pitch_semitones": 2,
+      "asset": "notify/chime_crystal_02.ogg"
+    }
+  ],
+  "media_asset": "gifs/meme/sip_tea.gif",
+  "media_placement": "top",
+  "bg_media_asset": "gifs/bg/rain_drops_window.gif",
+  "bg_media_opacity": 175
+}

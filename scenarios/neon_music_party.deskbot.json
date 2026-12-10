@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "name": "neon_music_party",
+  "category": "music",
+  "duration_ms": 8000,
+  "loop": true,
+  "priority": 25,
+  "idle_weight": 20,
+  "show_weather_badge": false,
+  "badge_text": "",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "happy",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "open_laugh"
+    },
+    {
+      "t_ms": 4000,
+      "emotion": "cool",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "smile_arc"
+    }
+  ],
+  "motion_keys": [
+    { "t_ms": 0, "pan_deg": -14.0, "tilt_deg": 6.0, "duration_ms": 450, "ease": "min_jerk" },
+    { "t_ms": 2000, "pan_deg": 14.0, "tilt_deg": 2.0, "duration_ms": 450, "ease": "min_jerk" },
+    { "t_ms": 4000, "pan_deg": -14.0, "tilt_deg": 7.0, "duration_ms": 450, "ease": "min_jerk" },
+    { "t_ms": 6000, "pan_deg": 14.0, "tilt_deg": 3.0, "duration_ms": 450, "ease": "min_jerk" }
+  ],
+  "props": [
+    {
+      "icon": "headphones",
+      "foreground": true,
+      "color_hex": "#3CE8B5",
+      "accent_hex": "#4CF2FF",
+      "path": "bob_vertical",
+      "cx": 233.0,
+      "cy": 88.0,
+      "amp_x": 0.0,
+      "amp_y": 5.0,
+      "freq_hz": 1.3,
+      "phase": 0.0,
+      "scale": 0.95,
+      "start_ms": 0,
+      "end_ms": 0
+    },
+    {
+      "icon": "equalizer",
+      "foreground": true,
+      "color_hex": "#3CE8B5",
+      "accent_hex": "#FFE66D",
+      "path": "static",
+      "cx": 233.0,
+      "cy": 358.0,
+      "amp_x": 0.0,
+      "amp_y": 0.0,
+      "freq_hz": 1.0,
+      "phase": 0.0,
+      "scale": 1.0,
+      "start_ms": 0,
+      "end_ms": 0
+    },
+    {
+      "icon": "pix_music_note",
+      "foreground": true,
+      "color_hex": "#4CF2FF",
+      "accent_hex": "#FF7AC6",
+      "path": "bob_vertical",
+      "cx": 358.0,
+      "cy": 124.0,
+      "amp_x": 0.0,
+      "amp_y": 10.0,
+      "freq_hz": 0.9,
+      "phase": 0.0,
+      "scale": 1.0,
+      "start_ms": 0,
+      "end_ms": 0
+    }
+  ],
+  "emitters": [
+    {
+      "type": "music_notes",
+      "color_hex": "#4CF2FF",
+      "accent_hex": "#FF7AC6",
+      "origin_x": 233.0,
+      "origin_y": 320.0,
+      "spread_x": 165.0,
+      "speed_y": -55.0,
+      "count": 10,
+      "attach_prop_idx": -1
+    }
+  ]
+}

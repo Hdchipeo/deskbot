@@ -1,0 +1,113 @@
+{
+  "schema_version": 3,
+  "name": "emo_zen_chill__v2",
+  "family": "emo_zen_chill",
+  "category": "relax",
+  "context_mode": "full",
+  "duration_ms": 7000,
+  "loop": true,
+  "priority": 21,
+  "idle_weight": 14,
+  "show_weather_badge": false,
+  "badge_text": "",
+  "tags": "zen,chill,thu gian,yen tinh",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "loving",
+      "override_gaze": true,
+      "gaze_x": -0.22,
+      "gaze_y": -0.1,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "cat_w"
+    },
+    {
+      "t_ms": 1950,
+      "emotion": "happy",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": false,
+      "mouth_override": "none"
+    },
+    {
+      "t_ms": 5600,
+      "emotion": "sleepy",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "cat_w"
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": 12.0,
+      "tilt_deg": -4.0,
+      "duration_ms": 360,
+      "ease": "spring_damped"
+    },
+    {
+      "t_ms": 2000,
+      "pan_deg": -12.0,
+      "tilt_deg": 7.0,
+      "duration_ms": 400,
+      "ease": "ease_out_back"
+    },
+    {
+      "t_ms": 4000,
+      "pan_deg": 0.0,
+      "tilt_deg": 2.0,
+      "duration_ms": 360,
+      "ease": "min_jerk"
+    }
+  ],
+  "props": [
+    {
+      "icon": "neon_moon",
+      "foreground": true,
+      "color_hex": "#FF77B7",
+      "accent_hex": "#FFE66D",
+      "path": "bob_vertical",
+      "cx": 112.0,
+      "cy": 126.0,
+      "amp_x": 13.0,
+      "amp_y": 10.0,
+      "freq_hz": 0.6,
+      "phase": 0.4,
+      "scale": 1.0,
+      "start_ms": 0,
+      "end_ms": 0
+    }
+  ],
+  "emitters": [
+    {
+      "type": "stars_drift",
+      "count": 10,
+      "color_hex": "#FF77B7",
+      "accent_hex": "#FFE66D",
+      "origin_x": 233.0,
+      "origin_y": 110.0,
+      "spread_x": 160.0,
+      "speed_y": 54.0,
+      "attach_prop_idx": -1
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 450,
+      "cue": "emo_relaxed",
+      "volume_pct": 82,
+      "pitch_semitones": 0,
+      "asset": "notify/chime_soft_01.ogg"
+    }
+  ],
+  "media_asset": "sprites/neon/moon.bin",
+  "media_placement": "bottom",
+  "bg_media_asset": "gifs/bg/ocean_waves_glow.gif",
+  "bg_media_opacity": 175
+}

@@ -1,0 +1,127 @@
+{
+  "schema_version": 3,
+  "name": "weather_rainy__v4",
+  "family": "weather_rainy",
+  "category": "weather",
+  "context_mode": "full",
+  "duration_ms": 8000,
+  "loop": true,
+  "priority": 22,
+  "idle_weight": 8,
+  "show_weather_badge": true,
+  "badge_text": "RAINY MOOD",
+  "tags": "rain,mua,bao,thoi tiet,lofi",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "thinking",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "wavy_squiggle"
+    },
+    {
+      "t_ms": 2450,
+      "emotion": "relaxed",
+      "override_gaze": true,
+      "gaze_x": 0.24,
+      "gaze_y": 0.12,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "cat_w"
+    },
+    {
+      "t_ms": 6600,
+      "emotion": "sad",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "wavy_squiggle"
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": 8.0,
+      "tilt_deg": 8.0,
+      "duration_ms": 420,
+      "ease": "spring_damped"
+    },
+    {
+      "t_ms": 2200,
+      "pan_deg": -8.0,
+      "tilt_deg": -5.0,
+      "duration_ms": 440,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 4400,
+      "pan_deg": 0.0,
+      "tilt_deg": 0.0,
+      "duration_ms": 380,
+      "ease": "min_jerk"
+    }
+  ],
+  "props": [
+    {
+      "icon": "coffee_cup",
+      "foreground": true,
+      "color_hex": "#A8F9FF",
+      "accent_hex": "#35DCFF",
+      "path": "sway_horizontal",
+      "cx": 233.0,
+      "cy": 96.0,
+      "amp_x": 19.0,
+      "amp_y": 14.0,
+      "freq_hz": 0.9,
+      "phase": 1.2,
+      "scale": 0.9,
+      "start_ms": 0,
+      "end_ms": 0
+    },
+    {
+      "icon": "umbrella",
+      "foreground": false,
+      "color_hex": "#35DCFF",
+      "accent_hex": "#A8F9FF",
+      "path": "figure8",
+      "cx": 350.0,
+      "cy": 342.0,
+      "amp_x": 8.0,
+      "amp_y": 6.0,
+      "freq_hz": 0.5,
+      "phase": 1.2,
+      "scale": 0.85,
+      "start_ms": 200,
+      "end_ms": 0
+    }
+  ],
+  "emitters": [
+    {
+      "type": "rain",
+      "count": 8,
+      "color_hex": "#A8F9FF",
+      "accent_hex": "#35DCFF",
+      "origin_x": 233.0,
+      "origin_y": 110.0,
+      "spread_x": 160.0,
+      "speed_y": 54.0,
+      "attach_prop_idx": -1
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 450,
+      "cue": "sigh_relief",
+      "volume_pct": 82,
+      "pitch_semitones": -1,
+      "asset": "notify/water_drop_02.ogg"
+    }
+  ],
+  "media_asset": "gifs/explain/cloud_sync.gif",
+  "media_placement": "bottom"
+}

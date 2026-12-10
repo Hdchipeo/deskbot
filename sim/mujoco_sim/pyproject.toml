@@ -1,0 +1,15 @@
+[project]
+name = "deskbot-mujoco-sim"
+version = "0.1.0"
+description = "Deskbot-2 3D MuJoCo physics & MG90S servo motion simulator from DeskBot-2.iges CAD"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "mujoco>=3.2.0",
+    "numpy>=1.26.0",
+    "gmsh>=4.13.0",
+    "trimesh>=4.4.0",
+    "cadquery-ocp>=8.0.1.1.0",
+]
+
+[tool.uv]
+package = false

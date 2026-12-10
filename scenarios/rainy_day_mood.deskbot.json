@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "name": "rainy_day_mood",
+  "category": "weather",
+  "duration_ms": 9000,
+  "loop": true,
+  "priority": 25,
+  "idle_weight": 0,
+  "show_weather_badge": true,
+  "badge_text": "RAINY 22 C",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "sad",
+      "override_gaze": true,
+      "gaze_x": 0.0,
+      "gaze_y": 0.15,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "sad_frown"
+    },
+    {
+      "t_ms": 4500,
+      "emotion": "relaxed",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "wavy_squiggle"
+    }
+  ],
+  "motion_keys": [
+    { "t_ms": 0, "pan_deg": -8.0, "tilt_deg": -6.0, "duration_ms": 800, "ease": "min_jerk" },
+    { "t_ms": 4500, "pan_deg": 8.0, "tilt_deg": -4.0, "duration_ms": 800, "ease": "min_jerk" }
+  ],
+  "props": [
+    {
+      "icon": "pix_rain_cloud",
+      "foreground": false,
+      "color_hex": "#7B9EB8",
+      "accent_hex": "#4CF2FF",
+      "path": "sway_horizontal",
+      "cx": 158.0,
+      "cy": 96.0,
+      "amp_x": 16.0,
+      "amp_y": 0.0,
+      "freq_hz": 0.25,
+      "phase": 0.0,
+      "scale": 1.15,
+      "start_ms": 0,
+      "end_ms": 0
+    },
+    {
+      "icon": "umbrella",
+      "foreground": true,
+      "color_hex": "#4CF2FF",
+      "accent_hex": "#A8E6FF",
+      "path": "bob_vertical",
+      "cx": 350.0,
+      "cy": 115.0,
+      "amp_x": 0.0,
+      "amp_y": 5.0,
+      "freq_hz": 0.5,
+      "phase": 0.0,
+      "scale": 0.9,
+      "start_ms": 0,
+      "end_ms": 0
+    }
+  ],
+  "emitters": [
+    {
+      "type": "rain",
+      "color_hex": "#5EC8FF",
+      "accent_hex": "#99E0FF",
+      "origin_x": 233.0,
+      "origin_y": 35.0,
+      "spread_x": 190.0,
+      "speed_y": 240.0,
+      "count": 14,
+      "attach_prop_idx": -1
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+{
+  "schema_version": 3,
+  "name": "eureka_idea__v4",
+  "family": "eureka_idea",
+  "category": "work_search",
+  "context_mode": "talk_overlay",
+  "duration_ms": 6150,
+  "loop": false,
+  "priority": 27,
+  "idle_weight": 0,
+  "show_weather_badge": false,
+  "badge_text": "",
+  "tags": "idea,y tuong,eureka,sang kien",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "shocked",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "cat_w"
+    },
+    {
+      "t_ms": 2450,
+      "emotion": "surprised",
+      "override_gaze": true,
+      "gaze_x": 0.24,
+      "gaze_y": 0.12,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "surprised_o"
+    },
+    {
+      "t_ms": 4750,
+      "emotion": "happy",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "cat_w"
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": 8.0,
+      "tilt_deg": 8.0,
+      "duration_ms": 420,
+      "ease": "spring_damped"
+    },
+    {
+      "t_ms": 2200,
+      "pan_deg": -8.0,
+      "tilt_deg": -5.0,
+      "duration_ms": 440,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 4400,
+      "pan_deg": 0.0,
+      "tilt_deg": 0.0,
+      "duration_ms": 380,
+      "ease": "min_jerk"
+    }
+  ],
+  "props": [
+    {
+      "icon": "pix_magnifier",
+      "foreground": true,
+      "color_hex": "#00FFA3",
+      "accent_hex": "#FFF3B0",
+      "path": "sway_horizontal",
+      "cx": 233.0,
+      "cy": 96.0,
+      "amp_x": 19.0,
+      "amp_y": 14.0,
+      "freq_hz": 0.9,
+      "phase": 1.2,
+      "scale": 0.9,
+      "start_ms": 0,
+      "end_ms": 0
+    },
+    {
+      "icon": "lightbulb",
+      "foreground": false,
+      "color_hex": "#FFF3B0",
+      "accent_hex": "#00FFA3",
+      "path": "figure8",
+      "cx": 350.0,
+      "cy": 342.0,
+      "amp_x": 8.0,
+      "amp_y": 6.0,
+      "freq_hz": 0.5,
+      "phase": 1.2,
+      "scale": 0.85,
+      "start_ms": 200,
+      "end_ms": 0
+    }
+  ],
+  "emitters": [
+    {
+      "type": "beat_rings",
+      "count": 6,
+      "color_hex": "#00FFA3",
+      "accent_hex": "#FFF3B0",
+      "origin_x": 233.0,
+      "origin_y": 110.0,
+      "spread_x": 160.0,
+      "speed_y": 54.0,
+      "attach_prop_idx": -1
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 450,
+      "cue": "power_up",
+      "volume_pct": 60,
+      "pitch_semitones": -1,
+      "asset": "notify/chime_crystal_01.ogg"
+    }
+  ],
+  "media_asset": "gifs/meme/mind_blown.gif",
+  "media_placement": "top",
+  "bg_media_asset": "gifs/bg/confetti_party_bg.gif",
+  "bg_media_opacity": 145
+}

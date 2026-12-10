@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Deskbot-2 Scenario Studio — macOS Authoring Tool</title>
+<style>
+  :root {
+    --bg: #0c0f17;
+    --panel: #141925;
+    --card: #1b2233;
+    --border: #2a344c;
+    --text: #e6eefc;
+    --muted: #8f9db8;
+    --cyan: #4cf2ff;
+    --mint: #2ee89a;
+    --pink: #ff6bb5;
+    --amber: #ffb84d;
+    --red: #ff4757;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+    font-size: 13px;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    height: 52px;
+    background: #10141f;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .brand { font-weight: 700; color: var(--cyan); letter-spacing: 0.4px; white-space: nowrap; }
+  .brand span { color: var(--muted); font-weight: 500; font-size: 12px; margin-left: 8px; }
+  .toolbar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  button, select, input {
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 10px;
+  }
+  button { cursor: pointer; font-weight: 600; transition: 0.12s; }
+  button:hover { border-color: var(--cyan); }
+  button.primary { background: #0b7da8; border-color: var(--cyan); color: #fff; }
+  button.mint { background: #187958; border-color: var(--mint); color: #fff; }
+  button.danger { background: #6b202d; border-color: var(--red); color: #fff; }
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 230px 1fr 410px;
+    min-height: 0;
+  }
+  .sidebar {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sec-hdr {
+    padding: 10px 12px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .scen-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .scen-item {
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: var(--card);
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+  .scen-item.active { border-color: var(--cyan); background: #152b3d; }
+  .scen-item .nm { font-weight: 600; color: var(--text); }
+  .scen-item .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  .center-pane {
+    display: flex;
+    flex-direction: column;
+    padding: 12px;
+    gap: 10px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .stage-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  canvas#stage {
+    width: 340px;
+    height: 340px;
+    background: #05070b;
+    border-radius: 50%;
+    cursor: crosshair;
+  }
+  .stage-legend { display: flex; flex-direction: column; gap: 8px; max-width: 240px; color: var(--muted); font-size: 12px; }
+  .pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; }
+  .timeline-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  .tl-row { display: grid; grid-template-columns: 95px 1fr; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .tl-label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .tl-track {
+    position: relative;
+    height: 22px;
+    background: #0d111a;
+    border: 1px solid #222b3d;
+    border-radius: 5px;
+    overflow: hidden;
+  }
+  .tl-chip {
+    position: absolute;
+    top: 2px;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    line-height: 16px;
+    white-space: nowrap;
+    cursor: pointer;
+    color: #061018;
+    font-weight: 700;
+  }
+
+  .inspector {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); background: #10141f; }
+  .tab {
+    flex: 1;
+    padding: 9px 4px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+  }
+  .tab.active { color: var(--cyan); border-bottom-color: var(--cyan); background: var(--panel); }
+  .insp-body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .card-hdr { display: flex; justify-content: space-between; align-items: center; font-weight: 700; color: var(--cyan); font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  label.fld { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+  input[type="color"] { padding: 1px 2px; height: 28px; width: 100%; }
+  .toast {
+    position: fixed;
+    bottom: 14px;
+    right: 16px;
+    background: #14364a;
+    border: 1px solid var(--cyan);
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">DESKBOT-2 SCENARIO STUDIO <span>macOS Authoring Tool → UDP 19877 Live Preview</span></div>
+  <div class="toolbar">
+    <button class="primary" onclick="livePreview()">▶ Live Preview</button>
+    <button class="danger" onclick="stopPreview()">■ Stop</button>
+    <button onclick="toggleKawaii()">Kawaii Face: <span id="kawLbl">ON</span></button>
+    <select id="quickWeather"></select>
+    <input id="quickTemp" type="number" value="26" min="-40" max="60" style="width:58px" title="Temp C" />
+    <button onclick="pushWeather()">Sync Weather</button>
+    <button class="mint" onclick="saveScenario()">Save .json</button>
+    <button onclick="exportFile('dbs')">Export .dbs</button>
+    <button onclick="exportFile('header')">Export .h</button>
+    <button class="primary" onclick="exportSdBundle()">Export SD Bundle</button>
+  </div>
+</header>
+
+<main>
+  <aside class="sidebar">
+    <div class="sec-hdr">
+      <span>Scenarios Library</span>
+      <button onclick="newScenario()" style="padding:2px 8px;">+ New</button>
+    </div>
+    <div class="scen-list" id="scenList"></div>
+  </aside>
+
+  <section class="center-pane">
+    <div class="stage-wrap">
+      <canvas id="stage" width="466" height="466"></canvas>
+      <div class="stage-legend">
+        <div><strong style="color:var(--text)">466×466 Round AMOLED Stage</strong></div>
+        <div>Kéo trực tiếp các điểm Prop trên mặt tròn để đổi tọa độ <code>(cx, cy)</code> rồi bấm <strong>Live Preview</strong> để xem trên <em>Deskbot-2 Studio</em> + <em>MuJoCo 3D</em>.</div>
+        <div><span class="pill" style="background:#17374b;color:var(--cyan)">R = 222 px Safe Zone</span></div>
+        <div><span class="pill" style="background:#2d2042;color:var(--pink)">Click Prop → Drag to Move</span></div>
+        <div id="stageCoord" style="color:var(--mint);font-family:monospace;">cx: 233, cy: 233</div>
+      </div>
+    </div>
+
+    <div class="timeline-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong style="color:var(--text)">Timeline Overview</strong>
+        <span id="tlDur" style="color:var(--muted);font-size:11px;">0 .. 8000 ms</span>
+      </div>
+      <div class="tl-row"><div class="tl-label">Eyes + Mouth</div><div class="tl-track" id="tlEyes"></div></div>
+      <div class="tl-row"><div class="tl-label">2-DOF Motion</div><div class="tl-track" id="tlMotion"></div></div>
+      <div class="tl-row"><div class="tl-label">Neon / Pixel</div><div class="tl-track" id="tlProps"></div></div>
+      <div class="tl-row"><div class="tl-label">Particles</div><div class="tl-track" id="tlParts"></div></div>
+      <div class="tl-row" style="margin-bottom:0;"><div class="tl-label">Audio Cues</div><div class="tl-track" id="tlAudio"></div></div>
+    </div>
+  </section>
+
+  <aside class="inspector">
+    <div class="tabs">
+      <div class="tab active" onclick="setTab('meta')">Meta</div>
+      <div class="tab" onclick="setTab('eyes')">Eyes</div>
+      <div class="tab" onclick="setTab('motion')">Motion</div>
+      <div class="tab" onclick="setTab('props')">Props</div>
+      <div class="tab" onclick="setTab('particles')">Particles</div>
+      <div class="tab" onclick="setTab('audio')">Audio</div>
+    </div>
+    <div class="insp-body" id="inspBody"></div>
+  </aside>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let SCHEMA = null;
+let SCENARIOS = [];
+let CURRENT = null;
+let ACTIVE_TAB = "meta";
+let KAWAII_ON = true;
+let DRAG_PROP_IDX = -1;
+
+const PROP_COLORS = ["#4CF2FF", "#FF6BB5", "#FFE66D", "#2EE89A", "#FF9F1C", "#9F7BFF"];
+
+function toast(msg, isErr = false) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.style.borderColor = isErr ? "var(--red)" : "var(--cyan)";
+  el.style.background = isErr ? "#4f1722" : "#14364a";
+  el.classList.add("show");
+  setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+async function api(url, method = "GET", body = null) {
+  const opt = { method, headers: {} };
+  if (body !== null) {
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(url, opt);
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+
+async function init() {
+  SCHEMA = await api("/api/schema");
+  const wSel = document.getElementById("quickWeather");
+  SCHEMA.weathers.filter(w => w !== "unknown").forEach(w => {
+    const o = document.createElement("option");
+    o.value = w;
+    o.textContent = w;
+    wSel.appendChild(o);
+  });
+  await refreshList();
+  if (SCENARIOS.length > 0) {
+    await loadScenario(SCENARIOS[0].name);
+  } else {
+    newScenario();
+  }
+  setupStageDrag();
+}
+
+async function refreshList() {
+  const res = await api("/api/scenarios");
+  SCENARIOS = res.scenarios || [];
+  renderList();
+}
+
+function renderList() {
+  const box = document.getElementById("scenList");
+  box.innerHTML = "";
+  SCENARIOS.forEach(s => {
+    const d = document.createElement("div");
+    d.className = "scen-item" + (CURRENT && CURRENT.name === s.name ? " active" : "");
+    d.innerHTML = `<div class="nm">${s.name}</div><div class="sub">${s.category} · ${s.duration_ms} ms</div>`;
+    d.onclick = () => loadScenario(s.name);
+    box.appendChild(d);
+  });
+}
+
+async function loadScenario(name) {
+  CURRENT = await api(`/api/scenarios/${encodeURIComponent(name)}`);
+  renderAll();
+}
+
+function newScenario() {
+  CURRENT = {
+    schema_version: 1,
+    name: "my_custom_scene",
+    category: "idle_play",
+    duration_ms: 8000,
+    loop: true,
+    priority: 25,
+    idle_weight: 18,
+    show_weather_badge: false,
+    badge_text: "",
+    eye_keys: [{ t_ms: 0, emotion: "happy", override_gaze: false, gaze_x: 0, gaze_y: 0, follow_prop_idx: 0, use_mouth_override: true, mouth_override: "cat_w" }],
+    motion_keys: [{ t_ms: 0, pan_deg: -12, tilt_deg: 6, duration_ms: 500, ease: "min_jerk" }],
+    props: [{ icon: "pix_cat", foreground: true, color_hex: "#FF9F68", accent_hex: "#FFE8D6", path: "traverse_lr", cx: 233, cy: 352, amp_x: 140, amp_y: 0, freq_hz: 0.16, phase: 0, scale: 1.15, start_ms: 0, end_ms: 0 }],
+    emitters: [{ type: "hearts", color_hex: "#FF6BB5", accent_hex: "#FFE0F0", origin_x: 233, origin_y: 330, spread_x: 24, speed_y: -38, count: 6, attach_prop_idx: 0 }]
+  };
+  renderAll();
+}
+
+function setTab(t) {
+  ACTIVE_TAB = t;
+  document.querySelectorAll(".tab").forEach(el => {
+    el.classList.toggle("active", el.textContent.toLowerCase() === t);
+  });
+  renderInspector();
+}
+
+function renderAll() {
+  renderList();
+  renderStage();
+  renderTimeline();
+  renderInspector();
+}
+
+function renderStage() {
+  if (!CURRENT) return;
+  const cvs = document.getElementById("stage");
+  const ctx = cvs.getContext("2d");
+  ctx.clearRect(0, 0, 466, 466);
+
+  // Outer bezel + safe radius R=222
+  ctx.beginPath();
+  ctx.arc(233, 233, 222, 0, Math.PI * 2);
+  ctx.strokeStyle = "#1d3b4d";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 6]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Nominal eyes guide
+  ctx.fillStyle = "rgba(53, 220, 255, 0.20)";
+  ctx.strokeStyle = "rgba(53, 220, 255, 0.55)";
+  ctx.lineWidth = 2;
+  [233 - 78, 233 + 78].forEach(ex => {
+    ctx.beginPath();
+    ctx.roundRect(ex - 43, 227 - 61, 86, 122, 38);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // Props & motion trajectories
+  (CURRENT.props || []).forEach((pr, idx) => {
+    const col = PROP_COLORS[idx % PROP_COLORS.length];
+    ctx.strokeStyle = col + "66";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (pr.path === "figure8") {
+      for (let t = 0; t <= 64; t++) {
+        const a = (t / 64) * Math.PI * 2;
+        const px = pr.cx + Math.sin(a) * pr.amp_x;
+        const py = pr.cy + Math.sin(a * 2) * pr.amp_y;
+        t === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+      }
+    } else if (pr.path === "orbit") {
+      ctx.ellipse(pr.cx, pr.cy, Math.abs(pr.amp_x) || 1, Math.abs(pr.amp_y) || 1, 0, 0, Math.PI * 2);
+    } else if (pr.path === "traverse_lr" || pr.path === "sway_horizontal" || pr.path === "scan_lr") {
+      ctx.moveTo(pr.cx - pr.amp_x, pr.cy);
+      ctx.lineTo(pr.cx + pr.amp_x, pr.cy);
+    } else if (pr.path === "bob_vertical" || pr.path === "rise_loop") {
+      ctx.moveTo(pr.cx, pr.cy - pr.amp_y);
+      ctx.lineTo(pr.cx, pr.cy + pr.amp_y);
+    }
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(pr.cx, pr.cy, 15, 0, Math.PI * 2);
+    ctx.fillStyle = pr.color_hex || col;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+
+    ctx.fillStyle = "#061018";
+    ctx.font = "bold 12px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`P${idx}`, pr.cx, pr.cy);
+
+    ctx.fillStyle = "#e6eefc";
+    ctx.font = "11px sans-serif";
+    ctx.fillText(pr.icon, pr.cx, pr.cy + 24);
+  });
+}
+
+function setupStageDrag() {
+  const cvs = document.getElementById("stage");
+  const getPt = (ev) => {
+    const r = cvs.getBoundingClientRect();
+    return {
+      x: Math.round(((ev.clientX - r.left) / r.width) * 466),
+      y: Math.round(((ev.clientY - r.top) / r.height) * 466),
+    };
+  };
+  cvs.addEventListener("mousedown", (ev) => {
+    if (!CURRENT || !CURRENT.props) return;
+    const pt = getPt(ev);
+    DRAG_PROP_IDX = CURRENT.props.findIndex(p => Math.hypot(p.cx - pt.x, p.cy - pt.y) <= 24);
+  });
+  window.addEventListener("mousemove", (ev) => {
+    if (DRAG_PROP_IDX < 0 || !CURRENT) return;
+    const pt = getPt(ev);
+    const pr = CURRENT.props[DRAG_PROP_IDX];
+    pr.cx = Math.max(32, Math.min(434, pt.x));
+    pr.cy = Math.max(32, Math.min(434, pt.y));
+    document.getElementById("stageCoord").textContent = `P${DRAG_PROP_IDX} cx: ${pr.cx}, cy: ${pr.cy}`;
+    renderStage();
+    if (ACTIVE_TAB === "props") renderInspector();
+  });
+  window.addEventListener("mouseup", () => { DRAG_PROP_IDX = -1; });
+}
+
+function renderTimeline() {
+  if (!CURRENT) return;
+  const dur = Math.max(500, Number(CURRENT.duration_ms) || 7000);
+  document.getElementById("tlDur").textContent = `0 .. ${dur} ms`;
+
+  const fill = (id, items, color, labelFn, tabName) => {
+    const el = document.getElementById(id);
+    el.innerHTML = "";
+    (items || []).forEach((it, idx) => {
+      const t = it.t_ms !== undefined ? it.t_ms : (it.start_ms || 0);
+      const leftPct = Math.max(0, Math.min(90, (t / dur) * 100));
+      const chip = document.createElement("div");
+      chip.className = "tl-chip";
+      chip.style.left = `${leftPct}%`;
+      chip.style.background = color;
+      chip.textContent = labelFn(it, idx);
+      chip.onclick = () => setTab(tabName);
+      el.appendChild(chip);
+    });
+  };
+  fill("tlEyes", CURRENT.eye_keys, "#4cf2ff", (k) => `${k.emotion}@${k.t_ms}`, "eyes");
+  fill("tlMotion", CURRENT.motion_keys, "#2ee89a", (k) => `${k.pan_deg}°/${k.tilt_deg}°`, "motion");
+  fill("tlProps", CURRENT.props, "#ffb84d", (p, i) => `P${i}:${p.icon}`, "props");
+  fill("tlParts", CURRENT.emitters, "#ff6bb5", (e) => `${e.type}(${e.count})`, "particles");
+  fill("tlAudio", CURRENT.audio_keys, "#b388ff", (a) => `${a.cue}@${a.t_ms}`, "audio");
+}
+
+function optionsHtml(list, val) {
+  return list.map(x => `<option value="${x}" ${x === val ? "selected" : ""}>${x}</option>`).join("");
+}
+
+function iconOptionsHtml(val) {
+  return Object.entries(SCHEMA.icon_groups).map(([grp, arr]) =>
+    `<optgroup label="${grp}">${arr.map(ic => `<option value="${ic}" ${ic === val ? "selected" : ""}>${ic}</option>`).join("")}</optgroup>`
+  ).join("");
+}
+
+function renderInspector() {
+  if (!CURRENT || !SCHEMA) return;
+  const body = document.getElementById("inspBody");
+  body.innerHTML = "";
+
+  if (ACTIVE_TAB === "meta") {
+    body.innerHTML = `
+      <div class="card">
+        <div class="card-hdr">Scenario Metadata & v3 Context</div>
+        <div class="grid2">
+          <label class="fld">Scenario Name (a-z, 0-9, _)<input value="${CURRENT.name}" oninput="CURRENT.name=this.value;renderList()" /></label>
+          <label class="fld">Family Pool (e.g. celebrate_win)<input value="${CURRENT.family || ""}" oninput="CURRENT.family=this.value" /></label>
+        </div>
+        <div class="grid3">
+          <label class="fld">Category<select onchange="CURRENT.category=this.value">${optionsHtml(SCHEMA.categories, CURRENT.category)}</select></label>
+          <label class="fld">Context Mode<select onchange="CURRENT.context_mode=this.value">${optionsHtml(SCHEMA.context_modes || ["full","talk_overlay","listen_quiet"], CURRENT.context_mode || "full")}</select></label>
+          <label class="fld">Duration (ms)<input type="number" min="500" max="60000" value="${CURRENT.duration_ms}" onchange="CURRENT.duration_ms=+this.value;renderTimeline()" /></label>
+        </div>
+        <div class="grid3">
+          <label class="fld">Priority<input type="number" min="1" max="255" value="${CURRENT.priority}" onchange="CURRENT.priority=+this.value" /></label>
+          <label class="fld">IDLE Weight<input type="number" min="0" max="255" value="${CURRENT.idle_weight}" onchange="CURRENT.idle_weight=+this.value" /></label>
+          <label class="fld">Loop<select onchange="CURRENT.loop=(this.value==='1')"><option value="1" ${CURRENT.loop?"selected":""}>Yes</option><option value="0" ${!CURRENT.loop?"selected":""}>No</option></select></label>
+        </div>
+        <div class="grid2">
+          <label class="fld">Show Bottom Badge<select onchange="CURRENT.show_weather_badge=(this.value==='1')"><option value="1" ${CURRENT.show_weather_badge?"selected":""}>Yes</option><option value="0" ${!CURRENT.show_weather_badge?"selected":""}>No</option></select></label>
+          <label class="fld">Badge Text<input value="${CURRENT.badge_text || ""}" oninput="CURRENT.badge_text=this.value" /></label>
+        </div>
+        <label class="fld">Tags (comma-separated)<input value="${CURRENT.tags || ""}" oninput="CURRENT.tags=this.value" /></label>
+        <div class="grid2">
+          <label class="fld">FG Media Asset (e.g. gifs/meme/wow.gif)<input value="${CURRENT.media_asset || ""}" oninput="CURRENT.media_asset=this.value" /></label>
+          <label class="fld">FG Placement<select onchange="CURRENT.media_placement=this.value">${optionsHtml(["top","center","bottom"], CURRENT.media_placement || "center")}</select></label>
+        </div>
+        <div class="grid2">
+          <label class="fld">BG Media Asset (behind eyes)<input value="${CURRENT.bg_media_asset || ""}" oninput="CURRENT.bg_media_asset=this.value" /></label>
+          <label class="fld">BG Opacity (0..255)<input type="number" min="0" max="255" value="${CURRENT.bg_media_opacity !== undefined ? CURRENT.bg_media_opacity : 255}" onchange="CURRENT.bg_media_opacity=+this.value" /></label>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (ACTIVE_TAB === "eyes") {
+    (CURRENT.eye_keys || []).forEach((ek, idx) => {
+      const c = document.createElement("div");
+      c.className = "card";
+      c.innerHTML = `
+        <div class="card-hdr"><span>Eye Keyframe #${idx}</span><button class="danger" style="padding:2px 7px" onclick="CURRENT.eye_keys.splice(${idx},1);renderAll()">Del</button></div>
+        <div class="grid2">
+          <label class="fld">Time (ms)<input type="number" value="${ek.t_ms}" onchange="CURRENT.eye_keys[${idx}].t_ms=+this.value;renderTimeline()" /></label>
+          <label class="fld">Emotion<select onchange="CURRENT.eye_keys[${idx}].emotion=this.value;renderTimeline()">${optionsHtml(SCHEMA.emotions, ek.emotion)}</select></label>
+        </div>
+        <div class="grid2">
+          <label class="fld">Kawaii Mouth Override<select onchange="CURRENT.eye_keys[${idx}].mouth_override=this.value;CURRENT.eye_keys[${idx}].use_mouth_override=(this.value!=='none')">${optionsHtml(SCHEMA.mouths, ek.use_mouth_override ? ek.mouth_override : "none")}</select></label>
+          <label class="fld">Follow Prop Index (-1=off)<input type="number" min="-1" max="5" value="${ek.follow_prop_idx}" onchange="CURRENT.eye_keys[${idx}].follow_prop_idx=+this.value" /></label>
+        </div>
+        <div class="grid3">
+          <label class="fld">Override Gaze<select onchange="CURRENT.eye_keys[${idx}].override_gaze=(this.value==='1')"><option value="1" ${ek.override_gaze?"selected":""}>Yes</option><option value="0" ${!ek.override_gaze?"selected":""}>No</option></select></label>
+          <label class="fld">Gaze X (-1..1)<input type="number" step="0.1" min="-1" max="1" value="${ek.gaze_x}" onchange="CURRENT.eye_keys[${idx}].gaze_x=+this.value" /></label>
+          <label class="fld">Gaze Y (-1..1)<input type="number" step="0.1" min="-1" max="1" value="${ek.gaze_y}" onchange="CURRENT.eye_keys[${idx}].gaze_y=+this.value" /></label>
+        </div>`;
+      body.appendChild(c);
+    });
+    const add = document.createElement("button");
+    add.textContent = "+ Add Eye Keyframe (max 8)";
+    add.onclick = () => {
+      if (CURRENT.eye_keys.length < 8) {
+        CURRENT.eye_keys.push({ t_ms: 2000, emotion: "happy", override_gaze: false, gaze_x: 0, gaze_y: 0, follow_prop_idx: -1, use_mouth_override: false, mouth_override: "none" });
+        renderAll();
+      }
+    };
+    body.appendChild(add);
+    return;
+  }
+
+  if (ACTIVE_TAB === "motion") {
+    (CURRENT.motion_keys || []).forEach((mk, idx) => {
+      const c = document.createElement("div");
+      c.className = "card";
+      c.innerHTML = `
+        <div class="card-hdr"><span>2-DOF Motion Key #${idx}</span><button class="danger" style="padding:2px 7px" onclick="CURRENT.motion_keys.splice(${idx},1);renderAll()">Del</button></div>
+        <div class="grid3">
+          <label class="fld">Time (ms)<input type="number" value="${mk.t_ms}" onchange="CURRENT.motion_keys[${idx}].t_ms=+this.value;renderTimeline()" /></label>
+          <label class="fld">Pan (-65..65)<input type="number" min="-65" max="65" value="${mk.pan_deg}" onchange="CURRENT.motion_keys[${idx}].pan_deg=+this.value;renderTimeline()" /></label>
+          <label class="fld">Tilt (-20..30)<input type="number" min="-20" max="30" value="${mk.tilt_deg}" onchange="CURRENT.motion_keys[${idx}].tilt_deg=+this.value;renderTimeline()" /></label>
+        </div>
+        <div class="grid2">
+          <label class="fld">Duration (ms)<input type="number" min="60" max="4000" value="${mk.duration_ms}" onchange="CURRENT.motion_keys[${idx}].duration_ms=+this.value" /></label>
+          <label class="fld">Ease<select onchange="CURRENT.motion_keys[${idx}].ease=this.value">${optionsHtml(SCHEMA.eases, mk.ease)}</select></label>
+        </div>`;
+      body.appendChild(c);
+    });
+    const add = document.createElement("button");
+    add.textContent = "+ Add Motion Keyframe (max 8)";
+    add.onclick = () => {
+      if (CURRENT.motion_keys.length < 8) {
+        CURRENT.motion_keys.push({ t_ms: 1500, pan_deg: 0, tilt_deg: 6, duration_ms: 500, ease: "min_jerk" });
+        renderAll();
+      }
+    };
+    body.appendChild(add);
+    return;
+  }
+
+  if (ACTIVE_TAB === "props") {
+    (CURRENT.props || []).forEach((pr, idx) => {
+      const c = document.createElement("div");
+      c.className = "card";
+      c.innerHTML = `
+        <div class="card-hdr"><span>Prop P${idx}</span><button class="danger" style="padding:2px 7px" onclick="CURRENT.props.splice(${idx},1);renderAll()">Del</button></div>
+        <div class="grid2">
+          <label class="fld">Icon (Neon / Pixel / Vector)<select onchange="CURRENT.props[${idx}].icon=this.value;renderStage();renderTimeline()">${iconOptionsHtml(pr.icon)}</select></label>
+          <label class="fld">Layer<select onchange="CURRENT.props[${idx}].foreground=(this.value==='1')"><option value="1" ${pr.foreground?"selected":""}>Foreground</option><option value="0" ${!pr.foreground?"selected":""}>Background</option></select></label>
+        </div>
+        <div class="grid3">
+          <label class="fld">Path<select onchange="CURRENT.props[${idx}].path=this.value;renderStage()">${optionsHtml(SCHEMA.paths, pr.path)}</select></label>
+          <label class="fld">Primary<input type="color" value="${pr.color_hex}" onchange="CURRENT.props[${idx}].color_hex=this.value;renderStage()" /></label>
+          <label class="fld">Accent<input type="color" value="${pr.accent_hex}" onchange="CURRENT.props[${idx}].accent_hex=this.value" /></label>
+        </div>
+        <div class="grid3">
+          <label class="fld">cx<input type="number" value="${pr.cx}" onchange="CURRENT.props[${idx}].cx=+this.value;renderStage()" /></label>
+          <label class="fld">cy<input type="number" value="${pr.cy}" onchange="CURRENT.props[${idx}].cy=+this.value;renderStage()" /></label>
+          <label class="fld">Scale<input type="number" step="0.05" min="0.4" max="2" value="${pr.scale}" onchange="CURRENT.props[${idx}].scale=+this.value" /></label>
+        </div>
+        <div class="grid3">
+          <label class="fld">amp_x<input type="number" value="${pr.amp_x}" onchange="CURRENT.props[${idx}].amp_x=+this.value;renderStage()" /></label>
+          <label class="fld">amp_y<input type="number" value="${pr.amp_y}" onchange="CURRENT.props[${idx}].amp_y=+this.value;renderStage()" /></label>
+          <label class="fld">freq (Hz)<input type="number" step="0.05" value="${pr.freq_hz}" onchange="CURRENT.props[${idx}].freq_hz=+this.value" /></label>
+        </div>`;
+      body.appendChild(c);
+    });
+    const add = document.createElement("button");
+    add.textContent = "+ Add Prop Track (max 6)";
+    add.onclick = () => {
+      if (CURRENT.props.length < 6) {
+        CURRENT.props.push({ icon: "neon_star", foreground: true, color_hex: "#4CF2FF", accent_hex: "#FFFFFF", path: "bob_vertical", cx: 233, cy: 108, amp_x: 0, amp_y: 6, freq_hz: 0.7, phase: 0, scale: 1.0, start_ms: 0, end_ms: 0 });
+        renderAll();
+      }
+    };
+    body.appendChild(add);
+    return;
+  }
+
+  if (ACTIVE_TAB === "particles") {
+    (CURRENT.emitters || []).forEach((em, idx) => {
+      const c = document.createElement("div");
+      c.className = "card";
+      c.innerHTML = `
+        <div class="card-hdr"><span>Emitter #${idx}</span><button class="danger" style="padding:2px 7px" onclick="CURRENT.emitters.splice(${idx},1);renderAll()">Del</button></div>
+        <div class="grid3">
+          <label class="fld">Type<select onchange="CURRENT.emitters[${idx}].type=this.value;renderTimeline()">${optionsHtml(SCHEMA.particles, em.type)}</select></label>
+          <label class="fld">Count (1..16)<input type="number" min="1" max="16" value="${em.count}" onchange="CURRENT.emitters[${idx}].count=+this.value;renderTimeline()" /></label>
+          <label class="fld">Attach Prop<input type="number" min="-1" max="5" value="${em.attach_prop_idx}" onchange="CURRENT.emitters[${idx}].attach_prop_idx=+this.value" /></label>
+        </div>
+        <div class="grid2">
+          <label class="fld">Color<input type="color" value="${em.color_hex}" onchange="CURRENT.emitters[${idx}].color_hex=this.value" /></label>
+          <label class="fld">Accent<input type="color" value="${em.accent_hex}" onchange="CURRENT.emitters[${idx}].accent_hex=this.value" /></label>
+        </div>
+        <div class="grid3">
+          <label class="fld">origin_x<input type="number" value="${em.origin_x}" onchange="CURRENT.emitters[${idx}].origin_x=+this.value" /></label>
+          <label class="fld">origin_y<input type="number" value="${em.origin_y}" onchange="CURRENT.emitters[${idx}].origin_y=+this.value" /></label>
+          <label class="fld">speed_y<input type="number" value="${em.speed_y}" onchange="CURRENT.emitters[${idx}].speed_y=+this.value" /></label>
+        </div>`;
+      body.appendChild(c);
+    });
+    const add = document.createElement("button");
+    add.textContent = "+ Add Particle Emitter (max 2)";
+    add.onclick = () => {
+      if (CURRENT.emitters.length < 2) {
+        CURRENT.emitters.push({ type: "sparkles", color_hex: "#FFF6A8", accent_hex: "#4CF2FF", origin_x: 233, origin_y: 120, spread_x: 150, speed_y: 25, count: 10, attach_prop_idx: -1 });
+        renderAll();
+      }
+    };
+    body.appendChild(add);
+    return;
+  }
+
+  if (ACTIVE_TAB === "audio") {
+    CURRENT.audio_keys = CURRENT.audio_keys || [];
+    CURRENT.audio_keys.forEach((ak, idx) => {
+      const c = document.createElement("div");
+      c.className = "card";
+      c.innerHTML = `
+        <div class="card-hdr"><span>Audio Cue #${idx}</span><button class="danger" style="padding:2px 7px" onclick="CURRENT.audio_keys.splice(${idx},1);renderAll()">Del</button></div>
+        <div class="grid2">
+          <label class="fld">Time (ms)<input type="number" value="${ak.t_ms}" onchange="CURRENT.audio_keys[${idx}].t_ms=+this.value;renderTimeline()" /></label>
+          <label class="fld">Sound Cue<select onchange="CURRENT.audio_keys[${idx}].cue=this.value;renderTimeline()">${optionsHtml(SCHEMA.sound_cues || ["none"], ak.cue || "none")}</select></label>
+        </div>
+        <div class="grid3">
+          <label class="fld">Volume (%)<input type="number" min="0" max="100" value="${ak.volume_pct !== undefined ? ak.volume_pct : 90}" onchange="CURRENT.audio_keys[${idx}].volume_pct=+this.value" /></label>
+          <label class="fld">Pitch (semi)<input type="number" min="-24" max="24" value="${ak.pitch_semitones || 0}" onchange="CURRENT.audio_keys[${idx}].pitch_semitones=+this.value" /></label>
+          <label class="fld">SD Asset (.ogg)<input value="${ak.asset || ""}" oninput="CURRENT.audio_keys[${idx}].asset=this.value" /></label>
+        </div>`;
+      body.appendChild(c);
+    });
+    const add = document.createElement("button");
+    add.textContent = "+ Add Audio Cue (max 8)";
+    add.onclick = () => {
+      CURRENT.audio_keys = CURRENT.audio_keys || [];
+      if (CURRENT.audio_keys.length < 8) {
+        CURRENT.audio_keys.push({ t_ms: 0, cue: "emo_happy", volume_pct: 88, pitch_semitones: 0, asset: "" });
+        renderAll();
+      }
+    };
+    body.appendChild(add);
+  }
+}
+
+async function livePreview() {
+  try {
+    const r = await api("/api/preview", "POST", CURRENT);
+    toast(`Streaming '${r.name}' (${r.bytes} bytes) → Deskbot-2 Studio!`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function stopPreview() {
+  try { await api("/api/preview/stop", "POST", {}); toast("Stopped active scenario"); }
+  catch (e) { toast(e.message, true); }
+}
+
+async function toggleKawaii() {
+  KAWAII_ON = !KAWAII_ON;
+  document.getElementById("kawLbl").textContent = KAWAII_ON ? "ON" : "OFF";
+  try { await api("/api/preview/kawaii", "POST", { enabled: KAWAII_ON }); }
+  catch (e) { toast(e.message, true); }
+}
+
+async function pushWeather() {
+  const condition = document.getElementById("quickWeather").value;
+  const temp_c = +document.getElementById("quickTemp").value;
+  try {
+    await api("/api/preview/weather", "POST", { condition, temp_c, show_now: true });
+    toast(`Synced ${condition} ${temp_c}°C → Simulator`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function saveScenario() {
+  try {
+    const r = await api("/api/scenarios/save", "POST", CURRENT);
+    await refreshList();
+    toast(`Saved ${r.path}`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function exportFile(kind) {
+  try {
+    const r = await api(`/api/export/${kind}`, "POST", CURRENT);
+    toast(`Exported ${r.path}`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function exportSdBundle() {
+  try {
+    const r = await api("/api/export/sd_bundle", "POST", {});
+    toast(`Exported SD Bundle: ${r.scenario_count} scenarios -> ${r.out_dir}`);
+  } catch (e) { toast(e.message, true); }
+}
+
+init().catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

@@ -1,0 +1,117 @@
+{
+  "schema_version": 3,
+  "name": "agree_yes__v3",
+  "family": "agree_yes",
+  "category": "utility",
+  "context_mode": "talk_overlay",
+  "duration_ms": 5700,
+  "loop": false,
+  "priority": 25,
+  "idle_weight": 0,
+  "show_weather_badge": false,
+  "badge_text": "",
+  "tags": "yes,ok,dong y,chuan",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "winking",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": 0,
+      "use_mouth_override": true,
+      "mouth_override": "cat_w"
+    },
+    {
+      "t_ms": 2200,
+      "emotion": "cool",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "smile_arc"
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": 0.0,
+      "tilt_deg": 10.0,
+      "duration_ms": 340,
+      "ease": "ease_out_back"
+    },
+    {
+      "t_ms": 1600,
+      "pan_deg": -14.0,
+      "tilt_deg": -3.0,
+      "duration_ms": 380,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 3400,
+      "pan_deg": 10.0,
+      "tilt_deg": 4.0,
+      "duration_ms": 380,
+      "ease": "min_jerk"
+    }
+  ],
+  "props": [
+    {
+      "icon": "pix_heart",
+      "foreground": false,
+      "color_hex": "#35DCFF",
+      "accent_hex": "#00FFA3",
+      "path": "figure8",
+      "cx": 352.0,
+      "cy": 336.0,
+      "amp_x": 16.0,
+      "amp_y": 12.0,
+      "freq_hz": 0.75,
+      "phase": 0.8,
+      "scale": 1.1,
+      "start_ms": 0,
+      "end_ms": 0
+    },
+    {
+      "icon": "neon_bolt",
+      "foreground": false,
+      "color_hex": "#00FFA3",
+      "accent_hex": "#35DCFF",
+      "path": "pulse_only",
+      "cx": 116.0,
+      "cy": 334.0,
+      "amp_x": 8.0,
+      "amp_y": 6.0,
+      "freq_hz": 0.5,
+      "phase": 1.2,
+      "scale": 0.85,
+      "start_ms": 200,
+      "end_ms": 0
+    }
+  ],
+  "emitters": [
+    {
+      "type": "stars_drift",
+      "count": 6,
+      "color_hex": "#35DCFF",
+      "accent_hex": "#00FFA3",
+      "origin_x": 233.0,
+      "origin_y": 110.0,
+      "spread_x": 160.0,
+      "speed_y": 54.0,
+      "attach_prop_idx": -1
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 120,
+      "cue": "emo_confident",
+      "volume_pct": 60,
+      "pitch_semitones": 2,
+      "asset": "sfx/pop_bubble.ogg"
+    }
+  ],
+  "media_asset": "sprites/flat/star.bin",
+  "media_placement": "top"
+}
