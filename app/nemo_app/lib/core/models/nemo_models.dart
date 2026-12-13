@@ -1,0 +1,246 @@
+/// Immutable domain models shared across App Nemo features.
+class NemoUser {
+  const NemoUser({
+    required this.id,
+    required this.email,
+    required this.displayName,
+  });
+
+  final String id;
+  final String email;
+  final String displayName;
+
+  factory NemoUser.fromJson(Map<String, dynamic> json) => NemoUser(
+        id: json['id'] as String? ?? '',
+        email: json['email'] as String? ?? '',
+        displayName: json['display_name'] as String? ?? '',
+      );
+}
+
+class NemoDevice {
+  const NemoDevice({
+    required this.deviceId,
+    required this.name,
+    this.online = false,
+    this.mcpDeviceId,
+    this.batteryPct,
+    this.wifiRssi,
+    this.eyeTheme,
+    this.soundPack,
+    this.lastSeenAt,
+  });
+
+  final String deviceId;
+  final String name;
+  final bool online;
+  final String? mcpDeviceId;
+  final int? batteryPct;
+  final int? wifiRssi;
+  final String? eyeTheme;
+  final String? soundPack;
+  final int? lastSeenAt;
+
+  factory NemoDevice.fromJson(Map<String, dynamic> json) => NemoDevice(
+        deviceId: json['device_id'] as String? ?? '',
+        name: json['name'] as String? ?? 'Nemo',
+        online: json['online'] as bool? ?? false,
+        mcpDeviceId: json['mcp_device_id'] as String?,
+        batteryPct: json['battery_pct'] as int?,
+        wifiRssi: json['wifi_rssi'] as int?,
+        eyeTheme: json['eye_theme'] as String?,
+        soundPack: json['sound_pack'] as String?,
+        lastSeenAt: json['last_seen_at'] as int?,
+      );
+}
+
+enum ScheduleKind { timer, alarm, reminder, dailyPlan, timetable, event }
+
+class ScheduleItem {
+  const ScheduleItem({
+    required this.id,
+    required this.deviceId,
+    required this.kind,
+    required this.title,
+    required this.payload,
+    this.enabled = true,
+    this.version = 1,
+  });
+
+  final String id;
+  final String deviceId;
+  final ScheduleKind kind;
+  final String title;
+  final Map<String, dynamic> payload;
+  final bool enabled;
+  final int version;
+
+  static ScheduleKind parseKind(String raw) {
+    switch (raw) {
+      case 'timer':
+        return ScheduleKind.timer;
+      case 'alarm':
+        return ScheduleKind.alarm;
+      case 'reminder':
+        return ScheduleKind.reminder;
+      case 'daily_plan':
+        return ScheduleKind.dailyPlan;
+      case 'timetable':
+        return ScheduleKind.timetable;
+      case 'event':
+        return ScheduleKind.event;
+      default:
+        return ScheduleKind.reminder;
+    }
+  }
+
+  String get kindWireName {
+    switch (kind) {
+      case ScheduleKind.timer:
+        return 'timer';
+      case ScheduleKind.alarm:
+        return 'alarm';
+      case ScheduleKind.reminder:
+        return 'reminder';
+      case ScheduleKind.dailyPlan:
+        return 'daily_plan';
+      case ScheduleKind.timetable:
+        return 'timetable';
+      case ScheduleKind.event:
+        return 'event';
+    }
+  }
+
+  factory ScheduleItem.fromJson(Map<String, dynamic> json) => ScheduleItem(
+        id: json['id'] as String? ?? '',
+        deviceId: json['device_id'] as String? ?? '',
+        kind: parseKind(json['kind'] as String? ?? ''),
+        title: json['title'] as String? ?? '',
+        payload: (json['payload'] as Map<String, dynamic>?) ?? const {},
+        enabled: (json['enabled'] == true || json['enabled'] == 1),
+        version: json['version'] as int? ?? 1,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'device_id': deviceId,
+        'kind': kindWireName,
+        'title': title,
+        'payload': payload,
+        'enabled': enabled,
+        'version': version,
+      };
+}
+
+enum MemoryCategory { profile, preference, routine, contact, fact, note }
+
+enum MemorySyncStatus { pending, synced, failed, pendingLink }
+
+class MemoryItem {
+  const MemoryItem({
+    required this.id,
+    required this.deviceId,
+    required this.category,
+    required this.content,
+    this.enabled = true,
+    this.syncStatus = MemorySyncStatus.pending,
+    this.lastError,
+  });
+
+  final String id;
+  final String deviceId;
+  final MemoryCategory category;
+  final String content;
+  final bool enabled;
+  final MemorySyncStatus syncStatus;
+  final String? lastError;
+
+  static MemoryCategory parseCategory(String raw) {
+    return MemoryCategory.values.firstWhere(
+      (c) => c.name == raw,
+      orElse: () => MemoryCategory.note,
+    );
+  }
+
+  static MemorySyncStatus parseSyncStatus(String raw) {
+    switch (raw) {
+      case 'synced':
+        return MemorySyncStatus.synced;
+      case 'failed':
+        return MemorySyncStatus.failed;
+      case 'pending_link':
+        return MemorySyncStatus.pendingLink;
+      default:
+        return MemorySyncStatus.pending;
+    }
+  }
+
+  factory MemoryItem.fromJson(Map<String, dynamic> json) => MemoryItem(
+        id: json['id'] as String? ?? '',
+        deviceId: json['device_id'] as String? ?? '',
+        category: parseCategory(json['category'] as String? ?? ''),
+        content: json['content'] as String? ?? '',
+        enabled: (json['enabled'] == true || json['enabled'] == 1),
+        syncStatus: parseSyncStatus(json['sync_status'] as String? ?? ''),
+        lastError: json['last_error'] as String?,
+      );
+}
+
+class NotifyPayload {
+  const NotifyPayload({
+    required this.appId,
+    required this.sender,
+    required this.body,
+    this.durationMs = 6000,
+    this.chime = true,
+    required this.tsMs,
+  });
+
+  final String appId;
+  final String sender;
+  final String body;
+  final int durationMs;
+  final bool chime;
+  final int tsMs;
+
+  Map<String, dynamic> toRpcParams() => {
+        'app_id': appId,
+        'sender': sender,
+        'body': body,
+        'duration_ms': durationMs,
+        'chime': chime,
+        'ts_ms': tsMs,
+      };
+}
+
+class MediaSyncPayload {
+  const MediaSyncPayload({
+    required this.state,
+    required this.source,
+    required this.title,
+    required this.artist,
+    required this.durationMs,
+    required this.positionMs,
+    required this.tsMs,
+    this.accentRgb = '0x1DB954',
+  });
+
+  final String state;
+  final String source;
+  final String title;
+  final String artist;
+  final int durationMs;
+  final int positionMs;
+  final int tsMs;
+  final String accentRgb;
+
+  Map<String, dynamic> toRpcParams() => {
+        'state': state,
+        'source': source,
+        'title': title,
+        'artist': artist,
+        'duration_ms': durationMs,
+        'position_ms': positionMs,
+        'ts_ms': tsMs,
+        'accent_rgb': accentRgb,
+      };
+}

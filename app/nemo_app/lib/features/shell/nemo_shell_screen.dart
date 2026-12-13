@@ -1,0 +1,188 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/providers/app_providers.dart';
+import '../../core/theme/nemo_theme.dart';
+import '../customize/customize_screen.dart';
+import '../dashboard/dashboard_screen.dart';
+import '../memory_mcp/memory_screen.dart';
+import '../scenarios/scenarios_screen.dart';
+import '../scheduler/schedule_screen.dart';
+
+class NemoShellScreen extends ConsumerStatefulWidget {
+  const NemoShellScreen({super.key});
+
+  @override
+  ConsumerState<NemoShellScreen> createState() => _NemoShellScreenState();
+}
+
+class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
+  int _selectedIndex = 0;
+
+  static const List<_AppleTabItem> _tabs = [
+    _AppleTabItem(
+      label: 'Tổng quan',
+      icon: CupertinoIcons.square_grid_2x2,
+      activeIcon: CupertinoIcons.square_grid_2x2_fill,
+    ),
+    _AppleTabItem(
+      label: 'Kịch bản',
+      icon: CupertinoIcons.play_rectangle,
+      activeIcon: CupertinoIcons.play_rectangle_fill,
+    ),
+    _AppleTabItem(
+      label: 'Tùy chỉnh',
+      icon: CupertinoIcons.slider_horizontal_3,
+      activeIcon: CupertinoIcons.slider_horizontal_3,
+    ),
+    _AppleTabItem(
+      label: 'Lịch trình',
+      icon: CupertinoIcons.alarm,
+      activeIcon: CupertinoIcons.alarm_fill,
+    ),
+    _AppleTabItem(
+      label: 'Ghi nhớ',
+      icon: CupertinoIcons.lightbulb,
+      activeIcon: CupertinoIcons.lightbulb_fill,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = ref.watch(authControllerProvider);
+    final devState = ref.watch(deviceControllerProvider);
+
+    const pages = [
+      DashboardScreen(),
+      ScenariosScreen(),
+      CustomizeScreen(),
+      ScheduleScreen(),
+      MemoryScreen(),
+    ];
+
+    return Scaffold(
+      backgroundColor: NemoTheme.surfaceSoft,
+      appBar: AppBar(
+        title: const StudioWordmark(subtitle: 'STUDIO'),
+        actions: [
+          if (devState.devices.length > 1)
+            PopupMenuButton<String>(
+              tooltip: 'Chọn Deskbot',
+              icon: const Icon(CupertinoIcons.device_phone_portrait, size: 21),
+              onSelected: (id) => ref.read(deviceControllerProvider.notifier).selectDevice(id),
+              itemBuilder: (_) => devState.devices
+                  .map(
+                    (d) => PopupMenuItem<String>(
+                      value: d.deviceId,
+                      child: Text('${d.name} (${d.deviceId})'),
+                    ),
+                  )
+                  .toList(),
+            ),
+          IconButton(
+            tooltip: 'Thông báo & Trình phát nhạc',
+            onPressed: () => context.push('/bridge'),
+            icon: const Icon(CupertinoIcons.bell, size: 21),
+          ),
+          IconButton(
+            tooltip: 'Ghép nối Deskbot',
+            onPressed: () => context.push('/pair'),
+            icon: const Icon(CupertinoIcons.qrcode_viewfinder, size: 21),
+          ),
+          IconButton(
+            tooltip: 'Đăng xuất (${auth.user?.email ?? ""})',
+            onPressed: () async {
+              await ref.read(authControllerProvider.notifier).logout();
+              if (context.mounted) context.go('/login');
+            },
+            icon: const Icon(CupertinoIcons.square_arrow_right, size: 21),
+          ),
+        ],
+      ),
+      body: pages[_selectedIndex],
+      bottomNavigationBar: _AppleStyleTabBar(
+        tabs: _tabs,
+        selectedIndex: _selectedIndex,
+        onSelected: (idx) => setState(() => _selectedIndex = idx),
+      ),
+    );
+  }
+}
+
+class _AppleTabItem {
+  const _AppleTabItem({
+    required this.label,
+    required this.icon,
+    required this.activeIcon,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData activeIcon;
+}
+
+class _AppleStyleTabBar extends StatelessWidget {
+  const _AppleStyleTabBar({
+    required this.tabs,
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final List<_AppleTabItem> tabs;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xF8FFFFFF),
+        border: Border(top: BorderSide(color: NemoTheme.border, width: 0.7)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 58,
+          child: Row(
+            children: List.generate(tabs.length, (idx) {
+              final tab = tabs[idx];
+              final selected = idx == selectedIndex;
+              final color = selected ? NemoTheme.accent : const Color(0xFF8E8E93);
+              return Expanded(
+                child: InkWell(
+                  onTap: () => onSelected(idx),
+                  splashColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        selected ? tab.activeIcon : tab.icon,
+                        size: 22,
+                        color: color,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        tab.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                          letterSpacing: -0.1,
+                          color: color,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+}

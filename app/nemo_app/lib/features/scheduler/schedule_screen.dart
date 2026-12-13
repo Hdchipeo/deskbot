@@ -1,0 +1,435 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/models/nemo_models.dart';
+import '../../core/network/ws_client.dart';
+import '../../core/providers/app_providers.dart';
+import '../../core/theme/nemo_theme.dart';
+
+class ScheduleScreen extends ConsumerStatefulWidget {
+  const ScheduleScreen({super.key});
+
+  @override
+  ConsumerState<ScheduleScreen> createState() => _ScheduleScreenState();
+}
+
+class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
+  static const Map<ScheduleKind, String> _kindLabels = {
+    ScheduleKind.timer: 'Hẹn giờ',
+    ScheduleKind.alarm: 'Báo thức',
+    ScheduleKind.reminder: 'Nhắc nhở',
+    ScheduleKind.dailyPlan: 'Lịch trình',
+    ScheduleKind.timetable: 'Thời khóa biểu',
+    ScheduleKind.event: 'Sự kiện',
+  };
+
+  int _focusMinutes = 25;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() => ref.read(scheduleControllerProvider.notifier).load());
+  }
+
+  Future<void> _startQuickTimer(int minutes) async {
+    setState(() => _focusMinutes = minutes);
+    await ref.read(scheduleControllerProvider.notifier).create(
+          kind: ScheduleKind.timer,
+          title: 'Tập trung $minutes phút',
+          payload: {'timer_min': minutes},
+        );
+  }
+
+  Future<void> _openCreateDialog() async {
+    ScheduleKind kind = ScheduleKind.alarm;
+    final titleCtrl = TextEditingController();
+    final minCtrl = TextEditingController(text: '25');
+    final dateCtrl = TextEditingController(text: '2026-12-20');
+    TimeOfDay time = const TimeOfDay(hour: 7, minute: 0);
+    int weekday = 1;
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Thêm lịch mới'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<ScheduleKind>(
+                  initialValue: kind,
+                  decoration: const InputDecoration(labelText: 'Loại'),
+                  items: _kindLabels.entries
+                      .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlgState(() => kind = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Tiêu đề',
+                    hintText: 'VD: Thức dậy / Tiết 1 Toán / Họp nhóm',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (kind == ScheduleKind.timer)
+                  TextField(
+                    controller: minCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Số phút đếm ngược'),
+                  )
+                else ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Giờ thực hiện'),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        final picked = await showTimePicker(context: ctx, initialTime: time);
+                        if (picked != null) setDlgState(() => time = picked);
+                      },
+                      child: Text(
+                        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
+                        style: NemoTheme.monoStyle(size: 16, weight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  if (kind == ScheduleKind.timetable)
+                    DropdownButtonFormField<int>(
+                      initialValue: weekday,
+                      decoration: const InputDecoration(labelText: 'Thứ'),
+                      items: const [
+                        DropdownMenuItem(value: 1, child: Text('Thứ 2')),
+                        DropdownMenuItem(value: 2, child: Text('Thứ 3')),
+                        DropdownMenuItem(value: 3, child: Text('Thứ 4')),
+                        DropdownMenuItem(value: 4, child: Text('Thứ 5')),
+                        DropdownMenuItem(value: 5, child: Text('Thứ 6')),
+                        DropdownMenuItem(value: 6, child: Text('Thứ 7')),
+                        DropdownMenuItem(value: 0, child: Text('Chủ nhật')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setDlgState(() => weekday = v);
+                      },
+                    ),
+                  if (kind == ScheduleKind.event) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: dateCtrl,
+                      decoration: const InputDecoration(labelText: 'Ngày (YYYY-MM-DD)'),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Lưu & Đồng bộ'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (created == true && titleCtrl.text.trim().isNotEmpty) {
+      final payload = <String, dynamic>{};
+      if (kind == ScheduleKind.timer) {
+        payload['timer_min'] = int.tryParse(minCtrl.text.trim()) ?? 15;
+      } else {
+        payload['hour'] = time.hour;
+        payload['minute'] = time.minute;
+        payload['days_mask'] = 127;
+        if (kind == ScheduleKind.timetable) payload['weekday'] = weekday;
+        if (kind == ScheduleKind.event) payload['date'] = dateCtrl.text.trim();
+      }
+      await ref.read(scheduleControllerProvider.notifier).create(
+            kind: kind,
+            title: titleCtrl.text,
+            payload: payload,
+          );
+    }
+    titleCtrl.dispose();
+    minCtrl.dispose();
+    dateCtrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = ref.watch(scheduleControllerProvider);
+    final wsConnected = ref.watch(deviceControllerProvider).wsState == WsConnectionState.connected;
+    final items = st.visibleItems;
+
+    return Scaffold(
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: NemoTheme.obsidian,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '01 / MỘT KHOẢNG TẬP TRUNG',
+                    style: NemoTheme.eyebrowStyle(dark: true, color: NemoTheme.accentHover),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 78,
+                        height: 78,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            SizedBox(
+                              width: 78,
+                              height: 78,
+                              child: CircularProgressIndicator(
+                                value: _focusMinutes / 60.0,
+                                strokeWidth: 6,
+                                backgroundColor: const Color(0xFF35353C),
+                                valueColor: const AlwaysStoppedAnimation<Color>(NemoTheme.accentHover),
+                              ),
+                            ),
+                            Text(
+                              '${_focusMinutes}p',
+                              style: NemoTheme.monoStyle(
+                                size: 17,
+                                color: Colors.white,
+                                weight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Hẹn giờ tập trung nhanh',
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [5, 15, 25, 45].map((m) {
+                                final selected = _focusMinutes == m;
+                                return ChoiceChip(
+                                  label: Text('${m}p'),
+                                  selected: selected,
+                                  selectedColor: NemoTheme.accent,
+                                  backgroundColor: const Color(0xFF1F222A),
+                                  side: BorderSide(
+                                    color: selected ? NemoTheme.accent : const Color(0xFF3F4452),
+                                  ),
+                                  labelStyle: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: selected ? NemoTheme.accentInk : Colors.white,
+                                  ),
+                                  onSelected: (_) => setState(() => _focusMinutes = m),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          style: studioDarkCardButtonStyle(primary: true),
+                          onPressed: () => _startQuickTimer(_focusMinutes),
+                          child: const Text('Bắt đầu hẹn giờ'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        style: studioDarkCardButtonStyle(),
+                        onPressed: wsConnected
+                            ? () => ref
+                                .read(deviceControllerProvider.notifier)
+                                .sendRpc('alarm', params: {'action': 'dismiss'})
+                            : null,
+                        child: const Text('Tắt chuông'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: NemoTheme.surfaceSoft,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: NemoTheme.border),
+              ),
+              child: Row(
+                children: [
+                  _KindTabPill(
+                    label: 'Tất cả',
+                    selected: st.filterKind == null,
+                    onTap: () => ref.read(scheduleControllerProvider.notifier).setFilter(null),
+                  ),
+                  ..._kindLabels.entries.map(
+                    (e) => _KindTabPill(
+                      label: e.value,
+                      selected: st.filterKind == e.key,
+                      onTap: () => ref.read(scheduleControllerProvider.notifier).setFilter(e.key),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (st.loading || st.syncing) const LinearProgressIndicator(color: NemoTheme.accent),
+          if (st.error != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(st.error!, style: const TextStyle(color: NemoTheme.danger)),
+            ),
+          Expanded(
+            child: items.isEmpty
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Chưa có lịch nào. Nhấn + để tạo báo thức, nhắc nhở hoặc thời khóa biểu.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: NemoTheme.inkMuted),
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 84),
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (_, idx) {
+                      final item = items[idx];
+                      final label = _kindLabels[item.kind] ?? item.kindWireName;
+                      final timeStr = item.kind == ScheduleKind.timer
+                          ? '${item.payload['timer_min'] ?? 0} phút'
+                          : '${(item.payload['hour'] ?? 7).toString().padLeft(2, '0')}:${(item.payload['minute'] ?? 0).toString().padLeft(2, '0')}';
+                      return Card(
+                        child: ListTile(
+                          title: Text(
+                            item.title,
+                            style: const TextStyle(fontWeight: FontWeight.w700, color: NemoTheme.ink),
+                          ),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: NemoTheme.accentSoft,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    label,
+                                    style: const TextStyle(
+                                      color: NemoTheme.accentDeep,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(timeStr, style: NemoTheme.monoStyle(size: 12, color: NemoTheme.inkMuted)),
+                              ],
+                            ),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Switch(
+                                value: item.enabled,
+                                onChanged: (v) => ref
+                                    .read(scheduleControllerProvider.notifier)
+                                    .toggleEnabled(item, v),
+                              ),
+                              IconButton(
+                                icon: const Icon(CupertinoIcons.trash, size: 19, color: NemoTheme.danger),
+                                onPressed: () =>
+                                    ref.read(scheduleControllerProvider.notifier).remove(item.id),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: NemoTheme.accent,
+        foregroundColor: NemoTheme.accentInk,
+        onPressed: _openCreateDialog,
+        icon: const Icon(CupertinoIcons.alarm_fill, size: 19),
+        label: const Text('Thêm lịch', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
+    );
+  }
+}
+
+class _KindTabPill extends StatelessWidget {
+  const _KindTabPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? NemoTheme.canvas : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: selected
+              ? const [BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 2))]
+              : null,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? NemoTheme.accentDeep : NemoTheme.inkMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
