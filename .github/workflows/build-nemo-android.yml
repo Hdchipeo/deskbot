@@ -1,0 +1,68 @@
+name: Build Nemo Android APK & AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "feat/**"
+    paths:
+      - "app/nemo_app/**"
+      - ".github/workflows/build-nemo-android.yml"
+
+jobs:
+  build-android:
+    name: Build Release APK & App Bundle
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/nemo_app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+
+      - name: Install Flutter packages & verify
+        run: |
+          flutter --version
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: Build Android Release APK
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/NemoApp-release.apk
+          ls -lh build/app/outputs/flutter-apk/NemoApp-release.apk
+
+      - name: Build Android Release App Bundle (AAB)
+        run: |
+          flutter build appbundle --release
+          cp build/app/outputs/bundle/release/app-release.aab build/app/outputs/bundle/release/NemoApp-release.aab
+          ls -lh build/app/outputs/bundle/release/NemoApp-release.aab
+
+      - name: Upload NemoApp-Android-APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NemoApp-Android-APK
+          path: app/nemo_app/build/app/outputs/flutter-apk/NemoApp-release.apk
+          retention-days: 30
+
+      - name: Upload NemoApp-Android-AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NemoApp-Android-AAB
+          path: app/nemo_app/build/app/outputs/bundle/release/NemoApp-release.aab
+          retention-days: 30
