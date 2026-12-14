@@ -42,7 +42,11 @@ final apiClientProvider = Provider<NemoApiClient>((ref) {
 
 final wsClientProvider = Provider<NemoWsClient>((ref) {
   final storage = ref.watch(tokenStorageProvider);
-  final client = NemoWsClient(readAccessToken: storage.readAccessToken);
+  final api = ref.watch(apiClientProvider);
+  final client = NemoWsClient(
+    readAccessToken: storage.readAccessToken,
+    refreshAccessToken: api.refreshToken,
+  );
   ref.onDispose(() {
     client.dispose();
   });

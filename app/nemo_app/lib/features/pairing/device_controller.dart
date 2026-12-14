@@ -68,8 +68,15 @@ class DeviceController extends StateNotifier<DeviceState> {
     });
     _wsEventSub = _ws.events.listen((ev) {
       final type = ev['type'] as String? ?? '';
-      if (type == 'telemetry' && ev['data'] is Map<String, dynamic>) {
-        state = state.copyWith(telemetry: Map<String, dynamic>.from(ev['data'] as Map));
+      if (type == 'status_snapshot' && ev['telemetry'] is Map) {
+        state = state.copyWith(telemetry: Map<String, dynamic>.from(ev['telemetry'] as Map));
+      } else if (type == 'telemetry') {
+        final rawData = ev['data'];
+        if (rawData is Map) {
+          state = state.copyWith(telemetry: Map<String, dynamic>.from(rawData));
+        } else {
+          state = state.copyWith(telemetry: Map<String, dynamic>.from(ev));
+        }
       }
     });
   }

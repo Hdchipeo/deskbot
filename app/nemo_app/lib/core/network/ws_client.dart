@@ -11,10 +11,12 @@ enum WsConnectionState { disconnected, connecting, connected }
 class NemoWsClient {
   NemoWsClient({
     required this.readAccessToken,
+    this.refreshAccessToken,
     this.wsBaseUrl = AppConfig.wsBaseUrl,
   });
 
   final Future<String?> Function() readAccessToken;
+  final Future<String?> Function()? refreshAccessToken;
   final String wsBaseUrl;
 
   final _stateController = StreamController<WsConnectionState>.broadcast();
@@ -30,21 +32,40 @@ class NemoWsClient {
   Timer? _reconnectTimer;
   String? _activeDeviceId;
   bool _disposed = false;
+  bool _isConnected = false;
+  bool _isConnecting = false;
+  bool _refreshedForAttempt = false;
   int _reqSeq = 0;
   int _reconnectAttempt = 0;
+  int _connGen = 0;
 
   Future<void> connect(String deviceId) async {
+    if (_activeDeviceId == deviceId && (_isConnected || _isConnecting) && _channel != null) {
+      return;
+    }
     _activeDeviceId = deviceId;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _reconnectAttempt = 0;
+    _refreshedForAttempt = false;
     await _openSocket();
   }
 
   Future<void> _openSocket() async {
     if (_disposed || _activeDeviceId == null) return;
+    final gen = ++_connGen;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     await _closeSocketOnly();
+    if (gen != _connGen || _disposed || _activeDeviceId == null) return;
+
+    _isConnecting = true;
+    _isConnected = false;
     _stateController.add(WsConnectionState.connecting);
 
     final token = await readAccessToken();
+    if (gen != _connGen || _disposed || _activeDeviceId == null) return;
+
     final uri = Uri.parse(
       '$wsBaseUrl/ws/client?device=${Uri.encodeQueryComponent(_activeDeviceId!)}',
     );
@@ -53,6 +74,39 @@ class NemoWsClient {
       protocols: token != null && token.isNotEmpty ? ['bearer.$token'] : null,
     );
     _channel = channel;
+
+    try {
+      await channel.ready;
+    } catch (_) {
+      _isConnecting = false;
+      try {
+        await channel.sink.close();
+      } catch (_) {}
+      if (identical(_channel, channel)) _channel = null;
+      if (gen != _connGen || _disposed) return;
+      if (!_refreshedForAttempt && refreshAccessToken != null) {
+        _refreshedForAttempt = true;
+        final next = await refreshAccessToken!();
+        if (gen == _connGen && !_disposed && next != null && next.isNotEmpty) {
+          await _openSocket();
+          return;
+        }
+      }
+      _scheduleReconnect(gen);
+      return;
+    }
+
+    if (gen != _connGen || _disposed) {
+      try {
+        await channel.sink.close();
+      } catch (_) {}
+      return;
+    }
+
+    _isConnecting = false;
+    _isConnected = true;
+    _reconnectAttempt = 0;
+    _refreshedForAttempt = false;
     _stateController.add(WsConnectionState.connected);
 
     _heartbeatTimer = Timer.periodic(AppConfig.wsHeartbeatInterval, (_) {
@@ -61,11 +115,10 @@ class NemoWsClient {
 
     _sub = channel.stream.listen(
       _onMessage,
-      onError: (_) => _scheduleReconnect(),
-      onDone: _scheduleReconnect,
+      onError: (_) => _scheduleReconnect(gen),
+      onDone: () => _scheduleReconnect(gen),
       cancelOnError: true,
     );
-    _reconnectAttempt = 0;
   }
 
   void _onMessage(dynamic raw) {
@@ -93,7 +146,7 @@ class NemoWsClient {
     Map<String, dynamic> params = const {},
     Duration timeout = AppConfig.rpcTimeout,
   }) async {
-    if (_channel == null) {
+    if (_channel == null || !_isConnected) {
       throw StateError('WebSocket is not connected');
     }
     final reqId = 'mob_${++_reqSeq}';
@@ -120,12 +173,19 @@ class NemoWsClient {
     _channel?.sink.add(jsonEncode(frame));
   }
 
-  void _scheduleReconnect() {
-    if (_disposed || _activeDeviceId == null) return;
+  void _scheduleReconnect(int gen) {
+    if (gen != _connGen || _disposed || _activeDeviceId == null) return;
+    _isConnected = false;
+    _isConnecting = false;
     _failPendingRpcs('WebSocket disconnected');
     _stateController.add(WsConnectionState.disconnected);
     _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     _reconnectTimer?.cancel();
+    _sub?.cancel();
+    _sub = null;
+    _channel?.sink.close();
+    _channel = null;
 
     final backoffSec = (1 << _reconnectAttempt).clamp(1, 30);
     _reconnectAttempt++;
@@ -143,11 +203,15 @@ class NemoWsClient {
   }
 
   Future<void> _closeSocketOnly() async {
+    _isConnected = false;
+    _isConnecting = false;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     await _sub?.cancel();
     _sub = null;
-    await _channel?.sink.close();
+    try {
+      await _channel?.sink.close();
+    } catch (_) {}
     _channel = null;
   }
 

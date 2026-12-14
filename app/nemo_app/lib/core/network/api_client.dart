@@ -60,6 +60,8 @@ class NemoApiClient {
 
   Dio get raw => _dio;
 
+  Future<String?> refreshToken() => _singleFlightRefresh();
+
   Future<String?> _singleFlightRefresh() {
     _refreshInFlight ??= _refreshAccessToken().whenComplete(() {
       _refreshInFlight = null;

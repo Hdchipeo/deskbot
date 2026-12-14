@@ -103,6 +103,48 @@ class MemoryController extends StateNotifier<MemoryState> {
     }
   }
 
+  Future<bool> update({
+    required String memoryId,
+    required MemoryCategory category,
+    required String content,
+    required bool enabled,
+  }) async {
+    final devId = _deviceId;
+    if (devId == null) return false;
+    state = state.copyWith(syncing: true, error: null);
+    try {
+      await _api.raw.put<Map<String, dynamic>>(
+        '/api/v1/devices/$devId/memories/$memoryId',
+        data: {
+          'category': category.name,
+          'content': content.trim(),
+          'enabled': enabled,
+        },
+      );
+      await load();
+      state = state.copyWith(syncing: false);
+      return true;
+    } on DioException catch (e) {
+      state = state.copyWith(syncing: false, error: _err(e, 'Không cập nhật được thông tin'));
+      return false;
+    }
+  }
+
+  Future<List<Map<String, String>>> fetchAvailableMcpDevices() async {
+    final devId = _deviceId;
+    if (devId == null) return const [];
+    final resp = await _api.raw.get<Map<String, dynamic>>('/api/v1/devices/$devId/memories/mcp-devices');
+    final raw = (resp.data?['devices'] as List<dynamic>?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map((d) => {
+              'id': (d['id'] as String? ?? '').trim(),
+              'name': (d['name'] as String? ?? d['id'] as String? ?? '').trim(),
+            })
+        .where((d) => d['id']!.isNotEmpty)
+        .toList();
+  }
+
   Future<void> syncNow() async {
     final devId = _deviceId;
     if (devId == null) return;
