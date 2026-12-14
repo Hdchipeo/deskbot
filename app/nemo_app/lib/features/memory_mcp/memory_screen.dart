@@ -64,7 +64,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Lưu & Đồng bộ MCP')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Lưu & Đồng bộ')),
           ],
         ),
       ),
@@ -83,11 +83,11 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Liên kết https://mcp.chotdiy.store'),
+        title: const Text('Liên kết tài khoản ghi nhớ'),
         content: TextField(
           controller: ctrl,
           decoration: const InputDecoration(
-            labelText: 'MCP Device ID trên mcp.chotdiy.store',
+            labelText: 'Mã thiết bị trên mcp.chotdiy.store',
             hintText: 'VD: dev_a1b2c3d4',
           ),
         ),
@@ -138,7 +138,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'MCP HUB · CHOTDIY.STORE',
+                          'BỘ NHỚ THÔNG MINH',
                           style: NemoTheme.eyebrowStyle(
                             dark: linked,
                             color: linked ? NemoTheme.accentHover : NemoTheme.warnInk,
@@ -148,7 +148,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
                         Text(
                           linked
                               ? 'Đã liên kết: ${st.mcpDeviceId}'
-                              : 'Chưa liên kết ID trên mcp.chotdiy.store',
+                              : 'Chưa liên kết kho ghi nhớ trực tuyến',
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 13.5,
@@ -159,7 +159,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Liên kết MCP ID',
+                    tooltip: 'Liên kết mã thiết bị',
                     onPressed: () => _openLinkMcpDialog(st.mcpDeviceId),
                     icon: Icon(CupertinoIcons.pencil, size: 20, color: linked ? Colors.white : NemoTheme.warnInk),
                   ),
@@ -190,7 +190,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
                     child: Padding(
                       padding: EdgeInsets.all(24),
                       child: Text(
-                        'Chưa có ghi nhớ nào.\nThêm thông tin cá nhân để tự động đồng bộ vào kho công cụ MCP.',
+                        'Chưa có ghi nhớ nào.\nThêm thông tin cá nhân để Deskbot ghi nhớ và tự động đồng bộ.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: NemoTheme.inkMuted),
                       ),
@@ -264,9 +264,9 @@ class _SyncBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, fg, bg) = switch (status) {
-      MemorySyncStatus.synced => ('Đã đồng bộ MCP', NemoTheme.good, NemoTheme.goodSoft),
+      MemorySyncStatus.synced => ('Đã đồng bộ', NemoTheme.good, NemoTheme.goodSoft),
       MemorySyncStatus.failed => ('Lỗi đồng bộ', NemoTheme.danger, NemoTheme.dangerSoft),
-      MemorySyncStatus.pendingLink => ('Chờ liên kết MCP', NemoTheme.warnInk, NemoTheme.warnBg),
+      MemorySyncStatus.pendingLink => ('Chờ liên kết', NemoTheme.warnInk, NemoTheme.warnBg),
       MemorySyncStatus.pending => ('Đang đồng bộ...', NemoTheme.accentDeep, NemoTheme.accentSoft),
     };
     return Container(

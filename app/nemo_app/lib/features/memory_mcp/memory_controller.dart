@@ -66,7 +66,7 @@ class MemoryController extends StateNotifier<MemoryState> {
         loading: false,
       );
     } on DioException catch (e) {
-      state = state.copyWith(loading: false, error: _err(e, 'Không tải được bộ nhớ MCP'));
+      state = state.copyWith(loading: false, error: _err(e, 'Không tải được ghi nhớ'));
     }
   }
 
@@ -111,7 +111,7 @@ class MemoryController extends StateNotifier<MemoryState> {
       await _api.raw.post<Map<String, dynamic>>('/api/v1/devices/$devId/memories/sync');
       await load();
     } on DioException catch (e) {
-      state = state.copyWith(error: _err(e, 'Đồng bộ MCP thất bại'));
+      state = state.copyWith(error: _err(e, 'Đồng bộ ghi nhớ thất bại'));
     } finally {
       state = state.copyWith(syncing: false);
     }
@@ -129,7 +129,7 @@ class MemoryController extends StateNotifier<MemoryState> {
       await syncNow();
       return true;
     } on DioException catch (e) {
-      state = state.copyWith(syncing: false, error: _err(e, 'Liên kết MCP thất bại'));
+      state = state.copyWith(syncing: false, error: _err(e, 'Liên kết thất bại'));
       return false;
     }
   }

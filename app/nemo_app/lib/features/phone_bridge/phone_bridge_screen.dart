@@ -49,7 +49,7 @@ class PhoneBridgeScreen extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        Text('PHASE 4 / IPHONE BLE ANCS & AMS', style: NemoTheme.eyebrowStyle()),
+                        Text('KẾT NỐI BLUETOOTH IPHONE', style: NemoTheme.eyebrowStyle()),
                         const Spacer(),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -58,7 +58,7 @@ class PhoneBridgeScreen extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            bleConnected ? 'Đã kết nối BLE' : 'Sẵn sàng ghép đôi',
+                            bleConnected ? 'Đã kết nối' : 'Sẵn sàng ghép đôi',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -72,11 +72,11 @@ class PhoneBridgeScreen extends ConsumerWidget {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text(
-                        'Bật BLE ANCS / AMS trên Deskbot',
+                        'Đồng bộ trực tiếp với iPhone',
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
-                        'Tên Bluetooth: $advName · ANCS: ${ancsReady ? "OK" : "Chờ"} · AMS: ${amsReady ? "OK" : "Chờ"}',
+                        'Tên Bluetooth: $advName · Thông báo: ${ancsReady ? "Sẵn sàng" : "Chờ"} · Nhạc: ${amsReady ? "Sẵn sàng" : "Chờ"}',
                         style: const TextStyle(color: NemoTheme.inkMuted, fontSize: 12),
                       ),
                       value: bleEnabled,
@@ -106,7 +106,7 @@ class PhoneBridgeScreen extends ConsumerWidget {
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text('Đã xóa ghép nối BLE cũ trên Deskbot'),
+                                  content: Text('Đã xóa ghép nối Bluetooth cũ trên Deskbot'),
                                 ),
                               );
                             }
@@ -128,11 +128,11 @@ class PhoneBridgeScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('01 / THÔNG BÁO ĐẨY VECTOR SVG', style: NemoTheme.eyebrowStyle()),
+                  Text('THÔNG BÁO ĐẨY', style: NemoTheme.eyebrowStyle()),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Hiển thị thông báo lên Deskbot', style: TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: const Text('12 icon vector SVG (Zalo, Messenger, Facebook...)'),
+                    subtitle: const Text('Zalo, Messenger, Facebook và nhiều ứng dụng khác'),
                     value: st.notifyEnabled,
                     onChanged: ctrl.setNotifyEnabled,
                   ),
@@ -222,7 +222,7 @@ class PhoneBridgeScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '02 / TRÌNH PHÁT NHẠC ĐỒNG BỘ',
+                  'TRÌNH PHÁT NHẠC ĐỒNG BỘ',
                   style: NemoTheme.eyebrowStyle(dark: true, color: NemoTheme.accentHover),
                 ),
                 SwitchListTile(
@@ -232,7 +232,7 @@ class PhoneBridgeScreen extends ConsumerWidget {
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
                   ),
                   subtitle: const Text(
-                    'Spotify, YouTube Music, Zing MP3 -> AMOLED 466×466',
+                    'Apple Music, Spotify, YouTube Music, Zing MP3',
                     style: TextStyle(color: Color(0xFFA1A1AA), fontSize: 12),
                   ),
                   value: st.mediaSyncEnabled,

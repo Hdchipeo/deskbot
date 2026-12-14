@@ -180,7 +180,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '01 / MỘT KHOẢNG TẬP TRUNG',
+                    'TẬP TRUNG',
                     style: NemoTheme.eyebrowStyle(dark: true, color: NemoTheme.accentHover),
                   ),
                   const SizedBox(height: 12),

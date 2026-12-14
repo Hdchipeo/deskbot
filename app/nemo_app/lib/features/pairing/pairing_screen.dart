@@ -65,12 +65,12 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'DESKBOT-2 HARDWARE',
+                  'DESKBOT NEMO',
                   style: NemoTheme.eyebrowStyle(dark: true, color: NemoTheme.accentHover),
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Nhìn màn hình tròn AMOLED',
+                  'Nhìn màn hình tròn Deskbot',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 18,
@@ -79,7 +79,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Mã ghép nối 6 ký tự và QR sẽ hiện trực tiếp trên mặt đồng hồ Deskbot sau khi kết nối Wi-Fi.',
+                  'Mã ghép nối 6 ký tự và QR sẽ hiện trực tiếp trên mặt Deskbot sau khi kết nối Wi-Fi.',
                   style: TextStyle(color: Color(0xFFE4E4E7), fontSize: 12.5, height: 1.4),
                 ),
               ],
@@ -92,7 +92,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('01 / KẾT NỐI WI-FI ROBOT', style: NemoTheme.eyebrowStyle()),
+                  Text('BƯỚC 1 · KẾT NỐI WI-FI DESKBOT', style: NemoTheme.eyebrowStyle()),
                   const SizedBox(height: 8),
                   const Text(
                     'Nếu Deskbot chưa có mạng, chạm màn hình robot để chọn Wi-Fi hoặc kết nối tới điểm phát Wi-Fi "Xiaozhi-Nemo" rồi chọn mạng gia đình.',
@@ -109,7 +109,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('02 / GHÉP NỐI BẰNG MÃ 6 KÝ TỰ', style: NemoTheme.eyebrowStyle()),
+                  Text('BƯỚC 2 · GHÉP NỐI BẰNG MÃ 6 KÝ TỰ', style: NemoTheme.eyebrowStyle()),
                   const SizedBox(height: 10),
                   if (_scanning)
                     Container(
@@ -137,7 +137,7 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
                     OutlinedButton.icon(
                       onPressed: kIsWeb ? null : () => setState(() => _scanning = true),
                       icon: const Icon(CupertinoIcons.qrcode_viewfinder, size: 19),
-                      label: Text(
+                      label: const Text(
                         kIsWeb ? 'Quét QR khả dụng trên Android / iOS' : 'Mở camera quét mã QR',
                       ),
                     ),

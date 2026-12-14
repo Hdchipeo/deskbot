@@ -33,8 +33,8 @@ class DeskbotMedia {
     ),
     DeskbotPhoto(
       assetPath: closeupPhoto,
-      title: 'Cận cảnh AMOLED',
-      caption: 'Mặt kính tròn 466×466 AMOLED sắc nét cùng chi tiết hoàn thiện thân vỏ.',
+      title: 'Cận cảnh màn hình',
+      caption: 'Màn hình tròn sắc nét cùng chi tiết hoàn thiện thân vỏ.',
     ),
     DeskbotPhoto(
       assetPath: companionPhoto,
@@ -151,7 +151,7 @@ class DeskbotPhotoGalleryStrip extends StatelessWidget {
   const DeskbotPhotoGalleryStrip({
     super.key,
     this.photos = DeskbotMedia.gallery,
-    this.eyebrow = '05 / KHOẢNH KHẮC DESKBOT',
+    this.eyebrow = 'KHOẢNH KHẮC DESKBOT',
   });
 
   final List<DeskbotPhoto> photos;

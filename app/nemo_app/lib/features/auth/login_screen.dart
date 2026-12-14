@@ -41,124 +41,145 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
+    final bottomInset = MediaQuery.of(context).padding.bottom;
     return Scaffold(
-      backgroundColor: NemoTheme.surfaceSoft,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(18),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DeskbotHeroBackdropCard(
-                    imagePath: DeskbotMedia.heroPhoto,
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'CHOTDIY / ROBOTICS',
-                          style: NemoTheme.eyebrowStyle(dark: true, color: NemoTheme.accentHover),
-                        ),
-                        const SizedBox(height: 12),
-                        const StudioWordmark(darkBackground: true, subtitle: 'NEMO APP'),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Đăng nhập để đồng bộ lịch trình, bộ nhớ MCP và điều khiển Deskbot-2 từ điện thoại.',
-                          style: TextStyle(color: Color(0xFFE4E4E7), fontSize: 13, height: 1.45),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              '01 / ĐĂNG NHẬP TÀI KHOẢN',
-                              style: NemoTheme.eyebrowStyle(),
-                            ),
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: _emailCtrl,
-                              keyboardType: TextInputType.emailAddress,
-                              decoration: const InputDecoration(
-                                labelText: 'Email',
-                                prefixIcon: Icon(CupertinoIcons.mail, size: 19),
-                              ),
-                              validator: (v) {
-                                if (v == null || !v.contains('@')) return 'Email không hợp lệ';
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: _passwordCtrl,
-                              obscureText: _obscure,
-                              decoration: InputDecoration(
-                                labelText: 'Mật khẩu',
-                                prefixIcon: const Icon(CupertinoIcons.lock, size: 19),
-                                suffixIcon: IconButton(
-                                  onPressed: () => setState(() => _obscure = !_obscure),
-                                  icon: Icon(
-                                    _obscure ? CupertinoIcons.eye_slash : CupertinoIcons.eye,
-                                    size: 19,
-                                  ),
-                                ),
-                              ),
-                              validator: (v) {
-                                if (v == null || v.length < 8) return 'Tối thiểu 8 ký tự';
-                                return null;
-                              },
-                            ),
-                            if (auth.error != null) ...[
-                              const SizedBox(height: 12),
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: NemoTheme.dangerSoft,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: const Color(0xFFE2ACB0)),
-                                ),
-                                child: Text(
-                                  auth.error!,
-                                  style: const TextStyle(color: NemoTheme.danger, fontSize: 12.5),
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 18),
-                            FilledButton(
-                              onPressed: auth.busy ? null : _submit,
-                              child: auth.busy
-                                  ? const SizedBox(
-                                      height: 18,
-                                      width: 18,
-                                      child: CircularProgressIndicator(strokeWidth: 2),
-                                    )
-                                  : const Text('Đăng nhập Studio'),
-                            ),
-                            const SizedBox(height: 10),
-                            OutlinedButton(
-                              onPressed: auth.busy ? null : () => context.go('/register'),
-                              child: const Text('Chưa có tài khoản? Đăng ký mới'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            child: Image.asset(
+              DeskbotMedia.heroPhoto,
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.35),
+            ),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.0, 0.42, 0.78, 1.0],
+                  colors: [
+                    Colors.black.withValues(alpha: 0.08),
+                    Colors.black.withValues(alpha: 0.16),
+                    Colors.black.withValues(alpha: 0.62),
+                    Colors.black.withValues(alpha: 0.84),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(18, 24, 18, bottomInset > 0 ? 18 : 24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(28),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          blurRadius: 28,
+                          offset: const Offset(0, 12),
+                        ),
+                      ],
+                    ),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Deskbot Nemo',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              color: NemoTheme.ink,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          TextFormField(
+                            controller: _emailCtrl,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'Email',
+                              prefixIcon: Icon(CupertinoIcons.mail, size: 19),
+                            ),
+                            validator: (v) {
+                              if (v == null || !v.contains('@')) return 'Email không hợp lệ';
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _passwordCtrl,
+                            obscureText: _obscure,
+                            decoration: InputDecoration(
+                              labelText: 'Mật khẩu',
+                              prefixIcon: const Icon(CupertinoIcons.lock, size: 19),
+                              suffixIcon: IconButton(
+                                onPressed: () => setState(() => _obscure = !_obscure),
+                                icon: Icon(
+                                  _obscure ? CupertinoIcons.eye_slash : CupertinoIcons.eye,
+                                  size: 19,
+                                ),
+                              ),
+                            ),
+                            validator: (v) {
+                              if (v == null || v.length < 8) return 'Tối thiểu 8 ký tự';
+                              return null;
+                            },
+                          ),
+                          if (auth.error != null) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: NemoTheme.dangerSoft,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: const Color(0xFFE2ACB0)),
+                              ),
+                              child: Text(
+                                auth.error!,
+                                style: const TextStyle(color: NemoTheme.danger, fontSize: 12.5),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          FilledButton(
+                            onPressed: auth.busy ? null : _submit,
+                            child: auth.busy
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Text('Đăng nhập'),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: auth.busy ? null : () => context.go('/register'),
+                            child: const Text('Tạo tài khoản mới'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

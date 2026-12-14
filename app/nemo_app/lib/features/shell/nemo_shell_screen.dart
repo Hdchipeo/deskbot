@@ -65,7 +65,7 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
     return Scaffold(
       backgroundColor: NemoTheme.surfaceSoft,
       appBar: AppBar(
-        title: const StudioWordmark(subtitle: 'STUDIO'),
+        title: const StudioWordmark(subtitle: 'NEMO'),
         actions: [
           if (devState.devices.length > 1)
             PopupMenuButton<String>(

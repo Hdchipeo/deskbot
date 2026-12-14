@@ -28,7 +28,7 @@ class DashboardScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'YOUR DESKTOP COMPANION',
+                  'DESKBOT NEMO',
                   style: NemoTheme.eyebrowStyle(dark: true, color: NemoTheme.accentHover),
                 ),
                 const SizedBox(height: 10),
@@ -43,7 +43,7 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Quét mã QR hoặc nhập mã 6 ký tự trên màn hình AMOLED để điều khiển biểu cảm, thông báo đẩy và lịch trình.',
+                  'Quét mã QR hoặc nhập mã 6 ký tự hiển thị trên màn hình Deskbot để bắt đầu điều khiển từ điện thoại.',
                   style: TextStyle(color: Color(0xFFE4E4E7), fontSize: 13, height: 1.45),
                 ),
                 const SizedBox(height: 18),
@@ -68,7 +68,7 @@ class DashboardScreen extends ConsumerWidget {
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
               ),
               subtitle: const Text(
-                'Xem cấu hình đẩy thông báo Zalo/FB/Messenger & đồng bộ Spotify',
+                'Cài đặt đẩy thông báo Zalo, Messenger, Facebook và đồng bộ nhạc',
                 style: TextStyle(color: NemoTheme.inkMuted, fontSize: 12),
               ),
               trailing: const Icon(CupertinoIcons.chevron_right, size: 17, color: NemoTheme.inkMuted),
@@ -87,7 +87,7 @@ class DashboardScreen extends ConsumerWidget {
     final batPct = batNum?.toInt();
     final sdOk = t['sd_mounted'] == true ? 'Sẵn sàng' : 'Chưa gắn thẻ';
     final eyeTheme = (t['eye_theme'] ?? active.eyeTheme ?? 'emo_classic').toString();
-    final activeScenario = (t['scenario'] ?? 'Đang nghỉ (Idle)').toString();
+    final activeScenario = (t['scenario'] ?? 'Đang nghỉ ngơi').toString();
     final wsConnected = devState.wsState == WsConnectionState.connected;
 
     final Color batColor = batPct == null
@@ -140,7 +140,7 @@ class DashboardScreen extends ConsumerWidget {
                 Row(
                   children: [
                     Text(
-                      'YOUR DESKTOP COMPANION',
+                      'DESKBOT NEMO',
                       style: NemoTheme.eyebrowStyle(dark: true, color: NemoTheme.accentHover),
                     ),
                     const Spacer(),
@@ -189,7 +189,7 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'ID: ${active.deviceId} · WS: ${devState.wsState.name}',
+                  'Mã thiết bị: ${active.deviceId}',
                   style: NemoTheme.monoStyle(size: 11.5, color: const Color(0xFFA1A1AA)),
                 ),
                 const SizedBox(height: 16),
@@ -225,7 +225,7 @@ class DashboardScreen extends ConsumerWidget {
             childAspectRatio: 1.48,
             children: [
               _StudioMetricCard(
-                eyebrow: '01 / NĂNG LƯỢNG',
+                eyebrow: 'PIN',
                 value: batPct != null ? '$batPct%' : '--',
                 footer: ClipRRect(
                   borderRadius: BorderRadius.circular(999),
@@ -238,19 +238,18 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               ),
               _StudioMetricCard(
-                eyebrow: '02 / TÍN HIỆU WI-FI',
+                eyebrow: 'WI-FI',
                 value: wifiRssi != null ? '$wifiRssi dBm' : '--',
                 sub: wifiRssi != null ? 'Kết nối ổn định' : 'Chờ đồng bộ',
               ),
               _StudioMetricCard(
-                eyebrow: '03 / THẺ NHỚ SD',
+                eyebrow: 'THẺ NHỚ',
                 value: sdOk,
-                sub: t['free_heap_kb'] != null ? 'RAM trống: ${t['free_heap_kb']} KB' : 'microSD 1-bit',
+                sub: t['free_heap_kb'] != null ? 'Bộ nhớ đệm: ${t['free_heap_kb']} KB' : 'Đã gắn sẵn',
               ),
               _StudioMetricCard(
-                eyebrow: '04 / GIAO DIỆN MẮT',
+                eyebrow: 'ĐÔI MẮT',
                 value: NemoTheme.eyeThemeLabels[eyeTheme] ?? eyeTheme,
-                sub: eyeTheme,
                 trailingDotColor: NemoTheme.colorForEyeTheme(eyeTheme),
               ),
             ],
