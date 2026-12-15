@@ -39,11 +39,35 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
 });
 
-class NemoApp extends ConsumerWidget {
+class NemoApp extends ConsumerStatefulWidget {
   const NemoApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NemoApp> createState() => _NemoAppState();
+}
+
+class _NemoAppState extends ConsumerState<NemoApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(wsClientProvider).onAppResumed();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
       title: 'Deskbot Nemo',

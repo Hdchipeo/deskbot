@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/ws_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
+import '../pairing/device_controller.dart';
 
 class ScenariosScreen extends ConsumerStatefulWidget {
   const ScenariosScreen({super.key});
@@ -20,6 +21,19 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
   String? _playingName;
   bool _loading = false;
   String? _statusMsg;
+
+  static const Map<String, String> _catLabels = {
+    'all': 'Tất cả',
+    'holiday': 'Lễ hội',
+    'music': 'Âm nhạc',
+    'food': 'Ăn uống',
+    'relax': 'Thư giãn',
+    'work_search': 'Làm việc',
+    'weather': 'Thời tiết',
+    'idle_play': 'Giải trí',
+    'utility': 'Tiện ích',
+    'built-in': 'Cơ bản',
+  };
 
   @override
   void initState() {
@@ -43,18 +57,24 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
           .read(deviceControllerProvider.notifier)
           .sendRpc('list_scenarios', params: {'category': 'all'});
       final data = reply['data'];
-      final rawList = (data is Map && data['scenarios'] is List)
-          ? data['scenarios'] as List
+      final rawList = (data is Map)
+          ? ((data['sd_families'] ?? data['scenarios'] ?? data['items']) as List? ?? const [])
           : (data is List ? data : const []);
+      if (!mounted) return;
       setState(() {
-        _scenarios = rawList
-            .map((e) => e is Map<String, dynamic>
-                ? e
-                : <String, dynamic>{'name': e.toString()})
-            .toList();
+        _scenarios = rawList.map<Map<String, dynamic>>((e) {
+          if (e is Map) {
+            final map = Map<String, dynamic>.from(e);
+            final name = (map['name'] ?? map['family'] ?? '').toString();
+            final cat = (map['category'] ?? 'built-in').toString();
+            return {...map, 'name': name, 'category': cat};
+          }
+          return <String, dynamic>{'name': e.toString(), 'category': 'built-in'};
+        }).where((m) => (m['name'] as String).isNotEmpty).toList();
         _loading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _loading = false;
         _statusMsg = 'Thiết bị đang ngoại tuyến hoặc chưa tải được kịch bản.';
@@ -105,6 +125,14 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<DeviceState>(deviceControllerProvider, (prev, next) {
+      if (next.wsState == WsConnectionState.connected &&
+          prev?.wsState != WsConnectionState.connected &&
+          _scenarios.isEmpty &&
+          !_loading) {
+        _loadScenarios();
+      }
+    });
     final wsConnected = ref.watch(deviceControllerProvider).wsState == WsConnectionState.connected;
     final q = _searchCtrl.text.trim().toLowerCase();
     final categories = <String>{
@@ -159,7 +187,7 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(
-                    label: Text(cat == 'all' ? 'Tất cả' : cat),
+                    label: Text(_catLabels[cat] ?? cat),
                     selected: _selectedCat == cat,
                     onSelected: (_) => setState(() => _selectedCat = cat),
                   ),
@@ -240,7 +268,7 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
                                     borderRadius: BorderRadius.circular(999),
                                   ),
                                   child: Text(
-                                    category.toUpperCase(),
+                                    (_catLabels[category] ?? category).toUpperCase(),
                                     style: NemoTheme.monoStyle(size: 9.5, color: toneFg),
                                   ),
                                 ),

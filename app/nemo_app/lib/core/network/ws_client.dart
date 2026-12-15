@@ -30,6 +30,8 @@ class NemoWsClient {
   StreamSubscription<dynamic>? _sub;
   Timer? _heartbeatTimer;
   Timer? _reconnectTimer;
+  Timer? _pongWatchdogTimer;
+  DateTime? _lastRxAt;
   String? _activeDeviceId;
   bool _disposed = false;
   bool _isConnected = false;
@@ -105,11 +107,17 @@ class NemoWsClient {
 
     _isConnecting = false;
     _isConnected = true;
+    _lastRxAt = DateTime.now();
     _reconnectAttempt = 0;
     _refreshedForAttempt = false;
     _stateController.add(WsConnectionState.connected);
 
     _heartbeatTimer = Timer.periodic(AppConfig.wsHeartbeatInterval, (_) {
+      final lastRx = _lastRxAt;
+      if (lastRx != null && DateTime.now().difference(lastRx) > const Duration(seconds: 45)) {
+        _forceReconnect();
+        return;
+      }
       _sendRaw({'type': 'ping', 'ts': DateTime.now().millisecondsSinceEpoch});
     });
 
@@ -121,7 +129,43 @@ class NemoWsClient {
     );
   }
 
+  /// Called when the app returns from background so dead/zombie iOS sockets recover immediately.
+  Future<void> onAppResumed() async {
+    if (_disposed || _activeDeviceId == null) return;
+    if (!_isConnected && !_isConnecting) {
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _reconnectAttempt = 0;
+      await _openSocket();
+      return;
+    }
+    if (_isConnected) {
+      _pongWatchdogTimer?.cancel();
+      try {
+        _sendRaw({'type': 'ping', 'ts': DateTime.now().millisecondsSinceEpoch});
+      } catch (_) {
+        _forceReconnect();
+        return;
+      }
+      _pongWatchdogTimer = Timer(const Duration(seconds: 3), _forceReconnect);
+    }
+  }
+
+  void _forceReconnect() {
+    if (_disposed || _activeDeviceId == null) return;
+    _pongWatchdogTimer?.cancel();
+    _pongWatchdogTimer = null;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _failPendingRpcs('WebSocket reconnecting');
+    _reconnectAttempt = 0;
+    _openSocket();
+  }
+
   void _onMessage(dynamic raw) {
+    _lastRxAt = DateTime.now();
+    _pongWatchdogTimer?.cancel();
+    _pongWatchdogTimer = null;
     if (raw is! String) return;
     try {
       final decoded = jsonDecode(raw);
@@ -164,6 +208,10 @@ class NemoWsClient {
       timeout,
       onTimeout: () {
         _pendingRpcs.remove(reqId);
+        final lastRx = _lastRxAt;
+        if (lastRx == null || DateTime.now().difference(lastRx) > const Duration(seconds: 15)) {
+          _forceReconnect();
+        }
         throw TimeoutException('RPC $cmd timed out after ${timeout.inSeconds}s');
       },
     );
@@ -181,6 +229,8 @@ class NemoWsClient {
     _stateController.add(WsConnectionState.disconnected);
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _pongWatchdogTimer?.cancel();
+    _pongWatchdogTimer = null;
     _reconnectTimer?.cancel();
     _sub?.cancel();
     _sub = null;
@@ -207,6 +257,8 @@ class NemoWsClient {
     _isConnecting = false;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _pongWatchdogTimer?.cancel();
+    _pongWatchdogTimer = null;
     await _sub?.cancel();
     _sub = null;
     try {
@@ -217,6 +269,8 @@ class NemoWsClient {
 
   Future<void> dispose() async {
     _disposed = true;
+    _pongWatchdogTimer?.cancel();
+    _pongWatchdogTimer = null;
     _reconnectTimer?.cancel();
     _failPendingRpcs('Client disposed');
     await _closeSocketOnly();
