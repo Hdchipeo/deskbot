@@ -13,7 +13,7 @@ on:
 jobs:
   build-ios:
     name: Build Unsigned iOS IPA
-    runs-on: macos-15
+    runs-on: macos-15-intel
     defaults:
       run:
         working-directory: app/nemo_app
