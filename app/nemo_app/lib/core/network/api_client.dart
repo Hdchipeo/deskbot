@@ -31,7 +31,13 @@ class NemoApiClient {
           final path = options.path;
           final public =
               path.startsWith('/api/v1/auth/') && path != '/api/v1/auth/me';
-          final token = public ? null : await freshToken();
+          String? token;
+          try {
+            token = public ? null : await freshToken();
+          } catch (error) {
+            handler.reject(DioException(requestOptions: options, error: error));
+            return;
+          }
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
@@ -44,11 +50,17 @@ class NemoApiClient {
           final isAuthEndpoint =
               path.startsWith('/api/v1/auth/') && path != '/api/v1/auth/me';
           if (status == 401 && !alreadyRetried && !isAuthEndpoint) {
-            final current = await _readAccessToken();
-            final sent = error.requestOptions.headers['Authorization'];
-            final newToken = current != null && sent != 'Bearer $current'
-                ? current
-                : await _singleFlightRefresh();
+            String? newToken;
+            try {
+              final current = await _readAccessToken();
+              final sent = error.requestOptions.headers['Authorization'];
+              newToken = current != null && sent != 'Bearer $current'
+                  ? current
+                  : await _singleFlightRefresh();
+            } catch (_) {
+              handler.next(error);
+              return;
+            }
             if (newToken != null && newToken.isNotEmpty) {
               error.requestOptions.extra['_retried'] = true;
               error.requestOptions.headers['Authorization'] =

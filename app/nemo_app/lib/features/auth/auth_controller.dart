@@ -53,6 +53,10 @@ class AuthController extends StateNotifier<AuthState> {
     _restoring = true;
     try {
       await _restore();
+    } catch (_) {
+      if (mounted)
+        state = const AuthState(
+            error: 'Chưa thể đọc phiên đăng nhập. Hãy thử lại.');
     } finally {
       _restoring = false;
     }
@@ -77,8 +81,13 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return;
       }
-    } on DioException {
+    } on DioException catch (error) {
       if (!mounted) return;
+      if (error.response?.statusCode == 404) {
+        await _storage.clearAll();
+        if (mounted) expireSession();
+        return;
+      }
       if (await _storage.readRefreshToken() != null) {
         state = const AuthState(
             error: 'Mất kết nối. Thử lại để tiếp tục phiên đăng nhập.');
