@@ -21,6 +21,7 @@ class NemoShellScreen extends ConsumerStatefulWidget {
 
 class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
   int _selectedIndex = 0;
+  bool _visitedScenarios = false;
 
   static const List<_AppleTabItem> _tabs = [
     _AppleTabItem(
@@ -66,13 +67,18 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
     return Scaffold(
       backgroundColor: NemoTheme.surfaceSoft,
       appBar: AppBar(
-        title: StudioWordmark(subtitle: devState.activeDeviceId ?? 'NEMO'),
+        centerTitle: false,
+        title: const Text('Nemo',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           if (devState.devices.isNotEmpty)
             PopupMenuButton<String>(
               tooltip: 'Chọn Deskbot',
               icon: const Icon(CupertinoIcons.device_phone_portrait, size: 21),
-              onSelected: (id) => ref.read(deviceControllerProvider.notifier).selectDevice(id),
+              onSelected: (id) =>
+                  ref.read(deviceControllerProvider.notifier).selectDevice(id),
               itemBuilder: (_) => devState.devices
                   .map(
                     (d) => PopupMenuItem<String>(
@@ -84,7 +90,9 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
             ),
           IconButton(
             tooltip: 'Thông báo & Trình phát nhạc',
-            onPressed: devState.activeDevice == null ? null : () => context.push('/bridge'),
+            onPressed: devState.activeDevice == null
+                ? null
+                : () => context.push('/bridge'),
             icon: const Icon(CupertinoIcons.bell, size: 21),
           ),
           IconButton(
@@ -95,43 +103,64 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
           PopupMenuButton<String>(
             tooltip: 'Tài khoản và quyền riêng tư',
             onSelected: (action) {
-              if (action == 'privacy') {
+              if (action == 'logout') {
+                ref.read(authControllerProvider.notifier).logout().then((_) {
+                  if (context.mounted) context.go('/login');
+                });
+              } else if (action == 'privacy') {
                 openPrivacy(context);
               } else {
-                showDialog<void>(context: context, barrierDismissible: false,
+                showDialog<void>(
+                    context: context,
+                    barrierDismissible: false,
                     builder: (_) => const DeleteNemo());
               }
             },
             itemBuilder: (_) => const [
-              PopupMenuItem(value: 'privacy', child: Text('Chính sách quyền riêng tư')),
+              PopupMenuItem(
+                  value: 'privacy', child: Text('Chính sách quyền riêng tư')),
+              PopupMenuItem(value: 'logout', child: Text('Đăng xuất')),
               PopupMenuItem(value: 'delete', child: Text('Xóa tài khoản Nemo')),
             ],
-          ),
-          IconButton(
-            tooltip: 'Đăng xuất (${auth.user?.email ?? ""})',
-            onPressed: () async {
-              await ref.read(authControllerProvider.notifier).logout();
-              if (context.mounted) context.go('/login');
-            },
-            icon: const Icon(CupertinoIcons.square_arrow_right, size: 21),
           ),
         ],
       ),
       body: devState.activeDevice == null && devState.devices.isNotEmpty
-        ? ListView(children: [
-            for (final device in devState.devices)
-              ListTile(title: Text(device.name),subtitle: Text(device.deviceId),
-                onTap: () => ref.read(deviceControllerProvider.notifier).selectDevice(device.deviceId)),
-          ])
-        : KeyedSubtree(
-            key: ValueKey((auth.user?.id,devState.activeDeviceId,
-              (_selectedIndex == 1 || _selectedIndex == 2) && devState.ready)),
-            child: pages[_selectedIndex],
-          ),
+          ? ListView(children: [
+              for (final device in devState.devices)
+                ListTile(
+                    title: Text(device.name),
+                    subtitle: Text(device.deviceId),
+                    onTap: () => ref
+                        .read(deviceControllerProvider.notifier)
+                        .selectDevice(device.deviceId)),
+            ])
+          : IndexedStack(
+              key: ValueKey((auth.user?.id, devState.activeDeviceId)),
+              index: _selectedIndex == 1 ? 1 : 0,
+              children: [
+                _selectedIndex == 1
+                    ? const SizedBox.shrink()
+                    : KeyedSubtree(
+                        key: ValueKey((
+                          _selectedIndex,
+                          _selectedIndex == 2 && devState.ready
+                        )),
+                        child: pages[_selectedIndex]),
+                if (_visitedScenarios)
+                  TickerMode(
+                      enabled: _selectedIndex == 1,
+                      child: KeyedSubtree(
+                          key: ValueKey(devState.ready), child: pages[1])),
+              ],
+            ),
       bottomNavigationBar: _AppleStyleTabBar(
         tabs: _tabs,
         selectedIndex: _selectedIndex,
-        onSelected: (idx) => setState(() => _selectedIndex = idx),
+        onSelected: (idx) => setState(() {
+          _selectedIndex = idx;
+          if (idx == 1) _visitedScenarios = true;
+        }),
       ),
     );
   }
@@ -175,7 +204,8 @@ class _AppleStyleTabBar extends StatelessWidget {
             children: List.generate(tabs.length, (idx) {
               final tab = tabs[idx];
               final selected = idx == selectedIndex;
-              final color = selected ? NemoTheme.accent : const Color(0xFF8E8E93);
+              final color =
+                  selected ? NemoTheme.accent : const Color(0xFF8E8E93);
               return Expanded(
                 child: InkWell(
                   onTap: () => onSelected(idx),
@@ -196,7 +226,8 @@ class _AppleStyleTabBar extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 10.5,
-                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w500,
                           letterSpacing: -0.1,
                           color: color,
                         ),

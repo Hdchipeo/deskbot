@@ -374,7 +374,6 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Bật Dynamic Island thông báo', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('Chỉ hiển thị icon app + nội dung, không hiện tên app'),
                   value: _islandEnabled,
                   onChanged: (v) {
                     setState(() => _islandEnabled = v);
@@ -420,8 +419,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Dynamic Island Music khi thoát nhạc', style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text('Chạm (x) để thu nhỏ về đảo nhạc trên màn hình mắt'),
+                  title: const Text('Thu nhỏ trình phát', style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _islandMusicEnabled,
                   onChanged: (v) {
                     setState(() => _islandMusicEnabled = v);
@@ -481,7 +479,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Âm thanh & Loa', style: NemoTheme.eyebrowStyle()),
+                Text('Âm thanh', style: NemoTheme.eyebrowStyle()),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: _selectedPack,
@@ -536,7 +534,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 Text('Nhảy theo nhạc', style: NemoTheme.eyebrowStyle()),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Tự động nhảy theo nhạc', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: const Text('Tự động nhảy', style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _danceEnabled,
                   onChanged: (v) {
                     setState(() => _danceEnabled = v);
@@ -616,7 +614,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 Text('Phụ đề hội thoại', style: NemoTheme.eyebrowStyle()),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Hiển thị phụ đề khi trò chuyện', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: const Text('Hiện phụ đề', style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _subtitlesEnabled,
                   onChanged: (v) {
                     setState(() => _subtitlesEnabled = v);
@@ -625,7 +623,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Dịch sang Tiếng Việt', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: const Text('Dịch sang tiếng Việt', style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _translateToVi,
                   onChanged: (v) {
                     setState(() => _translateToVi = v);
@@ -671,7 +669,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   }).toList(),
                 ),
                 const SizedBox(height: 12),
-                const Text('Màu chữ phụ đề', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Màu chữ', style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 Row(
                   children: _subColors.map((entry) {
@@ -712,7 +710,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Độ đậm nền phụ đề', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Text('Độ đậm nền', style: TextStyle(fontWeight: FontWeight.w600)),
                     Text(
                       '${((_subBgOpacity / 255) * 100).round()}%',
                       style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
