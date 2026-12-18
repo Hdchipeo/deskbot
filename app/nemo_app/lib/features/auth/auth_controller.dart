@@ -126,6 +126,8 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> logout() async {
     final refresh = await _storage.readRefreshToken();
+    await _storage.clearAll();
+    state = const AuthState(status: AuthStatus.unauthenticated);
     try {
       if (refresh != null && refresh.isNotEmpty) {
         await _api.raw.post<void>(
@@ -136,8 +138,6 @@ class AuthController extends StateNotifier<AuthState> {
     } catch (_) {
       // Clear local session regardless of network errors.
     }
-    await _storage.clearAll();
-    state = const AuthState(status: AuthStatus.unauthenticated);
   }
 
   String _extractError(DioException e, String fallback) {

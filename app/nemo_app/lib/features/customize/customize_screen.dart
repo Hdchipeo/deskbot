@@ -4,9 +4,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/network/ws_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
+import 'lyrics_panel.dart';
 
 class CustomizeScreen extends ConsumerStatefulWidget {
   const CustomizeScreen({super.key});
@@ -80,7 +80,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
 
   Future<void> _loadRemoteConfigs() async {
     if (!mounted) return;
-    if (ref.read(deviceControllerProvider).wsState != WsConnectionState.connected) return;
+    if (!ref.read(deviceControllerProvider).ready) return;
     try {
       final reply = await ref
           .read(deviceControllerProvider.notifier)
@@ -195,7 +195,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final wsConnected = ref.watch(deviceControllerProvider).wsState == WsConnectionState.connected;
+    final wsConnected = ref.watch(deviceControllerProvider).ready;
     final activeTheme = NemoTheme.eyeThemeByKey(_selectedEye);
 
     return ListView(
@@ -428,6 +428,11 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     _saveIslandConfig(v ? 'Đã bật Dynamic Island Music' : 'Đã tắt Dynamic Island Music');
                   },
                 ),
+                if (wsConnected && ref.watch(deviceControllerProvider).activeDeviceId != null)
+                  LyricsPanel(
+                    key: ValueKey(ref.watch(deviceControllerProvider).activeDeviceId),
+                    deviceId: ref.watch(deviceControllerProvider).activeDeviceId!,
+                  ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

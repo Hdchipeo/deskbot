@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var eventSink: EventChannel.EventSink? = null
     private var mediaBridge: NemoMediaBridge? = null
+    private var syncMedia = false
     private var mediaBridgeStarted = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -36,6 +37,7 @@ class MainActivity : FlutterActivity() {
 
             override fun onCancel(arguments: Any?) {
                 eventSink = null
+                mediaBridge?.setEnabled(false)
             }
         })
 
@@ -49,6 +51,8 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "configureBridge" -> {
+                    syncMedia = call.argument<Boolean>("media_sync_enabled") == true
+                    mediaBridge?.setEnabled(syncMedia && eventSink != null)
                     val hideOtp = call.argument<Boolean>("hide_otp")
                     if (hideOtp != null) {
                         NemoNotificationService.hideOtpContent = hideOtp
@@ -94,6 +98,7 @@ class MainActivity : FlutterActivity() {
                 mainHandler.post { eventSink?.success(out) }
             }
         }
+        mediaBridge?.setEnabled(syncMedia)
         tryStartMediaBridge()
     }
 

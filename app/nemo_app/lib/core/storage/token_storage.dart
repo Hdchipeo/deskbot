@@ -13,7 +13,8 @@ class TokenStorage {
 
   Future<String?> readAccessToken() => _storage.read(key: _keyAccess);
   Future<String?> readRefreshToken() => _storage.read(key: _keyRefresh);
-  Future<String?> readActiveDeviceId() => _storage.read(key: _keyDeviceId);
+  Future<String?> readActiveDeviceId(String user) =>
+      _storage.read(key: '${_keyDeviceId}_$user');
 
   Future<void> saveSession({
     required String accessToken,
@@ -23,11 +24,11 @@ class TokenStorage {
     await _storage.write(key: _keyRefresh, value: refreshToken);
   }
 
-  Future<void> saveActiveDeviceId(String? deviceId) async {
+  Future<void> saveActiveDeviceId(String user, String? deviceId) async {
     if (deviceId == null || deviceId.isEmpty) {
-      await _storage.delete(key: _keyDeviceId);
+      await _storage.delete(key: '${_keyDeviceId}_$user');
     } else {
-      await _storage.write(key: _keyDeviceId, value: deviceId);
+      await _storage.write(key: '${_keyDeviceId}_$user', value: deviceId);
     }
   }
 

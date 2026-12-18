@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/nemo_models.dart';
-import '../../core/network/ws_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
 
@@ -162,7 +161,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   @override
   Widget build(BuildContext context) {
     final st = ref.watch(scheduleControllerProvider);
-    final wsConnected = ref.watch(deviceControllerProvider).wsState == WsConnectionState.connected;
+    final wsConnected = ref.watch(deviceControllerProvider).ready;
     final items = st.visibleItems;
 
     return Scaffold(

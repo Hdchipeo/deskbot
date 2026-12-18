@@ -48,12 +48,16 @@ class ScheduleController extends StateNotifier<ScheduleState> {
     required DeviceController deviceCtrl,
   })  : _api = api,
         _deviceCtrl = deviceCtrl,
+        _boundId = deviceCtrl.selectedId,
         super(const ScheduleState());
 
   final NemoApiClient _api;
   final DeviceController _deviceCtrl;
+  final String? _boundId;
+  bool get _current =>
+      mounted && _boundId != null && _boundId == _deviceCtrl.selectedId;
 
-  String? get _deviceId => _deviceCtrl.state.activeDevice?.deviceId;
+  String? get _deviceId => _current ? _boundId : null;
 
   void setFilter(ScheduleKind? kind) {
     state = state.copyWith(filterKind: kind, clearFilter: kind == null);
@@ -64,15 +68,19 @@ class ScheduleController extends StateNotifier<ScheduleState> {
     if (devId == null) return;
     state = state.copyWith(loading: true, error: null);
     try {
-      final resp = await _api.raw.get<Map<String, dynamic>>('/api/v1/devices/$devId/schedules');
+      final resp = await _api.raw
+          .get<Map<String, dynamic>>('/api/v1/devices/$devId/schedules');
       final rawList = (resp.data?['items'] as List<dynamic>?) ?? const [];
       final items = rawList
           .whereType<Map<String, dynamic>>()
           .map(ScheduleItem.fromJson)
           .toList();
+      if (!_current) return;
       state = state.copyWith(items: items, loading: false);
     } on DioException catch (e) {
-      state = state.copyWith(loading: false, error: _err(e, 'Không tải được lịch trình'));
+      if (!_current) return;
+      state = state.copyWith(
+          loading: false, error: _err(e, 'Không tải được lịch trình'));
     }
   }
 
@@ -94,25 +102,32 @@ class ScheduleController extends StateNotifier<ScheduleState> {
           'enabled': true,
         },
       );
+      if (!_current) return false;
       await load();
+      if (!_current) return false;
       await pushBundleToDeskbot();
+      if (!_current) return false;
       state = state.copyWith(syncing: false);
       return true;
     } on DioException catch (e) {
-      state = state.copyWith(syncing: false, error: _err(e, 'Không tạo được lịch'));
+      if (!_current) return false;
+      state =
+          state.copyWith(syncing: false, error: _err(e, 'Không tạo được lịch'));
       return false;
     }
   }
 
   Future<void> toggleEnabled(ScheduleItem item, bool enabled) async {
     final devId = _deviceId;
-    if (devId == null) return;
+    if (devId == null || item.deviceId != devId) return;
     try {
       await _api.raw.put<Map<String, dynamic>>(
         '/api/v1/devices/$devId/schedules/${item.id}',
         data: {'enabled': enabled},
       );
+      if (!_current) return;
       await load();
+      if (!_current) return;
       await pushBundleToDeskbot();
     } catch (_) {}
   }
@@ -122,7 +137,9 @@ class ScheduleController extends StateNotifier<ScheduleState> {
     if (devId == null) return;
     try {
       await _api.raw.delete<void>('/api/v1/devices/$devId/schedules/$id');
+      if (!_current) return;
       await load();
+      if (!_current) return;
       await pushBundleToDeskbot();
     } catch (_) {}
   }
@@ -135,7 +152,7 @@ class ScheduleController extends StateNotifier<ScheduleState> {
         '/api/v1/devices/$devId/schedules/bundle',
       );
       final bundle = resp.data;
-      if (bundle != null) {
+      if (_current && bundle != null && bundle['device_id'] == devId) {
         await _deviceCtrl.sendRpc('schedule_sync', params: {
           'action': 'sync',
           'version': bundle['version'] ?? 1,

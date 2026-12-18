@@ -14,6 +14,7 @@ class DeviceState {
     this.activeDeviceId,
     this.wsState = WsConnectionState.disconnected,
     this.telemetry = const {},
+    this.ready = false,
     this.loading = false,
     this.error,
   });
@@ -22,15 +23,16 @@ class DeviceState {
   final String? activeDeviceId;
   final WsConnectionState wsState;
   final Map<String, dynamic> telemetry;
+  final bool ready;
   final bool loading;
   final String? error;
 
   NemoDevice? get activeDevice {
-    if (activeDeviceId == null) return devices.isNotEmpty ? devices.first : null;
+    if (activeDeviceId == null) return null;
     for (final d in devices) {
       if (d.deviceId == activeDeviceId) return d;
     }
-    return devices.isNotEmpty ? devices.first : null;
+    return null;
   }
 
   DeviceState copyWith({
@@ -38,6 +40,7 @@ class DeviceState {
     String? activeDeviceId,
     WsConnectionState? wsState,
     Map<String, dynamic>? telemetry,
+    bool? ready,
     bool? loading,
     String? error,
   }) =>
@@ -46,6 +49,7 @@ class DeviceState {
         activeDeviceId: activeDeviceId ?? this.activeDeviceId,
         wsState: wsState ?? this.wsState,
         telemetry: telemetry ?? this.telemetry,
+        ready: ready ?? this.ready,
         loading: loading ?? this.loading,
         error: error,
       );
@@ -53,6 +57,7 @@ class DeviceState {
 
 class DeviceController extends StateNotifier<DeviceState> {
   DeviceController({
+    required this.userId,
     required NemoApiClient api,
     required NemoWsClient ws,
     required TokenStorage storage,
@@ -61,16 +66,20 @@ class DeviceController extends StateNotifier<DeviceState> {
         _storage = storage,
         super(const DeviceState()) {
     _wsStateSub = _ws.connectionStates.listen((s) {
-      state = state.copyWith(wsState: s);
+      if (!mounted || _ws.deviceId != state.activeDeviceId) return;
+      state = state.copyWith(wsState: s, ready: false, telemetry: const {});
       if (s == WsConnectionState.connected) {
         refreshStatus();
       }
     });
     _wsEventSub = _ws.events.listen((ev) {
       final type = ev['type'] as String? ?? '';
-      if (type == 'status_snapshot' && ev['telemetry'] is Map) {
-        state = state.copyWith(telemetry: Map<String, dynamic>.from(ev['telemetry'] as Map));
-      } else if (type == 'telemetry') {
+      if (!mounted || _ws.deviceId != state.activeDeviceId) return;
+      if (type == 'presence') {
+        state = state.copyWith(ready: false, telemetry: const {});
+        ++_probe;
+        if (ev['online'] == true) refreshStatus();
+      } else if (type == 'telemetry' && state.ready) {
         final rawData = ev['data'];
         if (rawData is Map) {
           state = state.copyWith(telemetry: Map<String, dynamic>.from(rawData));
@@ -81,13 +90,19 @@ class DeviceController extends StateNotifier<DeviceState> {
     });
   }
 
+  final String userId;
+  int _selection = 0;
+  int _probe = 0;
+  String? get selectedId => mounted ? state.activeDeviceId : null;
+
   final NemoApiClient _api;
   final NemoWsClient _ws;
   final TokenStorage _storage;
   StreamSubscription<WsConnectionState>? _wsStateSub;
   StreamSubscription<Map<String, dynamic>>? _wsEventSub;
 
-  Future<void> loadDevices() async {
+  Future<void> loadDevices({String? preferred}) async {
+    final epoch = ++_selection;
     state = state.copyWith(loading: true, error: null);
     try {
       final resp = await _api.raw.get<Map<String, dynamic>>('/api/v1/devices');
@@ -96,20 +111,19 @@ class DeviceController extends StateNotifier<DeviceState> {
           .whereType<Map<String, dynamic>>()
           .map(NemoDevice.fromJson)
           .toList();
-      final savedId = await _storage.readActiveDeviceId();
+      final savedId = preferred ?? await _storage.readActiveDeviceId(userId);
+      if (!mounted || epoch != _selection) return;
       final chosenId = list.any((d) => d.deviceId == savedId)
           ? savedId
-          : (list.isNotEmpty ? list.first.deviceId : null);
-
-      state = state.copyWith(
-        devices: list,
-        activeDeviceId: chosenId,
-        loading: false,
-      );
-      if (chosenId != null) {
-        await _ws.connect(chosenId);
+          : (savedId == null && list.length == 1 ? list.single.deviceId : null);
+      if (chosenId == null) {
+        state = DeviceState(devices: list);
+        await _ws.disconnect();
+      } else {
+        await _activate(chosenId, list);
       }
     } on DioException catch (e) {
+      if (!mounted || epoch != _selection) return;
       final data = e.response?.data;
       final msg = (data is Map && data['error'] is String)
           ? data['error'] as String
@@ -119,12 +133,28 @@ class DeviceController extends StateNotifier<DeviceState> {
   }
 
   Future<void> selectDevice(String deviceId) async {
-    await _storage.saveActiveDeviceId(deviceId);
-    state = state.copyWith(activeDeviceId: deviceId, telemetry: const {});
-    await _ws.connect(deviceId);
+    if (!mounted ||
+        !state.devices.any((d) => d.deviceId == deviceId) ||
+        state.activeDeviceId == deviceId) {
+      return;
+    }
+    await _activate(deviceId, state.devices);
+  }
+
+  Future<void> _activate(String id, List<NemoDevice> devices) async {
+    ++_selection;
+    ++_probe;
+    if (state.activeDeviceId == id) {
+      state = state.copyWith(devices: devices, loading: false);
+    } else {
+      state = DeviceState(devices: devices, activeDeviceId: id);
+    }
+    await Future.wait(
+        [_ws.connect(id), _storage.saveActiveDeviceId(userId, id)]);
   }
 
   Future<bool> claimDevice({required String code, String name = ''}) async {
+    final epoch = _selection;
     state = state.copyWith(loading: true, error: null);
     try {
       final resp = await _api.raw.post<Map<String, dynamic>>(
@@ -135,12 +165,11 @@ class DeviceController extends StateNotifier<DeviceState> {
         },
       );
       final devMap = resp.data?['device'] as Map<String, dynamic>?;
-      if (devMap != null) {
-        await _storage.saveActiveDeviceId(devMap['device_id'] as String?);
-      }
-      await loadDevices();
-      return true;
+      if (!mounted || epoch != _selection) return false;
+      await loadDevices(preferred: devMap?['device_id'] as String?);
+      return mounted && state.activeDeviceId == devMap?['device_id'];
     } on DioException catch (e) {
+      if (!mounted || epoch != _selection) return false;
       final data = e.response?.data;
       final msg = (data is Map && data['error'] is String)
           ? data['error'] as String
@@ -151,22 +180,44 @@ class DeviceController extends StateNotifier<DeviceState> {
   }
 
   Future<void> refreshStatus() async {
+    final id = selectedId;
+    if (id == null || id != _ws.deviceId) return;
+    final generation = _ws.generation;
+    final probe = ++_probe;
+    bool current() =>
+        mounted &&
+        probe == _probe &&
+        selectedId == id &&
+        generation == _ws.generation;
     try {
       final reply = await _ws.sendRpc('get_status');
+      if (!current()) return;
       final data = reply['data'];
-      if (data is Map<String, dynamic>) {
-        state = state.copyWith(telemetry: data);
+      if (reply['ok'] != true ||
+          reply['device_id'] != id ||
+          data is! Map<String, dynamic> ||
+          (data['device_id'] != null && data['device_id'] != id)) {
+        throw StateError('Wrong or offline device');
       }
+      state = state.copyWith(telemetry: data, ready: true);
     } catch (_) {
-      // Keep last known telemetry snapshot when offline.
+      if (current()) state = state.copyWith(ready: false, telemetry: const {});
     }
   }
 
-  Future<Map<String, dynamic>> sendRpc(
-    String cmd, {
-    Map<String, dynamic> params = const {},
-  }) =>
-      _ws.sendRpc(cmd, params: params);
+  Future<Map<String, dynamic>> sendRpc(String cmd,
+      {Map<String, dynamic> params = const {}}) async {
+    final id = selectedId;
+    final epoch = _selection;
+    if (id == null || !state.ready || _ws.deviceId != id) {
+      throw StateError('Deskbot chưa sẵn sàng');
+    }
+    final reply = await _ws.sendRpc(cmd, params: params);
+    if (!mounted || epoch != _selection || reply['device_id'] != id) {
+      throw StateError('Phiên Deskbot đã đổi');
+    }
+    return reply;
+  }
 
   @override
   void dispose() {

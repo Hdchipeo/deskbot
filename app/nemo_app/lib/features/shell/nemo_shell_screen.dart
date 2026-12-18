@@ -65,9 +65,9 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
     return Scaffold(
       backgroundColor: NemoTheme.surfaceSoft,
       appBar: AppBar(
-        title: const StudioWordmark(subtitle: 'NEMO'),
+        title: StudioWordmark(subtitle: devState.activeDeviceId ?? 'NEMO'),
         actions: [
-          if (devState.devices.length > 1)
+          if (devState.devices.isNotEmpty)
             PopupMenuButton<String>(
               tooltip: 'Chọn Deskbot',
               icon: const Icon(CupertinoIcons.device_phone_portrait, size: 21),
@@ -83,7 +83,7 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
             ),
           IconButton(
             tooltip: 'Thông báo & Trình phát nhạc',
-            onPressed: () => context.push('/bridge'),
+            onPressed: devState.activeDevice == null ? null : () => context.push('/bridge'),
             icon: const Icon(CupertinoIcons.bell, size: 21),
           ),
           IconButton(
@@ -101,7 +101,17 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
           ),
         ],
       ),
-      body: pages[_selectedIndex],
+      body: devState.activeDevice == null && devState.devices.isNotEmpty
+        ? ListView(children: [
+            for (final device in devState.devices)
+              ListTile(title: Text(device.name),subtitle: Text(device.deviceId),
+                onTap: () => ref.read(deviceControllerProvider.notifier).selectDevice(device.deviceId)),
+          ])
+        : KeyedSubtree(
+            key: ValueKey((auth.user?.id,devState.activeDeviceId,
+              (_selectedIndex == 1 || _selectedIndex == 2) && devState.ready)),
+            child: pages[_selectedIndex],
+          ),
       bottomNavigationBar: _AppleStyleTabBar(
         tabs: _tabs,
         selectedIndex: _selectedIndex,

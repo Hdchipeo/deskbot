@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/media/deskbot_media.dart';
-import '../../core/network/ws_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
 
@@ -81,14 +80,14 @@ class DashboardScreen extends ConsumerWidget {
       );
     }
 
-    final isOnline = active.online || t.isNotEmpty;
+    final isOnline = devState.ready;
     final wifiRssi = t['wifi_rssi'] ?? active.wifiRssi;
     final batNum = (t['battery_pct'] ?? active.batteryPct) as num?;
     final batPct = batNum?.toInt();
     final sdOk = t['sd_mounted'] == true ? 'Sẵn sàng' : 'Chưa gắn thẻ';
     final eyeTheme = (t['eye_theme'] ?? active.eyeTheme ?? 'emo_classic').toString();
     final activeScenario = (t['scenario'] ?? 'Đang nghỉ ngơi').toString();
-    final wsConnected = devState.wsState == WsConnectionState.connected;
+    final wsConnected = devState.ready;
 
     final Color batColor = batPct == null
         ? NemoTheme.inkMuted
@@ -189,7 +188,9 @@ class DashboardScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Mã thiết bị: ${active.deviceId}',
+                  !isOnline && active.lastSeenAt != null
+                      ? '${active.deviceId} · Lần cuối ${DateTime.fromMillisecondsSinceEpoch(active.lastSeenAt! * 1000).toString().substring(0, 16)}'
+                      : 'Mã thiết bị: ${active.deviceId}',
                   style: NemoTheme.monoStyle(size: 11.5, color: const Color(0xFFA1A1AA)),
                 ),
                 const SizedBox(height: 16),

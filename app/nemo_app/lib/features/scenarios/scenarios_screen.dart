@@ -2,10 +2,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/network/ws_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
-import '../pairing/device_controller.dart';
 
 class ScenariosScreen extends ConsumerStatefulWidget {
   const ScenariosScreen({super.key});
@@ -48,6 +46,7 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
   }
 
   Future<void> _loadScenarios() async {
+    if (!mounted || !ref.read(deviceControllerProvider).ready) return;
     setState(() {
       _loading = true;
       _statusMsg = null;
@@ -125,15 +124,7 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<DeviceState>(deviceControllerProvider, (prev, next) {
-      if (next.wsState == WsConnectionState.connected &&
-          prev?.wsState != WsConnectionState.connected &&
-          _scenarios.isEmpty &&
-          !_loading) {
-        _loadScenarios();
-      }
-    });
-    final wsConnected = ref.watch(deviceControllerProvider).wsState == WsConnectionState.connected;
+    final wsConnected = ref.watch(deviceControllerProvider).ready;
     final q = _searchCtrl.text.trim().toLowerCase();
     final categories = <String>{
       'all',

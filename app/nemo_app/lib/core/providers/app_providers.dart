@@ -30,10 +30,11 @@ final apiClientProvider = Provider<NemoApiClient>((ref) {
         final access = resp.data?['access_token'] as String? ?? '';
         final nextRt = resp.data?['refresh_token'] as String? ?? '';
         if (access.isEmpty || nextRt.isEmpty) return null;
+        if (await storage.readRefreshToken() != rt) return null;
         await storage.saveSession(accessToken: access, refreshToken: nextRt);
         return access;
       } catch (_) {
-        await storage.clearAll();
+        if (await storage.readRefreshToken() == rt) await storage.clearAll();
         return null;
       }
     },
@@ -43,6 +44,7 @@ final apiClientProvider = Provider<NemoApiClient>((ref) {
 final wsClientProvider = Provider<NemoWsClient>((ref) {
   final storage = ref.watch(tokenStorageProvider);
   final api = ref.watch(apiClientProvider);
+  ref.watch(authControllerProvider.select((a) => a.user?.id));
   final client = NemoWsClient(
     readAccessToken: storage.readAccessToken,
     refreshAccessToken: api.refreshToken,
@@ -53,16 +55,19 @@ final wsClientProvider = Provider<NemoWsClient>((ref) {
   return client;
 });
 
-final authControllerProvider = StateNotifierProvider<AuthController, AuthState>((ref) {
+final authControllerProvider =
+    StateNotifierProvider<AuthController, AuthState>((ref) {
   return AuthController(
     api: ref.watch(apiClientProvider),
     storage: ref.watch(tokenStorageProvider),
   );
 });
 
-final deviceControllerProvider = StateNotifierProvider<DeviceController, DeviceState>((ref) {
+final deviceControllerProvider =
+    StateNotifierProvider<DeviceController, DeviceState>((ref) {
   final auth = ref.watch(authControllerProvider);
   final ctrl = DeviceController(
+    userId: auth.user?.id ?? '',
     api: ref.watch(apiClientProvider),
     ws: ref.watch(wsClientProvider),
     storage: ref.watch(tokenStorageProvider),
@@ -75,6 +80,7 @@ final deviceControllerProvider = StateNotifierProvider<DeviceController, DeviceS
 
 final scheduleControllerProvider =
     StateNotifierProvider<ScheduleController, ScheduleState>((ref) {
+  ref.watch(deviceControllerProvider.select((s) => s.activeDeviceId));
   return ScheduleController(
     api: ref.watch(apiClientProvider),
     deviceCtrl: ref.watch(deviceControllerProvider.notifier),
@@ -83,6 +89,7 @@ final scheduleControllerProvider =
 
 final memoryControllerProvider =
     StateNotifierProvider<MemoryController, MemoryState>((ref) {
+  ref.watch(deviceControllerProvider.select((s) => s.activeDeviceId));
   return MemoryController(
     api: ref.watch(apiClientProvider),
     deviceCtrl: ref.watch(deviceControllerProvider.notifier),
@@ -91,6 +98,7 @@ final memoryControllerProvider =
 
 final phoneBridgeControllerProvider =
     StateNotifierProvider<PhoneBridgeController, PhoneBridgeState>((ref) {
+  ref.watch(deviceControllerProvider.select((s) => s.activeDeviceId));
   return PhoneBridgeController(
     ws: ref.watch(wsClientProvider),
     deviceCtrl: ref.watch(deviceControllerProvider.notifier),

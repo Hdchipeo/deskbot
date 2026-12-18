@@ -9,9 +9,9 @@ import '../pairing/device_controller.dart';
 
 class PhoneBridgeState {
   const PhoneBridgeState({
-    this.notifyEnabled = true,
+    this.notifyEnabled = false,
     this.hideOtp = true,
-    this.mediaSyncEnabled = true,
+    this.mediaSyncEnabled = false,
     this.allowedApps = const {
       'facebook',
       'messenger',
@@ -62,19 +62,26 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
     required DeviceController deviceCtrl,
   })  : _ws = ws,
         _deviceCtrl = deviceCtrl,
+        _boundId = deviceCtrl.selectedId,
         super(const PhoneBridgeState()) {
+    _syncNativeSettings();
     _wsEventSub = _ws.events.listen(_onWsEvent);
     _nativeEventSub = _nativeEventChannel.receiveBroadcastStream().listen(
-      _onNativeEvent,
-      onError: (_) {},
-    );
+          _onNativeEvent,
+          onError: (_) {},
+        );
   }
 
-  static const MethodChannel _methodChannel = MethodChannel('store.chotdiy.nemo/phone_bridge');
-  static const EventChannel _nativeEventChannel = EventChannel('store.chotdiy.nemo/phone_events');
+  static const MethodChannel _methodChannel =
+      MethodChannel('store.chotdiy.nemo/phone_bridge');
+  static const EventChannel _nativeEventChannel =
+      EventChannel('store.chotdiy.nemo/phone_events');
 
   final NemoWsClient _ws;
   final DeviceController _deviceCtrl;
+  final String? _boundId;
+  bool get _current =>
+      mounted && _boundId != null && _boundId == _deviceCtrl.selectedId;
   StreamSubscription<Map<String, dynamic>>? _wsEventSub;
   StreamSubscription<dynamic>? _nativeEventSub;
 
@@ -122,6 +129,7 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
     bool? hideOtp,
     bool? clearBonds,
   }) async {
+    if (!_current) return;
     final params = <String, dynamic>{};
     if (enabled != null) params['enabled'] = enabled;
     if (hideOtp != null) params['hide_otp'] = hideOtp;
@@ -129,7 +137,7 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
     if (params.isEmpty) return;
     try {
       await _deviceCtrl.sendRpc('set_ble_ios', params: params);
-      await _deviceCtrl.refreshStatus();
+      if (_current) await _deviceCtrl.refreshStatus();
     } catch (_) {}
   }
 
@@ -145,7 +153,7 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
   }
 
   void _onNativeEvent(dynamic raw) {
-    if (raw is! Map) return;
+    if (!_current || raw is! Map) return;
     final map = Map<String, dynamic>.from(raw);
     final kind = map['kind'] as String? ?? '';
     if (kind == 'notification' && state.notifyEnabled) {
@@ -155,7 +163,8 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
         appId: appId,
         sender: map['sender'] as String? ?? '',
         body: map['body'] as String? ?? '',
-        tsMs: (map['ts_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        tsMs: (map['ts_ms'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
       );
       pushNotification(payload);
     } else if (kind == 'media' && state.mediaSyncEnabled) {
@@ -166,36 +175,52 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
         artist: map['artist'] as String? ?? '',
         durationMs: (map['duration_ms'] as num?)?.toInt() ?? 0,
         positionMs: (map['position_ms'] as num?)?.toInt() ?? 0,
-        tsMs: (map['ts_ms'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        tsMs: (map['ts_ms'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
         accentRgb: map['accent_rgb'] as String? ?? '0x1DB954',
       );
-      pushMediaSync(payload);
+      pushMediaSync(payload, extra: {
+        if (map['album'] is String) 'album': map['album'],
+        if (map['cover565'] is String) 'cover565': map['cover565'],
+        if (map['rate'] is num) 'rate': map['rate'],
+        if (map['heartbeat'] == true) 'heartbeat': true,
+      });
     }
   }
 
   Future<void> _onWsEvent(Map<String, dynamic> ev) async {
+    if (!_current || !state.mediaSyncEnabled || _ws.deviceId != _boundId) {
+      return;
+    }
     if (ev['type'] == 'device_event' && ev['event'] == 'phone_media_control') {
       final params = ev['params'];
-      final action = (params is Map ? params['action'] : null)?.toString() ?? '';
+      final action =
+          (params is Map ? params['action'] : null)?.toString() ?? '';
       if (action.isEmpty) return;
       state = state.copyWith(lastControlAction: action);
       try {
-        await _methodChannel.invokeMethod<void>('mediaControl', {'action': action});
+        await _methodChannel
+            .invokeMethod<void>('mediaControl', {'action': action});
       } catch (_) {}
     }
   }
 
   Future<void> pushNotification(NotifyPayload payload) async {
+    if (!_current || !state.notifyEnabled) return;
     state = state.copyWith(lastNotification: payload);
     try {
-      await _deviceCtrl.sendRpc('push_notification', params: payload.toRpcParams());
+      await _deviceCtrl.sendRpc('push_notification',
+          params: payload.toRpcParams());
     } catch (_) {}
   }
 
-  Future<void> pushMediaSync(MediaSyncPayload payload) async {
+  Future<void> pushMediaSync(MediaSyncPayload payload,
+      {Map<String, dynamic> extra = const {}}) async {
+    if (!_current || !state.mediaSyncEnabled) return;
     state = state.copyWith(lastMedia: payload);
     try {
-      await _deviceCtrl.sendRpc('phone_media_sync', params: payload.toRpcParams());
+      await _deviceCtrl.sendRpc('phone_media_sync',
+          params: {...payload.toRpcParams(), ...extra});
     } catch (_) {}
   }
 

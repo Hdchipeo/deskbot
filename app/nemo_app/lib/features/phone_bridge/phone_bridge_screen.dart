@@ -36,7 +36,7 @@ class PhoneBridgeScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: NemoTheme.surfaceSoft,
-      appBar: AppBar(title: const Text('Thông báo & Trình phát nhạc')),
+      appBar: AppBar(title: Text('Thông báo & nhạc · ${devState.activeDeviceId ?? '—'}')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
