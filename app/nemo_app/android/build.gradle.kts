@@ -22,3 +22,15 @@ subprojects {
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
+
+// AGP 9.3.1 CommentDetector crashes parsing FileUtils.java in file_selector_android.
+// Keep all other release checks, including both comment checks in our own app.
+subprojects {
+    if (name == "file_selector_android") {
+        pluginManager.withPlugin("com.android.library") {
+            extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+                lint.disable.addAll(listOf("EasterEgg", "StopShip"))
+            }
+        }
+    }
+}
