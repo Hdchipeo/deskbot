@@ -55,6 +55,20 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final devState = ref.watch(deviceControllerProvider);
+    if (devState.activeDeviceId != null) {
+      // Keep native phone forwarding active while other tabs are visible.
+      ref.watch(phoneBridgeControllerProvider.notifier);
+      ref.listen(
+          deviceControllerProvider.select((value) => (
+                value.ready,
+                value.activeDeviceId,
+                value.telemetry['calendar_protocol']
+              )), (previous, next) {
+        if (next.$1 && next.$3 == 1 && previous != next) {
+          ref.read(scheduleControllerProvider.notifier).syncDatedCalendar();
+        }
+      });
+    }
 
     const pages = [
       DashboardScreen(),

@@ -3,6 +3,9 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:nemo_app/core/storage/token_storage.dart';
+import 'package:nemo_app/features/auth/auth_controller.dart';
 import 'package:nemo_app/core/network/api_client.dart';
 
 class TestAdapter implements HttpClientAdapter {
@@ -27,6 +30,33 @@ ResponseBody jsonResponse(int status) =>
     });
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('temporary auth restore failure preserves tokens and can retry',
+      () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final storage = TokenStorage();
+    await storage.saveSession(accessToken: 'old', refreshToken: 'refresh');
+    bool online = false;
+    final api = NemoApiClient(
+        readAccessToken: storage.readAccessToken,
+        refreshAccessToken: () async => null);
+    api.raw.httpClientAdapter = TestAdapter((options) => online
+        ? ResponseBody.fromString(
+            '{"user":{"id":"user","email":"test@example.org","display_name":"Test"}}',
+            200,
+            headers: {
+                Headers.contentTypeHeader: [Headers.jsonContentType]
+              })
+        : jsonResponse(503));
+    final auth = AuthController(api: api, storage: storage);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(auth.state.status, AuthStatus.unknown);
+    expect(await storage.readRefreshToken(), 'refresh');
+    online = true;
+    await auth.restoreSession();
+    expect(auth.state.status, AuthStatus.authenticated);
+    auth.dispose();
+  });
   test('expired session refreshes once before simultaneous requests', () async {
     var token = jwt(DateTime.now().subtract(const Duration(minutes: 1)));
     var refreshes = 0;

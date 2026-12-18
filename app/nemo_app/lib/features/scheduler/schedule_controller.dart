@@ -217,7 +217,18 @@ class ScheduleController extends StateNotifier<ScheduleState> {
     }
   }
 
-  Future<bool> syncDatedCalendar() async {
+  Future<bool>? _calendarSync;
+  Future<bool> syncDatedCalendar() {
+    final previous = _calendarSync;
+    if (previous != null) return previous.then((_) => syncDatedCalendar());
+    final pending = _syncDatedCalendar();
+    _calendarSync = pending;
+    return pending.whenComplete(() {
+      if (identical(_calendarSync, pending)) _calendarSync = null;
+    });
+  }
+
+  Future<bool> _syncDatedCalendar() async {
     final id = _deviceId;
     if (id == null) return false;
     try {

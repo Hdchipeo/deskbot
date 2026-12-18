@@ -41,6 +41,23 @@ class TokenStorage {
     await _storage.delete(key: _keyRefresh);
   }
 
+  Future<Map<String, dynamic>?> readBridgeSettings(
+      String user, String device) async {
+    final raw = await _storage.read(key: 'nemo_bridge_${user}_$device');
+    try {
+      return raw == null
+          ? null
+          : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveBridgeSettings(
+          String user, String device, Map<String, dynamic> values) =>
+      _storage.write(
+          key: 'nemo_bridge_${user}_$device', value: jsonEncode(values));
+
   Future<void> saveActiveDeviceId(String user, String? deviceId) async {
     if (deviceId == null || deviceId.isEmpty) {
       await _storage.delete(key: '${_keyDeviceId}_$user');

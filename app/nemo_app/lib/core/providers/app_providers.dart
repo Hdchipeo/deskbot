@@ -109,6 +109,7 @@ final phoneBridgeControllerProvider =
     StateNotifierProvider<PhoneBridgeController, PhoneBridgeState>((ref) {
   ref.watch(deviceControllerProvider.select((s) => s.activeDeviceId));
   return PhoneBridgeController(
+    storage: ref.watch(tokenStorageProvider),
     ws: ref.watch(wsClientProvider),
     deviceCtrl: ref.watch(deviceControllerProvider.notifier),
   );

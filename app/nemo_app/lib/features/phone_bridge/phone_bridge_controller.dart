@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/nemo_models.dart';
 import '../../core/network/ws_client.dart';
+import '../../core/storage/token_storage.dart';
 import '../pairing/device_controller.dart';
 
 class PhoneBridgeState {
@@ -60,11 +61,13 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
   PhoneBridgeController({
     required NemoWsClient ws,
     required DeviceController deviceCtrl,
+    TokenStorage? storage,
   })  : _ws = ws,
         _deviceCtrl = deviceCtrl,
         _boundId = deviceCtrl.selectedId,
+        _storage = storage,
         super(const PhoneBridgeState()) {
-    _syncNativeSettings();
+    _restoreNativeSettings();
     _wsEventSub = _ws.events.listen(_onWsEvent);
     _nativeEventSub = _nativeEventChannel.receiveBroadcastStream().listen(
           _onNativeEvent,
@@ -80,6 +83,42 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
   final NemoWsClient _ws;
   final DeviceController _deviceCtrl;
   final String? _boundId;
+  final TokenStorage? _storage;
+  bool _settingsEdited = false;
+
+  Future<void> _restoreNativeSettings() async {
+    try {
+      if (_boundId != null && _storage != null) {
+        final data =
+            await _storage.readBridgeSettings(_deviceCtrl.userId, _boundId);
+        if (!_current || _settingsEdited) return;
+        if (data != null)
+          state = state.copyWith(
+            notifyEnabled: data['notify'] == true,
+            hideOtp: data['hide_otp'] != false,
+            mediaSyncEnabled: data['media'] == true,
+            allowedApps: data['apps'] is List
+                ? (data['apps'] as List).whereType<String>().toSet()
+                : null,
+          );
+      }
+    } catch (_) {}
+    if (_current) await _syncNativeSettings();
+  }
+
+  void _saveNativeSettings() {
+    _settingsEdited = true;
+    if (_current && _storage != null) {
+      unawaited(_storage.saveBridgeSettings(_deviceCtrl.userId, _boundId!, {
+        'notify': state.notifyEnabled,
+        'hide_otp': state.hideOtp,
+        'media': state.mediaSyncEnabled,
+        'apps': state.allowedApps.toList(),
+      }).catchError((_) {}));
+    }
+    _syncNativeSettings();
+  }
+
   bool get _current =>
       mounted && _boundId != null && _boundId == _deviceCtrl.selectedId;
   StreamSubscription<Map<String, dynamic>>? _wsEventSub;
@@ -87,18 +126,18 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
 
   void setNotifyEnabled(bool enabled) {
     state = state.copyWith(notifyEnabled: enabled);
-    _syncNativeSettings();
+    _saveNativeSettings();
   }
 
   void setHideOtp(bool hide) {
     state = state.copyWith(hideOtp: hide);
-    _syncNativeSettings();
+    _saveNativeSettings();
     setBleIosConfig(hideOtp: hide);
   }
 
   void setMediaSyncEnabled(bool enabled) {
     state = state.copyWith(mediaSyncEnabled: enabled);
-    _syncNativeSettings();
+    _saveNativeSettings();
   }
 
   void toggleApp(String appId, bool enabled) {
@@ -109,7 +148,7 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
       next.remove(appId);
     }
     state = state.copyWith(allowedApps: next);
-    _syncNativeSettings();
+    _saveNativeSettings();
   }
 
   Future<void> openAndroidNotificationAccess() async {
