@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -49,7 +50,12 @@ void main() {
               })
         : jsonResponse(503));
     final auth = AuthController(api: api, storage: storage);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final restored = Completer<void>();
+    final remove = auth.addListener((value) {
+      if (value.error != null && !restored.isCompleted) restored.complete();
+    });
+    await restored.future.timeout(const Duration(seconds: 5));
+    remove();
     expect(auth.state.status, AuthStatus.unknown);
     expect(await storage.readRefreshToken(), 'refresh');
     online = true;
