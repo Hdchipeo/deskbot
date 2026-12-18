@@ -124,6 +124,16 @@ class AuthController extends StateNotifier<AuthState> {
     return true;
   }
 
+  Future<void> deleteAccount(String password) async {
+    final response = await _api.raw.post<Map<String, dynamic>>(
+      '/api/v1/account/delete',
+      data: {'password': password, 'confirm': 'DELETE'},
+    );
+    if (response.data?['ok'] != true) throw StateError('Delete failed');
+    await _storage.clearAll();
+    state = const AuthState(status: AuthStatus.unauthenticated);
+  }
+
   Future<void> logout() async {
     final refresh = await _storage.readRefreshToken();
     await _storage.clearAll();

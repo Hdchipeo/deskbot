@@ -1,7 +1,7 @@
 name: nemo_app
 description: "Nemo companion mobile app for Deskbot-2 AI desk robot (Android & iOS)."
 publish_to: "none"
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -19,6 +19,7 @@ dependencies:
   mobile_scanner: ^6.0.2
   intl: ^0.19.0
   file_selector: ^1.0.3
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

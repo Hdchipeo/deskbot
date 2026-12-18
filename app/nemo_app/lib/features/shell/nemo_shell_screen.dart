@@ -1,3 +1,4 @@
+import '../auth/privacy.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -90,6 +91,21 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
             tooltip: 'Ghép nối Deskbot',
             onPressed: () => context.push('/pair'),
             icon: const Icon(CupertinoIcons.qrcode_viewfinder, size: 21),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Tài khoản và quyền riêng tư',
+            onSelected: (action) {
+              if (action == 'privacy') {
+                openPrivacy(context);
+              } else {
+                showDialog<void>(context: context, barrierDismissible: false,
+                    builder: (_) => const DeleteNemo());
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'privacy', child: Text('Chính sách quyền riêng tư')),
+              PopupMenuItem(value: 'delete', child: Text('Xóa tài khoản Nemo')),
+            ],
           ),
           IconButton(
             tooltip: 'Đăng xuất (${auth.user?.email ?? ""})',
