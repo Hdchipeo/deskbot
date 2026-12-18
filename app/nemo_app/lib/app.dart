@@ -13,17 +13,17 @@ import 'features/phone_bridge/phone_bridge_screen.dart';
 import 'features/shell/nemo_shell_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final auth = ref.watch(authControllerProvider);
+  final auth = ref.watch(authControllerProvider.select((a) => a.status));
 
   return GoRouter(
     initialLocation: '/',
     redirect: (context, state) {
-      if (auth.status == AuthStatus.unknown) {
+      if (auth == AuthStatus.unknown) {
         return null;
       }
-      final loggedIn = auth.status == AuthStatus.authenticated;
-      final onAuthRoute =
-          state.matchedLocation == '/login' || state.matchedLocation == '/register';
+      final loggedIn = auth == AuthStatus.authenticated;
+      final onAuthRoute = state.matchedLocation == '/login' ||
+          state.matchedLocation == '/register';
 
       if (!loggedIn && !onAuthRoute) return '/login';
       if (loggedIn && onAuthRoute) return '/';
@@ -62,12 +62,33 @@ class _NemoAppState extends ConsumerState<NemoApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      ref.read(authControllerProvider.notifier).restoreSession();
       ref.read(wsClientProvider).onAppResumed();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authControllerProvider);
+    if (auth.status == AuthStatus.unknown) {
+      return MaterialApp(
+          theme: NemoTheme.studio(),
+          home: Scaffold(
+              body: Center(
+            child: auth.error == null
+                ? const CircularProgressIndicator()
+                : Column(mainAxisSize: MainAxisSize.min, children: [
+                    Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(auth.error!, textAlign: TextAlign.center)),
+                    FilledButton(
+                        onPressed: () => ref
+                            .read(authControllerProvider.notifier)
+                            .restoreSession(),
+                        child: const Text('Thử lại')),
+                  ]),
+          )));
+    }
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
       title: 'Deskbot Nemo',

@@ -13,9 +13,13 @@ import '../storage/token_storage.dart';
 
 final tokenStorageProvider = Provider<TokenStorage>((ref) => TokenStorage());
 
-final apiClientProvider = Provider<NemoApiClient>((ref) {
+final Provider<NemoApiClient> apiClientProvider =
+    Provider<NemoApiClient>((ref) {
   final storage = ref.watch(tokenStorageProvider);
-  final refreshDio = Dio(BaseOptions(baseUrl: AppConfig.apiBaseUrl));
+  final refreshDio = Dio(BaseOptions(
+      baseUrl: AppConfig.apiBaseUrl,
+      connectTimeout: AppConfig.connectTimeout,
+      receiveTimeout: AppConfig.receiveTimeout));
 
   return NemoApiClient(
     readAccessToken: storage.readAccessToken,
@@ -33,8 +37,14 @@ final apiClientProvider = Provider<NemoApiClient>((ref) {
         if (await storage.readRefreshToken() != rt) return null;
         await storage.saveSession(accessToken: access, refreshToken: nextRt);
         return access;
+      } on DioException catch (error) {
+        if (error.response?.statusCode == 401 &&
+            await storage.readRefreshToken() == rt) {
+          await storage.clearAll();
+          ref.read(authControllerProvider.notifier).expireSession();
+        }
+        return null;
       } catch (_) {
-        if (await storage.readRefreshToken() == rt) await storage.clearAll();
         return null;
       }
     },
@@ -42,11 +52,10 @@ final apiClientProvider = Provider<NemoApiClient>((ref) {
 });
 
 final wsClientProvider = Provider<NemoWsClient>((ref) {
-  final storage = ref.watch(tokenStorageProvider);
   final api = ref.watch(apiClientProvider);
   ref.watch(authControllerProvider.select((a) => a.user?.id));
   final client = NemoWsClient(
-    readAccessToken: storage.readAccessToken,
+    readAccessToken: api.freshToken,
     refreshAccessToken: api.refreshToken,
   );
   ref.onDispose(() {

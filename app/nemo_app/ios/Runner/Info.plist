@@ -24,7 +24,15 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
-	<key>NSBluetoothAlwaysUsageDescription</key>
+	<key>NSCalendarsUsageDescription</key>
+    <string>Nemo đọc sự kiện bạn chọn để đồng bộ lịch trình vào Deskbot.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Nemo đọc sự kiện bạn chọn để đồng bộ lịch trình vào Deskbot.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>Nemo đọc lời nhắc bạn chọn để đồng bộ vào Deskbot.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Nemo đọc lời nhắc bạn chọn để đồng bộ vào Deskbot.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
 	<string>App Nemo sử dụng Bluetooth để ghép nối Deskbot-2 và đồng bộ thông báo ANCS / nhạc AMS từ iPhone.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>App Nemo cần quyền Bluetooth để hướng dẫn kết nối iPhone với Deskbot-2.</string>

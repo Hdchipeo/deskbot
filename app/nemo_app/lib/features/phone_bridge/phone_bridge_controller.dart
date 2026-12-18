@@ -124,21 +124,25 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
     } catch (_) {}
   }
 
-  Future<void> setBleIosConfig({
+  Future<bool> setBleIosConfig({
     bool? enabled,
     bool? hideOtp,
     bool? clearBonds,
   }) async {
-    if (!_current) return;
+    if (!_current) return false;
     final params = <String, dynamic>{};
     if (enabled != null) params['enabled'] = enabled;
     if (hideOtp != null) params['hide_otp'] = hideOtp;
     if (clearBonds != null) params['clear_bonds'] = clearBonds;
-    if (params.isEmpty) return;
+    if (params.isEmpty) return false;
     try {
-      await _deviceCtrl.sendRpc('set_ble_ios', params: params);
-      if (_current) await _deviceCtrl.refreshStatus();
-    } catch (_) {}
+      final reply = await _deviceCtrl.sendRpc('set_ble_ios', params: params);
+      if (reply['ok'] != true || !_current) return false;
+      await _deviceCtrl.refreshStatus();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _syncNativeSettings() async {

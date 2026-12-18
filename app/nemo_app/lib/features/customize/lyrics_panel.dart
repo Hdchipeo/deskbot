@@ -133,7 +133,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
           contentPadding: EdgeInsets.zero,
           title: const Text('Tự tìm lời và ảnh bìa'),
           subtitle: const Text(
-              'Deskbot Cloud tra cứu tên bài, nghệ sĩ và album qua LRCLIB và iTunes. '
+              'Deskbot Cloud tra cứu tên bài, nghệ sĩ và album qua LRCLIB, iTunes và Deezer. '
               'Chỉ tìm lời khi bật hiển thị lời. Áp dụng riêng cho bo này.'),
           value: search!,
           onChanged: available

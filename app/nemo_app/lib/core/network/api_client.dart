@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
@@ -27,7 +28,10 @@ class NemoApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          final token = await _readAccessToken();
+          final path = options.path;
+          final public =
+              path.startsWith('/api/v1/auth/') && path != '/api/v1/auth/me';
+          final token = public ? null : await freshToken();
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
           }
@@ -36,14 +40,26 @@ class NemoApiClient {
         onError: (error, handler) async {
           final status = error.response?.statusCode;
           final alreadyRetried = error.requestOptions.extra['_retried'] == true;
-          final isAuthEndpoint = error.requestOptions.path.startsWith('/api/v1/auth/');
+          final path = error.requestOptions.path;
+          final isAuthEndpoint =
+              path.startsWith('/api/v1/auth/') && path != '/api/v1/auth/me';
           if (status == 401 && !alreadyRetried && !isAuthEndpoint) {
-            final newToken = await _singleFlightRefresh();
+            final current = await _readAccessToken();
+            final sent = error.requestOptions.headers['Authorization'];
+            final newToken = current != null && sent != 'Bearer $current'
+                ? current
+                : await _singleFlightRefresh();
             if (newToken != null && newToken.isNotEmpty) {
               error.requestOptions.extra['_retried'] = true;
-              error.requestOptions.headers['Authorization'] = 'Bearer $newToken';
-              final retryResp = await _dio.fetch<dynamic>(error.requestOptions);
-              handler.resolve(retryResp);
+              error.requestOptions.headers['Authorization'] =
+                  'Bearer $newToken';
+              try {
+                final retryResp =
+                    await _dio.fetch<dynamic>(error.requestOptions);
+                handler.resolve(retryResp);
+              } on DioException catch (retryError) {
+                handler.next(retryError);
+              }
               return;
             }
           }
@@ -61,6 +77,29 @@ class NemoApiClient {
   Dio get raw => _dio;
 
   Future<String?> refreshToken() => _singleFlightRefresh();
+
+  static DateTime? tokenExpiry(String? token) {
+    try {
+      final payload = jsonDecode(utf8.decode(
+          base64Url.decode(base64Url.normalize(token!.split('.')[1])))) as Map;
+      return DateTime.fromMillisecondsSinceEpoch(
+          (payload['exp'] as num).toInt() * 1000,
+          isUtc: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> freshToken() async {
+    final token = await _readAccessToken();
+    final expiry = tokenExpiry(token);
+    if (token == null ||
+        (expiry != null &&
+            expiry.isBefore(DateTime.now().add(const Duration(seconds: 60))))) {
+      return await _singleFlightRefresh() ?? token;
+    }
+    return token;
+  }
 
   Future<String?> _singleFlightRefresh() {
     _refreshInFlight ??= _refreshAccessToken().whenComplete(() {

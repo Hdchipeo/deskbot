@@ -67,6 +67,7 @@ class DeviceController extends StateNotifier<DeviceState> {
         super(const DeviceState()) {
     _wsStateSub = _ws.connectionStates.listen((s) {
       if (!mounted || _ws.deviceId != state.activeDeviceId) return;
+      _probing = false;
       state = state.copyWith(wsState: s, ready: false, telemetry: const {});
       if (s == WsConnectionState.connected) {
         refreshStatus();
@@ -78,7 +79,10 @@ class DeviceController extends StateNotifier<DeviceState> {
       if (type == 'presence') {
         state = state.copyWith(ready: false, telemetry: const {});
         ++_probe;
+        _probing = false;
         if (ev['online'] == true) refreshStatus();
+      } else if (type == 'telemetry' && !state.ready && !_probing) {
+        refreshStatus();
       } else if (type == 'telemetry' && state.ready) {
         final rawData = ev['data'];
         if (rawData is Map) {
@@ -93,6 +97,7 @@ class DeviceController extends StateNotifier<DeviceState> {
   final String userId;
   int _selection = 0;
   int _probe = 0;
+  bool _probing = false;
   String? get selectedId => mounted ? state.activeDeviceId : null;
 
   final NemoApiClient _api;
@@ -184,6 +189,7 @@ class DeviceController extends StateNotifier<DeviceState> {
     if (id == null || id != _ws.deviceId) return;
     final generation = _ws.generation;
     final probe = ++_probe;
+    _probing = true;
     bool current() =>
         mounted &&
         probe == _probe &&
@@ -202,6 +208,8 @@ class DeviceController extends StateNotifier<DeviceState> {
       state = state.copyWith(telemetry: data, ready: true);
     } catch (_) {
       if (current()) state = state.copyWith(ready: false, telemetry: const {});
+    } finally {
+      if (mounted && probe == _probe) _probing = false;
     }
   }
 

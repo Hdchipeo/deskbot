@@ -1,4 +1,7 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,27 +27,132 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   };
 
   int _focusMinutes = 25;
+  bool _importing = false;
+
+  Future<void> _syncCalendar(bool reminders) async {
+    final deviceId = ref.read(deviceControllerProvider).activeDeviceId;
+    if (_importing || deviceId == null) return;
+    setState(() => _importing = true);
+    try {
+      const channel = MethodChannel('store.chotdiy.nemo/phone_bridge');
+      final raw = await channel
+          .invokeListMethod<dynamic>('readCalendar', {'reminders': reminders});
+      if (!mounted ||
+          ref.read(deviceControllerProvider).activeDeviceId != deviceId) return;
+      final rows = (raw ?? const [])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .where((item) =>
+              item['id'] is String &&
+              item['start_ms'] is int &&
+              (item['title'] as String? ?? '').trim().isNotEmpty)
+          .map((item) => {
+                ...item,
+                'source_kind': reminders ? 'apple_reminder' : 'calendar'
+              })
+          .toList()
+        ..sort(
+            (a, b) => (a['start_ms'] as int).compareTo(b['start_ms'] as int));
+      if (rows.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Không có mục nào trong 7 ngày tới')));
+        return;
+      }
+      final selected = <int>{};
+      final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => StatefulBuilder(
+              builder: (dialog, update) => AlertDialog(
+                    title: Text(
+                        reminders ? 'Lời nhắc Apple' : 'Lịch trên điện thoại'),
+                    content: SizedBox(
+                        width: 360,
+                        height: 340,
+                        child: Column(children: [
+                          const Text(
+                              'Chọn tối đa 20 mục để gửi tiêu đề và thời gian đến Nemo Cloud và Deskbot.'),
+                          Expanded(
+                              child: ListView.builder(
+                                  itemCount: rows.length,
+                                  itemBuilder: (_, index) {
+                                    final item = rows[index];
+                                    final date =
+                                        DateTime.fromMillisecondsSinceEpoch(
+                                            item['start_ms'] as int);
+                                    return CheckboxListTile(
+                                        contentPadding: EdgeInsets.zero,
+                                        value: selected.contains(index),
+                                        onChanged: (value) => update(() {
+                                              if (value == true &&
+                                                  selected.length < 20)
+                                                selected.add(index);
+                                              if (value == false)
+                                                selected.remove(index);
+                                            }),
+                                        title: Text(item['title'] as String),
+                                        subtitle: Text(
+                                            '${DateFormat('dd/MM HH:mm').format(date)} · ${item['calendar'] ?? ''}'));
+                                  })),
+                        ])),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(dialog, false),
+                          child: const Text('Hủy')),
+                      FilledButton(
+                          onPressed: selected.isEmpty
+                              ? null
+                              : () => Navigator.pop(dialog, true),
+                          child: Text('Đồng bộ (${selected.length})'))
+                    ],
+                  )));
+      if (confirmed != true ||
+          !mounted ||
+          ref.read(deviceControllerProvider).activeDeviceId != deviceId) return;
+      final ok = await ref
+          .read(scheduleControllerProvider.notifier)
+          .importCalendar(selected.map((index) => rows[index]).toList());
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(ok
+                ? 'Đã đồng bộ lịch lên Deskbot'
+                : 'Kiểm tra lịch đã lưu và kết nối thẻ SD. Có thể đồng bộ lại.')));
+    } on PlatformException catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(error.code == 'PERMISSION'
+                ? 'Hãy cấp quyền đọc lịch trong Cài đặt.'
+                : 'Không đọc được lịch trên điện thoại.')));
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Chưa đồng bộ được lịch')));
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(scheduleControllerProvider.notifier).load());
+    Future.microtask(
+        () => ref.read(scheduleControllerProvider.notifier).load());
   }
 
   Future<void> _startQuickTimer(int minutes) async {
     setState(() => _focusMinutes = minutes);
     await ref.read(scheduleControllerProvider.notifier).create(
-          kind: ScheduleKind.timer,
-          title: 'Tập trung $minutes phút',
-          payload: {'timer_min': minutes},
-        );
+      kind: ScheduleKind.timer,
+      title: 'Tập trung $minutes phút',
+      payload: {'timer_min': minutes},
+    );
   }
 
   Future<void> _openCreateDialog() async {
     ScheduleKind kind = ScheduleKind.alarm;
     final titleCtrl = TextEditingController();
     final minCtrl = TextEditingController(text: '25');
-    final dateCtrl = TextEditingController(text: '2026-12-20');
+    final dateCtrl = TextEditingController(
+        text: DateFormat('yyyy-MM-dd').format(DateTime.now()));
     TimeOfDay time = const TimeOfDay(hour: 7, minute: 0);
     int weekday = 1;
 
@@ -61,7 +169,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                   initialValue: kind,
                   decoration: const InputDecoration(labelText: 'Loại'),
                   items: _kindLabels.entries
-                      .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                      .map((e) =>
+                          DropdownMenuItem(value: e.key, child: Text(e.value)))
                       .toList(),
                   onChanged: (v) {
                     if (v != null) setDlgState(() => kind = v);
@@ -80,7 +189,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                   TextField(
                     controller: minCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Số phút đếm ngược'),
+                    decoration:
+                        const InputDecoration(labelText: 'Số phút đếm ngược'),
                   )
                 else ...[
                   ListTile(
@@ -88,12 +198,14 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                     title: const Text('Giờ thực hiện'),
                     trailing: TextButton(
                       onPressed: () async {
-                        final picked = await showTimePicker(context: ctx, initialTime: time);
+                        final picked = await showTimePicker(
+                            context: ctx, initialTime: time);
                         if (picked != null) setDlgState(() => time = picked);
                       },
                       child: Text(
                         '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
-                        style: NemoTheme.monoStyle(size: 16, weight: FontWeight.w700),
+                        style: NemoTheme.monoStyle(
+                            size: 16, weight: FontWeight.w700),
                       ),
                     ),
                   ),
@@ -118,7 +230,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                     const SizedBox(height: 10),
                     TextField(
                       controller: dateCtrl,
-                      decoration: const InputDecoration(labelText: 'Ngày (YYYY-MM-DD)'),
+                      decoration:
+                          const InputDecoration(labelText: 'Ngày (YYYY-MM-DD)'),
                     ),
                   ],
                 ],
@@ -126,7 +239,9 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Hủy')),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('Lưu & Đồng bộ'),
@@ -180,7 +295,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                 children: [
                   Text(
                     'TẬP TRUNG',
-                    style: NemoTheme.eyebrowStyle(dark: true, color: NemoTheme.accentHover),
+                    style: NemoTheme.eyebrowStyle(
+                        dark: true, color: NemoTheme.accentHover),
                   ),
                   const SizedBox(height: 12),
                   Row(
@@ -198,7 +314,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                                 value: _focusMinutes / 60.0,
                                 strokeWidth: 6,
                                 backgroundColor: const Color(0xFF35353C),
-                                valueColor: const AlwaysStoppedAnimation<Color>(NemoTheme.accentHover),
+                                valueColor: const AlwaysStoppedAnimation<Color>(
+                                    NemoTheme.accentHover),
                               ),
                             ),
                             Text(
@@ -219,7 +336,10 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                           children: [
                             const Text(
                               'Hẹn giờ tập trung nhanh',
-                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15),
                             ),
                             const SizedBox(height: 8),
                             Wrap(
@@ -233,15 +353,20 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                                   selectedColor: NemoTheme.accent,
                                   backgroundColor: const Color(0xFF1F222A),
                                   side: BorderSide(
-                                    color: selected ? NemoTheme.accent : const Color(0xFF3F4452),
+                                    color: selected
+                                        ? NemoTheme.accent
+                                        : const Color(0xFF3F4452),
                                   ),
                                   labelStyle: TextStyle(
                                     fontFamily: 'monospace',
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    color: selected ? NemoTheme.accentInk : Colors.white,
+                                    color: selected
+                                        ? NemoTheme.accentInk
+                                        : Colors.white,
                                   ),
-                                  onSelected: (_) => setState(() => _focusMinutes = m),
+                                  onSelected: (_) =>
+                                      setState(() => _focusMinutes = m),
                                 );
                               }).toList(),
                             ),
@@ -276,6 +401,34 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
               ),
             ),
           ),
+          if (!kIsWeb &&
+              (defaultTargetPlatform == TargetPlatform.iOS ||
+                  defaultTargetPlatform == TargetPlatform.android))
+            Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Row(children: [
+                  Expanded(
+                      child: OutlinedButton.icon(
+                          onPressed: _importing || st.syncing
+                              ? null
+                              : () => _syncCalendar(false),
+                          icon: const Icon(CupertinoIcons.calendar),
+                          label: Text(
+                              defaultTargetPlatform == TargetPlatform.iOS
+                                  ? 'Lịch Apple / Google'
+                                  : 'Lịch Google'))),
+                  if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: OutlinedButton.icon(
+                            onPressed: _importing || st.syncing
+                                ? null
+                                : () => _syncCalendar(true),
+                            icon: const Icon(CupertinoIcons.checkmark_circle),
+                            label: const Text('Lời nhắc Apple'))),
+                  ],
+                ])),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -291,24 +444,30 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                   _KindTabPill(
                     label: 'Tất cả',
                     selected: st.filterKind == null,
-                    onTap: () => ref.read(scheduleControllerProvider.notifier).setFilter(null),
+                    onTap: () => ref
+                        .read(scheduleControllerProvider.notifier)
+                        .setFilter(null),
                   ),
                   ..._kindLabels.entries.map(
                     (e) => _KindTabPill(
                       label: e.value,
                       selected: st.filterKind == e.key,
-                      onTap: () => ref.read(scheduleControllerProvider.notifier).setFilter(e.key),
+                      onTap: () => ref
+                          .read(scheduleControllerProvider.notifier)
+                          .setFilter(e.key),
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          if (st.loading || st.syncing) const LinearProgressIndicator(color: NemoTheme.accent),
+          if (st.loading || st.syncing)
+            const LinearProgressIndicator(color: NemoTheme.accent),
           if (st.error != null)
             Padding(
               padding: const EdgeInsets.all(12),
-              child: Text(st.error!, style: const TextStyle(color: NemoTheme.danger)),
+              child: Text(st.error!,
+                  style: const TextStyle(color: NemoTheme.danger)),
             ),
           Expanded(
             child: items.isEmpty
@@ -328,22 +487,35 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (_, idx) {
                       final item = items[idx];
-                      final label = _kindLabels[item.kind] ?? item.kindWireName;
-                      final timeStr = item.kind == ScheduleKind.timer
-                          ? '${item.payload['timer_min'] ?? 0} phút'
-                          : '${(item.payload['hour'] ?? 7).toString().padLeft(2, '0')}:${(item.payload['minute'] ?? 0).toString().padLeft(2, '0')}';
+                      final label =
+                          item.payload['source_kind'] == 'apple_reminder'
+                              ? 'Lời nhắc'
+                              : _kindLabels[item.kind] ?? item.kindWireName;
+                      final start = item.payload['start_ms'];
+                      final timeStr = start is int
+                          ? DateFormat(item.payload['all_day'] == true
+                                  ? 'dd/MM'
+                                  : 'dd/MM HH:mm')
+                              .format(
+                                  DateTime.fromMillisecondsSinceEpoch(start))
+                          : item.kind == ScheduleKind.timer
+                              ? '${item.payload['timer_min'] ?? 0} phút'
+                              : '${(item.payload['hour'] ?? 7).toString().padLeft(2, '0')}:${(item.payload['minute'] ?? 0).toString().padLeft(2, '0')}';
                       return Card(
                         child: ListTile(
                           title: Text(
                             item.title,
-                            style: const TextStyle(fontWeight: FontWeight.w700, color: NemoTheme.ink),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: NemoTheme.ink),
                           ),
                           subtitle: Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Row(
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
                                   decoration: BoxDecoration(
                                     color: NemoTheme.accentSoft,
                                     borderRadius: BorderRadius.circular(999),
@@ -358,7 +530,9 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Text(timeStr, style: NemoTheme.monoStyle(size: 12, color: NemoTheme.inkMuted)),
+                                Text(timeStr,
+                                    style: NemoTheme.monoStyle(
+                                        size: 12, color: NemoTheme.inkMuted)),
                               ],
                             ),
                           ),
@@ -372,9 +546,11 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                                     .toggleEnabled(item, v),
                               ),
                               IconButton(
-                                icon: const Icon(CupertinoIcons.trash, size: 19, color: NemoTheme.danger),
-                                onPressed: () =>
-                                    ref.read(scheduleControllerProvider.notifier).remove(item.id),
+                                icon: const Icon(CupertinoIcons.trash,
+                                    size: 19, color: NemoTheme.danger),
+                                onPressed: () => ref
+                                    .read(scheduleControllerProvider.notifier)
+                                    .remove(item.id),
                               ),
                             ],
                           ),
@@ -390,7 +566,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
         foregroundColor: NemoTheme.accentInk,
         onPressed: _openCreateDialog,
         icon: const Icon(CupertinoIcons.alarm_fill, size: 19),
-        label: const Text('Thêm lịch', style: TextStyle(fontWeight: FontWeight.w700)),
+        label: const Text('Thêm lịch',
+            style: TextStyle(fontWeight: FontWeight.w700)),
       ),
     );
   }
@@ -417,7 +594,12 @@ class _KindTabPill extends StatelessWidget {
           color: selected ? NemoTheme.canvas : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
           boxShadow: selected
-              ? const [BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 2))]
+              ? const [
+                  BoxShadow(
+                      color: Color(0x14000000),
+                      blurRadius: 6,
+                      offset: Offset(0, 2))
+                ]
               : null,
         ),
         child: Text(

@@ -128,40 +128,152 @@ class ScheduleController extends StateNotifier<ScheduleState> {
       if (!_current) return;
       await load();
       if (!_current) return;
-      await pushBundleToDeskbot();
+      if (item.payload.containsKey('calendar_key')) {
+        await syncDatedCalendar();
+      } else {
+        await pushBundleToDeskbot();
+      }
     } catch (_) {}
   }
 
   Future<void> remove(String id) async {
     final devId = _deviceId;
     if (devId == null) return;
+    final dated = state.items.any(
+        (item) => item.id == id && item.payload.containsKey('calendar_key'));
     try {
       await _api.raw.delete<void>('/api/v1/devices/$devId/schedules/$id');
       if (!_current) return;
       await load();
       if (!_current) return;
-      await pushBundleToDeskbot();
+      if (dated) {
+        await syncDatedCalendar();
+      } else {
+        await pushBundleToDeskbot();
+      }
     } catch (_) {}
   }
 
-  Future<void> pushBundleToDeskbot() async {
+  // Import selected dated items. Existing imported occurrences are updated in
+  // place, and other schedules on the robot are left intact.
+  Future<bool> importCalendar(List<Map<String, dynamic>> rows) async {
+    final id = _deviceId;
+    if (id == null || state.syncing) return false;
+    state = state.copyWith(syncing: true, error: null);
+    try {
+      final url = '/api/v1/devices/$id/schedules';
+      final existing = await _api.raw.get<Map<String, dynamic>>(url);
+      final saved = (existing.data?['items'] as List? ?? [])
+          .whereType<Map>()
+          .map((value) =>
+              ScheduleItem.fromJson(Map<String, dynamic>.from(value)));
+      final byKey = {
+        for (final item in saved)
+          if (item.payload['calendar_key'] is String)
+            item.payload['calendar_key']: item
+      };
+      for (final row in rows) {
+        if (!_current) return false;
+        final timestamp = row['start_ms'] as int;
+        final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
+        final occurrence = row['recurring'] == true ? ':$timestamp' : '';
+        final key = '${row['source_kind']}:${row['id']}$occurrence';
+        final data = {
+          'kind': 'event',
+          'title': row['title'],
+          'payload': {
+            'calendar_key': key,
+            'source_kind': row['source_kind'],
+            'start_ms': timestamp,
+            'all_day': row['all_day'] == true,
+            'date': date.toIso8601String().split('T').first,
+            'hour': date.hour,
+            'minute': date.minute,
+          },
+        };
+        final previous = byKey[key];
+        if (previous != null) {
+          await _api.raw
+              .put<Map<String, dynamic>>('$url/${previous.id}', data: data);
+        } else {
+          final response =
+              await _api.raw.post<Map<String, dynamic>>(url, data: data);
+          final created = response.data?['item'];
+          if (created is Map<String, dynamic>)
+            byKey[key] = ScheduleItem.fromJson(created);
+        }
+      }
+      if (!_current) return false;
+      await load();
+      if (!_current) return false;
+      return await syncDatedCalendar();
+    } catch (_) {
+      if (_current)
+        state = state.copyWith(
+            error: 'Chưa lưu được toàn bộ lịch. Có thể thử đồng bộ lại.');
+      return false;
+    } finally {
+      if (_current) state = state.copyWith(syncing: false);
+    }
+  }
+
+  Future<bool> syncDatedCalendar() async {
+    final id = _deviceId;
+    if (id == null) return false;
+    try {
+      final response = await _api.raw
+          .get<Map<String, dynamic>>('/api/v1/devices/$id/schedules/bundle');
+      if (!_current || response.data?['device_id'] != id) return false;
+      final rows = (response.data?['items'] as List? ?? [])
+          .whereType<Map>()
+          .where((item) =>
+              item['payload'] is Map &&
+              item['payload']['start_ms'] is num &&
+              item['payload']['start_ms'] >
+                  DateTime.now().millisecondsSinceEpoch &&
+              item['payload']['all_day'] != true)
+          .map((item) => {
+                'title': item['title'],
+                'payload': {
+                  'start_ms': item['payload']['start_ms'],
+                  'all_day': item['payload']['all_day'] == true,
+                }
+              })
+          .toList();
+      final reply =
+          await _deviceCtrl.sendRpc('calendar_sync', params: {'items': rows});
+      return _current &&
+          reply['ok'] == true &&
+          reply['data'] is Map &&
+          reply['data']['persisted'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> pushBundleToDeskbot() async {
     final devId = _deviceId;
-    if (devId == null) return;
+    if (devId == null) return false;
     try {
       final resp = await _api.raw.get<Map<String, dynamic>>(
         '/api/v1/devices/$devId/schedules/bundle',
       );
       final bundle = resp.data;
       if (_current && bundle != null && bundle['device_id'] == devId) {
-        await _deviceCtrl.sendRpc('schedule_sync', params: {
+        final reply = await _deviceCtrl.sendRpc('schedule_sync', params: {
           'action': 'sync',
           'version': bundle['version'] ?? 1,
           'items': bundle['items'] ?? const [],
         });
+        return _current &&
+            reply['ok'] == true &&
+            reply['data'] is Map &&
+            reply['data']['sd_persisted'] == true;
       }
     } catch (_) {
-      // Cloud D1 remains authoritative; Deskbot syncs when online.
+      // Leave the Cloud copy available for a subsequent explicit retry.
     }
+    return false;
   }
 
   static String _wireKind(ScheduleKind k) {

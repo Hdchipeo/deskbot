@@ -51,6 +51,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
     MapEntry('#FF75B5', Color(0xFFFF75B5)),
   ];
 
+  bool _eyeBusy = false;
   String _selectedEye = 'emo_classic';
   String _selectedPack = 'deskbot_core';
   String _selectedDance = 'auto';
@@ -75,7 +76,15 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadRemoteConfigs());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final telemetry = ref.read(deviceControllerProvider).telemetry;
+      final theme = telemetry['theme'] ?? telemetry['eye_theme'];
+      if (theme is String && NemoTheme.eyeThemeLabels.containsKey(theme)) {
+        setState(() => _selectedEye = theme);
+      }
+      _loadRemoteConfigs();
+    });
   }
 
   Future<void> _loadRemoteConfigs() async {
@@ -91,9 +100,12 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
           if (data['enabled'] is bool) _islandEnabled = data['enabled'] as bool;
           if (data['style'] is String) _islandStyle = data['style'] as String;
           if (data['size'] is String) _islandSize = data['size'] as String;
-          if (data['music_island'] is bool) _islandMusicEnabled = data['music_island'] as bool;
+          if (data['music_island'] is bool)
+            _islandMusicEnabled = data['music_island'] as bool;
           if (data['duration_ms'] is num) {
-            _islandDurationSec = ((data['duration_ms'] as num).toDouble() / 1000.0).clamp(3.0, 10.0);
+            _islandDurationSec =
+                ((data['duration_ms'] as num).toDouble() / 1000.0)
+                    .clamp(3.0, 10.0);
           }
         });
       }
@@ -107,8 +119,10 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
       final data = subReply['data'];
       if (mounted && data is Map) {
         setState(() {
-          if (data['enabled'] is bool) _subtitlesEnabled = data['enabled'] as bool;
-          if (data['translate_to_vi'] is bool) _translateToVi = data['translate_to_vi'] as bool;
+          if (data['enabled'] is bool)
+            _subtitlesEnabled = data['enabled'] as bool;
+          if (data['translate_to_vi'] is bool)
+            _translateToVi = data['translate_to_vi'] as bool;
           if (data['font_size'] is num) {
             final target = (data['font_size'] as num).toInt();
             _subFontSize = _subFontSizes.reduce(
@@ -130,10 +144,13 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             }
           }
           if (data['bg_opacity'] is num) {
-            _subBgOpacity = (data['bg_opacity'] as num).toDouble().clamp(0.0, 255.0);
+            _subBgOpacity =
+                (data['bg_opacity'] as num).toDouble().clamp(0.0, 255.0);
           }
           if (data['auto_hide_ms'] is num) {
-            _subAutoHideSec = ((data['auto_hide_ms'] as num).toDouble() / 1000.0).clamp(2.0, 10.0);
+            _subAutoHideSec =
+                ((data['auto_hide_ms'] as num).toDouble() / 1000.0)
+                    .clamp(2.0, 10.0);
           }
         });
       }
@@ -174,23 +191,36 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
     );
   }
 
-  Future<void> _send(String cmd, Map<String, dynamic> params, String okLabel) async {
+  Future<void> _send(
+      String cmd, Map<String, dynamic> params, String okLabel) async {
     try {
-      await ref.read(deviceControllerProvider.notifier).sendRpc(cmd, params: params);
+      final reply = await ref
+          .read(deviceControllerProvider.notifier)
+          .sendRpc(cmd, params: params);
+      if (reply['ok'] != true ||
+          (reply['data'] is Map && reply['data']['persisted'] == false)) {
+        throw StateError('Không lưu được cài đặt');
+      }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(okLabel)));
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(
+              content: Text(okLabel), duration: const Duration(seconds: 2)));
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Không gửi được yêu cầu: Deskbot đang ngoại tuyến')),
-        );
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            const SnackBar(content: Text('Không xác nhận được thay đổi')),
+          );
       }
     }
   }
 
   Color get _subColorValue => _subColors
-      .firstWhere((c) => c.key == _subTextColorHex, orElse: () => _subColors.first)
+      .firstWhere((c) => c.key == _subTextColorHex,
+          orElse: () => _subColors.first)
       .value;
 
   @override
@@ -207,7 +237,11 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Màu sắc đôi mắt', style: NemoTheme.eyebrowStyle()),
+                Text('Màu sắc đôi mắt',
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: NemoTheme.ink)),
                 const SizedBox(height: 16),
                 Center(
                   child: DeskbotAmoledPreview(
@@ -237,19 +271,54 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     final selected = _selectedEye == spec.key;
                     return InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      onTap: () {
-                        setState(() => _selectedEye = spec.key);
-                        if (wsConnected) {
-                          _send('set_eye_theme', {'theme': spec.key}, 'Đã đổi màu mắt: ${spec.label}');
-                        }
-                      },
+                      onTap: !wsConnected || _eyeBusy
+                          ? null
+                          : () async {
+                              final previous = _selectedEye;
+                              setState(() {
+                                _selectedEye = spec.key;
+                                _eyeBusy = true;
+                              });
+                              final messenger = ScaffoldMessenger.of(context);
+                              messenger.clearSnackBars();
+                              try {
+                                final reply = await ref
+                                    .read(deviceControllerProvider.notifier)
+                                    .sendRpc('set_eye_theme',
+                                        params: {'theme': spec.key});
+                                final data = reply['data'];
+                                if (reply['ok'] != true ||
+                                    data is! Map ||
+                                    data['theme'] != spec.key ||
+                                    data['persisted'] != true)
+                                  throw StateError('Unconfirmed');
+                                if (mounted)
+                                  messenger.showSnackBar(SnackBar(
+                                      content:
+                                          Text('Đã đổi màu mắt: ${spec.label}'),
+                                      duration: const Duration(seconds: 2)));
+                              } catch (_) {
+                                if (mounted) {
+                                  setState(() => _selectedEye = previous);
+                                  messenger.showSnackBar(const SnackBar(
+                                      content:
+                                          Text('Chưa xác nhận đổi màu mắt')));
+                                }
+                              } finally {
+                                if (mounted) setState(() => _eyeBusy = false);
+                              }
+                            },
                       child: Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: selected ? NemoTheme.accentSoft : NemoTheme.canvas,
+                          color: selected
+                              ? NemoTheme.accentSoft
+                              : NemoTheme.canvas,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
-                            color: selected ? const Color(0xFFB43A00) : NemoTheme.border,
+                            color: selected
+                                ? const Color(0xFFB43A00)
+                                : NemoTheme.border,
                             width: selected ? 1.7 : 1,
                           ),
                         ),
@@ -279,8 +348,12 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                               softWrap: false,
                               style: TextStyle(
                                 fontSize: 10.5,
-                                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                                color: selected ? NemoTheme.accentDeep : NemoTheme.ink,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: selected
+                                    ? NemoTheme.accentDeep
+                                    : NemoTheme.ink,
                               ),
                             ),
                           ],
@@ -300,11 +373,16 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Dynamic Island', style: NemoTheme.eyebrowStyle()),
+                Text('Dynamic Island',
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: NemoTheme.ink)),
                 const SizedBox(height: 12),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
                   decoration: BoxDecoration(
                     color: Colors.black,
                     borderRadius: BorderRadius.circular(18),
@@ -373,15 +451,18 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Bật Dynamic Island thông báo', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: const Text('Bật Dynamic Island thông báo',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _islandEnabled,
                   onChanged: (v) {
                     setState(() => _islandEnabled = v);
-                    _saveIslandConfig(v ? 'Đã bật Dynamic Island' : 'Đã tắt Dynamic Island');
+                    _saveIslandConfig(
+                        v ? 'Đã bật Dynamic Island' : 'Đã tắt Dynamic Island');
                   },
                 ),
                 const SizedBox(height: 8),
-                const Text('Màu sắc Dynamic Island', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Màu sắc Dynamic Island',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
@@ -394,12 +475,14 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     selected: {_islandStyle},
                     onSelectionChanged: (s) {
                       setState(() => _islandStyle = s.first);
-                      _saveIslandConfig('Đã đổi màu Dynamic Island: ${s.first}');
+                      _saveIslandConfig(
+                          'Đã đổi màu Dynamic Island: ${s.first}');
                     },
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text('Kích thước viên thuốc', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Kích thước viên thuốc',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
@@ -412,29 +495,37 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     selected: {_islandSize},
                     onSelectionChanged: (s) {
                       setState(() => _islandSize = s.first);
-                      _saveIslandConfig('Đã đổi kích thước Dynamic Island: ${s.first}');
+                      _saveIslandConfig(
+                          'Đã đổi kích thước Dynamic Island: ${s.first}');
                     },
                   ),
                 ),
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Thu nhỏ trình phát', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: const Text('Thu nhỏ trình phát',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _islandMusicEnabled,
                   onChanged: (v) {
                     setState(() => _islandMusicEnabled = v);
-                    _saveIslandConfig(v ? 'Đã bật Dynamic Island Music' : 'Đã tắt Dynamic Island Music');
+                    _saveIslandConfig(v
+                        ? 'Đã bật Dynamic Island Music'
+                        : 'Đã tắt Dynamic Island Music');
                   },
                 ),
-                if (wsConnected && ref.watch(deviceControllerProvider).activeDeviceId != null)
+                if (wsConnected &&
+                    ref.watch(deviceControllerProvider).activeDeviceId != null)
                   LyricsPanel(
-                    key: ValueKey(ref.watch(deviceControllerProvider).activeDeviceId),
-                    deviceId: ref.watch(deviceControllerProvider).activeDeviceId!,
+                    key: ValueKey(
+                        ref.watch(deviceControllerProvider).activeDeviceId),
+                    deviceId:
+                        ref.watch(deviceControllerProvider).activeDeviceId!,
                   ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Thời gian tự ẩn', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Text('Thời gian tự ẩn',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
                     Text(
                       '${_islandDurationSec.round()} giây',
                       style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
@@ -447,7 +538,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   max: 10,
                   divisions: 7,
                   onChanged: (v) => setState(() => _islandDurationSec = v),
-                  onChangeEnd: (_) => _saveIslandConfig('Đã lưu thời gian hiển thị ${_islandDurationSec.round()}s'),
+                  onChangeEnd: (_) => _saveIslandConfig(
+                      'Đã lưu thời gian hiển thị ${_islandDurationSec.round()}s'),
                 ),
                 const SizedBox(height: 6),
                 SizedBox(
@@ -459,7 +551,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                               {
                                 'action': 'preview',
                                 'app': 'messenger',
-                                'text': 'Tin nhắn thử nghiệm trên Dynamic Island!',
+                                'text':
+                                    'Tin nhắn thử nghiệm trên Dynamic Island!',
                               },
                               'Đã gửi xem thử lên Deskbot',
                             )
@@ -479,7 +572,11 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Âm thanh', style: NemoTheme.eyebrowStyle()),
+                Text('Âm thanh',
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: NemoTheme.ink)),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: _selectedPack,
@@ -488,20 +585,24 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     prefixIcon: Icon(CupertinoIcons.speaker_2, size: 19),
                   ),
                   items: _soundPacks
-                      .map((p) => DropdownMenuItem(value: p.key, child: Text(p.value)))
+                      .map((p) =>
+                          DropdownMenuItem(value: p.key, child: Text(p.value)))
                       .toList(),
                   onChanged: (v) {
                     if (v == null) return;
-                    final label = _soundPacks.firstWhere((e) => e.key == v).value;
+                    final label =
+                        _soundPacks.firstWhere((e) => e.key == v).value;
                     setState(() => _selectedPack = v);
-                    _send('set_sound_pack', {'pack': v}, 'Đã đổi hiệu ứng âm thanh: $label');
+                    _send('set_sound_pack', {'pack': v},
+                        'Đã đổi hiệu ứng âm thanh: $label');
                   },
                 ),
                 const SizedBox(height: 14),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Âm lượng loa', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Text('Âm lượng loa',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
                     Text(
                       '${_volumePct.round()}%',
                       style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
@@ -531,10 +632,15 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Nhảy theo nhạc', style: NemoTheme.eyebrowStyle()),
+                Text('Nhảy theo nhạc',
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: NemoTheme.ink)),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Tự động nhảy', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: const Text('Tự động nhảy',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _danceEnabled,
                   onChanged: (v) {
                     setState(() => _danceEnabled = v);
@@ -556,11 +662,13 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     prefixIcon: Icon(CupertinoIcons.music_note_2, size: 19),
                   ),
                   items: _danceStyles
-                      .map((s) => DropdownMenuItem(value: s.key, child: Text(s.value)))
+                      .map((s) =>
+                          DropdownMenuItem(value: s.key, child: Text(s.value)))
                       .toList(),
                   onChanged: (v) {
                     if (v == null) return;
-                    final label = _danceStyles.firstWhere((e) => e.key == v).value;
+                    final label =
+                        _danceStyles.firstWhere((e) => e.key == v).value;
                     setState(() => _selectedDance = v);
                     _send(
                       'set_dance_mode',
@@ -577,7 +685,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Độ sôi động', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Text('Độ sôi động',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
                     Text(
                       '${_danceIntensity.round()}%',
                       style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
@@ -611,10 +720,15 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Phụ đề hội thoại', style: NemoTheme.eyebrowStyle()),
+                Text('Phụ đề hội thoại',
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: NemoTheme.ink)),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Hiện phụ đề', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: const Text('Hiện phụ đề',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _subtitlesEnabled,
                   onChanged: (v) {
                     setState(() => _subtitlesEnabled = v);
@@ -623,7 +737,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Dịch sang tiếng Việt', style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: const Text('Dịch sang tiếng Việt',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _translateToVi,
                   onChanged: (v) {
                     setState(() => _translateToVi = v);
@@ -631,7 +746,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   },
                 ),
                 const SizedBox(height: 8),
-                const Text('Cỡ chữ phụ đề', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Cỡ chữ phụ đề',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
@@ -650,7 +766,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text('Kiểu hiển thị', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Kiểu hiển thị',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -669,7 +786,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   }).toList(),
                 ),
                 const SizedBox(height: 12),
-                const Text('Màu chữ', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Màu chữ',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 Row(
                   children: _subColors.map((entry) {
@@ -689,13 +807,16 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                             color: entry.value,
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: selected ? NemoTheme.accent : const Color(0xFFD4D4D8),
+                              color: selected
+                                  ? NemoTheme.accent
+                                  : const Color(0xFFD4D4D8),
                               width: selected ? 2.6 : 1.2,
                             ),
                             boxShadow: selected
                                 ? [
                                     BoxShadow(
-                                      color: NemoTheme.accent.withValues(alpha: 0.3),
+                                      color: NemoTheme.accent
+                                          .withValues(alpha: 0.3),
                                       blurRadius: 8,
                                     ),
                                   ]
@@ -710,7 +831,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Độ đậm nền', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Text('Độ đậm nền',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
                     Text(
                       '${((_subBgOpacity / 255) * 100).round()}%',
                       style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
@@ -723,12 +845,14 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   max: 255,
                   divisions: 10,
                   onChanged: (v) => setState(() => _subBgOpacity = v),
-                  onChangeEnd: (_) => _saveSubtitleConfig('Đã lưu độ đậm nền phụ đề'),
+                  onChangeEnd: (_) =>
+                      _saveSubtitleConfig('Đã lưu độ đậm nền phụ đề'),
                 ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Thời gian tự ẩn', style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Text('Thời gian tự ẩn',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
                     Text(
                       '${_subAutoHideSec.round()} giây',
                       style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
@@ -741,7 +865,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   max: 10,
                   divisions: 8,
                   onChanged: (v) => setState(() => _subAutoHideSec = v),
-                  onChangeEnd: (_) => _saveSubtitleConfig('Đã lưu thời gian tự ẩn phụ đề'),
+                  onChangeEnd: (_) =>
+                      _saveSubtitleConfig('Đã lưu thời gian tự ẩn phụ đề'),
                 ),
                 const SizedBox(height: 6),
                 SizedBox(
@@ -775,7 +900,11 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Múi giờ', style: NemoTheme.eyebrowStyle()),
+                Text('Múi giờ',
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: NemoTheme.ink)),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<int>(
                   initialValue: _tzOffsetMin,
@@ -784,10 +913,15 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     prefixIcon: Icon(CupertinoIcons.globe, size: 19),
                   ),
                   items: const [
-                    DropdownMenuItem(value: 420, child: Text('Việt Nam (UTC+7)')),
-                    DropdownMenuItem(value: 480, child: Text('Singapore / Trung Quốc (UTC+8)')),
-                    DropdownMenuItem(value: 540, child: Text('Nhật Bản / Hàn Quốc (UTC+9)')),
-                    DropdownMenuItem(value: 0, child: Text('Giờ quốc tế (UTC+0)')),
+                    DropdownMenuItem(
+                        value: 420, child: Text('Việt Nam (UTC+7)')),
+                    DropdownMenuItem(
+                        value: 480,
+                        child: Text('Singapore / Trung Quốc (UTC+8)')),
+                    DropdownMenuItem(
+                        value: 540, child: Text('Nhật Bản / Hàn Quốc (UTC+9)')),
+                    DropdownMenuItem(
+                        value: 0, child: Text('Giờ quốc tế (UTC+0)')),
                   ],
                   onChanged: (v) {
                     if (v == null) return;
@@ -796,7 +930,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                       'set_timezone',
                       {
                         'tz_offset_min': v,
-                        'epoch_utc': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                        'epoch_utc':
+                            DateTime.now().millisecondsSinceEpoch ~/ 1000,
                       },
                       'Đã đồng bộ múi giờ & đồng hồ',
                     );
@@ -904,15 +1039,18 @@ class _DeskbotAmoledPreviewState extends State<DeskbotAmoledPreview>
               Positioned(
                 bottom: diameter * (32 / 466),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: diameter * (286 / 466)),
+                  constraints:
+                      const BoxConstraints(maxWidth: diameter * (286 / 466)),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10 * (diameter / 466),
                       vertical: 6 * (diameter / 466),
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.black.withAlpha(widget.subtitleBgOpacity.clamp(0, 255)),
-                      borderRadius: BorderRadius.circular(18 * (diameter / 466)),
+                      color: Colors.black
+                          .withAlpha(widget.subtitleBgOpacity.clamp(0, 255)),
+                      borderRadius:
+                          BorderRadius.circular(18 * (diameter / 466)),
                     ),
                     child: Text(
                       widget.subtitleText,
@@ -921,7 +1059,8 @@ class _DeskbotAmoledPreviewState extends State<DeskbotAmoledPreview>
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: widget.subtitleColor,
-                        fontSize: (widget.subtitleFontSize * (diameter / 466)).clamp(7.5, 16.0),
+                        fontSize: (widget.subtitleFontSize * (diameter / 466))
+                            .clamp(7.5, 16.0),
                         height: 1.22,
                         fontWeight: FontWeight.w500,
                       ),
@@ -983,7 +1122,8 @@ class _EyePairPainter extends CustomPainter {
     // Subtle AMOLED outer phosphor bloom
     final glowPaint = Paint()
       ..color = theme.glow.withValues(alpha: isThumbnail ? 0.35 : 0.48)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, isThumbnail ? 4.0 : 12.0);
+      ..maskFilter =
+          MaskFilter.blur(BlurStyle.normal, isThumbnail ? 4.0 : 12.0);
     canvas.drawRRect(leftRect, glowPaint);
     canvas.drawRRect(rightRect, glowPaint);
 
@@ -998,8 +1138,10 @@ class _EyePairPainter extends CustomPainter {
         ..strokeWidth = isThumbnail ? 1.0 : 1.6;
       final step = isThumbnail ? 3.0 : 4.2;
       for (double y = cy - h * 0.5; y <= cy + h * 0.5; y += step) {
-        canvas.drawLine(Offset(cx - spacing - w * 0.5, y), Offset(cx - spacing + w * 0.5, y), scanPaint);
-        canvas.drawLine(Offset(cx + spacing - w * 0.5, y), Offset(cx + spacing + w * 0.5, y), scanPaint);
+        canvas.drawLine(Offset(cx - spacing - w * 0.5, y),
+            Offset(cx - spacing + w * 0.5, y), scanPaint);
+        canvas.drawLine(Offset(cx + spacing - w * 0.5, y),
+            Offset(cx + spacing + w * 0.5, y), scanPaint);
       }
     }
   }

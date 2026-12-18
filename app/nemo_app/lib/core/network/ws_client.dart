@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../config/app_config.dart';
+import 'api_client.dart';
 
 enum WsConnectionState { disconnected, connecting, connected }
 
@@ -34,6 +35,7 @@ class NemoWsClient {
   Timer? _heartbeatTimer;
   Timer? _reconnectTimer;
   Timer? _pongWatchdogTimer;
+  Timer? _tokenTimer;
   DateTime? _lastRxAt;
   String? _activeDeviceId;
   bool _disposed = false;
@@ -58,9 +60,7 @@ class NemoWsClient {
 
   Future<void> connect(String deviceId) async {
     if (_disposed) return;
-    if (_activeDeviceId == deviceId &&
-        (_isConnected || _isConnecting) &&
-        _channel != null) {
+    if (_activeDeviceId == deviceId && (_isConnected || _isConnecting)) {
       return;
     }
     _failPendingRpcs('Device changed');
@@ -84,30 +84,43 @@ class NemoWsClient {
     _isConnected = false;
     _stateController.add(WsConnectionState.connecting);
 
-    final token = await readAccessToken();
+    String? token;
+    try {
+      token = await readAccessToken().timeout(AppConfig.receiveTimeout);
+    } catch (_) {
+      _scheduleReconnect(gen);
+      return;
+    }
     if (gen != _connGen || _disposed || _activeDeviceId == null) return;
 
+    if (token == null || token.isEmpty) {
+      _scheduleReconnect(gen);
+      return;
+    }
     final uri = Uri.parse(
       '$wsBaseUrl/ws/client?device=${Uri.encodeQueryComponent(_activeDeviceId!)}',
     );
     final channel = WebSocketChannel.connect(
       uri,
-      protocols: token != null && token.isNotEmpty ? ['bearer.$token'] : null,
+      protocols: ['bearer.$token'],
     );
     _channel = channel;
 
     try {
-      await channel.ready;
+      await channel.ready.timeout(AppConfig.connectTimeout);
     } catch (_) {
       if (gen == _connGen) _isConnecting = false;
       try {
-        await channel.sink.close();
+        await channel.sink.close().timeout(const Duration(seconds: 2));
       } catch (_) {}
       if (identical(_channel, channel)) _channel = null;
       if (gen != _connGen || _disposed) return;
       if (!_refreshedForAttempt && refreshAccessToken != null) {
         _refreshedForAttempt = true;
-        final next = await refreshAccessToken!();
+        String? next;
+        try {
+          next = await refreshAccessToken!().timeout(AppConfig.receiveTimeout);
+        } catch (_) {}
         if (gen == _connGen && !_disposed && next != null && next.isNotEmpty) {
           await _openSocket();
           return;
@@ -119,7 +132,7 @@ class NemoWsClient {
 
     if (gen != _connGen || _disposed) {
       try {
-        await channel.sink.close();
+        await channel.sink.close().timeout(const Duration(seconds: 2));
       } catch (_) {}
       return;
     }
@@ -130,6 +143,16 @@ class NemoWsClient {
     _reconnectAttempt = 0;
     _refreshedForAttempt = false;
     _stateController.add(WsConnectionState.connected);
+    _tokenTimer?.cancel();
+    final expiry = NemoApiClient.tokenExpiry(token);
+    if (expiry != null) {
+      final delay =
+          expiry.difference(DateTime.now()) - const Duration(seconds: 45);
+      _tokenTimer =
+          Timer(delay.isNegative ? const Duration(seconds: 1) : delay, () {
+        if (gen == _connGen) _forceReconnect();
+      });
+    }
 
     _heartbeatTimer = Timer.periodic(AppConfig.wsHeartbeatInterval, (_) {
       final lastRx = _lastRxAt;
@@ -138,7 +161,11 @@ class NemoWsClient {
         _forceReconnect();
         return;
       }
-      _sendRaw({'type': 'ping', 'ts': DateTime.now().millisecondsSinceEpoch});
+      try {
+        _sendRaw({'type': 'ping', 'ts': DateTime.now().millisecondsSinceEpoch});
+      } catch (_) {
+        _forceReconnect();
+      }
     });
 
     _sub = channel.stream.listen(
@@ -225,13 +252,19 @@ class NemoWsClient {
     final completer = Completer<Map<String, dynamic>>();
     _pendingRpcs[reqId] = completer;
 
-    _sendRaw({
-      'type': 'rpc',
-      'device_id': _activeDeviceId,
-      'req_id': reqId,
-      'cmd': cmd,
-      'params': params,
-    });
+    try {
+      _sendRaw({
+        'type': 'rpc',
+        'device_id': _activeDeviceId,
+        'req_id': reqId,
+        'cmd': cmd,
+        'params': params,
+      });
+    } catch (_) {
+      _pendingRpcs.remove(reqId);
+      _scheduleReconnect(_connGen);
+      rethrow;
+    }
 
     return completer.future.timeout(
       timeout,
@@ -239,7 +272,7 @@ class NemoWsClient {
         _pendingRpcs.remove(reqId);
         final lastRx = _lastRxAt;
         if (lastRx == null ||
-            DateTime.now().difference(lastRx) > const Duration(seconds: 15)) {
+            DateTime.now().difference(lastRx) > const Duration(seconds: 45)) {
           _forceReconnect();
         }
         throw TimeoutException(
@@ -258,6 +291,8 @@ class NemoWsClient {
     _isConnecting = false;
     _failPendingRpcs('WebSocket disconnected');
     _stateController.add(WsConnectionState.disconnected);
+    _tokenTimer?.cancel();
+    _tokenTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _pongWatchdogTimer?.cancel();
@@ -268,8 +303,8 @@ class NemoWsClient {
     _channel?.sink.close();
     _channel = null;
 
-    final backoffSec = (1 << _reconnectAttempt).clamp(1, 30);
-    _reconnectAttempt++;
+    final backoffSec = (1 << _reconnectAttempt.clamp(0, 5)).clamp(1, 30);
+    _reconnectAttempt = (_reconnectAttempt + 1).clamp(0, 5);
     _reconnectTimer = Timer(Duration(seconds: backoffSec), _openSocket);
   }
 
@@ -287,6 +322,8 @@ class NemoWsClient {
   Future<void> _closeSocketOnly() async {
     _isConnected = false;
     _isConnecting = false;
+    _tokenTimer?.cancel();
+    _tokenTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _pongWatchdogTimer?.cancel();
