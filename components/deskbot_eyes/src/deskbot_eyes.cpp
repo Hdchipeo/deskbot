@@ -6,6 +6,37 @@
 namespace deskbot {
 
 namespace {
+struct EyeMotionPose {
+    float gaze_x, gaze_y;
+    float left_width, left_height, right_width, right_height;
+    float left_roll, right_roll, corner_scale, left_lid, right_lid;
+};
+struct EyeMotionKey {
+    uint16_t ms;
+    float channels[11];
+};
+struct EyeMotionClip {
+    const char* name;
+    const EyeMotionKey* keys;
+    size_t count;
+};
+#include "eye_motion_generated.inc"
+
+EyeMotionPose SampleEyeMotion(int index, uint32_t elapsed_ms) {
+    if (index < 0) return {0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0};
+    const auto& clip = kEyeMotionClips[index];
+    size_t right = 1;
+    while (right + 1 < clip.count && clip.keys[right].ms < elapsed_ms) ++right;
+    const auto& a = clip.keys[right - 1];
+    const auto& b = clip.keys[right];
+    const float t = std::clamp(static_cast<float>(elapsed_ms - a.ms) / (b.ms - a.ms), 0.0f, 1.0f);
+    const float eased = t * t * (3.0f - 2.0f * t);
+    float values[11];
+    for (size_t i = 0; i < 11; ++i) values[i] = a.channels[i] + (b.channels[i] - a.channels[i]) * eased;
+    return {values[0], values[1], values[2], values[3], values[4], values[5],
+            values[6], values[7], values[8], values[9], values[10]};
+}
+
 
 constexpr float kPi = 3.14159265358979323846f;
 
@@ -73,7 +104,24 @@ inline lv_point_precise_t EvalCubicBezier(float t,
 
 } // namespace
 
-EyePose DeskbotEyes::GetPresetPose(EmotionId emotion) {
+uint8_t DeskbotEyes::GetEmotionVariantCount(EmotionId emotion) {
+    switch (emotion) {
+        case EmotionId::kHappy:
+        case EmotionId::kSurprised:
+        case EmotionId::kThinking:
+        case EmotionId::kConfused:
+            return 3U;
+        case EmotionId::kSad:
+        case EmotionId::kAngry:
+        case EmotionId::kLoving:
+        case EmotionId::kSleepy:
+            return 2U;
+        default:
+            return 1U;
+    }
+}
+
+EyePose DeskbotEyes::GetPresetPose(EmotionId emotion, uint8_t variant) {
     // Baseline expressive cyan Deskbot pose tuned for 466x466 round AMOLED (Living.AI EMO inspired)
     EyePose p{};
     p.left_width_px     = 86.0f;
@@ -113,6 +161,20 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion) {
             p.lower_fillet_px   = 16.0f;
             p.cheek_blush_alpha = 0.55f;
             p.eye_color_hex     = 0x4CF2FFU;
+            if ((variant % 3U) == 1U) {
+                p.left_lower_lid    = 0.68f;
+                p.right_lower_lid   = 0.68f;
+                p.cheek_blush_alpha = 0.88f;
+                p.eye_color_hex     = 0x64F8E6U;
+                p.accent            = EyeAccent::kSparkles;
+            } else if ((variant % 3U) == 2U) {
+                p.left_lower_lid    = 0.52f;
+                p.right_lower_lid   = 0.66f;
+                p.left_brow_angle   = -6.0f;
+                p.right_brow_angle  = 6.0f;
+                p.gaze_x            = 0.24f;
+                p.cheek_blush_alpha = 0.72f;
+            }
             break;
 
         case EmotionId::kLaughing:
@@ -154,6 +216,10 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion) {
             p.upper_fillet_px   = 15.0f;
             p.gaze_y            = 0.36f;
             p.eye_color_hex     = 0x4F8CFFU;
+            if ((variant % 2U) == 1U) {
+                p.gaze_x = -0.34f;
+                p.gaze_y = 0.32f;
+            }
             break;
 
         case EmotionId::kAngry:
@@ -167,6 +233,11 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion) {
             p.right_brow_angle  = -22.0f;
             p.upper_fillet_px   = 12.0f;
             p.eye_color_hex     = 0xFF4F5EU;
+            if ((variant % 2U) == 1U) {
+                p.left_upper_lid  = 0.48f;
+                p.right_upper_lid = 0.34f;
+                p.gaze_x          = -0.35f;
+            }
             break;
 
         case EmotionId::kCrying:
@@ -197,6 +268,12 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion) {
             p.cheek_blush_alpha = 0.90f;
             p.eye_color_hex     = 0xFF6BB5U;
             p.accent            = EyeAccent::kHearts;
+            if ((variant % 2U) == 1U) {
+                p.left_lower_lid    = 0.56f;
+                p.right_lower_lid   = 0.56f;
+                p.cheek_blush_alpha = 0.98f;
+                p.gaze_y            = -0.14f;
+            }
             break;
 
         case EmotionId::kEmbarrassed:
@@ -215,13 +292,41 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion) {
             break;
 
         case EmotionId::kSurprised:
-            p.left_width_px     = 100.0f;
-            p.right_width_px    = 100.0f;
-            p.left_height_px    = 142.0f;
-            p.right_height_px   = 142.0f;
-            p.corner_radius_px  = 48.0f;
-            p.eye_color_hex     = 0x7CF5FFU;
-            p.accent            = EyeAccent::kShockPupil;
+            if ((variant % 3U) == 1U) {
+                // Variant 1: Alert sparkle surprise
+                p.left_width_px     = 96.0f;
+                p.right_width_px    = 96.0f;
+                p.left_height_px    = 136.0f;
+                p.right_height_px   = 136.0f;
+                p.corner_radius_px  = 44.0f;
+                p.gaze_y            = -0.18f;
+                p.cheek_blush_alpha = 0.35f;
+                p.eye_color_hex     = 0x7CF8FFU;
+                p.accent            = EyeAccent::kSparkles;
+            } else if ((variant % 3U) == 2U) {
+                // Variant 2: Startled asymmetric "Huh?!"
+                p.left_width_px     = 88.0f;
+                p.left_height_px    = 124.0f;
+                p.right_width_px    = 104.0f;
+                p.right_height_px   = 144.0f;
+                p.corner_radius_px  = 46.0f;
+                p.left_upper_lid    = 0.14f;
+                p.left_brow_angle   = -10.0f;
+                p.right_brow_angle  = 6.0f;
+                p.gaze_x            = 0.22f;
+                p.gaze_y            = -0.12f;
+                p.eye_color_hex     = 0x6CEBFFU;
+                p.accent            = EyeAccent::kShockPupil;
+            } else {
+                // Variant 0: Classic wide-eyed surprise
+                p.left_width_px     = 100.0f;
+                p.right_width_px    = 100.0f;
+                p.left_height_px    = 142.0f;
+                p.right_height_px   = 142.0f;
+                p.corner_radius_px  = 48.0f;
+                p.eye_color_hex     = 0x7CF5FFU;
+                p.accent            = EyeAccent::kShockPupil;
+            }
             break;
 
         case EmotionId::kShocked:
@@ -236,16 +341,47 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion) {
             break;
 
         case EmotionId::kThinking:
-            p.left_height_px    = 104.0f;
-            p.right_height_px   = 126.0f;
-            p.left_upper_lid    = 0.28f;
-            p.right_upper_lid   = 0.06f;
-            p.left_brow_angle   = 8.0f;
-            p.right_brow_angle  = -8.0f;
-            p.upper_fillet_px   = 14.0f;
-            p.gaze_x            = 0.58f;
-            p.gaze_y            = -0.52f;
-            p.eye_color_hex     = 0x4AD4FFU;
+            if ((variant % 3U) == 1U) {
+                // Variant 1: Deep ponder glancing up-left
+                p.left_height_px    = 128.0f;
+                p.right_height_px   = 100.0f;
+                p.left_upper_lid    = 0.06f;
+                p.right_upper_lid   = 0.28f;
+                p.left_brow_angle   = -10.0f;
+                p.right_brow_angle  = 10.0f;
+                p.upper_fillet_px   = 14.0f;
+                p.gaze_x            = -0.56f;
+                p.gaze_y            = -0.46f;
+                p.eye_color_hex     = 0x5AD8FFU;
+            } else if ((variant % 3U) == 2U) {
+                // Variant 2: Curious pondering squint "Hmm..."
+                p.left_width_px     = 88.0f;
+                p.right_width_px    = 92.0f;
+                p.left_height_px    = 104.0f;
+                p.right_height_px   = 112.0f;
+                p.left_upper_lid    = 0.24f;
+                p.right_upper_lid   = 0.16f;
+                p.left_lower_lid    = 0.18f;
+                p.right_lower_lid   = 0.14f;
+                p.left_brow_angle   = 8.0f;
+                p.right_brow_angle  = -12.0f;
+                p.upper_fillet_px   = 13.0f;
+                p.gaze_x            = 0.36f;
+                p.gaze_y            = -0.20f;
+                p.eye_color_hex     = 0x43CEFFU;
+            } else {
+                // Variant 0: Classic look up-right
+                p.left_height_px    = 104.0f;
+                p.right_height_px   = 126.0f;
+                p.left_upper_lid    = 0.28f;
+                p.right_upper_lid   = 0.06f;
+                p.left_brow_angle   = 8.0f;
+                p.right_brow_angle  = -8.0f;
+                p.upper_fillet_px   = 14.0f;
+                p.gaze_x            = 0.58f;
+                p.gaze_y            = -0.52f;
+                p.eye_color_hex     = 0x4AD4FFU;
+            }
             break;
 
         case EmotionId::kWinking:
@@ -349,6 +485,10 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion) {
             p.gaze_y            = 0.25f;
             p.eye_color_hex     = 0x3A78B8U;
             p.accent            = EyeAccent::kSleepZzz;
+            if ((variant % 2U) == 1U) {
+                p.left_upper_lid  = 0.74f;
+                p.right_upper_lid = 0.56f;
+            }
             break;
 
         case EmotionId::kSilly:
@@ -365,17 +505,46 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion) {
             break;
 
         case EmotionId::kConfused:
-            p.left_width_px     = 76.0f;
-            p.left_height_px    = 94.0f;
-            p.right_width_px    = 98.0f;
-            p.right_height_px   = 134.0f;
-            p.left_upper_lid    = 0.28f;
-            p.left_brow_angle   = 14.0f;
-            p.right_brow_angle  = -12.0f;
-            p.upper_fillet_px   = 13.0f;
-            p.gaze_x            = 0.28f;
-            p.gaze_y            = -0.15f;
-            p.eye_color_hex     = 0x57C8FFU;
+            if ((variant % 3U) == 1U) {
+                // Variant 1: Mirrored curious head-cocked question
+                p.left_width_px     = 98.0f;
+                p.left_height_px    = 134.0f;
+                p.right_width_px    = 76.0f;
+                p.right_height_px   = 94.0f;
+                p.right_upper_lid   = 0.28f;
+                p.left_brow_angle   = -12.0f;
+                p.right_brow_angle  = 14.0f;
+                p.upper_fillet_px   = 13.0f;
+                p.gaze_x            = -0.30f;
+                p.gaze_y            = -0.22f;
+                p.eye_color_hex     = 0x61D0FFU;
+            } else if ((variant % 3U) == 2U) {
+                // Variant 2: Raised eyebrow open inquiry ("Wait, really?")
+                p.left_width_px     = 88.0f;
+                p.left_height_px    = 118.0f;
+                p.right_width_px    = 96.0f;
+                p.right_height_px   = 128.0f;
+                p.left_upper_lid    = 0.16f;
+                p.left_brow_angle   = 10.0f;
+                p.right_brow_angle  = -16.0f;
+                p.upper_fillet_px   = 13.0f;
+                p.gaze_x            = 0.18f;
+                p.gaze_y            = -0.42f;
+                p.eye_color_hex     = 0x5CE0FFU;
+            } else {
+                // Variant 0: Classic tilted question
+                p.left_width_px     = 76.0f;
+                p.left_height_px    = 94.0f;
+                p.right_width_px    = 98.0f;
+                p.right_height_px   = 134.0f;
+                p.left_upper_lid    = 0.28f;
+                p.left_brow_angle   = 14.0f;
+                p.right_brow_angle  = -12.0f;
+                p.upper_fillet_px   = 13.0f;
+                p.gaze_x            = 0.28f;
+                p.gaze_y            = -0.15f;
+                p.eye_color_hex     = 0x57C8FFU;
+            }
             break;
 
         default:
@@ -415,6 +584,10 @@ void DeskbotEyes::ResetSprings(const EyePose& pose) {
     sp_gaze_x_.Reset(pose.gaze_x);
     sp_gaze_y_.Reset(pose.gaze_y);
     sp_blush_.Reset(pose.cheek_blush_alpha);
+    const float init_island_y = (island_mode_ == 2U) ? 44.0f : ((island_mode_ == 1U) ? 26.0f : 0.0f);
+    const float init_island_scale = (island_mode_ == 2U) ? 0.88f : ((island_mode_ == 1U) ? 0.94f : 1.0f);
+    sp_notify_y_.Reset(init_island_y);
+    sp_notify_scale_.Reset(init_island_scale);
     UnpackRgb(pose.eye_color_hex, cur_color_r_, cur_color_g_, cur_color_b_);
 }
 
@@ -437,9 +610,19 @@ bool DeskbotEyes::Init(lv_obj_t* parent, const EyesConfig& cfg) {
     lv_obj_set_pos(bg_layer_, 0, 0);
     lv_obj_set_style_bg_opa(bg_layer_, LV_OPA_TRANSP, 0);
 
-    // Left & right eye RGB565 Smooth-SDF widgets (created before cool_bridge_ so bridge spans cleanly across gap)
-    CreateEyeWidgets(root_, left_eye_);
-    CreateEyeWidgets(root_, right_eye_);
+    // Background blush ovals behind eyes, then single direct-RGB565 eyes canvas, then tears/sparkles above eyes
+    CreateEyeBlush(root_, left_eye_);
+    CreateEyeBlush(root_, right_eye_);
+
+    eyes_canvas_ = lv_obj_create(root_);
+    MakePlainRect(eyes_canvas_);
+    lv_obj_set_size(eyes_canvas_, cfg_.screen_size_px, cfg_.screen_size_px);
+    lv_obj_set_pos(eyes_canvas_, 0, 0);
+    lv_obj_set_style_bg_opa(eyes_canvas_, LV_OPA_TRANSP, 0);
+    lv_obj_add_event_cb(eyes_canvas_, DrawEyesCb, LV_EVENT_DRAW_MAIN, this);
+
+    CreateEyeAccents(root_, left_eye_);
+    CreateEyeAccents(root_, right_eye_);
 
     // Bridge bar for kCool sunglasses style (connects inner lens rims across center gap)
     cool_bridge_ = lv_obj_create(root_);
@@ -486,6 +669,16 @@ bool DeskbotEyes::Init(lv_obj_t* parent, const EyesConfig& cfg) {
     lv_obj_set_style_bg_color(mouth_top_mask_, lv_color_black(), 0);
     SetObjVisible(mouth_top_mask_, false);
 
+    for (size_t i = 0; i < 3; ++i) {
+        vomit_drops_[i] = lv_obj_create(root_);
+        MakePlainRect(vomit_drops_[i]);
+        lv_obj_set_size(vomit_drops_[i], 10, 14);
+        lv_obj_set_style_radius(vomit_drops_[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(vomit_drops_[i], lv_color_hex(0x88FF4DU), 0);
+        lv_obj_set_style_bg_opa(vomit_drops_[i], LV_OPA_COVER, 0);
+        SetObjVisible(vomit_drops_[i], false);
+    }
+
     mouth_line_ = lv_line_create(root_);
     lv_obj_remove_style_all(mouth_line_);
     lv_obj_clear_flag(mouth_line_, LV_OBJ_FLAG_SCROLLABLE);
@@ -524,7 +717,9 @@ bool DeskbotEyes::Init(lv_obj_t* parent, const EyesConfig& cfg) {
     lv_obj_set_pos(fg_layer_, 0, 0);
     lv_obj_set_style_bg_opa(fg_layer_, LV_OPA_TRANSP, 0);
 
-    target_pose_ = GetPresetPose(EmotionId::kNeutral);
+    std::memset(last_variant_per_emotion_, 0xFF, sizeof(last_variant_per_emotion_));
+    wake_cycle_index_ = 0U;
+    target_pose_ = GetPresetPose(EmotionId::kNeutral, 0U);
     ApplyThemeToPose(target_pose_, EmotionId::kNeutral);
     current_pose_ = target_pose_;
     ResetSprings(target_pose_);
@@ -534,19 +729,14 @@ bool DeskbotEyes::Init(lv_obj_t* parent, const EyesConfig& cfg) {
     return true;
 }
 
-void DeskbotEyes::CreateEyeWidgets(lv_obj_t* parent, SingleEyeWidgets& eye) {
+void DeskbotEyes::CreateEyeBlush(lv_obj_t* parent, SingleEyeWidgets& eye) {
     eye.blush = lv_obj_create(parent);
     MakePlainRect(eye.blush);
+    lv_obj_set_size(eye.blush, 56, 22);
     lv_obj_set_style_radius(eye.blush, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(eye.blush, lv_color_hex(0xFF5D8F), 0);
     lv_obj_set_style_bg_opa(eye.blush, LV_OPA_TRANSP, 0);
-
-    // Single opaque RGB565 lv_image widget (1:1 blit, zero rotation layer, zero white highlight)
-    eye.eye_img = lv_image_create(parent);
-    lv_obj_clear_flag(eye.eye_img, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(eye.eye_img, LV_OBJ_FLAG_CLICKABLE);
-    lv_image_set_antialias(eye.eye_img, false);
-    lv_obj_set_size(eye.eye_img, kEyeBufW, kEyeBufH);
+    SetObjVisible(eye.blush, false);
 
     eye.img_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     eye.img_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -556,8 +746,21 @@ void DeskbotEyes::CreateEyeWidgets(lv_obj_t* parent, SingleEyeWidgets& eye) {
     eye.img_dsc.header.stride = kEyeBufW * 2U;
     eye.img_dsc.data_size = static_cast<uint32_t>(kEyeBufPixels * sizeof(uint16_t));
     eye.img_dsc.data = reinterpret_cast<const uint8_t*>(eye.pixels);
-    lv_image_set_src(eye.eye_img, &eye.img_dsc);
 
+    eye.sdf_valid = false;
+    eye.pixels_dirty = false;
+    eye.vis_x0 = 0;
+    eye.vis_w = kEyeBufW;
+    eye.vis_y0 = 0;
+    eye.vis_h = kEyeBufH;
+    eye.prev_x1 = 466;
+    eye.prev_y1 = 466;
+    eye.prev_x2 = -1;
+    eye.prev_y2 = -1;
+    eye.cache = AppliedEyeCache{};
+}
+
+void DeskbotEyes::CreateEyeAccents(lv_obj_t* parent, SingleEyeWidgets& eye) {
     eye.tear = lv_obj_create(parent);
     MakePlainRect(eye.tear);
     lv_obj_set_size(eye.tear, 14, 22);
@@ -576,9 +779,118 @@ void DeskbotEyes::CreateEyeWidgets(lv_obj_t* parent, SingleEyeWidgets& eye) {
     lv_obj_set_style_radius(eye.sparkle_v, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(eye.sparkle_v, lv_color_hex(0xFFF6A8), 0);
     SetObjVisible(eye.sparkle_v, false);
+}
 
-    eye.sdf_valid = false;
-    eye.cache = AppliedEyeCache{};
+namespace {
+void BlitEyeToBuffer(uint8_t* dst_base,
+                     int32_t dst_stride,
+                     int32_t buf_x1,
+                     int32_t buf_y1,
+                     int32_t clip_x1,
+                     int32_t clip_y1,
+                     int32_t clip_x2,
+                     int32_t clip_y2,
+                     const uint16_t* src_pixels,
+                     int32_t vis_x0,
+                     int32_t vis_w,
+                     int32_t vis_y0,
+                     int32_t vis_h,
+                     int32_t draw_x,
+                     int32_t draw_y,
+                     bool mirror_x) {
+    if (src_pixels == nullptr || vis_w <= 0 || vis_h <= 0) {
+        return;
+    }
+    const int32_t ex1 = draw_x;
+    const int32_t ey1 = draw_y;
+    const int32_t ex2 = draw_x + vis_w - 1;
+    const int32_t ey2 = draw_y + vis_h - 1;
+
+    const int32_t ix1 = std::max(ex1, clip_x1);
+    const int32_t iy1 = std::max(ey1, clip_y1);
+    const int32_t ix2 = std::min(ex2, clip_x2);
+    const int32_t iy2 = std::min(ey2, clip_y2);
+    if (ix1 > ix2 || iy1 > iy2) {
+        return;
+    }
+
+    const int32_t count = ix2 - ix1 + 1;
+    const int32_t sx_start = ix1 - ex1;
+    for (int32_t y = iy1; y <= iy2; ++y) {
+        const int32_t src_y = vis_y0 + (y - ey1);
+        const uint16_t* src_row = src_pixels + src_y * kEyeBufW;
+        uint16_t* dst_row =
+            reinterpret_cast<uint16_t*>(dst_base + (y - buf_y1) * dst_stride) + (ix1 - buf_x1);
+        if (!mirror_x) {
+            std::memcpy(dst_row, src_row + vis_x0 + sx_start,
+                        static_cast<size_t>(count) * sizeof(uint16_t));
+        } else {
+            const int32_t left_vis_x1 = (kEyeBufW - 1) - (vis_x0 + sx_start);
+            for (int32_t i = 0; i < count; ++i) {
+                dst_row[i] = src_row[left_vis_x1 - i];
+            }
+        }
+    }
+}
+} // namespace
+
+void DeskbotEyes::DrawEyesCb(lv_event_t* event) {
+    auto* self = static_cast<DeskbotEyes*>(lv_event_get_user_data(event));
+    if (self != nullptr) {
+        self->RenderEyesToLayer(lv_event_get_layer(event));
+    }
+}
+
+void DeskbotEyes::RenderEyesToLayer(lv_layer_t* layer) const {
+    if (layer == nullptr || !left_eye_.sdf_valid || !right_eye_.sdf_valid) {
+        return;
+    }
+    if (layer->draw_buf != nullptr &&
+        layer->draw_buf->header.cf == LV_COLOR_FORMAT_RGB565) {
+        // Flush prior background/blush draw tasks into this strip buffer before direct eye blit.
+        if (lv_display_t* disp = lv_obj_get_display(eyes_canvas_); disp != nullptr) {
+            for (int iter = 0; iter < 512 && layer->draw_task_head != nullptr; ++iter) {
+                if (!lv_draw_dispatch_layer(disp, layer)) {
+                    break;
+                }
+            }
+        }
+        const int32_t cx1 = std::max<int32_t>(layer->buf_area.x1, layer->_clip_area.x1);
+        const int32_t cy1 = std::max<int32_t>(layer->buf_area.y1, layer->_clip_area.y1);
+        const int32_t cx2 = std::min<int32_t>(layer->buf_area.x2, layer->_clip_area.x2);
+        const int32_t cy2 = std::min<int32_t>(layer->buf_area.y2, layer->_clip_area.y2);
+        if (cx1 > cx2 || cy1 > cy2) {
+            return;
+        }
+        uint8_t* base = layer->draw_buf->data;
+        const int32_t stride = static_cast<int32_t>(layer->draw_buf->header.stride);
+        const int32_t bx1 = layer->buf_area.x1;
+        const int32_t by1 = layer->buf_area.y1;
+
+        BlitEyeToBuffer(base, stride, bx1, by1, cx1, cy1, cx2, cy2,
+                        left_eye_.pixels, left_eye_.vis_x0, left_eye_.vis_w,
+                        left_eye_.vis_y0, left_eye_.vis_h,
+                        left_eye_.draw_x, left_eye_.draw_y, false);
+
+        const uint16_t* right_src = right_uses_left_mirror_ ? left_eye_.pixels : right_eye_.pixels;
+        BlitEyeToBuffer(base, stride, bx1, by1, cx1, cy1, cx2, cy2,
+                        right_src, right_eye_.vis_x0, right_eye_.vis_w,
+                        right_eye_.vis_y0, right_eye_.vis_h,
+                        right_eye_.draw_x, right_eye_.draw_y, right_uses_left_mirror_);
+        return;
+    }
+
+    // Fallback for non-RGB565 layers (host simulator / snapshot)
+    auto draw_eye_fallback = [layer](const SingleEyeWidgets& eye) {
+        lv_draw_image_dsc_t dsc;
+        lv_draw_image_dsc_init(&dsc);
+        dsc.src = &eye.img_dsc;
+        lv_area_t coords{eye.draw_x, eye.draw_y,
+                         eye.draw_x + eye.vis_w - 1, eye.draw_y + eye.vis_h - 1};
+        lv_draw_image(layer, &dsc, &coords);
+    };
+    draw_eye_fallback(left_eye_);
+    draw_eye_fallback(right_eye_);
 }
 
 void DeskbotEyes::ApplyThemeToPose(EyePose& pose, EmotionId emotion) const {
@@ -618,17 +930,45 @@ void DeskbotEyes::ApplyThemeToPose(EyePose& pose, EmotionId emotion) const {
     }
 }
 
-void DeskbotEyes::SetEmotion(EmotionId emotion) {
+void DeskbotEyes::SetEmotionVariant(EmotionId emotion, uint8_t variant) {
     if (static_cast<uint8_t>(emotion) >= static_cast<uint8_t>(EmotionId::kCount)) {
         emotion = EmotionId::kNeutral;
     }
+    const uint8_t count = GetEmotionVariantCount(emotion);
+    const uint8_t clamped_v = (count > 0U) ? static_cast<uint8_t>(variant % count) : 0U;
     current_emotion_ = emotion;
-    target_pose_ = GetPresetPose(emotion);
+    current_emotion_variant_ = clamped_v;
+    last_variant_per_emotion_[static_cast<size_t>(emotion)] = clamped_v;
+    target_pose_ = GetPresetPose(emotion, clamped_v);
     ApplyThemeToPose(target_pose_, emotion);
     current_pose_.accent = target_pose_.accent;
     current_pose_.upper_fillet_px = target_pose_.upper_fillet_px;
     current_pose_.lower_fillet_px = target_pose_.lower_fillet_px;
-    sdf_tick_accum_ms_ = 33U;
+    kawaii_cache_.valid = false;
+}
+
+void DeskbotEyes::SetEmotion(EmotionId emotion) {
+    if (static_cast<uint8_t>(emotion) >= static_cast<uint8_t>(EmotionId::kCount)) {
+        emotion = EmotionId::kNeutral;
+    }
+    const uint8_t count = GetEmotionVariantCount(emotion);
+    const uint8_t prev = last_variant_per_emotion_[static_cast<size_t>(emotion)];
+    const uint8_t next_v = (prev == 0xFFU || count <= 1U) ? 0U : static_cast<uint8_t>((prev + 1U) % count);
+    SetEmotionVariant(emotion, next_v);
+}
+
+EmotionId DeskbotEyes::TriggerWakeExpression() {
+    static constexpr EmotionId kWakeFamilies[3] = {
+        EmotionId::kSurprised,
+        EmotionId::kThinking,
+        EmotionId::kConfused,
+    };
+    const uint8_t slot = static_cast<uint8_t>(wake_cycle_index_ % 9U);
+    wake_cycle_index_ = static_cast<uint8_t>((slot + 1U) % 9U);
+    const EmotionId chosen = kWakeFamilies[slot % 3U];
+    const uint8_t variant = static_cast<uint8_t>((slot / 3U) % 3U);
+    SetEmotionVariant(chosen, variant);
+    return chosen;
 }
 
 void DeskbotEyes::ApplyEyeTheme(const EyeThemeDef& theme) {
@@ -650,7 +990,7 @@ void DeskbotEyes::ApplyEyeTheme(const EyeThemeDef& theme) {
             }
         }
         kawaii_cache_.valid = false;
-        SetEmotion(current_emotion_);
+        SetEmotionVariant(current_emotion_, current_emotion_variant_);
     }
 }
 
@@ -677,6 +1017,14 @@ void DeskbotEyes::SetGazeTarget(float gaze_x, float gaze_y, bool override_idle) 
 
 void DeskbotEyes::ClearGazeOverride() {
     gaze_override_ = false;
+}
+
+void DeskbotEyes::SetDynamicIslandMode(uint8_t mode) {
+    island_mode_ = std::min<uint8_t>(mode, 2U);
+}
+
+void DeskbotEyes::SetNotificationLookUp(bool active) {
+    SetDynamicIslandMode(active ? 2U : 0U);
 }
 
 void DeskbotEyes::SetAudioRms(float rms) {
@@ -767,7 +1115,6 @@ void DeskbotEyes::TriggerBlink(BlinkKind kind) {
                 blink_max_close_ = 1.0f;
                 break;
         }
-        sdf_tick_accum_ms_ = 33U;
         if (blink_cb_ != nullptr && eye_theme_.blink_sound && kind != BlinkKind::kDoubleSecond) {
             blink_cb_(kind, blink_cb_user_data_);
         }
@@ -785,6 +1132,30 @@ void DeskbotEyes::SetMouthOverride(KawaiiMouthType mouth, bool active) {
     kawaii_cache_.valid = false;
 }
 
+void DeskbotEyes::TriggerImuEyeEffect(ImuEyeEffect fx, uint32_t duration_ms) {
+    imu_fx_ = fx;
+    imu_fx_timer_s_ = (fx == ImuEyeEffect::kNone)
+                          ? 0.0f
+                          : std::max(0.25f, static_cast<float>(duration_ms) * 0.001f);
+    kawaii_cache_.valid = false;
+    accent_cache_.valid = false;
+}
+
+void DeskbotEyes::ClearImuEyeEffect() {
+    imu_fx_ = ImuEyeEffect::kNone;
+    imu_fx_timer_s_ = 0.0f;
+    kawaii_cache_.valid = false;
+    accent_cache_.valid = false;
+}
+
+void DeskbotEyes::SetImuGravity(float ax_g, float ay_g, float az_g, bool falling) {
+    imu_grav_active_ = true;
+    imu_grav_ax_ = ClampF(ax_g, -1.5f, 1.5f);
+    imu_grav_ay_ = ClampF(ay_g, -1.5f, 1.5f);
+    imu_grav_az_ = ClampF(az_g, -1.5f, 1.5f);
+    imu_falling_ = falling;
+}
+
 uint32_t DeskbotEyes::NextRand() {
     rng_state_ = rng_state_ * 1664525U + 1013904223U;
     return rng_state_;
@@ -799,7 +1170,9 @@ EyeSdfParams DeskbotEyes::BuildEyeSdfParams(float width_px,
                                             float brow_angle_deg,
                                             uint32_t eye_color_hex,
                                             bool is_right_eye,
-                                            float cool_sheen_phase) const {
+                                            float cool_sheen_phase,
+                                            bool spiral_active,
+                                            float spiral_phase) const {
     EyeSdfParams p{};
     p.width_px = width_px;
     p.height_px = height_px;
@@ -813,9 +1186,13 @@ EyeSdfParams DeskbotEyes::BuildEyeSdfParams(float width_px,
     p.eye_color_hex = eye_color_hex;
     p.enable_inner_depth = cfg_.enable_inner_depth;
 
-    const bool show_shock = (current_pose_.accent == EyeAccent::kShockPupil);
-    const bool show_silly = (current_pose_.accent == EyeAccent::kSillyPupils);
+    p.spiral_active = spiral_active;
+    p.spiral_phase = spiral_phase;
+
+    const bool show_shock = (!spiral_active && current_pose_.accent == EyeAccent::kShockPupil);
+    const bool show_silly = (!spiral_active && current_pose_.accent == EyeAccent::kSillyPupils);
     p.has_pupil = (show_shock || show_silly);
+    p.pupil_color_hex = 0x0A101AU;
     if (p.has_pupil) {
         if (show_silly) {
             p.pupil_radius = is_right_eye ? 11.0f : 14.0f;
@@ -830,7 +1207,7 @@ EyeSdfParams DeskbotEyes::BuildEyeSdfParams(float width_px,
         }
     }
 
-    p.cool_sheen = (current_pose_.accent == EyeAccent::kCoolBridge && cool_sheen_phase > -1.8f && upper_lid_ratio < 0.72f);
+    p.cool_sheen = (!spiral_active && current_pose_.accent == EyeAccent::kCoolBridge && cool_sheen_phase > -1.8f && upper_lid_ratio < 0.72f);
     p.sheen_phase = cool_sheen_phase;
     p.scanline_fx = eye_theme_.scanline_fx;
     return p;
@@ -845,33 +1222,78 @@ void DeskbotEyes::ApplyEyePositionAndBlush(SingleEyeWidgets& eye,
     AppliedEyeCache& c = eye.cache;
     const bool force = !c.valid;
 
-    const int32_t img_x = cx - kEyeBufW / 2;
-    const int32_t img_y = cy - kEyeBufH / 2 + eye.vis_y0;
-    if (force || img_x != c.img_x || img_y != c.img_y) {
-        lv_obj_set_pos(eye.eye_img, img_x, img_y);
-        c.img_x = img_x;
-        c.img_y = img_y;
+    const int32_t new_x = cx - kEyeBufW / 2 + eye.vis_x0;
+    const int32_t new_y = cy - kEyeBufH / 2 + eye.vis_y0;
+    const int32_t cur_x1 = new_x;
+    const int32_t cur_y1 = new_y;
+    const int32_t cur_x2 = new_x + eye.vis_w - 1;
+    const int32_t cur_y2 = new_y + eye.vis_h - 1;
+
+    if (eye.pixels_dirty || force ||
+        cur_x1 != eye.prev_x1 || cur_y1 != eye.prev_y1 ||
+        cur_x2 != eye.prev_x2 || cur_y2 != eye.prev_y2) {
+        const int32_t ux1 = std::max<int32_t>(0, std::min(eye.prev_x1, cur_x1));
+        const int32_t uy1 = std::max<int32_t>(0, std::min(eye.prev_y1, cur_y1));
+        const int32_t ux2 = std::min<int32_t>(cfg_.screen_size_px - 1, std::max(eye.prev_x2, cur_x2));
+        const int32_t uy2 = std::min<int32_t>(cfg_.screen_size_px - 1, std::max(eye.prev_y2, cur_y2));
+        eye.draw_x = new_x;
+        eye.draw_y = new_y;
+        eye.prev_x1 = cur_x1;
+        eye.prev_y1 = cur_y1;
+        eye.prev_x2 = cur_x2;
+        eye.prev_y2 = cur_y2;
+        eye.pixels_dirty = false;
+        if (eyes_canvas_ != nullptr && ux1 <= ux2 && uy1 <= uy2) {
+            lv_area_t dirty{ux1, uy1, ux2, uy2};
+            lv_obj_invalidate_area(eyes_canvas_, &dirty);
+        }
     }
 
-    const int32_t blush_w = 56;
-    const int32_t blush_h = 22;
-    const int32_t blush_x = cx - blush_w / 2;
-    const int32_t blush_y = cy + h / 2 + 16;
-    if (force) {
-        lv_obj_set_size(eye.blush, blush_w, blush_h);
+    const bool show_blush = (blush_opa > 0U);
+    if (force || show_blush != c.blush_visible) {
+        SetObjVisible(eye.blush, show_blush);
+        c.blush_visible = show_blush;
     }
-    if (force || blush_x != c.blush_x || blush_y != c.blush_y) {
-        lv_obj_set_pos(eye.blush, blush_x, blush_y);
-        c.blush_x = blush_x;
-        c.blush_y = blush_y;
-    }
-    if (force || blush_opa != c.blush_opa) {
-        const uint8_t soft_opa = cfg_.enable_kawaii_face ? static_cast<uint8_t>(blush_opa / 3U) : blush_opa;
-        lv_obj_set_style_bg_opa(eye.blush, soft_opa, 0);
-        c.blush_opa = blush_opa;
+    if (show_blush) {
+        const int32_t blush_w = 56;
+        const int32_t blush_x = cx - blush_w / 2;
+        const int32_t blush_y = cy + h / 2 + 16;
+        if (force || blush_x != c.blush_x || blush_y != c.blush_y) {
+            lv_obj_set_pos(eye.blush, blush_x, blush_y);
+            c.blush_x = blush_x;
+            c.blush_y = blush_y;
+        }
+        if (force || blush_opa != c.blush_opa) {
+            const uint8_t soft_opa = cfg_.enable_kawaii_face ? static_cast<uint8_t>(blush_opa / 3U) : blush_opa;
+            lv_obj_set_style_bg_opa(eye.blush, soft_opa, 0);
+            c.blush_opa = blush_opa;
+        }
+    } else if (force) {
+        c.blush_opa = 0U;
     }
 
     c.valid = true;
+}
+
+size_t DeskbotEyes::EyeMotionCount() { return sizeof(kEyeMotionClips) / sizeof(*kEyeMotionClips); }
+const char* DeskbotEyes::EyeMotionName(size_t index) {
+    return index < EyeMotionCount() ? kEyeMotionClips[index].name : nullptr;
+}
+uint32_t DeskbotEyes::EyeMotionDurationMs(size_t index) {
+    if (index >= EyeMotionCount()) return 0;
+    const auto& clip = kEyeMotionClips[index];
+    return clip.keys[clip.count - 1].ms;
+}
+bool DeskbotEyes::PlayEyeMotion(const char* name) {
+    if (!initialized_ || !name || device_state_ != DeviceUiState::kIdle || eye_motion_index_ >= 0) return false;
+    for (size_t i = 0; i < EyeMotionCount(); ++i) {
+        if (std::strcmp(name, EyeMotionName(i)) == 0) {
+            eye_motion_index_ = static_cast<int>(i);
+            eye_motion_ms_ = 0;
+            return true;
+        }
+    }
+    return false;
 }
 
 void DeskbotEyes::Tick(uint32_t dt_ms) {
@@ -880,9 +1302,24 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
     }
 
     const float dt_s = ClampF(static_cast<float>(dt_ms) * 0.001f, 0.001f, 0.050f);
-    anim_time_s_ += dt_s;
+    const float wall_dt_s = ClampF(static_cast<float>(dt_ms) * 0.001f, 0.001f, 1.0f);
+    anim_time_s_ += std::min(wall_dt_s, 0.25f);
+    if (eye_motion_index_ >= 0) {
+        eye_motion_ms_ += std::min<uint32_t>(dt_ms, 50U);
+        if (device_state_ != DeviceUiState::kIdle || eye_motion_ms_ >= EyeMotionDurationMs(eye_motion_index_)) {
+            StopEyeMotion();
+        }
+    }
+    const auto eye_motion = SampleEyeMotion(eye_motion_index_, eye_motion_ms_);
 
     smooth_audio_rms_ = ExpSmooth(smooth_audio_rms_, audio_rms_, 18.0f, dt_s);
+
+    if (imu_fx_ != ImuEyeEffect::kNone) {
+        imu_fx_timer_s_ -= wall_dt_s;
+        if (imu_fx_timer_s_ <= 0.0f) {
+            ClearImuEyeEffect();
+        }
+    }
 
     if (!touch_active_ && touch_react_timer_s_ > 0.0f) {
         touch_react_timer_s_ -= dt_s;
@@ -905,7 +1342,7 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
                     blink_timer_s_ = 0.11f;
                 } else {
                     const float r01 = static_cast<float>(NextRand() & 0xFFFFU) / 65535.0f;
-                    blink_timer_s_ = 2.4f + r01 * 3.8f;
+                    blink_timer_s_ = 5.5f + r01 * 6.5f;
                     active_blink_kind_ = BlinkKind::kNormal;
                 }
             }
@@ -916,11 +1353,11 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
                     TriggerBlink(BlinkKind::kDoubleSecond);
                 } else {
                     const uint32_t roll = NextRand() % 100U;
-                    if (roll < 16U) {
+                    if (roll < 8U) {
                         TriggerBlink(BlinkKind::kDoubleFirst);
-                    } else if (roll < 26U) {
+                    } else if (roll < 18U) {
                         TriggerBlink(BlinkKind::kSlowSleepy);
-                    } else if (roll < 32U) {
+                    } else if (roll < 24U) {
                         TriggerBlink(BlinkKind::kCuriousHalf);
                     } else {
                         TriggerBlink(BlinkKind::kNormal);
@@ -989,14 +1426,28 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
     const float micro_drift_x = (!gaze_override_ && cfg_.enable_idle_saccade) ? (std::sin(anim_time_s_ * 0.70f) * 0.025f) : 0.0f;
     const float micro_drift_y = (!gaze_override_ && cfg_.enable_idle_saccade) ? (std::cos(anim_time_s_ * 0.55f) * 0.018f) : 0.0f;
 
+    const bool island_active = (island_mode_ > 0U);
+    const float island_gaze_y = (island_mode_ == 2U) ? -0.28f : -0.18f;
     const float desired_gaze_x = gaze_override_
                                      ? override_gaze_x_
-                                     : (target_pose_.gaze_x + idle_gaze_x_ * idle_scale + micro_drift_x);
+                                     : (island_active
+                                            ? micro_drift_x
+                                            : (target_pose_.gaze_x + idle_gaze_x_ * idle_scale + micro_drift_x));
     const float desired_gaze_y = gaze_override_
                                      ? override_gaze_y_
-                                     : (target_pose_.gaze_y + idle_gaze_y_ * idle_scale + micro_drift_y);
+                                     : (island_active
+                                            ? (island_gaze_y + micro_drift_y)
+                                            : (target_pose_.gaze_y + idle_gaze_y_ * idle_scale + micro_drift_y));
     current_pose_.gaze_x = ClampF(sp_gaze_x_.Step(ClampF(desired_gaze_x, -1.0f, 1.0f), kGazeOmega, kGazeZeta, dt_s), -1.0f, 1.0f);
     current_pose_.gaze_y = ClampF(sp_gaze_y_.Step(ClampF(desired_gaze_y, -1.0f, 1.0f), kGazeOmega, kGazeZeta, dt_s), -1.0f, 1.0f);
+
+    // Dynamic Island accommodation: spring eyes gently downward & slightly smaller so there is zero overlap.
+    constexpr float kNotifyOmega = 10.5f;
+    constexpr float kNotifyZeta = 0.72f;
+    const float target_island_y = (island_mode_ == 2U) ? 44.0f : ((island_mode_ == 1U) ? 26.0f : 0.0f);
+    const float target_island_scale = (island_mode_ == 2U) ? 0.88f : ((island_mode_ == 1U) ? 0.94f : 1.0f);
+    const float notify_y_px = sp_notify_y_.Step(target_island_y, kNotifyOmega, kNotifyZeta, dt_s);
+    const float notify_scale = ClampF(sp_notify_scale_.Step(target_island_scale, kNotifyOmega, kNotifyZeta, dt_s), 0.75f, 1.05f);
 
     // Asymmetric blink curve: snappy close (0..0.35), smooth cubic ease-out open (0.35..1.0)
     float blink_close = 0.0f;
@@ -1026,6 +1477,36 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
 #endif
     } else if (current_emotion_ == EmotionId::kAngry || current_emotion_ == EmotionId::kShocked) {
         extra_x += std::sin(anim_time_s_ * 34.0f) * 2.5f;
+    }
+
+    if (imu_fx_ == ImuEyeEffect::kNauseousVomit) {
+        extra_y += std::sin(anim_time_s_ * 14.0f) * 4.0f;
+    }
+
+    float grav_x = 0.0f;
+    float grav_y = 0.0f;
+    float grav_tilt_y = 0.0f;
+    if (imu_grav_active_) {
+        float tgt_gx = 0.0f;
+        float tgt_gy = 0.0f;
+        float tgt_tilt_y = 0.0f;
+        if (imu_falling_) {
+            tgt_gy = -30.0f;
+            extra_x += std::sin(anim_time_s_ * 32.0f) * 3.0f;
+        } else if (imu_grav_az_ < -0.50f) {
+            tgt_gx = ClampF(imu_grav_ax_ * 34.0f, -28.0f, 28.0f);
+            tgt_gy = -32.0f;
+            tgt_tilt_y = ClampF(-imu_grav_ax_ * 14.0f, -14.0f, 14.0f);
+        } else if (std::fabs(imu_grav_ax_) >= 0.16f || imu_grav_az_ < 0.75f) {
+            tgt_gx = ClampF(imu_grav_ax_ * 46.0f, -38.0f, 38.0f);
+            tgt_gy = ClampF((1.0f - std::max(0.0f, imu_grav_az_)) * 28.0f, 0.0f, 22.0f);
+            tgt_tilt_y = ClampF(imu_grav_ax_ * 20.0f, -18.0f, 18.0f);
+        }
+        constexpr float kGravSpringOmega = 11.0f;
+        constexpr float kGravSpringZeta  = 0.68f;
+        grav_x = ClampF(sp_grav_x_.Step(tgt_gx, kGravSpringOmega, kGravSpringZeta, dt_s), -40.0f, 40.0f);
+        grav_y = ClampF(sp_grav_y_.Step(tgt_gy, kGravSpringOmega, kGravSpringZeta, dt_s), -36.0f, 28.0f);
+        grav_tilt_y = ClampF(sp_grav_tilt_y_.Step(tgt_tilt_y, kGravSpringOmega, kGravSpringZeta, dt_s), -20.0f, 20.0f);
     }
 
     const bool music_idle_active = (music_reactive_active_ && device_state_ == DeviceUiState::kIdle);
@@ -1074,17 +1555,32 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
     const float right_persp = 1.0f + current_pose_.gaze_x * 0.045f;
 #endif
 
-    const float left_w  = std::min<float>(current_pose_.left_width_px * audio_scale_w * heart_pulse * blink_w_scale * (1.0f + stretch_x) * left_persp, static_cast<float>(kEyeBufW - 4));
-    const float left_h  = std::min<float>(current_pose_.left_height_px * audio_scale_h * heart_pulse * (1.0f + stretch_y) * left_persp, static_cast<float>(kEyeBufH - 4));
-    const float right_w = std::min<float>(current_pose_.right_width_px * audio_scale_w * heart_pulse * blink_w_scale * (1.0f + stretch_x) * right_persp, static_cast<float>(kEyeBufW - 4));
-    const float right_h = std::min<float>(current_pose_.right_height_px * audio_scale_h * heart_pulse * (1.0f + stretch_y) * right_persp, static_cast<float>(kEyeBufH - 4));
+    float eff_left_w  = std::min<float>(current_pose_.left_width_px * audio_scale_w * heart_pulse * blink_w_scale * (1.0f + stretch_x) * left_persp * notify_scale, static_cast<float>(kEyeBufW - 4));
+    float eff_left_h  = std::min<float>(current_pose_.left_height_px * audio_scale_h * heart_pulse * (1.0f + stretch_y) * left_persp * notify_scale, static_cast<float>(kEyeBufH - 4));
+    float eff_right_w = std::min<float>(current_pose_.right_width_px * audio_scale_w * heart_pulse * blink_w_scale * (1.0f + stretch_x) * right_persp * notify_scale, static_cast<float>(kEyeBufW - 4));
+    float eff_right_h = std::min<float>(current_pose_.right_height_px * audio_scale_h * heart_pulse * (1.0f + stretch_y) * right_persp * notify_scale, static_cast<float>(kEyeBufH - 4));
+
+    if (imu_fx_ == ImuEyeEffect::kDizzySpiral) {
+        // Keep L/R eye dimensions symmetric during dizzy spiral so mirror fast-path renders once per frame
+        const float sym_w = std::clamp<float>(0.5f * (eff_left_w + eff_right_w), 94.0f, 112.0f);
+        const float sym_h = std::clamp<float>(0.5f * (eff_left_h + eff_right_h), 104.0f, 118.0f);
+        eff_left_w  = sym_w;
+        eff_right_w = sym_w;
+        eff_left_h  = sym_h;
+        eff_right_h = sym_h;
+    }
+
+    const float left_w = eff_left_w * eye_motion.left_width;
+    const float left_h = eff_left_h * eye_motion.left_height;
+    const float right_w = eff_right_w * eye_motion.right_width;
+    const float right_h = eff_right_h * eye_motion.right_height;
 
     const float half = static_cast<float>(cfg_.screen_size_px) * 0.5f;
-    const float gaze_px_x = current_pose_.gaze_x * 34.0f;
-    const float gaze_px_y = current_pose_.gaze_y * 26.0f;
+    const float gaze_px_x = ClampF(current_pose_.gaze_x + eye_motion.gaze_x, -1.0f, 1.0f) * 34.0f;
+    const float gaze_px_y = ClampF(current_pose_.gaze_y + eye_motion.gaze_y, -1.0f, 1.0f) * 26.0f;
 
-    float offset_x = gaze_px_x + extra_x;
-    float offset_y = -6.0f + gaze_px_y + extra_y;
+    float offset_x = gaze_px_x + extra_x + grav_x;
+    float offset_y = -6.0f + gaze_px_y + extra_y + grav_y + notify_y_px;
 
     // Keep outermost eye bounding corners strictly inside circular safe_radius_px
     const float max_hw = 0.5f * std::max(left_w, right_w);
@@ -1108,17 +1604,53 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
     const float right_cx_f = half + current_pose_.eye_spacing_px + offset_x;
     const float eye_cy_f   = half + offset_y;
 
-    const float eff_left_upper  = ClampF(std::max({current_pose_.left_upper_lid, blink_close_left, touch_wince_boost_ * 0.72f}), 0.0f, 1.0f);
-    const float eff_right_upper = ClampF(std::max({current_pose_.right_upper_lid, blink_close_right, touch_wince_boost_ * 0.72f}), 0.0f, 1.0f);
-    const float eff_left_lower  = ClampF(current_pose_.left_lower_lid + touch_happy_boost_ * 0.45f, 0.0f, 0.85f);
-    const float eff_right_lower = ClampF(current_pose_.right_lower_lid + touch_happy_boost_ * 0.45f, 0.0f, 0.85f);
+    auto clamp_eye_cy = [half, safe_r](float cx_f, float cy_f, float ew, float eh) {
+        const float dx_outer = std::fabs(cx_f - half) + ew * 0.5f;
+        const float max_dy = std::max(0.0f, std::sqrt(std::max(0.0f, safe_r * safe_r - dx_outer * dx_outer)) - eh * 0.5f);
+        const float dy = ClampF(cy_f - half, -max_dy, max_dy);
+        return half + dy;
+    };
+    const float left_cy_f  = clamp_eye_cy(left_cx_f, eye_cy_f - grav_tilt_y, left_w, left_h);
+    const float right_cy_f = clamp_eye_cy(right_cx_f, eye_cy_f + grav_tilt_y, right_w, right_h);
 
-    const float eff_left_brow  = current_pose_.left_brow_angle + touch_wince_boost_ * 14.0f;
-    const float eff_right_brow = current_pose_.right_brow_angle - touch_wince_boost_ * 14.0f;
+    float eff_left_upper  = ClampF(std::max({current_pose_.left_upper_lid, blink_close_left, eye_motion.left_lid, touch_wince_boost_ * 0.72f}), 0.0f, 1.0f);
+    float eff_right_upper = ClampF(std::max({current_pose_.right_upper_lid, blink_close_right, eye_motion.right_lid, touch_wince_boost_ * 0.72f}), 0.0f, 1.0f);
+    float eff_left_lower  = ClampF(current_pose_.left_lower_lid + touch_happy_boost_ * 0.45f, 0.0f, 0.85f);
+    float eff_right_lower = ClampF(current_pose_.right_lower_lid + touch_happy_boost_ * 0.45f, 0.0f, 0.85f);
+
+    float eff_left_brow  = current_pose_.left_brow_angle + touch_wince_boost_ * 14.0f;
+    float eff_right_brow = current_pose_.right_brow_angle - touch_wince_boost_ * 14.0f;
+    uint32_t eff_eye_color = current_pose_.eye_color_hex;
+    EyeAccent eff_accent = current_pose_.accent;
+    bool spiral_active = false;
+    float spiral_phase = 0.0f;
+
+    if (imu_fx_ == ImuEyeEffect::kDizzySpiral) {
+        spiral_active = true;
+        spiral_phase = anim_time_s_ * 8.5f;
+        const float sym_upper = std::min(std::min(eff_left_upper, eff_right_upper), 0.10f);
+        const float sym_lower = std::min(std::min(eff_left_lower, eff_right_lower), 0.06f);
+        eff_left_upper = sym_upper;
+        eff_right_upper = sym_upper;
+        eff_left_lower = sym_lower;
+        eff_right_lower = sym_lower;
+        eff_left_brow = 0.0f;
+        eff_right_brow = 0.0f;
+        eff_accent = EyeAccent::kNone;
+    } else if (imu_fx_ == ImuEyeEffect::kNauseousVomit) {
+        eff_eye_color = 0x74E84AU;
+        eff_left_upper = std::max(eff_left_upper, 0.42f);
+        eff_right_upper = std::max(eff_right_upper, 0.42f);
+        eff_left_lower = std::max(eff_left_lower, 0.36f);
+        eff_right_lower = std::max(eff_right_lower, 0.36f);
+        eff_left_brow = 20.0f;
+        eff_right_brow = -20.0f;
+        eff_accent = EyeAccent::kSweatDrop;
+    }
 
     // Periodic diagonal specular sheen sweep for EMO Cool sunglasses (0.9s sweep every 2.8s)
     float sheen_phase = -2.0f;
-    if (current_pose_.accent == EyeAccent::kCoolBridge) {
+    if (eff_accent == EyeAccent::kCoolBridge) {
         const float cycle = std::fmod(anim_time_s_, 2.8f);
         if (cycle < 0.90f) {
             sheen_phase = -1.6f + (cycle / 0.90f) * 3.2f;
@@ -1127,62 +1659,79 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
 
     const float sheen_phase_r = (sheen_phase > -1.8f) ? (sheen_phase - 0.18f) : -2.0f;
 
-#ifdef ESP_PLATFORM
-    sdf_tick_accum_ms_ += dt_ms;
-    const bool run_sdf_tick = (!left_eye_.sdf_valid || !right_eye_.sdf_valid ||
-                               blink_phase_ >= 0.0f || sdf_tick_accum_ms_ >= 30U);
-    if (run_sdf_tick) {
-        sdf_tick_accum_ms_ = 0;
-#else
     {
-#endif
-        const EyeSdfParams left_sdf = BuildEyeSdfParams(
-            left_w, left_h, current_pose_.corner_radius_px, current_pose_.bottom_radius_px,
+        EyeSdfParams left_sdf = BuildEyeSdfParams(
+            left_w, left_h, current_pose_.corner_radius_px * eye_motion.corner_scale, current_pose_.bottom_radius_px * eye_motion.corner_scale,
             eff_left_upper, eff_left_lower, eff_left_brow,
-            current_pose_.eye_color_hex, false, sheen_phase);
+            eff_eye_color, false, sheen_phase, spiral_active, spiral_phase);
 
-        const EyeSdfParams right_sdf = BuildEyeSdfParams(
-            right_w, right_h, current_pose_.corner_radius_px, current_pose_.bottom_radius_px,
+        EyeSdfParams right_sdf = BuildEyeSdfParams(
+            right_w, right_h, current_pose_.corner_radius_px * eye_motion.corner_scale, current_pose_.bottom_radius_px * eye_motion.corner_scale,
             eff_right_upper, eff_right_lower, eff_right_brow,
-            current_pose_.eye_color_hex, true, sheen_phase_r);
+            eff_eye_color, true, sheen_phase_r, spiral_active, spiral_phase);
 
-        auto apply_eye_crop = [](SingleEyeWidgets& eye, int32_t vis_y0, int32_t vis_h) {
+        auto fit_roll = [](EyeSdfParams& sdf, float degrees) {
+            if (degrees == 0.0f) return;
+            sdf.roll_deg = degrees;
+            // Conservative rotated extent with a two-pixel raster margin.
+            const float sine_bound = std::fabs(degrees) * 0.0174533f;
+            const float fit = std::min({1.0f,
+                (kEyeBufW - 4.0f) / (sdf.width_px + sine_bound * sdf.height_px),
+                (kEyeBufH - 4.0f) / (sdf.height_px + sine_bound * sdf.width_px)});
+            sdf.width_px *= fit;
+            sdf.height_px *= fit;
+        };
+        // Roll is a cue for confusion and mischief; suppress roll during spiral to preserve L/R mirror fast-path.
+        if (!spiral_active && (current_emotion_ == EmotionId::kConfused || current_emotion_ == EmotionId::kSilly)) {
+            fit_roll(left_sdf, eye_motion.left_roll);
+            fit_roll(right_sdf, eye_motion.right_roll);
+        }
+        auto update_eye_desc = [](SingleEyeWidgets& eye, int32_t vis_x0, int32_t vis_w,
+                                  int32_t vis_y0, int32_t vis_h) {
+            eye.vis_x0 = vis_x0;
+            eye.vis_w = vis_w;
             eye.vis_y0 = vis_y0;
             eye.vis_h = vis_h;
             eye.img_dsc.header.h = static_cast<uint32_t>(vis_h);
             eye.img_dsc.data_size = static_cast<uint32_t>(kEyeBufW * vis_h * static_cast<int32_t>(sizeof(uint16_t)));
             eye.img_dsc.data = reinterpret_cast<const uint8_t*>(eye.pixels + vis_y0 * kEyeBufW);
-            lv_obj_set_size(eye.eye_img, kEyeBufW, vis_h);
-            lv_image_set_src(eye.eye_img, &eye.img_dsc);
-            lv_obj_invalidate(eye.eye_img);
+            eye.pixels_dirty = true;
         };
 
         const bool mirror_fast = AreEyeSdfParamsHorizontalMirror(left_sdf, right_sdf);
+        right_uses_left_mirror_ = mirror_fast;
         bool left_redrawn = false;
         if (!left_eye_.sdf_valid || !AreEyeSdfParamsNearEqual(left_sdf, left_eye_.last_sdf)) {
+            int32_t vis_x0 = 0;
+            int32_t vis_w = kEyeBufW;
             int32_t vis_y0 = 0;
             int32_t vis_h = kEyeBufH;
-            RenderEyeSdfRgb565(left_sdf, left_eye_.pixels, &vis_y0, &vis_h);
+            RenderEyeSdfRgb565(left_sdf, left_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
             left_eye_.last_sdf = left_sdf;
             left_eye_.sdf_valid = true;
-            apply_eye_crop(left_eye_, vis_y0, vis_h);
+            update_eye_desc(left_eye_, vis_x0, vis_w, vis_y0, vis_h);
             left_redrawn = true;
         }
 
         if (mirror_fast) {
             if (left_redrawn || !right_eye_.sdf_valid || !AreEyeSdfParamsNearEqual(right_sdf, right_eye_.last_sdf)) {
+#ifndef ESP_PLATFORM
                 MirrorEyeRgb565HorizontalRows(left_eye_.pixels, right_eye_.pixels, left_eye_.vis_y0, left_eye_.vis_h);
+#endif
                 right_eye_.last_sdf = right_sdf;
                 right_eye_.sdf_valid = true;
-                apply_eye_crop(right_eye_, left_eye_.vis_y0, left_eye_.vis_h);
+                const int32_t r_x0 = std::clamp<int32_t>(kEyeBufW - (left_eye_.vis_x0 + left_eye_.vis_w), 0, kEyeBufW - 2);
+                update_eye_desc(right_eye_, r_x0, left_eye_.vis_w, left_eye_.vis_y0, left_eye_.vis_h);
             }
         } else if (!right_eye_.sdf_valid || !AreEyeSdfParamsNearEqual(right_sdf, right_eye_.last_sdf)) {
+            int32_t vis_x0 = 0;
+            int32_t vis_w = kEyeBufW;
             int32_t vis_y0 = 0;
             int32_t vis_h = kEyeBufH;
-            RenderEyeSdfRgb565(right_sdf, right_eye_.pixels, &vis_y0, &vis_h);
+            RenderEyeSdfRgb565(right_sdf, right_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
             right_eye_.last_sdf = right_sdf;
             right_eye_.sdf_valid = true;
-            apply_eye_crop(right_eye_, vis_y0, vis_h);
+            update_eye_desc(right_eye_, vis_x0, vis_w, vis_y0, vis_h);
         }
     }
 
@@ -1192,16 +1741,23 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
     const int32_t lcx_i = static_cast<int32_t>(std::lround(left_cx_f));
     const int32_t rcx_i = static_cast<int32_t>(std::lround(right_cx_f));
     const int32_t ecy_i = static_cast<int32_t>(std::lround(eye_cy_f));
+    const int32_t lcy_i = static_cast<int32_t>(std::lround(left_cy_f));
+    const int32_t rcy_i = static_cast<int32_t>(std::lround(right_cy_f));
     const int32_t lw_i  = static_cast<int32_t>(std::lround(left_w));
     const int32_t lh_i  = static_cast<int32_t>(std::lround(left_h));
     const int32_t rw_i  = static_cast<int32_t>(std::lround(right_w));
     const int32_t rh_i  = static_cast<int32_t>(std::lround(right_h));
 
-    ApplyEyePositionAndBlush(left_eye_, lcx_i, ecy_i, lw_i, lh_i, blush_opa);
-    ApplyEyePositionAndBlush(right_eye_, rcx_i, ecy_i, rw_i, rh_i, blush_opa);
+    face_layout_ = {left_cx_f, right_cx_f, eye_cy_f, left_w, right_w, left_h, right_h,
+                    (left_cx_f + right_cx_f) * 0.5f, eye_cy_f + 72.0f};
+    ApplyEyePositionAndBlush(left_eye_, lcx_i, lcy_i, lw_i, lh_i, blush_opa);
+    ApplyEyePositionAndBlush(right_eye_, rcx_i, rcy_i, rw_i, rh_i, blush_opa);
 
-    UpdateKawaiiFace(lcx_i, rcx_i, ecy_i, current_pose_.eye_color_hex, blush_opa);
+    UpdateKawaiiFace(lcx_i, rcx_i, ecy_i, eff_eye_color, blush_opa);
+    const EyeAccent saved_acc = current_pose_.accent;
+    current_pose_.accent = eff_accent;
     UpdateAccents(lcx_i, rcx_i, ecy_i, dt_s);
+    current_pose_.accent = saved_acc;
 }
 
 void DeskbotEyes::UpdateAccents(int32_t left_cx, int32_t right_cx, int32_t eye_cy, float /*dt_s*/) {
@@ -1326,7 +1882,7 @@ void DeskbotEyes::UpdateAccents(int32_t left_cx, int32_t right_cx, int32_t eye_c
     ac.valid = true;
 }
 
-KawaiiMouthType DeskbotEyes::DefaultMouthForEmotion(EmotionId emotion) const {
+KawaiiMouthType DeskbotEyes::DefaultMouthForEmotion(EmotionId emotion, uint8_t variant) const {
     switch (emotion) {
         case EmotionId::kHappy:
         case EmotionId::kLoving:
@@ -1344,8 +1900,11 @@ KawaiiMouthType DeskbotEyes::DefaultMouthForEmotion(EmotionId emotion) const {
         case EmotionId::kSurprised:
         case EmotionId::kShocked:
             return KawaiiMouthType::kSurprisedO;
-        case EmotionId::kEmbarrassed:
+        case EmotionId::kThinking:
+            return ((variant % 3U) == 2U) ? KawaiiMouthType::kWavySquiggle : KawaiiMouthType::kNone;
         case EmotionId::kConfused:
+            return ((variant % 3U) == 2U) ? KawaiiMouthType::kSurprisedO : KawaiiMouthType::kWavySquiggle;
+        case EmotionId::kEmbarrassed:
         case EmotionId::kSilly:
             return KawaiiMouthType::kWavySquiggle;
         case EmotionId::kSad:
@@ -1353,7 +1912,6 @@ KawaiiMouthType DeskbotEyes::DefaultMouthForEmotion(EmotionId emotion) const {
             return KawaiiMouthType::kSadFrown;
         case EmotionId::kNeutral:
         case EmotionId::kAngry:
-        case EmotionId::kThinking:
         case EmotionId::kCool:
         case EmotionId::kSleepy:
         case EmotionId::kCount:
@@ -1364,12 +1922,21 @@ KawaiiMouthType DeskbotEyes::DefaultMouthForEmotion(EmotionId emotion) const {
 
 void DeskbotEyes::UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t eye_cy,
                                    uint32_t eye_color_hex, uint8_t blush_opa) {
-    const KawaiiMouthType mtype = cfg_.enable_kawaii_face
-                                      ? (mouth_override_active_ ? mouth_override_ : DefaultMouthForEmotion(current_emotion_))
-                                      : KawaiiMouthType::kNone;
+    KawaiiMouthType mtype = KawaiiMouthType::kNone;
+    if (cfg_.enable_kawaii_face) {
+        if (imu_fx_ == ImuEyeEffect::kDizzySpiral) {
+            mtype = KawaiiMouthType::kWavySquiggle;
+        } else if (imu_fx_ == ImuEyeEffect::kNauseousVomit) {
+            mtype = KawaiiMouthType::kVomitStream;
+        } else {
+            mtype = mouth_override_active_ ? mouth_override_
+                                           : DefaultMouthForEmotion(current_emotion_, current_emotion_variant_);
+        }
+    }
     int32_t speak_drop = 0;
     if (cfg_.enable_kawaii_face) {
-        if (device_state_ == DeviceUiState::kSpeaking) {
+        if (device_state_ == DeviceUiState::kSpeaking ||
+            (scene_voice_active_ && device_state_ == DeviceUiState::kIdle)) {
             speak_drop = static_cast<int32_t>(std::lround(smooth_audio_rms_ * 8.0f));
         } else if (music_reactive_active_ && device_state_ == DeviceUiState::kIdle) {
             speak_drop = static_cast<int32_t>(std::lround(music_vocal_energy_ * 6.0f));
@@ -1380,6 +1947,7 @@ void DeskbotEyes::UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t ey
                                 : 0U;
 
     if (kawaii_cache_.valid &&
+        mtype != KawaiiMouthType::kVomitStream &&
         kawaii_cache_.enabled == cfg_.enable_kawaii_face &&
         kawaii_cache_.mtype == mtype &&
         kawaii_cache_.left_cx == left_cx &&
@@ -1392,6 +1960,9 @@ void DeskbotEyes::UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t ey
     }
 
     const bool prev_valid = kawaii_cache_.valid;
+    const KawaiiMouthType eff_mode = cfg_.enable_kawaii_face ? mtype : KawaiiMouthType::kNone;
+    const bool vis_dirty = (!prev_valid || kawaii_cache_.cached_visible_mode != eff_mode);
+    const bool col_dirty = (!prev_valid || vis_dirty || kawaii_cache_.cached_mouth_color_hex != eye_color_hex);
     const bool shape_dirty = (!prev_valid ||
                               kawaii_cache_.cached_mouth_shape != mtype ||
                               kawaii_cache_.cached_mouth_speak_drop != speak_drop);
@@ -1399,6 +1970,7 @@ void DeskbotEyes::UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t ey
     kawaii_cache_.valid = true;
     kawaii_cache_.enabled = cfg_.enable_kawaii_face;
     kawaii_cache_.mtype = mtype;
+    kawaii_cache_.cached_visible_mode = eff_mode;
     kawaii_cache_.left_cx = left_cx;
     kawaii_cache_.right_cx = right_cx;
     kawaii_cache_.eye_cy = eye_cy;
@@ -1407,22 +1979,67 @@ void DeskbotEyes::UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t ey
     kawaii_cache_.blush_opa = q_blush;
 
     if (!cfg_.enable_kawaii_face) {
-        SetObjVisible(mouth_line_, false);
-        SetObjVisible(mouth_ring_, false);
-        SetObjVisible(mouth_tongue_, false);
-        SetObjVisible(mouth_top_mask_, false);
-        for (size_t i = 0; i < 3; ++i) {
-            SetObjVisible(left_blush_lines_[i], false);
-            SetObjVisible(right_blush_lines_[i], false);
+        if (vis_dirty) {
+            SetObjVisible(mouth_line_, false);
+            SetObjVisible(mouth_ring_, false);
+            SetObjVisible(mouth_tongue_, false);
+            SetObjVisible(mouth_top_mask_, false);
+            for (size_t i = 0; i < 3; ++i) {
+                SetObjVisible(vomit_drops_[i], false);
+            }
+        }
+        if (!prev_valid || kawaii_cache_.cached_blush_vis) {
+            for (size_t i = 0; i < 3; ++i) {
+                SetObjVisible(left_blush_lines_[i], false);
+                SetObjVisible(right_blush_lines_[i], false);
+            }
+            kawaii_cache_.cached_blush_vis = false;
         }
         return;
     }
 
     const int32_t mx_i = (left_cx + right_cx) / 2;
     const int32_t my_i = eye_cy + 72 + speak_drop / 2;
+    face_layout_.mouth_x=static_cast<float>(mx_i);
+    face_layout_.mouth_y=static_cast<float>(my_i);
     const lv_color_t mcol = lv_color_hex(eye_color_hex);
 
-    if (mtype == KawaiiMouthType::kOpenLaugh) {
+    if (vis_dirty && mtype != KawaiiMouthType::kVomitStream) {
+        for (size_t i = 0; i < 3; ++i) {
+            SetObjVisible(vomit_drops_[i], false);
+        }
+    }
+
+    if (mtype == KawaiiMouthType::kVomitStream) {
+        if (vis_dirty) {
+            SetObjVisible(mouth_line_, false);
+            SetObjVisible(mouth_tongue_, false);
+            SetObjVisible(mouth_top_mask_, false);
+            SetObjVisible(mouth_ring_, true);
+            lv_obj_set_style_bg_color(mouth_ring_, lv_color_hex(0x3B9E24U), 0);
+            lv_obj_set_style_bg_opa(mouth_ring_, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(mouth_ring_, 3, 0);
+            lv_obj_set_style_border_color(mouth_ring_, lv_color_hex(0x95FF5CU), 0);
+            lv_obj_set_style_radius(mouth_ring_, LV_RADIUS_CIRCLE, 0);
+            for (size_t i = 0; i < 3; ++i) {
+                SetObjVisible(vomit_drops_[i], true);
+            }
+        }
+        const int32_t heave = static_cast<int32_t>(std::lround(std::sin(anim_time_s_ * 14.0f) * 3.0f));
+        const int32_t mw = 34 + heave;
+        const int32_t mh = 26 - heave / 2;
+        lv_obj_set_size(mouth_ring_, mw, mh);
+        lv_obj_set_pos(mouth_ring_, mx_i - mw / 2, my_i - mh / 2);
+
+        static constexpr int32_t kDropOffsetX[3] = {-10, 0, 9};
+        for (size_t i = 0; i < 3; ++i) {
+            const float ph = std::fmod(anim_time_s_ * 1.9f + static_cast<float>(i) * 0.33f, 1.0f);
+            const int32_t dx = mx_i + kDropOffsetX[i] - 5;
+            const int32_t dy = std::min<int32_t>(cfg_.screen_size_px - 36, my_i + 6 + static_cast<int32_t>(ph * 52.0f));
+            lv_obj_set_pos(vomit_drops_[i], dx, dy);
+            lv_obj_set_style_bg_opa(vomit_drops_[i], static_cast<lv_opa_t>((1.0f - ph * 0.65f) * 235.0f), 0);
+        }
+    } else if (mtype == KawaiiMouthType::kOpenLaugh) {
         // Rounded D-shaped open smile with enclosed tongue (no clip_corner layer!) and local ~44x10 upper lip
         const int32_t mw = 38;
         const int32_t mh = 28 + speak_drop;
@@ -1430,25 +2047,29 @@ void DeskbotEyes::UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t ey
         const int32_t ry = my_i - mh / 3;
         const int32_t mask_h = mh / 3 + 3;
 
-        SetObjVisible(mouth_ring_, true);
-        lv_obj_set_size(mouth_ring_, mw, mh);
+        if (vis_dirty) {
+            SetObjVisible(mouth_ring_, true);
+            SetObjVisible(mouth_tongue_, true);
+            SetObjVisible(mouth_top_mask_, true);
+            SetObjVisible(mouth_line_, true);
+            lv_obj_set_style_bg_color(mouth_ring_, lv_color_hex(0xB82D5EU), 0);
+            lv_obj_set_style_bg_opa(mouth_ring_, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(mouth_ring_, 3, 0);
+            lv_obj_set_style_radius(mouth_ring_, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_size(mouth_tongue_, 20, 10);
+        }
+        if (shape_dirty || vis_dirty) {
+            lv_obj_set_size(mouth_ring_, mw, mh);
+            lv_obj_set_pos(mouth_tongue_, (mw - 20) / 2, mh - 14);
+            lv_obj_set_size(mouth_top_mask_, mw + 6, mask_h);
+        }
+        if (col_dirty) {
+            lv_obj_set_style_border_color(mouth_ring_, mcol, 0);
+            lv_obj_set_style_line_color(mouth_line_, mcol, 0);
+            kawaii_cache_.cached_mouth_color_hex = eye_color_hex;
+        }
         lv_obj_set_pos(mouth_ring_, rx, ry);
-        lv_obj_set_style_bg_color(mouth_ring_, lv_color_hex(0xB82D5EU), 0);
-        lv_obj_set_style_bg_opa(mouth_ring_, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(mouth_ring_, 3, 0);
-        lv_obj_set_style_border_color(mouth_ring_, mcol, 0);
-        lv_obj_set_style_radius(mouth_ring_, LV_RADIUS_CIRCLE, 0);
-
-        SetObjVisible(mouth_tongue_, true);
-        lv_obj_set_size(mouth_tongue_, 20, 10);
-        lv_obj_set_pos(mouth_tongue_, (mw - 20) / 2, mh - 14);
-
-        SetObjVisible(mouth_top_mask_, true);
-        lv_obj_set_size(mouth_top_mask_, mw + 6, mask_h);
         lv_obj_set_pos(mouth_top_mask_, rx - 3, ry - 2);
-
-        SetObjVisible(mouth_line_, true);
-        lv_obj_set_style_line_color(mouth_line_, mcol, 0);
         lv_obj_set_pos(mouth_line_, mx_i - 22, ry + mask_h - 9);
         if (shape_dirty) {
 #ifdef ESP_PLATFORM
@@ -1471,25 +2092,37 @@ void DeskbotEyes::UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t ey
             kawaii_cache_.cached_mouth_speak_drop = speak_drop;
         }
     } else if (mtype == KawaiiMouthType::kSurprisedO) {
-        SetObjVisible(mouth_line_, false);
-        SetObjVisible(mouth_tongue_, false);
-        SetObjVisible(mouth_top_mask_, false);
-        SetObjVisible(mouth_ring_, true);
+        if (vis_dirty) {
+            SetObjVisible(mouth_line_, false);
+            SetObjVisible(mouth_tongue_, false);
+            SetObjVisible(mouth_top_mask_, false);
+            SetObjVisible(mouth_ring_, true);
+            lv_obj_set_style_bg_opa(mouth_ring_, LV_OPA_TRANSP, 0);
+            lv_obj_set_style_border_width(mouth_ring_, 4, 0);
+            lv_obj_set_style_radius(mouth_ring_, LV_RADIUS_CIRCLE, 0);
+        }
+        if (col_dirty) {
+            lv_obj_set_style_border_color(mouth_ring_, mcol, 0);
+            kawaii_cache_.cached_mouth_color_hex = eye_color_hex;
+        }
 
         const int32_t dw = 18 + speak_drop / 2;
         const int32_t dh = 22 + speak_drop;
-        lv_obj_set_size(mouth_ring_, dw, dh);
+        if (shape_dirty || vis_dirty) {
+            lv_obj_set_size(mouth_ring_, dw, dh);
+        }
         lv_obj_set_pos(mouth_ring_, mx_i - dw / 2, my_i - dh / 2);
-        lv_obj_set_style_bg_opa(mouth_ring_, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(mouth_ring_, 4, 0);
-        lv_obj_set_style_border_color(mouth_ring_, mcol, 0);
-        lv_obj_set_style_radius(mouth_ring_, LV_RADIUS_CIRCLE, 0);
     } else if (mtype != KawaiiMouthType::kNone) {
-        SetObjVisible(mouth_ring_, false);
-        SetObjVisible(mouth_tongue_, false);
-        SetObjVisible(mouth_top_mask_, false);
-        SetObjVisible(mouth_line_, true);
-        lv_obj_set_style_line_color(mouth_line_, mcol, 0);
+        if (vis_dirty) {
+            SetObjVisible(mouth_ring_, false);
+            SetObjVisible(mouth_tongue_, false);
+            SetObjVisible(mouth_top_mask_, false);
+            SetObjVisible(mouth_line_, true);
+        }
+        if (col_dirty) {
+            lv_obj_set_style_line_color(mouth_line_, mcol, 0);
+            kawaii_cache_.cached_mouth_color_hex = eye_color_hex;
+        }
 
         // Local 56x28 bounding box centered at (28, 14) -> strictly avoids 100k-px full-screen lv_line bbox!
         lv_obj_set_pos(mouth_line_, mx_i - 28, my_i - 14);
@@ -1600,7 +2233,7 @@ void DeskbotEyes::UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t ey
             kawaii_cache_.cached_mouth_shape = mtype;
             kawaii_cache_.cached_mouth_speak_drop = speak_drop;
         }
-    } else {
+    } else if (vis_dirty) {
         SetObjVisible(mouth_line_, false);
         SetObjVisible(mouth_ring_, false);
         SetObjVisible(mouth_tongue_, false);
@@ -1609,19 +2242,27 @@ void DeskbotEyes::UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t ey
 
     // Move compact 10x16px anime '///' cheek blush strokes via lv_obj_set_pos only (zero lv_line_set_points!)
     const bool show_blush = (q_blush > 0U);
-    for (size_t i = 0; i < 3; ++i) {
-        SetObjVisible(left_blush_lines_[i], show_blush);
-        SetObjVisible(right_blush_lines_[i], show_blush);
+    if (!prev_valid || kawaii_cache_.cached_blush_vis != show_blush) {
+        for (size_t i = 0; i < 3; ++i) {
+            SetObjVisible(left_blush_lines_[i], show_blush);
+            SetObjVisible(right_blush_lines_[i], show_blush);
+        }
+        kawaii_cache_.cached_blush_vis = show_blush;
     }
     if (show_blush) {
         const int32_t by = eye_cy + 62;
+        const bool opa_dirty = (!prev_valid || kawaii_cache_.cached_blush_lines_opa != q_blush);
         for (size_t i = 0; i < 3; ++i) {
             const int32_t dx = static_cast<int32_t>(i) * 11 - 11;
             lv_obj_set_pos(left_blush_lines_[i], left_cx + dx - 5, by - 7);
-            lv_obj_set_style_line_opa(left_blush_lines_[i], q_blush, 0);
-
             lv_obj_set_pos(right_blush_lines_[i], right_cx + dx - 5, by - 7);
-            lv_obj_set_style_line_opa(right_blush_lines_[i], q_blush, 0);
+            if (opa_dirty) {
+                lv_obj_set_style_line_opa(left_blush_lines_[i], q_blush, 0);
+                lv_obj_set_style_line_opa(right_blush_lines_[i], q_blush, 0);
+            }
+        }
+        if (opa_dirty) {
+            kawaii_cache_.cached_blush_lines_opa = q_blush;
         }
     }
 }

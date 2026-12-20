@@ -114,7 +114,7 @@ Trên checkout mới, tải LVGL và thiết lập `.venv` theo `Readme.md`, r�
 | `components/deskbot_eyes`, `components/deskbot_audio`, `components/deskbot_scenarios` hoặc `sim/macos_deskbot_sim` | `cmake --build sim/macos_deskbot_sim/build -j && ./sim/macos_deskbot_sim/build/deskbot_sim --smoke-test` | 0 warning/error; CRC32, fast-click, 21 emotions, Quiet-Listen Detach, CO5300 2px rounder, scenario codec/timeline và audio arbitration đều PASS |
 | `components/deskbot_motion`, C ABI hoặc `sim/mujoco_sim` | `cmake --build sim/macos_deskbot_sim/build -j && ./sim/macos_deskbot_sim/build/deskbot_sim --smoke-test && ./sim/mujoco_sim/run_mujoco.sh --verify` | Script luôn gọi CMake configure/build target `deskbot_motion_c` trước khi nạp thư viện; build lỗi phải dừng. Không NaN; sai số bám góc mỗi trục `≤ 2.0°` |
 | `components/deskbot_music` hoặc logic dance/motion dùng cho nhạc | `cmake --build sim/macos_deskbot_sim/build -j && ./sim/macos_deskbot_sim/build/deskbot_music_test && ./sim/macos_deskbot_sim/build/deskbot_sim --smoke-test` | DSP/tempo, chống kích hoạt giả, thermal derating, Quiet-Listen preemption và tích hợp scenario đều PASS |
-| `tools/scenario_studio` hoặc `scenarios/` | `python3 tools/scenario_studio/codec.py --self-test` rồi build/chạy simulator smoke test như trên | Round-trip các phiên bản .dbs và từ chối CRC hỏng đều PASS; mở Studio để thử thao tác UI nếu sửa giao diện. Self-test hiện quét JSON ở cấp gốc `scenarios/`; với JSON trong thư mục con, encode bằng Python codec rồi chạy `deskbot_sim --verify-dbs <file.dbs>` cho từng file bị sửa |
+| `tools/scenario_studio` hoặc `scenarios/` | `python3 tools/scenario_studio/codec.py --self-test` rồi build/chạy simulator smoke test như trên | Round-trip các phiên bản .dbs và từ chối CRC hỏng đều PASS; mở Studio để thử thao tác UI nếu sửa giao diện. Self-test quét đệ quy JSON trong `scenarios/` và xuất vào thư mục tạm; chạy `deskbot_sim --verify-dbs <file.dbs>` cho từng file bị sửa để kiểm tra codec C++ |
 | `tools/asset_pipeline` hoặc định dạng asset/SD bundle | `./tools/asset_pipeline/build_sd_pack.sh self-test` và `./tools/asset_pipeline/build_sd_pack.sh verify-bundle --bundle-dir <bundle-dir>` khi thay bundle | Self-test đầu-cuối PASS; bundle thực không thiếu tham chiếu, đúng CRC32/định dạng/kích thước. Cần FFmpeg/ffprobe |
 | `cloud/deskbot-cloud` | `npm --prefix cloud/deskbot-cloud run build` | Đồng bộ dashboard và kiểm tra cú pháp Worker thành công; thay đổi auth/WebSocket/upload phải thử luồng tương ứng trong môi trường Cloudflare đã cấu hình. Build chưa chứng minh luồng runtime hoạt động |
 | `firmware/xiaozhi-esp32`, `firmware/build_deskbot.sh`, defaults hoặc `components/*` | `./firmware/build_deskbot.sh build` | Dùng IDF riêng, nạp defaults và chọn `CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT=y`; build ra `xiaozhi.bin` không lỗi, kiểm tra kích thước phân vùng app & RAM còn dư |
@@ -168,3 +168,23 @@ Mỗi khi bắt đầu một phiên làm việc mới trên dự án **Deskbot-2
 2. Kiểm tra trạng thái hiện tại của workspace (`git status` / `git log -n 5` nếu đã khởi tạo git, các thư mục `components/`, `sim/`, `firmware/`).
 3. Kiểm tra đúng môi trường ESP-IDF (`~/esp/esp-idf-v6.0.2/export.sh`) trước khi chạy bất kỳ lệnh `idf.py` nào — tuyệt đối không nhầm sang `~/esp/esp-idf` (`v5.5.4`).
 4. Sau khi hoàn tất một Phase hoặc thay đổi lớn, cập nhật lại bảng tiến độ / ghi chú kỹ thuật nếu kiến trúc hoặc pinout có điều chỉnh.
+
+---
+
+## 8. Quy Trình Kiểm Thử, Nạp Firmware, Cài App & Đẩy GitHub (Standard Release & Verification Workflow)
+
+Khi người dùng yêu cầu kiểm thử, triển khai hoặc kết thúc một đợt thay đổi trong dự án **Deskbot-2**, thực hiện tuần tự các bước sau:
+1. **Kiểm thử tự động:**
+   - Flutter App (`app/nemo_app`): `flutter analyze --no-fatal-infos <changed files>` và `flutter test`.
+   - Simulator macOS (khi sửa `components/*`): `cmake --build sim/macos_deskbot_sim/build -j4`.
+2. **Build & nạp firmware ESP32-S3:**
+   - Build bằng wrapper cô lập ESP-IDF v6.0.2: `./firmware/build_deskbot.sh build`.
+   - Phát hiện cổng USB (`/dev/cu.usbmodem*`) và nạp: `./firmware/build_deskbot.sh -p <port> flash`.
+3. **Kiểm tra log USB từ thiết bị thật:**
+   - Đọc serial log (`115200` baud) sau khi nạp cho đến khi xác nhận khởi động sạch (không `Guru Meditation Error`, không `assert failed`, không boot loop) và các phân hệ chính (`display`, `eyes`, `audio`, `Wi-Fi/cloud`) hoạt động bình thường.
+4. **Cài lại / cập nhật Nemo App:**
+   - Kiểm tra thiết bị di động kết nối (`flutter devices` / `xcrun devicectl list devices`).
+   - Nếu có điện thoại cắm/ghép nối, build và reinstall app trực tiếp (`flutter install` / `flutter run --release`); nếu chưa có thiết bị kết nối, thông báo rõ trạng thái để người dùng cắm máy và cài lại.
+5. **Commit & đẩy lên GitHub:**
+   - Chỉ stage đúng các file đã thay đổi thuộc phạm vi tác vụ (tuân thủ quy tắc vệ sinh mục 6.2).
+   - Commit với thông điệp rõ ràng (`Conventional Commits`) và `git push` lên nhánh làm việc hiện tại.
