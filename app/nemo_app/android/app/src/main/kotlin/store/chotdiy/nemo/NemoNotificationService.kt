@@ -30,7 +30,23 @@ class NemoNotificationService : NotificationListenerService() {
             "com.android.mms" to "sms",
             "com.google.android.dialer" to "phone",
             "com.android.incallui" to "phone",
-            "com.google.android.calendar" to "calendar"
+            "com.google.android.calendar" to "calendar",
+            "com.samsung.android.messaging" to "sms",
+            "com.spotify.music" to "spotify",
+            "com.soundcloud.android" to "soundcloud",
+            "com.google.android.apps.youtube.music" to "youtube_music",
+            "com.google.android.youtube" to "youtube",
+            "com.shopee.vn" to "shopee",
+            "com.lazada.android" to "lazada",
+            "com.microsoft.office.outlook" to "outlook",
+            "bbl.intl.bambulab.com" to "bambu_handy",
+            "com.github.android" to "github",
+            "com.google.android.apps.bard" to "gemini",
+            "com.openai.chatgpt" to "chatgpt",
+            "com.grabtaxi.passenger" to "grab",
+            "vn.com.techcombank.bb.app" to "techcombank",
+            "com.microsoft.teams" to "teams",
+            "com.mservice.momotransfer" to "momo"
         )
 
         private val OTP_REGEX = Regex(
@@ -41,7 +57,10 @@ class NemoNotificationService : NotificationListenerService() {
         var onNotificationCaptured: ((Map<String, Any>) -> Unit)? = null
 
         @Volatile
-        var allowedAppIds: Set<String> = PACKAGE_MAP.values.toSet()
+        var allowedAppIds: Set<String> = setOf(
+            "facebook", "messenger", "zalo", "telegram", "instagram", "tiktok",
+            "gmail", "sms", "phone", "calendar"
+        )
 
         @Volatile
         var hideOtpContent: Boolean = true

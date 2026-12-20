@@ -42,31 +42,39 @@ class MemoryController extends StateNotifier<MemoryState> {
     required DeviceController deviceCtrl,
   })  : _api = api,
         _deviceCtrl = deviceCtrl,
+        _boundId = deviceCtrl.selectedId,
         super(const MemoryState());
 
   final NemoApiClient _api;
   final DeviceController _deviceCtrl;
+  final String? _boundId;
+  bool get _current =>
+      mounted && _boundId != null && _boundId == _deviceCtrl.selectedId;
 
-  String? get _deviceId => _deviceCtrl.state.activeDevice?.deviceId;
+  String? get _deviceId => _current ? _boundId : null;
 
   Future<void> load() async {
     final devId = _deviceId;
     if (devId == null) return;
     state = state.copyWith(loading: true, error: null);
     try {
-      final resp = await _api.raw.get<Map<String, dynamic>>('/api/v1/devices/$devId/memories');
+      final resp = await _api.raw
+          .get<Map<String, dynamic>>('/api/v1/devices/$devId/memories');
       final rawList = (resp.data?['items'] as List<dynamic>?) ?? const [];
       final items = rawList
           .whereType<Map<String, dynamic>>()
           .map(MemoryItem.fromJson)
           .toList();
-      state = state.copyWith(
+      if (!_current) return;
+      state = MemoryState(
         items: items,
         mcpDeviceId: resp.data?['mcp_device_id'] as String?,
         loading: false,
       );
     } on DioException catch (e) {
-      state = state.copyWith(loading: false, error: _err(e, 'Không tải được ghi nhớ'));
+      if (!_current) return;
+      state = state.copyWith(
+          loading: false, error: _err(e, 'Không tải được ghi nhớ'));
     }
   }
 
@@ -82,11 +90,15 @@ class MemoryController extends StateNotifier<MemoryState> {
         '/api/v1/devices/$devId/memories',
         data: {'category': category.name, 'content': content.trim()},
       );
+      if (!_current) return false;
       await load();
+      if (!_current) return false;
       state = state.copyWith(syncing: false);
       return true;
     } on DioException catch (e) {
-      state = state.copyWith(syncing: false, error: _err(e, 'Không lưu được thông tin'));
+      if (!_current) return false;
+      state = state.copyWith(
+          syncing: false, error: _err(e, 'Không lưu được thông tin'));
       return false;
     }
   }
@@ -97,9 +109,10 @@ class MemoryController extends StateNotifier<MemoryState> {
     state = state.copyWith(syncing: true);
     try {
       await _api.raw.delete<void>('/api/v1/devices/$devId/memories/$memoryId');
+      if (!_current) return;
       await load();
     } finally {
-      state = state.copyWith(syncing: false);
+      if (_current) state = state.copyWith(syncing: false);
     }
   }
 
@@ -121,28 +134,17 @@ class MemoryController extends StateNotifier<MemoryState> {
           'enabled': enabled,
         },
       );
+      if (!_current) return false;
       await load();
+      if (!_current) return false;
       state = state.copyWith(syncing: false);
       return true;
     } on DioException catch (e) {
-      state = state.copyWith(syncing: false, error: _err(e, 'Không cập nhật được thông tin'));
+      if (!_current) return false;
+      state = state.copyWith(
+          syncing: false, error: _err(e, 'Không cập nhật được thông tin'));
       return false;
     }
-  }
-
-  Future<List<Map<String, String>>> fetchAvailableMcpDevices() async {
-    final devId = _deviceId;
-    if (devId == null) return const [];
-    final resp = await _api.raw.get<Map<String, dynamic>>('/api/v1/devices/$devId/memories/mcp-devices');
-    final raw = (resp.data?['devices'] as List<dynamic>?) ?? const [];
-    return raw
-        .whereType<Map<String, dynamic>>()
-        .map((d) => {
-              'id': (d['id'] as String? ?? '').trim(),
-              'name': (d['name'] as String? ?? d['id'] as String? ?? '').trim(),
-            })
-        .where((d) => d['id']!.isNotEmpty)
-        .toList();
   }
 
   Future<void> syncNow() async {
@@ -150,29 +152,15 @@ class MemoryController extends StateNotifier<MemoryState> {
     if (devId == null) return;
     state = state.copyWith(syncing: true, error: null);
     try {
-      await _api.raw.post<Map<String, dynamic>>('/api/v1/devices/$devId/memories/sync');
+      await _api.raw
+          .post<Map<String, dynamic>>('/api/v1/devices/$devId/memories/sync');
+      if (!_current) return;
       await load();
     } on DioException catch (e) {
+      if (!_current) return;
       state = state.copyWith(error: _err(e, 'Đồng bộ ghi nhớ thất bại'));
     } finally {
-      state = state.copyWith(syncing: false);
-    }
-  }
-
-  Future<bool> linkMcpDevice(String mcpDeviceId) async {
-    final devId = _deviceId;
-    if (devId == null) return false;
-    state = state.copyWith(syncing: true, error: null);
-    try {
-      await _api.raw.patch<Map<String, dynamic>>(
-        '/api/v1/devices/$devId',
-        data: {'mcp_device_id': mcpDeviceId.trim()},
-      );
-      await syncNow();
-      return true;
-    } on DioException catch (e) {
-      state = state.copyWith(syncing: false, error: _err(e, 'Liên kết thất bại'));
-      return false;
+      if (_current) state = state.copyWith(syncing: false);
     }
   }
 

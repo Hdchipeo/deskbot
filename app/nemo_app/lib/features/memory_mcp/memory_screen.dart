@@ -177,178 +177,6 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
     }
   }
 
-  Future<void> _openLinkDeviceSheet(String? currentId) async {
-    final manualCtrl = TextEditingController(text: currentId ?? '');
-    List<Map<String, String>> devices = const [];
-    bool loading = true;
-    String? loadErr;
-    bool showManual = false;
-    bool initialized = false;
-
-    final selectedId = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          if (!initialized) {
-            initialized = true;
-            ref.read(memoryControllerProvider.notifier).fetchAvailableMcpDevices().then((list) {
-              if (!ctx.mounted) return;
-              setSheetState(() {
-                devices = list;
-                loading = false;
-              });
-            }).catchError((_) {
-              if (!ctx.mounted) return;
-              setSheetState(() {
-                loading = false;
-                loadErr = 'Chưa tìm thấy danh sách tự động. Bạn có thể nhập mã bên dưới.';
-                showManual = true;
-              });
-            });
-          }
-
-          final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
-          return Padding(
-            padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + bottomInset),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: NemoTheme.border,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Chọn Deskbot để đồng bộ ghi nhớ',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: NemoTheme.ink),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Chọn thiết bị của bạn để Nemo tự động nhớ mọi thông tin mới.',
-                  style: TextStyle(fontSize: 12.5, color: NemoTheme.inkMuted),
-                ),
-                const SizedBox(height: 14),
-                if (loading)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Center(child: CircularProgressIndicator(color: NemoTheme.accent)),
-                  )
-                else if (devices.isNotEmpty)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 220),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: devices.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (_, idx) {
-                        final d = devices[idx];
-                        final id = d['id'] ?? '';
-                        final name = d['name'] ?? id;
-                        final isCurrent = id == currentId;
-                        return InkWell(
-                          onTap: () => Navigator.pop(ctx, id),
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                            decoration: BoxDecoration(
-                              color: isCurrent ? NemoTheme.accentSoft : NemoTheme.surfaceSoft,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: isCurrent ? NemoTheme.accent : NemoTheme.border,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  CupertinoIcons.dot_radiowaves_left_right,
-                                  size: 20,
-                                  color: isCurrent ? NemoTheme.accent : NemoTheme.ink,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14,
-                                      color: NemoTheme.ink,
-                                    ),
-                                  ),
-                                ),
-                                if (isCurrent)
-                                  const Icon(
-                                    CupertinoIcons.checkmark_circle_fill,
-                                    color: NemoTheme.accent,
-                                    size: 20,
-                                  )
-                                else
-                                  const Icon(
-                                    CupertinoIcons.chevron_right,
-                                    color: NemoTheme.inkMuted,
-                                    size: 16,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      loadErr ?? 'Không có thiết bị khả dụng.',
-                      style: const TextStyle(fontSize: 12.5, color: NemoTheme.inkMuted),
-                    ),
-                  ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () => setSheetState(() => showManual = !showManual),
-                  child: Text(
-                    showManual ? 'Ẩn nhập mã thủ công' : 'Nhập mã thiết bị thủ công (Nâng cao)',
-                    style: const TextStyle(fontSize: 12.5, color: NemoTheme.inkMuted),
-                  ),
-                ),
-                if (showManual) ...[
-                  TextField(
-                    controller: manualCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Mã thiết bị đồng bộ',
-                      hintText: 'Nhập mã thiết bị nếu được cung cấp',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(ctx, manualCtrl.text.trim()),
-                    child: const Text('Xác nhận liên kết'),
-                  ),
-                ],
-              ],
-            ),
-          );
-        },
-      ),
-    );
-
-    manualCtrl.dispose();
-    if (selectedId != null && selectedId.trim().isNotEmpty) {
-      await ref.read(memoryControllerProvider.notifier).linkMcpDevice(selectedId.trim());
-    }
-  }
-
   Future<void> _confirmRemove(MemoryItem item) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -388,7 +216,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: InkWell(
-              onTap: linked ? null : () => _openLinkDeviceSheet(st.mcpDeviceId),
+
               borderRadius: BorderRadius.circular(20),
               child: Container(
                 padding: const EdgeInsets.all(16),
@@ -426,7 +254,7 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
                           Text(
                             linked
                                 ? 'Đã bật tự động đồng bộ với Deskbot'
-                                : 'Chạm để kích hoạt đồng bộ với Deskbot',
+                                : 'Đang chờ xác minh liên kết MCP',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 13.5,
@@ -437,17 +265,8 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Chọn thiết bị đồng bộ',
-                      onPressed: () => _openLinkDeviceSheet(st.mcpDeviceId),
-                      icon: Icon(
-                        CupertinoIcons.slider_horizontal_3,
-                        size: 19,
-                        color: linked ? Colors.white70 : NemoTheme.warnInk,
-                      ),
-                    ),
-                    IconButton(
                       tooltip: 'Đồng bộ lại',
-                      onPressed: st.syncing
+                      onPressed: !linked || st.syncing
                           ? null
                           : () => ref.read(memoryControllerProvider.notifier).syncNow(),
                       icon: Icon(

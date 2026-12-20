@@ -1,8 +1,10 @@
 import Flutter
 import UIKit
+import EventKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private let calendarStore = EKEventStore()
   private let bridgeChannelName = "store.chotdiy.nemo/phone_bridge"
 
   override func application(
@@ -10,6 +12,54 @@ import UIKit
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  private func readCalendar(reminders: Bool, result: @escaping FlutterResult) {
+    let type: EKEntityType = reminders ? .reminder : .event
+    // Only read after the user requests an import; EventKit owns the account credentials.
+    let completion: (Bool, Error?) -> Void = { [weak self] granted, error in
+      DispatchQueue.main.async {
+        guard let self = self else { result(FlutterError(code: "UNAVAILABLE", message: nil, details: nil)); return }
+        guard granted, error == nil else {
+          result(FlutterError(code: "PERMISSION", message: "Calendar access denied", details: nil)); return
+        }
+        let start = Date()
+        let end = start.addingTimeInterval(7 * 86400)
+        func row(_ id: String, _ title: String?, _ calendar: EKCalendar, _ date: Date, _ allDay: Bool, _ recurring: Bool = false) -> [String: Any] {
+          return ["id": id, "title": title ?? "", "calendar": calendar.title,
+                  "source": calendar.source.title, "start_ms": Int64(date.timeIntervalSince1970 * 1000),
+                  "all_day": allDay, "recurring": recurring]
+        }
+        if reminders {
+          let predicate = self.calendarStore.predicateForIncompleteReminders(withDueDateStarting: start, ending: end, calendars: nil)
+          self.calendarStore.fetchReminders(matching: predicate) { items in
+            guard let items = items else {
+              DispatchQueue.main.async { result(FlutterError(code: "READ", message: "Cannot read reminders", details: nil)) }; return
+            }
+            let rows = items.compactMap { item -> [String: Any]? in
+              guard let components = item.dueDateComponents,
+                    let date = components.date ?? Calendar.current.date(from: components) else { return nil }
+              return row(item.calendarItemIdentifier, item.title, item.calendar, date, components.hour == nil)
+            }
+            DispatchQueue.main.async { result(rows) }
+          }
+        } else {
+          DispatchQueue.global(qos: .userInitiated).async {
+            let predicate = self.calendarStore.predicateForEvents(withStart: start, end: end, calendars: nil)
+            let rows = self.calendarStore.events(matching: predicate).map { item in
+              row(item.calendarItemIdentifier, item.title, item.calendar, item.startDate, item.isAllDay, item.hasRecurrenceRules)
+            }
+            DispatchQueue.main.async { result(rows) }
+          }
+        }
+      }
+    }
+    if #available(iOS 17.0, *) {
+      if reminders { calendarStore.requestFullAccessToReminders(completion: completion) }
+      else { calendarStore.requestFullAccessToEvents(completion: completion) }
+    } else {
+      calendarStore.requestAccess(to: type, completion: completion)
+    }
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -21,6 +71,9 @@ import UIKit
       )
       channel.setMethodCallHandler { call, result in
         switch call.method {
+        case "readCalendar":
+          let arguments = call.arguments as? [String: Any]
+          self.readCalendar(reminders: arguments?["reminders"] as? Bool == true, result: result)
         case "openBluetoothSettings":
           if let url = URL(string: UIApplication.openSettingsURLString) {
             DispatchQueue.main.async {

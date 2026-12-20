@@ -1,3 +1,4 @@
+import 'privacy.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -174,6 +175,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                 : const Text('Đăng ký'),
                           ),
                           const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () => openPrivacy(context),
+                            child: const Text('Chính sách quyền riêng tư'),
+                          ),
                           TextButton(
                             onPressed: auth.busy ? null : () => context.go('/login'),
                             child: const Text('Đã có tài khoản? Đăng nhập'),

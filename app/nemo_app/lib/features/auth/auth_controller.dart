@@ -47,16 +47,33 @@ class AuthController extends StateNotifier<AuthState> {
   final NemoApiClient _api;
   final TokenStorage _storage;
 
+  bool _restoring = false;
   Future<void> restoreSession() async {
+    if (_restoring || state.status != AuthStatus.unknown) return;
+    _restoring = true;
+    try {
+      await _restore();
+    } catch (_) {
+      if (mounted)
+        state = const AuthState(
+            error: 'Chưa thể đọc phiên đăng nhập. Hãy thử lại.');
+    } finally {
+      _restoring = false;
+    }
+  }
+
+  Future<void> _restore() async {
     final access = await _storage.readAccessToken();
     final refresh = await _storage.readRefreshToken();
-    if ((access == null || access.isEmpty) && (refresh == null || refresh.isEmpty)) {
+    if ((access == null || access.isEmpty) &&
+        (refresh == null || refresh.isEmpty)) {
       state = const AuthState(status: AuthStatus.unauthenticated);
       return;
     }
     try {
       final resp = await _api.raw.get<Map<String, dynamic>>('/api/v1/auth/me');
       final userJson = resp.data?['user'] as Map<String, dynamic>?;
+      if (!mounted) return;
       if (userJson != null) {
         state = AuthState(
           status: AuthStatus.authenticated,
@@ -64,10 +81,24 @@ class AuthController extends StateNotifier<AuthState> {
         );
         return;
       }
+    } on DioException catch (error) {
+      if (!mounted) return;
+      if (error.response?.statusCode == 404) {
+        await _storage.clearAll();
+        if (mounted) expireSession();
+        return;
+      }
+      if (await _storage.readRefreshToken() != null) {
+        state = const AuthState(
+            error: 'Mất kết nối. Thử lại để tiếp tục phiên đăng nhập.');
+        return;
+      }
     } catch (_) {
-      await _storage.clearAll();
+      if (mounted)
+        state = const AuthState(error: 'Chưa thể khôi phục phiên đăng nhập.');
+      return;
     }
-    state = const AuthState(status: AuthStatus.unauthenticated);
+    if (mounted) state = const AuthState(status: AuthStatus.unauthenticated);
   }
 
   Future<bool> login({required String email, required String password}) async {
@@ -113,7 +144,8 @@ class AuthController extends StateNotifier<AuthState> {
     final refresh = data?['refresh_token'] as String? ?? '';
     final userMap = data?['user'] as Map<String, dynamic>?;
     if (access.isEmpty || refresh.isEmpty || userMap == null) {
-      state = state.copyWith(busy: false, error: 'Phản hồi máy chủ không hợp lệ');
+      state =
+          state.copyWith(busy: false, error: 'Phản hồi máy chủ không hợp lệ');
       return false;
     }
     await _storage.saveSession(accessToken: access, refreshToken: refresh);
@@ -124,8 +156,24 @@ class AuthController extends StateNotifier<AuthState> {
     return true;
   }
 
+  Future<void> deleteAccount(String password) async {
+    final response = await _api.raw.post<Map<String, dynamic>>(
+      '/api/v1/account/delete',
+      data: {'password': password, 'confirm': 'DELETE'},
+    );
+    if (response.data?['ok'] != true) throw StateError('Delete failed');
+    await _storage.clearAll();
+    state = const AuthState(status: AuthStatus.unauthenticated);
+  }
+
+  void expireSession() {
+    if (mounted) state = const AuthState(status: AuthStatus.unauthenticated);
+  }
+
   Future<void> logout() async {
     final refresh = await _storage.readRefreshToken();
+    await _storage.clearAll();
+    state = const AuthState(status: AuthStatus.unauthenticated);
     try {
       if (refresh != null && refresh.isNotEmpty) {
         await _api.raw.post<void>(
@@ -136,8 +184,6 @@ class AuthController extends StateNotifier<AuthState> {
     } catch (_) {
       // Clear local session regardless of network errors.
     }
-    await _storage.clearAll();
-    state = const AuthState(status: AuthStatus.unauthenticated);
   }
 
   String _extractError(DioException e, String fallback) {

@@ -29,11 +29,11 @@ android {
         versionName = flutter.versionName
     }
 
+    // CI exports unsigned release artifacts. Sign the bundle on the upload
+    // machine so no upload key or password is needed on the runner.
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = null
         }
     }
 }
