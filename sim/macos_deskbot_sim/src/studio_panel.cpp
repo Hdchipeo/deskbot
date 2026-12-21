@@ -40,7 +40,7 @@ struct ScenarioBtnCtx {
     StudioPanel* panel;
     deskbot::ScenarioEngine* scenarios;
     deskbot::IdleDirector* idle;
-    deskbot::ScenarioId scenario;
+    const char* name;
 };
 
 struct WeatherBtnCtx {
@@ -90,7 +90,7 @@ StudioPanel::~StudioPanel() {
 bool StudioPanel::Init(SDL_Renderer* renderer, int32_t window_x, int32_t window_y,
                        deskbot::DeskbotEyes* eyes, deskbot::MotionEngine* motion,
                        deskbot::ScenarioEngine* scenarios, deskbot::IdleDirector* idle_director,
-                       deskbot::AudioEngine* audio) {
+                       deskbot::AudioEngine* audio, SdBundleMedia* sd_media) {
     win_x_ = window_x;
     win_y_ = window_y;
     eyes_ = eyes;
@@ -98,6 +98,7 @@ bool StudioPanel::Init(SDL_Renderer* renderer, int32_t window_x, int32_t window_
     scenarios_ = scenarios;
     idle_director_ = idle_director;
     audio_ = audio;
+    sd_media_ = sd_media;
 
     framebuffer_.assign(static_cast<size_t>(kWidth * kHeight), 0U);
     lvgl_draw_buf_.assign(static_cast<size_t>(kWidth * 80), 0U);
@@ -194,16 +195,20 @@ void StudioPanel::SetPointerState(int32_t local_x, int32_t local_y, bool pressed
 }
 
 void StudioPanel::SetActiveTab(int tab_index) {
-    active_tab_ = (tab_index >= 0 && tab_index <= 2) ? tab_index : 0;
+    active_tab_ = (tab_index >= 0 && tab_index <= 3) ? tab_index : 0;
     SetVis(emotions_page_, active_tab_ == 0);
     SetVis(scenarios_page_, active_tab_ == 1);
     SetVis(music_page_, active_tab_ == 2);
+    SetVis(sd_page_, active_tab_ == 3);
+    if (active_tab_ == 3) RefreshSdPage();
     RefreshActiveHighlights();
 }
 
 bool StudioPanel::GetEmotionButtonCenter(deskbot::EmotionId emotion, int32_t& cx, int32_t& cy) const {
     for (const auto& [emo, btn] : emotion_buttons_) {
         if (emo == emotion) {
+            lv_obj_scroll_to_view_recursive(btn,LV_ANIM_OFF);
+            lv_obj_update_layout(btn);
             lv_area_t coords;
             lv_obj_get_coords(btn, &coords);
             cx = (coords.x1 + coords.x2) / 2;
@@ -217,6 +222,8 @@ bool StudioPanel::GetEmotionButtonCenter(deskbot::EmotionId emotion, int32_t& cx
 bool StudioPanel::GetStateButtonCenter(deskbot::DeviceUiState state, int32_t& cx, int32_t& cy) const {
     for (const auto& [st, btn] : state_buttons_) {
         if (st == state) {
+            lv_obj_scroll_to_view_recursive(btn,LV_ANIM_OFF);
+            lv_obj_update_layout(btn);
             lv_area_t coords;
             lv_obj_get_coords(btn, &coords);
             cx = (coords.x1 + coords.x2) / 2;
@@ -227,9 +234,15 @@ bool StudioPanel::GetStateButtonCenter(deskbot::DeviceUiState state, int32_t& cx
     return false;
 }
 
+void StudioPanel::ScrollLibrary(int32_t pixels) {
+    if(active_tab_==1 && scenario_grid_)lv_obj_scroll_by_bounded(scenario_grid_,0,pixels,LV_ANIM_OFF);
+}
+
 bool StudioPanel::GetScenarioButtonCenter(deskbot::ScenarioId scenario, int32_t& cx, int32_t& cy) const {
     for (const auto& [sc, btn] : scenario_buttons_) {
-        if (sc == scenario) {
+        if (deskbot::LibraryBuiltinName(scenario) && std::strcmp(sc,deskbot::LibraryBuiltinName(scenario))==0) {
+            lv_obj_scroll_to_view_recursive(btn,LV_ANIM_OFF);
+            lv_obj_update_layout(btn);
             lv_area_t coords;
             lv_obj_get_coords(btn, &coords);
             cx = (coords.x1 + coords.x2) / 2;
@@ -301,7 +314,7 @@ void StudioPanel::BuildUi() {
 
     auto make_tab = [&](const char* txt, int idx, lv_obj_t** out_btn) {
         lv_obj_t* btn = lv_button_create(tab_row);
-        lv_obj_set_size(btn, (kWidth - 40) / 3, 26);
+        lv_obj_set_size(btn, (kWidth - 48) / 4, 26);
         lv_obj_set_style_radius(btn, 6, 0);
         lv_obj_set_style_pad_all(btn, 0, 0);
         lv_obj_t* lbl = lv_label_create(btn);
@@ -316,16 +329,21 @@ void StudioPanel::BuildUi() {
             lv_obj_add_event_cb(btn, [](lv_event_t* e) {
                 static_cast<StudioPanel*>(lv_event_get_user_data(e))->SetActiveTab(1);
             }, LV_EVENT_CLICKED, this);
-        } else {
+        } else if (idx == 2) {
             lv_obj_add_event_cb(btn, [](lv_event_t* e) {
                 static_cast<StudioPanel*>(lv_event_get_user_data(e))->SetActiveTab(2);
+            }, LV_EVENT_CLICKED, this);
+        } else {
+            lv_obj_add_event_cb(btn, [](lv_event_t* e) {
+                static_cast<StudioPanel*>(lv_event_get_user_data(e))->SetActiveTab(3);
             }, LV_EVENT_CLICKED, this);
         }
         *out_btn = btn;
     };
     make_tab("1. Emotions", 0, &tab_btn_0_);
-    make_tab("2. Scenarios [S]", 1, &tab_btn_1_);
-    make_tab("3. Music Beat", 2, &tab_btn_2_);
+    make_tab("2. Built-in", 1, &tab_btn_1_);
+    make_tab("3. Music", 2, &tab_btn_2_);
+    make_tab("4. SD Bundle", 3, &tab_btn_3_);
 
     // =========================================================================
     // TAB 0: Emotions & Motion Page
@@ -673,6 +691,28 @@ void StudioPanel::BuildUi() {
         }
     }, LV_EVENT_CLICKED, this);
 
+    lv_obj_t* eye_demo_row = lv_obj_create(emotions_page_);
+    MakeStaticContainer(eye_demo_row);
+    lv_obj_set_size(eye_demo_row, kWidth - 24, 28);
+    lv_obj_set_flex_flow(eye_demo_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(eye_demo_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(eye_demo_row, 12, 0);
+    auto* eye_demo_button = lv_button_create(eye_demo_row);
+    lv_obj_set_size(eye_demo_button, 150, 26);
+    lv_obj_set_style_bg_color(eye_demo_button, lv_color_hex(0x1E6C8C), 0);
+    lv_obj_set_style_pad_all(eye_demo_button, 0, 0);
+    eye_demo_button_label_ = lv_label_create(eye_demo_button);
+    lv_label_set_text(eye_demo_button_label_, "Play eye demo [E]");
+    lv_obj_set_style_text_font(eye_demo_button_label_, &lv_font_montserrat_12, 0);
+    lv_obj_center(eye_demo_button_label_);
+    lv_obj_add_event_cb(eye_demo_button, [](lv_event_t* e) {
+        static_cast<StudioPanel*>(lv_event_get_user_data(e))->ToggleEyeDemo();
+    }, LV_EVENT_CLICKED, this);
+    eye_demo_status_ = lv_label_create(eye_demo_row);
+    lv_label_set_text(eye_demo_status_, "6 animations");
+    lv_obj_set_style_text_font(eye_demo_status_, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(eye_demo_status_, lv_color_hex(0x4CF2FF), 0);
+
     // =========================================================================
     // TAB 1: Scenarios, Weather & Auto-IDLE Page
     // =========================================================================
@@ -683,21 +723,24 @@ void StudioPanel::BuildUi() {
     lv_obj_set_style_pad_row(scenarios_page_, 5, 0);
 
     lv_obj_t* scen_hdr = lv_label_create(scenarios_page_);
-    lv_label_set_text(scen_hdr, "32 Scenarios (Neon Icons + Kawaii Face + 16x16 Pixel Sprites)");
+    lv_label_set_text(scen_hdr, "Library 50 - native Deskbot eyes + portable actor rig");
     lv_obj_set_style_text_font(scen_hdr, &lv_font_montserrat_12, 0);
     lv_obj_set_style_text_color(scen_hdr, lv_color_hex(0x9BA8C0), 0);
 
     lv_obj_t* scen_grid = lv_obj_create(scenarios_page_);
+    scenario_grid_=scen_grid;
     MakeStaticContainer(scen_grid);
-    lv_obj_set_size(scen_grid, kWidth - 24, LV_SIZE_CONTENT);
+    lv_obj_set_size(scen_grid, kWidth - 24, 240);
+    lv_obj_add_flag(scen_grid, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(scen_grid, LV_DIR_VER);
     lv_obj_set_flex_flow(scen_grid, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_style_pad_row(scen_grid, 3, 0);
     lv_obj_set_style_pad_column(scen_grid, 4, 0);
 
-    constexpr uint8_t kScenCount = static_cast<uint8_t>(deskbot::ScenarioId::kCount);
+    constexpr uint8_t kScenCount = deskbot::kLibrarySceneCount;
     static ScenarioBtnCtx s_scen_ctxs[kScenCount];
-    for (uint8_t i = 1; i < kScenCount; ++i) {
-        const auto sc = static_cast<deskbot::ScenarioId>(i);
+    for (uint8_t i = 0; i < kScenCount; ++i) {
+        const auto* sc = deskbot::RigRecipeAt(i).name;
         s_scen_ctxs[i] = ScenarioBtnCtx{this, scenarios_, idle_director_, sc};
 
         lv_obj_t* btn = lv_button_create(scen_grid);
@@ -709,14 +752,20 @@ void StudioPanel::BuildUi() {
         lv_obj_set_style_pad_all(btn, 0, 0);
 
         lv_obj_t* lbl = lv_label_create(btn);
-        lv_label_set_text(lbl, deskbot::ScenarioToName(sc));
+        lv_label_set_text(lbl, sc);
         lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
         lv_obj_center(lbl);
 
         lv_obj_add_event_cb(btn, [](lv_event_t* e) {
             auto* ctx = static_cast<ScenarioBtnCtx*>(lv_event_get_user_data(e));
             if (ctx->idle != nullptr) ctx->idle->NotifyUserActivity();
-            if (ctx->scenarios != nullptr) ctx->scenarios->PlayScenario(ctx->scenario, 0, 25);
+            if (ctx->scenarios != nullptr) {
+                deskbot::ScenarioDef def{};
+                if(deskbot::LoadLibraryScenario(ctx->name,def)) {
+                    ctx->scenarios->StopScenario(false);
+                    ctx->scenarios->PlayCustomScenario(def,30);
+                }
+            }
             ctx->panel->RefreshActiveHighlights();
         }, LV_EVENT_CLICKED, &s_scen_ctxs[i]);
 
@@ -735,6 +784,7 @@ void StudioPanel::BuildUi() {
     lv_obj_add_event_cb(stop_btn, [](lv_event_t* e) {
         auto* self = static_cast<StudioPanel*>(lv_event_get_user_data(e));
         if (self->scenarios_ != nullptr) self->scenarios_->StopScenario(true);
+        if (self->sd_media_ != nullptr) self->sd_media_->HideAll();
         if (self->idle_director_ != nullptr) self->idle_director_->NotifyUserActivity();
         self->RefreshActiveHighlights();
     }, LV_EVENT_CLICKED, this);
@@ -778,6 +828,7 @@ void StudioPanel::BuildUi() {
             self->sim_weather_ = ctx->cond;
             if (self->scenarios_ != nullptr) {
                 self->scenarios_->SetWeather(self->sim_weather_, self->sim_temp_c_);
+                if (self->idle_director_) self->idle_director_->Scheduler().UpdateWeather(self->sim_weather_);
                 const auto wid = deskbot::ScenarioIdForWeather(self->sim_weather_, self->sim_temp_c_);
                 if (wid != deskbot::ScenarioId::kNone) {
                     self->scenarios_->PlayScenario(wid, 0, 22);
@@ -795,6 +846,7 @@ void StudioPanel::BuildUi() {
         self->sim_temp_c_ = static_cast<int8_t>(v);
         if (self->scenarios_ != nullptr) {
             self->scenarios_->SetWeather(self->sim_weather_, self->sim_temp_c_);
+                if (self->idle_director_) self->idle_director_->Scheduler().UpdateWeather(self->sim_weather_);
         }
         char buf[16];
         std::snprintf(buf, sizeof(buf), "%d C", static_cast<int>(v));
@@ -958,7 +1010,7 @@ void StudioPanel::BuildUi() {
         lv_obj_set_style_pad_all(btn, 0, 0);
 
         lv_obj_t* lbl = lv_label_create(btn);
-        lv_label_set_text(lbl, deskbot::DanceStyleToName(kStyles[i]));
+        lv_label_set_text(lbl, kStyles[i] == deskbot::DanceStyle::kAuto ? "Beat Nod" : deskbot::DanceStyleToName(kStyles[i]));
         lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
         lv_obj_center(lbl);
 
@@ -1060,6 +1112,8 @@ void StudioPanel::BuildUi() {
     lv_label_set_text(music_telemetry_label_, "Music DSP ready — select Live Mac Mic or Synth preset above.");
 
     // =========================================================================
+    BuildSdPage(scr);
+
     // Bottom Live Telemetry Console Box (Always visible)
     // =========================================================================
     lv_obj_t* info_box = lv_obj_create(scr);
@@ -1080,11 +1134,172 @@ void StudioPanel::BuildUi() {
     SetActiveTab(0);
 }
 
+void StudioPanel::BuildSdPage(lv_obj_t* parent) {
+    sd_page_ = lv_obj_create(parent);
+    MakeStaticContainer(sd_page_);
+    lv_obj_set_size(sd_page_, kWidth - 24, 526);
+    lv_obj_set_flex_flow(sd_page_, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(sd_page_, 6, 0);
+    auto* heading = lv_label_create(sd_page_);
+    lv_label_set_text(heading, "SD library - select a scenario, GIF or image");
+    lv_obj_set_style_text_font(heading, &lv_font_montserrat_12, 0);
+
+    auto* modes = lv_obj_create(sd_page_);
+    MakeStaticContainer(modes);
+    lv_obj_set_size(modes, kWidth - 24, 28);
+    lv_obj_set_flex_flow(modes, LV_FLEX_FLOW_ROW);
+    for (int mode = 0; mode < 3; ++mode) {
+        auto* btn = lv_button_create(modes);
+        sd_modes_[static_cast<size_t>(mode)] = btn;
+        lv_obj_set_size(btn, 153, 27);
+        lv_obj_set_user_data(btn, reinterpret_cast<void*>(static_cast<intptr_t>(mode)));
+        auto* label = lv_label_create(btn);
+        lv_label_set_text(label, mode == 0 ? "Scenarios" : mode == 1 ? "Media: foreground" : "Media: background");
+        lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
+        lv_obj_center(label);
+        lv_obj_add_event_cb(btn, [](lv_event_t* e) {
+            auto* self = static_cast<StudioPanel*>(lv_event_get_user_data(e));
+            self->sd_mode_ = static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_target_obj(e))));
+            self->sd_page_index_ = 0;
+            self->RefreshSdPage();
+        }, LV_EVENT_CLICKED, this);
+    }
+    for (size_t row = 0; row < sd_rows_.size(); ++row) {
+        auto* btn = lv_button_create(sd_page_);
+        sd_rows_[row] = btn;
+        lv_obj_set_size(btn, kWidth - 24, 29);
+        lv_obj_set_style_pad_all(btn, 4, 0);
+        lv_obj_set_style_bg_color(btn, lv_color_hex(0x232A3B), 0);
+        lv_obj_set_style_radius(btn, 6, 0);
+        lv_obj_set_user_data(btn, reinterpret_cast<void*>(row));
+        auto* label = lv_label_create(btn);
+        lv_obj_set_width(label, kWidth - 38);
+        lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
+        lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        lv_obj_center(label);
+        lv_obj_add_event_cb(btn, [](lv_event_t* e) {
+            auto* self = static_cast<StudioPanel*>(lv_event_get_user_data(e));
+            self->PlaySdRow(reinterpret_cast<size_t>(lv_obj_get_user_data(lv_event_get_target_obj(e))));
+        }, LV_EVENT_CLICKED, this);
+    }
+    auto* nav = lv_obj_create(sd_page_);
+    MakeStaticContainer(nav);
+    lv_obj_set_size(nav, kWidth - 24, 29);
+    lv_obj_set_flex_flow(nav, LV_FLEX_FLOW_ROW);
+    for (int action = 0; action < 3; ++action) {
+        auto* btn = lv_button_create(nav);
+        lv_obj_set_size(btn, 153, 28);
+        lv_obj_set_user_data(btn, reinterpret_cast<void*>(static_cast<intptr_t>(action)));
+        auto* label = lv_label_create(btn);
+        lv_label_set_text(label, action == 0 ? "Previous" : action == 1 ? "Next" : "Stop / clear media");
+        lv_obj_set_style_text_font(label, &lv_font_montserrat_12, 0);
+        lv_obj_center(label);
+        lv_obj_add_event_cb(btn, [](lv_event_t* e) {
+            auto* self = static_cast<StudioPanel*>(lv_event_get_user_data(e));
+            const auto action = reinterpret_cast<intptr_t>(lv_obj_get_user_data(lv_event_get_target_obj(e)));
+            if (action == 0 && self->sd_page_index_) --self->sd_page_index_;
+            if (action == 1) ++self->sd_page_index_;
+            if (action == 2) {
+                self->scenarios_->StopScenario(true);
+                if (self->sd_media_) self->sd_media_->HideAll();
+                self->idle_director_->NotifyUserActivity();
+            }
+            self->RefreshSdPage();
+        }, LV_EVENT_CLICKED, this);
+    }
+    sd_page_label_ = lv_label_create(sd_page_);
+    lv_obj_set_style_text_font(sd_page_label_, &lv_font_montserrat_12, 0);
+    sd_status_ = lv_label_create(sd_page_);
+    lv_obj_set_width(sd_status_, kWidth - 24);
+    lv_obj_set_style_text_font(sd_status_, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(sd_status_, lv_color_hex(0x4CF2FF), 0);
+    RefreshSdPage();
+}
+
+void StudioPanel::RefreshSdPage() {
+    if (!sd_page_label_) return;
+    for (size_t i = 0; i < sd_modes_.size(); ++i) {
+        lv_obj_set_style_bg_color(sd_modes_[i], lv_color_hex(i == static_cast<size_t>(sd_mode_) ? 0x0B7DA8 : 0x232A3B), 0);
+    }
+    size_t count = 0;
+    if (sd_media_) for (const auto& entry : sd_media_->Entries()) if (entry.scenario == (sd_mode_ == 0)) ++count;
+    const size_t pages = std::max<size_t>(1, (count + sd_rows_.size() - 1) / sd_rows_.size());
+    sd_page_index_ = std::min(sd_page_index_, pages - 1);
+    sd_entry_indices_.fill(SIZE_MAX);
+    size_t match = 0;
+    if (sd_media_) {
+        const auto& entries = sd_media_->Entries();
+        for (size_t i = 0; i < entries.size(); ++i) {
+            if (entries[i].scenario != (sd_mode_ == 0)) continue;
+            if (match >= sd_page_index_ * sd_rows_.size() && match < (sd_page_index_ + 1) * sd_rows_.size()) {
+                const auto row = match % sd_rows_.size();
+                sd_entry_indices_[row] = i;
+                lv_label_set_text(lv_obj_get_child(sd_rows_[row], 0), entries[i].path.c_str());
+            }
+            ++match;
+        }
+    }
+    for (size_t row = 0; row < sd_rows_.size(); ++row) SetVis(sd_rows_[row], sd_entry_indices_[row] != SIZE_MAX);
+    lv_label_set_text_fmt(sd_page_label_, "%s | %zu files | page %zu / %zu", sd_mode_ == 0 ? "Scenarios" : sd_mode_ == 1 ? "Foreground" : "Background", count, sd_page_index_ + 1, pages);
+    lv_label_set_text(sd_status_, sd_media_ ? sd_media_->Status() : "SD root not found. Launch with --sd-root <bundle-directory>.");
+}
+
+void StudioPanel::PlaySdRow(size_t row) {
+    if (!sd_media_ || row >= sd_entry_indices_.size() || sd_entry_indices_[row] == SIZE_MAX) return;
+    const auto& entry = sd_media_->Entries()[sd_entry_indices_[row]];
+    idle_director_->NotifyUserActivity();
+    // Direct media inspection should remain visible until explicitly stopped.
+    idle_director_->SetEnabled(false);
+    lv_obj_remove_state(auto_idle_switch_, LV_STATE_CHECKED);
+    if (entry.scenario) sd_media_->PlayScenario(entry.path.c_str(), *scenarios_);
+    else {
+        scenarios_->StopScenario(true);
+        sd_media_->Show(sd_mode_ == 2, entry.path.c_str());
+    }
+    RefreshSdPage();
+}
+
+void StudioPanel::ToggleEyeDemo() {
+    eye_demo_enabled_ = !eye_demo_enabled_;
+    if (!eye_demo_enabled_) {
+        eyes_->StopEyeMotion();
+        lv_label_set_text(eye_demo_button_label_, "Play eye demo [E]");
+        lv_label_set_text(eye_demo_status_, "6 animations");
+        return;
+    }
+    next_eye_demo_clip_ = 0;
+    lv_label_set_text(eye_demo_button_label_, "Stop eye demo [E]");
+    lv_label_set_text(eye_demo_status_, "Waiting for Idle");
+    TickEyeDemo();
+}
+
+void StudioPanel::TickEyeDemo() {
+    if (!eye_demo_enabled_) return;
+    if (idle_director_) idle_director_->NotifyUserActivity();
+    if (eyes_->GetDeviceState() != deskbot::DeviceUiState::kIdle ||
+        (scenarios_ && (scenarios_->IsActive() || scenarios_->IsExternalMusicMode()))) {
+        eyes_->StopEyeMotion();
+        lv_label_set_text(eye_demo_status_, "Waiting for Idle");
+        return;
+    }
+    if (eyes_->IsEyeMotionPlaying()) return;
+    constexpr const char* labels[] = {"Curious orbit", "Focus glance", "Wake bloom",
+                                      "Pour follow", "Playful tilt", "Surprise rebound"};
+    const size_t index = next_eye_demo_clip_;
+    if (eyes_->PlayEyeMotion(eyes_->EyeMotionName(index))) {
+        lv_label_set_text_fmt(eye_demo_status_, "%u / %u   %s", static_cast<unsigned>(index + 1),
+                              static_cast<unsigned>(eyes_->EyeMotionCount()),
+                              index < sizeof(labels) / sizeof(*labels) ? labels[index] : eyes_->EyeMotionName(index));
+        next_eye_demo_clip_ = (index + 1) % eyes_->EyeMotionCount();
+    }
+}
+
 void StudioPanel::RefreshActiveHighlights() {
     if (tab_btn_0_ != nullptr && tab_btn_1_ != nullptr && tab_btn_2_ != nullptr) {
         lv_obj_set_style_bg_color(tab_btn_0_, lv_color_hex(active_tab_ == 0 ? 0x0B7DA8 : 0x202736), 0);
         lv_obj_set_style_bg_color(tab_btn_1_, lv_color_hex(active_tab_ == 1 ? 0x0B7DA8 : 0x202736), 0);
         lv_obj_set_style_bg_color(tab_btn_2_, lv_color_hex(active_tab_ == 2 ? 0x0B7DA8 : 0x202736), 0);
+        lv_obj_set_style_bg_color(tab_btn_3_, lv_color_hex(active_tab_ == 3 ? 0x0B7DA8 : 0x202736), 0);
     }
     if (eyes_ != nullptr) {
         const auto active_emo = eyes_->GetEmotion();
@@ -1100,9 +1315,9 @@ void StudioPanel::RefreshActiveHighlights() {
         }
     }
     if (scenarios_ != nullptr) {
-        const auto active_sc = scenarios_->GetActiveScenarioId();
+        const auto* active_sc = scenarios_->GetActiveScenarioName();
         for (const auto& [sc, btn] : scenario_buttons_) {
-            const bool active = (sc == active_sc);
+            const bool active = (std::strcmp(sc,active_sc)==0);
             lv_obj_set_style_bg_color(btn, lv_color_hex(active ? 0x0B7DA8 : 0x232A3B), 0);
             lv_obj_set_style_border_color(btn, lv_color_hex(active ? 0x4CF2FF : 0x323E57), 0);
         }
@@ -1126,6 +1341,14 @@ void StudioPanel::RefreshActiveHighlights() {
 void StudioPanel::UpdateTelemetry(uint32_t fps, const FlushStats& stats,
                                   const deskbot::MotionTelemetry& mot, float current_ma,
                                   bool /*debug_overlay*/) {
+    if (sd_status_ && sd_media_ && active_tab_ == 3) {
+        if (scenarios_ && scenarios_->IsActing()) {
+            lv_label_set_text_fmt(sd_status_, "Acting: %s", scenarios_->GetActiveScenarioName());
+        } else if (scenarios_ && !scenarios_->IsActive() &&
+                   std::strncmp(sd_media_->Status(), "Playing: ", 9) == 0) {
+            lv_label_set_text(sd_status_, "Acting finished. Select a performance to play again.");
+        } else lv_label_set_text(sd_status_, sd_media_->Status());
+    }
     if (telemetry_label_ == nullptr || eyes_ == nullptr) {
         return;
     }

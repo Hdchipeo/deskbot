@@ -112,6 +112,17 @@ class ScenarioCatalog {
     'act_sleep_poke': 'Ngủ và bị đánh thức',
     'act_birthday': 'Nâng bánh và thổi nến',
     'act_magic': 'Đũa phép và bóng bay',
+
+    // Minion singing performances
+    'sing_pop': 'Ca sĩ Pop',
+    'sing_acoustic': 'Guitar Acoustic',
+    'sing_acappella': 'Hòa âm A Cappella',
+    'sing_rap': 'Rap Battle',
+    'sing_cover': 'Ballad Cover',
+    'sing_edm': 'Lễ hội EDM',
+    'sing_reggae': 'Reggae Sunshine',
+    'sing_jazz': 'Jazz Swing',
+    'sing_rock': 'Ngôi sao Rock',
   };
 
   static final RegExp _versionSuffixRe = RegExp(r'__v\d+$', caseSensitive: false);

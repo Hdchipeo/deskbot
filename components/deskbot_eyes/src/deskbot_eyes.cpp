@@ -107,6 +107,7 @@ inline lv_point_precise_t EvalCubicBezier(float t,
 uint8_t DeskbotEyes::GetEmotionVariantCount(EmotionId emotion) {
     switch (emotion) {
         case EmotionId::kHappy:
+            return 5U;
         case EmotionId::kSurprised:
         case EmotionId::kThinking:
         case EmotionId::kConfused:
@@ -151,6 +152,9 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion, uint8_t variant) {
             break;
 
         case EmotionId::kHappy:
+            // Eyes-only happy presets: no cheek blush, no mouth, no icon/sparkles.
+            p.cheek_blush_alpha = 0.0f;
+            p.accent            = EyeAccent::kNone;
             p.left_width_px     = 98.0f;
             p.right_width_px    = 98.0f;
             p.left_height_px    = 112.0f;
@@ -159,21 +163,65 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion, uint8_t variant) {
             p.left_lower_lid    = 0.60f;
             p.right_lower_lid   = 0.60f;
             p.lower_fillet_px   = 16.0f;
-            p.cheek_blush_alpha = 0.55f;
             p.eye_color_hex     = 0x4CF2FFU;
-            if ((variant % 3U) == 1U) {
-                p.left_lower_lid    = 0.68f;
-                p.right_lower_lid   = 0.68f;
-                p.cheek_blush_alpha = 0.88f;
-                p.eye_color_hex     = 0x64F8E6U;
-                p.accent            = EyeAccent::kSparkles;
-            } else if ((variant % 3U) == 2U) {
-                p.left_lower_lid    = 0.52f;
-                p.right_lower_lid   = 0.66f;
-                p.left_brow_angle   = -6.0f;
-                p.right_brow_angle  = 6.0f;
-                p.gaze_x            = 0.24f;
-                p.cheek_blush_alpha = 0.72f;
+            switch (variant % 5U) {
+                case 1U:
+                    // Variant 1: Deep beaming squint (^ ^)
+                    p.left_width_px   = 104.0f;
+                    p.right_width_px  = 104.0f;
+                    p.left_height_px  = 106.0f;
+                    p.right_height_px = 106.0f;
+                    p.corner_radius_px = 44.0f;
+                    p.left_lower_lid  = 0.72f;
+                    p.right_lower_lid = 0.72f;
+                    p.lower_fillet_px = 18.0f;
+                    p.eye_color_hex   = 0x64F8E6U;
+                    break;
+                case 2U:
+                    // Variant 2: Playful side-glance smile
+                    p.left_width_px   = 96.0f;
+                    p.right_width_px  = 96.0f;
+                    p.corner_radius_px = 40.0f;
+                    p.left_lower_lid  = 0.52f;
+                    p.right_lower_lid = 0.66f;
+                    p.left_brow_angle = -6.0f;
+                    p.right_brow_angle = 6.0f;
+                    p.gaze_x          = 0.24f;
+                    break;
+                case 3U:
+                    // Variant 3: Gentle soft smile (eyes only)
+                    p.left_width_px   = 92.0f;
+                    p.right_width_px  = 92.0f;
+                    p.left_height_px  = 118.0f;
+                    p.right_height_px = 118.0f;
+                    p.corner_radius_px = 44.0f;
+                    p.eye_spacing_px  = 80.0f;
+                    p.left_lower_lid  = 0.44f;
+                    p.right_lower_lid = 0.44f;
+                    p.lower_fillet_px = 20.0f;
+                    p.gaze_y          = -0.12f;
+                    p.eye_color_hex   = 0x4CF2FFU;
+                    break;
+                case 4U:
+                    // Variant 4: Cheeky happy wink-squint (eyes only)
+                    p.left_width_px   = 100.0f;
+                    p.right_width_px  = 100.0f;
+                    p.left_height_px  = 110.0f;
+                    p.right_height_px = 110.0f;
+                    p.corner_radius_px = 42.0f;
+                    p.left_lower_lid  = 0.76f;
+                    p.right_lower_lid = 0.46f;
+                    p.left_upper_lid  = 0.14f;
+                    p.right_upper_lid = 0.0f;
+                    p.left_brow_angle = 5.0f;
+                    p.right_brow_angle = -5.0f;
+                    p.gaze_x          = -0.18f;
+                    p.gaze_y          = -0.08f;
+                    p.eye_color_hex   = 0x5BF5F2U;
+                    break;
+                case 0U:
+                default:
+                    break;
             }
             break;
 
@@ -1735,8 +1783,10 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
         }
     }
 
-    const uint8_t blush_opa = static_cast<uint8_t>(
-        ClampF(current_pose_.cheek_blush_alpha + touch_happy_boost_ * 0.45f, 0.0f, 1.0f) * 190.0f);
+    const uint8_t blush_opa = (current_emotion_ == EmotionId::kHappy)
+        ? 0U
+        : static_cast<uint8_t>(
+              ClampF(current_pose_.cheek_blush_alpha + touch_happy_boost_ * 0.45f, 0.0f, 1.0f) * 190.0f);
 
     const int32_t lcx_i = static_cast<int32_t>(std::lround(left_cx_f));
     const int32_t rcx_i = static_cast<int32_t>(std::lround(right_cx_f));
@@ -1782,7 +1832,7 @@ void DeskbotEyes::UpdateAccents(int32_t left_cx, int32_t right_cx, int32_t eye_c
     }
 
     // 2. Twinkling 4-point sparkles
-    const bool show_sparkles = (acc == EyeAccent::kSparkles || acc == EyeAccent::kHearts);
+    const bool show_sparkles = !scene_sparkles_suppressed_ && (acc == EyeAccent::kSparkles || acc == EyeAccent::kHearts);
     if (force || show_sparkles != ac.sparkles_vis) {
         SetObjVisible(left_eye_.sparkle_h, show_sparkles);
         SetObjVisible(left_eye_.sparkle_v, show_sparkles);
@@ -1884,7 +1934,6 @@ void DeskbotEyes::UpdateAccents(int32_t left_cx, int32_t right_cx, int32_t eye_c
 
 KawaiiMouthType DeskbotEyes::DefaultMouthForEmotion(EmotionId emotion, uint8_t variant) const {
     switch (emotion) {
-        case EmotionId::kHappy:
         case EmotionId::kLoving:
         case EmotionId::kWinking:
         case EmotionId::kFunny:
@@ -1910,6 +1959,7 @@ KawaiiMouthType DeskbotEyes::DefaultMouthForEmotion(EmotionId emotion, uint8_t v
         case EmotionId::kSad:
         case EmotionId::kCrying:
             return KawaiiMouthType::kSadFrown;
+        case EmotionId::kHappy:
         case EmotionId::kNeutral:
         case EmotionId::kAngry:
         case EmotionId::kCool:

@@ -64,7 +64,15 @@ enum class KawaiiMouthType : uint8_t {
     kKissy,        // Puckered '3' kiss mouth
     kSurprisedO,   // Small 'o' mouth
     kWavySquiggle, // Embarrassed/confused wavy '~'
-    kSadFrown      // Sad inverted arc
+    kSadFrown,     // Sad inverted arc
+    kVomitStream   // Nauseous green open mouth + cascading stream
+};
+
+// Expressive IMU-triggered eye variants overlaid cleanly on top of base emotion.
+enum class ImuEyeEffect : uint8_t {
+    kNone = 0,
+    kDizzySpiral,    // Counter-rotating @_@ spiral eyes
+    kNauseousVomit,  // Sickly green > < squint + animated vomit stream
 };
 
 // Varied natural blink styles inspired by Living.AI EMO.
@@ -167,6 +175,7 @@ struct EyesConfig {
     bool    enable_soft_shadow = true;  // Full soft neon blur on desktop simulator
 #endif
 };
+
 
 inline const char* EmotionToName(EmotionId id) {
     static constexpr const char* kNames[static_cast<uint8_t>(EmotionId::kCount)] = {

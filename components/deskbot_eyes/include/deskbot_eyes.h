@@ -46,6 +46,7 @@ public:
     void SetAudioRms(float rms);
     // Mouth-only audio activity in Idle; never changes user config or device/servo state.
     void SetSceneVoiceActive(bool active) { scene_voice_active_=active; }
+    void SetSceneSparklesSuppressed(bool suppress) { scene_sparkles_suppressed_ = suppress; }
 
     // Music-reactive eye beat-thump & sing-along mouth bounce (active only in kIdle).
     void SetMusicReactive(bool active, float bass_pulse, float beat_phase,
@@ -283,6 +284,7 @@ private:
     float anim_time_s_ = 0.0f;
     float audio_rms_ = 0.0f;
     bool scene_voice_active_ = false;
+    bool scene_sparkles_suppressed_ = false;
     float smooth_audio_rms_ = 0.0f;
     bool  music_reactive_active_ = false;
     float music_bass_pulse_ = 0.0f;

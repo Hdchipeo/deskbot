@@ -1,5 +1,6 @@
 #include "deskbot_sd_scenarios.h"
 #include "config.h"
+#include "deskbot_rig_registry.h"
 #include "deskbot_scenario_codec.h"
 
 #include <dirent.h>
@@ -157,7 +158,23 @@ size_t DeskbotSdScenarioCatalog::Scan() {
     count_ = 0U;
     family_history_count_ = 0U;
     last_picked_idx_ = -1;
+    char identity[96]{};
+    size_t identity_bytes = 0;
+    char expected[96]{};
+    std::snprintf(expected, sizeof(expected), "%u %s\n", deskbot::kRigRegistryVersion,
+                  deskbot::kRigRegistrySha256);
+    if (!sd_->ReadFile("config/rig-registry.txt", reinterpret_cast<uint8_t*>(identity),
+                       sizeof(identity) - 1, identity_bytes) ||
+        std::strcmp(identity, expected) != 0) {
+        ESP_LOGW(kTag, "Rig registry mismatch: SD scenarios disabled, native face retained");
+        xSemaphoreGive(mutex_);
+        return 0;
+    }
     ScanDirectory("scenarios", 0);
+    if (count_ != deskbot::kLibrarySceneCount && count_ != deskbot::kPreviewSceneCount) {
+        ESP_LOGW(kTag, "Incomplete or duplicate library50: rejecting scenario catalog");
+        count_ = 0;
+    }
     const size_t total = count_;
     xSemaphoreGive(mutex_);
     ESP_LOGI(kTag, "Indexed %u valid .dbs scenarios from microSD", static_cast<unsigned>(total));
@@ -213,6 +230,18 @@ void DeskbotSdScenarioCatalog::ScanDirectory(const char* rel_dir, int depth) {
             continue;
         }
 
+        const auto* recipe = deskbot::FindRigRecipe(decode_tmp_->name);
+        if (!recipe || std::strcmp(recipe->name, decode_tmp_->name) != 0)
+            continue;
+        // Registry hash covers the exact packets, including eye policy and metadata.
+        if (read_len != recipe->bytes || std::memcmp(dbs_scratch_, recipe->packet, read_len) != 0)
+            continue;
+        bool duplicate = false;
+        for (size_t i = 0; i < count_; ++i)
+            if (!std::strcmp(entries_[i].name, decode_tmp_->name))
+                duplicate = true;
+        if (duplicate)
+            continue;
         SdScenarioEntry& dst = entries_[count_];
         std::memset(&dst, 0, sizeof(dst));
         std::snprintf(dst.name, sizeof(dst.name), "%s", decode_tmp_->name);
@@ -249,6 +278,10 @@ bool DeskbotSdScenarioCatalog::LoadByName(const char* name, deskbot::ScenarioDef
     if (!initialized_ || sd_ == nullptr || !sd_->IsMounted() || name == nullptr || name[0] == '\0') {
         return false;
     }
+    if (const auto* canonical = deskbot::ResolveLibraryName(name))
+        name = canonical;
+    else
+        return false;
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) != pdTRUE) {
         return false;
     }
@@ -276,6 +309,13 @@ bool DeskbotSdScenarioCatalog::LoadByNameOrFamily(const char* name_or_family,
         return false;
     }
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) != pdTRUE) {
+        return false;
+    }
+
+    if (const auto* canonical = deskbot::ResolveLibraryName(name_or_family))
+        name_or_family = canonical;
+    else {
+        xSemaphoreGive(mutex_);
         return false;
     }
 
