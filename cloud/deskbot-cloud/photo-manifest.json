@@ -1,0 +1,100 @@
+{
+  "images": [
+    {
+      "source_name": "IMG_7432.JPG",
+      "output": "/assets/deskbot/img_7432.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 37388,
+      "sha256": "81256559e50dac886d88c75569fd4e922451b4bf404770a23a1b600fd67893c5"
+    },
+    {
+      "source_name": "IMG_7435.JPG",
+      "output": "/assets/deskbot/img_7435.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 27494,
+      "sha256": "16dac252ea970d4ebe49d0bca4fd59a51138bd7ebb4d644aa2eb4ad537a05e03"
+    },
+    {
+      "source_name": "IMG_7436.JPG",
+      "output": "/assets/deskbot/img_7436.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 30570,
+      "sha256": "59cdd840d89fb5627c54fc042bdf3b99f2d8acae6a2e3d852bc8ee8e482a0165"
+    },
+    {
+      "source_name": "IMG_7437.JPG",
+      "output": "/assets/deskbot/img_7437.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 30280,
+      "sha256": "f9929876009b2b7c4dee6853f94bf7c15b3e98d7dc60fd37cdf5d89583c0e047"
+    },
+    {
+      "source_name": "IMG_7438.JPG",
+      "output": "/assets/deskbot/img_7438.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 32146,
+      "sha256": "e81e43c8ec09d98375ee00dfd7bc327895ade7e0f7cc5c89da1a13134ca460df"
+    },
+    {
+      "source_name": "IMG_7439.JPG",
+      "output": "/assets/deskbot/img_7439.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 31580,
+      "sha256": "1b730345f902450263c22c0286ce4e3bfe5a5e3f0bf35f884c9a3188fb777712"
+    },
+    {
+      "source_name": "IMG_7440.JPG",
+      "output": "/assets/deskbot/img_7440.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 37040,
+      "sha256": "715edbcf7d37ba1c680c6c447347dc132154d387d684eb5d753ddde23b4207e2"
+    },
+    {
+      "source_name": "IMG_7441.JPG",
+      "output": "/assets/deskbot/img_7441.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 30848,
+      "sha256": "5ec7b416510a278bcde421ae4bb1a169647ee86bf05aaca3e0253057b09c00cd"
+    },
+    {
+      "source_name": "IMG_7442.JPG",
+      "output": "/assets/deskbot/img_7442.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 34080,
+      "sha256": "5cc03368617b3830e3a8bb82efd8ad74c628cde817ca8c25816f939d338e7dff"
+    },
+    {
+      "source_name": "IMG_7443.JPG",
+      "output": "/assets/deskbot/img_7443.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 26682,
+      "sha256": "75b94361d6986767d9a1f458901d88185684aac4a49aeb85f3d66fdeadb0b34d"
+    },
+    {
+      "source_name": "IMG_7444.JPG",
+      "output": "/assets/deskbot/img_7444.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 30244,
+      "sha256": "1ff71c926bf5fd92e1789fe4da45f4fa594ce19ac192b6ff6004f918fe232873"
+    },
+    {
+      "source_name": "IMG_7445.JPG",
+      "output": "/assets/deskbot/img_7445.webp",
+      "width": 1013,
+      "height": 1800,
+      "size": 34630,
+      "sha256": "a049e427565f99f4a1910ecbe66a0d71b8043cf2140fdae52f4a2c8e95b7178d"
+    }
+  ]
+}

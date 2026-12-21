@@ -1,5 +1,13 @@
+import {privacyPage} from "./privacy.mjs";
+import {MusicLookup} from "./music_lookup.mjs";
+import {enrollHub} from "./hub_enrollment.mjs";
+import { inspectFleet } from "./fleet_check.mjs";
 import { DurableObject } from "cloudflare:workers";
 import { DASHBOARD_HTML } from "./dashboard_ui.mjs";
+import { serveStaticAsset } from "./static_assets.mjs";
+import { liveDeviceSockets, DEVICE_HEARTBEAT_TTL_MS } from "./session_health.mjs";
+import { handleDeviceOta, reportOtaProgress } from "./nemo_ota_api.mjs";
+import { handleNemoApiRequest, verifyNemoWsAuth } from "./nemo_api.mjs";
 
 const MAX_STAGE_BYTES = 8 * 1024 * 1024;
 const MAX_STAGE_BYTES_R2 = 32 * 1024 * 1024;
@@ -24,8 +32,11 @@ function jsonResp(data, status = 200, headers = {}) {
   });
 }
 
-function isValidDeviceId(id) {
-  return typeof id === "string" && /^[a-zA-Z0-9_-]{3,24}$/.test(id);
+import { activeKey, isValidDeviceId, verifyDeviceAuth } from "./device_auth.mjs";
+
+function stageKey(env, id, file) {
+  if (!isValidDeviceId(id) || !isValidFileId(file)) throw Error("Invalid staging destination");
+  return `staged/${env.FLEET_ENV || "production"}/${id}/${file}`;
 }
 
 function isValidFileId(id) {
@@ -228,17 +239,65 @@ async function verifyDashboardAuth(request, env) {
   return { ok: false, mode: "none", email: "" };
 }
 
-async function verifyDeviceAuth(request, env) {
-  if (!env.DEVICE_PAIR_SECRET) return false;
-  const auth = request.headers.get("Authorization") || "";
-  const xSec = request.headers.get("X-Device-Secret") || "";
-  const candidate = auth.startsWith("Bearer ") ? auth.slice(7).trim() : xSec.trim();
-  return timingSafeStringEqual(candidate, env.DEVICE_PAIR_SECRET);
+export function splitTranslateClauses(rawText, maxClauses = 6) {
+  const clean = String(rawText || "").trim().replace(/\s+/g, " ");
+  if (!clean) return [];
+  const hasCjk = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/.test(clean);
+  if (clean.length <= (hasCjk ? 24 : 56)) return [clean];
+
+  const rawParts = clean
+    .split(/(?<=[.!?;:。！？；])\s+|(?<=[,、，])\s+|(?<=[。！？；、，])|\s+[—-]\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const minFrag = hasCjk ? 8 : 18;
+  const merged = [];
+  for (const part of rawParts) {
+    if (merged.length > 0 && (part.length < minFrag || merged[merged.length - 1].length < minFrag)) {
+      const prev = merged[merged.length - 1];
+      const needsSpace = /[\x20-\x7e]$/.test(prev) || /^[\x20-\x7e]/.test(part);
+      merged[merged.length - 1] = needsSpace ? `${prev} ${part}` : `${prev}${part}`;
+    } else {
+      merged.push(part);
+    }
+  }
+
+  const expanded = [];
+  for (const clause of merged) {
+    if (clause.length > 110 && clause.includes(" ")) {
+      const lo = Math.floor(clause.length * 0.3);
+      const hi = Math.ceil(clause.length * 0.7);
+      const mid = Math.floor(clause.length / 2);
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let i = lo; i <= hi; i++) {
+        if (clause[i] === " " && Math.abs(i - mid) < bestDist) {
+          bestDist = Math.abs(i - mid);
+          bestIdx = i;
+        }
+      }
+      if (bestIdx > 0) {
+        expanded.push(clause.slice(0, bestIdx).trim(), clause.slice(bestIdx + 1).trim());
+        continue;
+      }
+    }
+    expanded.push(clause);
+  }
+
+  const limit = Math.max(1, Number(maxClauses) || 6);
+  if (expanded.length > limit) {
+    const head = expanded.slice(0, limit - 1);
+    head.push(expanded.slice(limit - 1).join(" "));
+    return head.filter(Boolean);
+  }
+  return expanded.length ? expanded : [clean];
 }
 
 export class DeskbotSessionDO extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this._translateCache = new Map();
+    this._latestTranslateReqId = 0;
     this.ctx.blockConcurrencyWhile(async () => {
       this.ctx.storage.sql.exec(`
         CREATE TABLE IF NOT EXISTS staged_files (
@@ -255,16 +314,43 @@ export class DeskbotSessionDO extends DurableObject {
           data BLOB NOT NULL,
           PRIMARY KEY (file_id, seq)
         );
+        CREATE TABLE IF NOT EXISTS rpc_routes (
+          wire_id TEXT PRIMARY KEY, client TEXT NOT NULL, request_id TEXT NOT NULL,
+          expires INTEGER NOT NULL, file_id TEXT UNIQUE, dst TEXT
+        );
         CREATE TABLE IF NOT EXISTS device_meta (
           key TEXT PRIMARY KEY,
           value TEXT NOT NULL
         );
       `);
+      const cols = this.ctx.storage.sql.exec("PRAGMA table_info(staged_files)").toArray();
+      if (!cols.some(c => c.name === "object_key")) {
+        this.ctx.storage.sql.exec("ALTER TABLE staged_files ADD COLUMN object_key TEXT");
+      }
     });
   }
 
   _deviceSockets() {
-    return this.ctx.getWebSockets("device");
+    return this.ctx.getWebSockets("device").filter(ws => ws.readyState === 1);
+  }
+
+  _activeDeviceSockets() {
+    const sockets = this._deviceSockets();
+    const live = liveDeviceSockets(sockets, this._getMeta("last_seen", ""));
+    if (sockets.length && !live.length) {
+      for (const ws of sockets) { try { ws.close(1001, "Device heartbeat expired; reconnect"); } catch {} }
+      this._broadcastClients({ type: "presence", online: false, ts: Date.now(), reason: "heartbeat_expired" });
+    }
+    return live;
+  }
+
+  async _scheduleAlarm(deadline) {
+    const scheduled = await this.ctx.storage.getAlarm();
+    if (scheduled === null || deadline < scheduled) await this.ctx.storage.setAlarm(deadline);
+  }
+
+  async disconnectClients() {
+    for (const socket of this._clientSockets()) socket.close(1008, "Ownership changed");
   }
 
   _clientSockets() {
@@ -298,7 +384,7 @@ export class DeskbotSessionDO extends DurableObject {
   }
 
   async getStatus() {
-    const online = this._deviceSockets().length > 0;
+    const online = this._activeDeviceSockets().length > 0;
     let telemetry = null;
     try {
       const raw = this._getMeta("last_telemetry", "");
@@ -307,6 +393,7 @@ export class DeskbotSessionDO extends DurableObject {
       telemetry = null;
     }
     return {
+      device_id: this._getMeta("device_id"),
       online,
       last_seen: this._getMeta("last_seen", ""),
       client_count: this._clientSockets().length,
@@ -324,7 +411,7 @@ export class DeskbotSessionDO extends DurableObject {
     const useR2 = Boolean(this.env.SD_STAGING);
 
     if (useR2) {
-      await this.env.SD_STAGING.put(`staged/${id}`, bytes, {
+      await this.env.SD_STAGING.put(stageKey(this.env, this._getMeta("device_id"), id), bytes, {
         customMetadata: { dstPath, sha256 },
       });
     } else {
@@ -341,47 +428,49 @@ export class DeskbotSessionDO extends DurableObject {
     }
 
     this.ctx.storage.sql.exec(
-      "INSERT OR REPLACE INTO staged_files (id, dst_path, sha256, size, created_at, use_r2) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT OR REPLACE INTO staged_files (id, dst_path, sha256, size, created_at, use_r2, object_key) VALUES (?, ?, ?, ?, ?, ?, ?)",
       id,
       dstPath,
       sha256,
       bytes.byteLength,
       now,
       useR2 ? 1 : 0,
+      useR2 ? stageKey(this.env, this._getMeta("device_id"), id) : null,
     );
-    await this.ctx.storage.setAlarm(now + STAGE_TTL_MS);
+    await this._scheduleAlarm(now + STAGE_TTL_MS + 1);
     return { file_id: id, dst_path: dstPath, sha256, size: bytes.byteLength };
   }
 
-  async registerR2StagedFile(fileId, dstPath, sha256, size) {
+  async registerR2StagedFile(fileId, dstPath, sha256, size, deviceId) {
     const now = Date.now();
     this.ctx.storage.sql.exec(
-      "INSERT OR REPLACE INTO staged_files (id, dst_path, sha256, size, created_at, use_r2) VALUES (?, ?, ?, ?, ?, 1)",
+      "INSERT OR REPLACE INTO staged_files (id, dst_path, sha256, size, created_at, use_r2, object_key) VALUES (?, ?, ?, ?, ?, 1, ?)",
       fileId,
       dstPath,
       sha256,
       size,
       now,
+      stageKey(this.env, deviceId, fileId),
     );
-    await this.ctx.storage.setAlarm(now + STAGE_TTL_MS);
+    await this._scheduleAlarm(now + STAGE_TTL_MS + 1);
     return { file_id: fileId, dst_path: dstPath, sha256, size };
   }
 
   async getStagedMeta(fileId) {
     const rows = this.ctx.storage.sql
-      .exec("SELECT id, dst_path, sha256, size, use_r2 FROM staged_files WHERE id = ?", fileId)
+      .exec("SELECT id, dst_path, sha256, size, use_r2, object_key FROM staged_files WHERE id = ?", fileId)
       .toArray();
     return rows.length > 0 ? rows[0] : null;
   }
 
   async getStagedFile(fileId) {
     const rows = this.ctx.storage.sql
-      .exec("SELECT id, dst_path, sha256, size, use_r2 FROM staged_files WHERE id = ?", fileId)
+      .exec("SELECT id, dst_path, sha256, size, use_r2, object_key FROM staged_files WHERE id = ?", fileId)
       .toArray();
     if (rows.length === 0) return null;
     const meta = rows[0];
     if (meta.use_r2 && this.env.SD_STAGING) {
-      const obj = await this.env.SD_STAGING.get(`staged/${fileId}`);
+      const obj = await this.env.SD_STAGING.get(meta.object_key || `staged/${fileId}`);
       if (!obj) return null;
       return { meta, bytes: new Uint8Array(await obj.arrayBuffer()) };
     }
@@ -400,10 +489,10 @@ export class DeskbotSessionDO extends DurableObject {
 
   async deleteStagedFile(fileId) {
     const rows = this.ctx.storage.sql
-      .exec("SELECT use_r2 FROM staged_files WHERE id = ?", fileId)
+      .exec("SELECT use_r2, object_key FROM staged_files WHERE id = ?", fileId)
       .toArray();
     if (rows.length > 0 && rows[0].use_r2 && this.env.SD_STAGING) {
-      await this.env.SD_STAGING.delete(`staged/${fileId}`);
+      await this.env.SD_STAGING.delete(rows[0].object_key || `staged/${fileId}`);
     }
     this.ctx.storage.sql.exec("DELETE FROM staged_chunks WHERE file_id = ?", fileId);
     this.ctx.storage.sql.exec("DELETE FROM staged_files WHERE id = ?", fileId);
@@ -417,6 +506,13 @@ export class DeskbotSessionDO extends DurableObject {
     for (const row of expired) {
       await this.deleteStagedFile(row.id);
     }
+    const deadlines = [];
+    if (this._activeDeviceSockets().length) {
+      deadlines.push(Date.parse(this._getMeta("last_seen")) + DEVICE_HEARTBEAT_TTL_MS);
+    }
+    const remaining = this.ctx.storage.sql.exec("SELECT MIN(created_at) AS oldest FROM staged_files").toArray();
+    if (remaining[0]?.oldest != null) deadlines.push(Number(remaining[0].oldest) + STAGE_TTL_MS + 1);
+    if (deadlines.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 1, Math.min(...deadlines)));
   }
 
   async fetch(request) {
@@ -435,16 +531,186 @@ export class DeskbotSessionDO extends DurableObject {
         } catch {}
       }
       this.ctx.acceptWebSocket(server, ["device"]);
+      const session = crypto.randomUUID();
+      this.ctx.storage.sql.exec("DELETE FROM rpc_routes");
+      this._setMeta("session", session);
+      this._setMeta("device_id", url.searchParams.get("device"));
+      server.serializeAttachment({ session, version: Number(url.searchParams.get("version")) });
       this._setMeta("last_seen", new Date().toISOString());
+      await this._scheduleAlarm(Date.now() + DEVICE_HEARTBEAT_TTL_MS);
       this._broadcastClients({ type: "presence", online: true, ts: Date.now() });
       logEvent("info", "device_ws_connected", { clients: this._clientSockets().length });
     } else {
-      this.ctx.acceptWebSocket(server, ["client"]);
+      const id = url.searchParams.get("device");
+      const clientTag = crypto.randomUUID();
+      this.ctx.acceptWebSocket(server, ["client",clientTag]);
+      server.serializeAttachment({ id, user:url.searchParams.get("owner"),
+        epoch:Number(url.searchParams.get("epoch")), expires:Number(url.searchParams.get("expires")) });
+      if (!(await this._authorizedClient(server))) return new Response("Forbidden",{status:403});
       const status = await this.getStatus();
       server.send(JSON.stringify({ type: "status_snapshot", ...status }));
     }
 
-    return new Response(null, { status: 101, webSocket: client });
+    const wsProtoHeader = request.headers.get("Sec-WebSocket-Protocol") || "";
+    const selectedProto = wsProtoHeader
+      .split(",")
+      .map(p => p.trim())
+      .find(p => p.startsWith("bearer.") && p.length > 7);
+    const respHeaders = selectedProto ? { "Sec-WebSocket-Protocol": selectedProto } : undefined;
+    return new Response(null, { status: 101, webSocket: client, headers: respHeaders });
+  }
+
+  _detectSourceLang(text) {
+    if (/[\u3040-\u30ff]/.test(text)) return "ja";
+    if (/[\uac00-\ud7af]/.test(text)) return "ko";
+    if (/[\u4e00-\u9fff]/.test(text)) return "zh";
+    if (/[\u0400-\u04ff]/.test(text)) return "ru";
+    if (/[\u0e00-\u0e7f]/.test(text)) return "th";
+    return "en";
+  }
+
+  _cacheTranslate(key, value) {
+    if (!key || !value) return;
+    if (this._translateCache.has(key)) {
+      this._translateCache.delete(key);
+    } else if (this._translateCache.size >= 128) {
+      const oldestKey = this._translateCache.keys().next().value;
+      this._translateCache.delete(oldestKey);
+    }
+    this._translateCache.set(key, value);
+  }
+
+  async _translateSingleClause(clause, sourceLang, target) {
+    const key = `${target}:${clause}`;
+    if (this._translateCache.has(key)) {
+      const cached = this._translateCache.get(key);
+      this._cacheTranslate(key, cached);
+      return cached;
+    }
+    const result = await this.env.AI.run("@cf/meta/m2m100-1.2b", {
+      text: clause,
+      source_lang: sourceLang,
+      target_lang: target,
+    });
+    const translated = (result && typeof result.translated_text === "string")
+      ? result.translated_text.trim()
+      : "";
+    if (translated) {
+      this._cacheTranslate(key, translated);
+    }
+    return translated;
+  }
+
+  async _handleTranslateRequest(ws, parsed) {
+    const reqId = Number(parsed.req_id);
+    const rawText = typeof parsed.text === "string" ? parsed.text.trim().slice(0, 512) : "";
+    const target = typeof parsed.target === "string" && parsed.target ? parsed.target.slice(0, 8) : "vi";
+    if (!Number.isFinite(reqId) || !rawText) {
+      return;
+    }
+    this._latestTranslateReqId = reqId;
+    const cacheKey = `${target}:${rawText}`;
+    if (this._translateCache.has(cacheKey)) {
+      const cached = this._translateCache.get(cacheKey);
+      this._cacheTranslate(cacheKey, cached);
+      ws.send(JSON.stringify({
+        type: "translate_res",
+        req_id: reqId,
+        ok: true,
+        text: cached,
+        partial: false,
+        chunk: 1,
+        total: 1,
+        cached: true,
+      }));
+      return;
+    }
+    if (!this.env.AI || typeof this.env.AI.run !== "function") {
+      ws.send(JSON.stringify({ type: "translate_res", req_id: reqId, ok: false, error: "AI binding unavailable" }));
+      return;
+    }
+    try {
+      const sourceLang = this._detectSourceLang(rawText);
+      const clauses = splitTranslateClauses(rawText);
+      const promises = clauses.map((c) => this._translateSingleClause(c, sourceLang, target));
+      let accumulated = "";
+      for (let i = 0; i < promises.length; i++) {
+        const piece = await promises[i];
+        if (this._latestTranslateReqId !== reqId || ws.readyState !== 1) {
+          return;
+        }
+        if (piece) {
+          accumulated = accumulated ? `${accumulated} ${piece}` : piece;
+        }
+        const isLast = i === promises.length - 1;
+        if (accumulated) {
+          ws.send(JSON.stringify({
+            type: "translate_res",
+            req_id: reqId,
+            ok: true,
+            text: accumulated,
+            partial: !isLast,
+            chunk: i + 1,
+            total: promises.length,
+            source_lang: sourceLang,
+          }));
+        } else if (isLast) {
+          ws.send(JSON.stringify({ type: "translate_res", req_id: reqId, ok: false }));
+        }
+      }
+      if (accumulated) {
+        this._cacheTranslate(cacheKey, accumulated);
+      }
+    } catch (err) {
+      logEvent("warn", "translate_failed", { error: String(err?.message || err) });
+      if (this._latestTranslateReqId === reqId && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: "translate_res", req_id: reqId, ok: false }));
+      }
+    }
+  }
+
+  async _authorizedSocket(socket) {
+    const proof = socket.deserializeAttachment();
+    const id = this._getMeta("device_id");
+    const row = proof && await activeKey(this.env, id);
+    if (row && row.key_version === proof.version && proof.session === this._getMeta("session")
+        && socket.readyState === 1) return true;
+    try { socket.close(1008, "Reauthenticate"); } catch {}
+    return false;
+  }
+
+  async _authorizedClient(socket) {
+    const proof = socket.deserializeAttachment();
+    if (proof && socket.readyState === 1) {
+      if (!proof.user) return true;
+      const row = await this.env.NEMO_DB.prepare(
+        "SELECT owner_user_id, ownership_version FROM devices WHERE device_id = ?"
+      ).bind(proof.id).first();
+      if (row?.owner_user_id === proof.user && row.ownership_version === proof.epoch &&
+          proof.expires > Date.now()/1000 && socket.readyState === 1) return true;
+    }
+    try { socket.close(1008,"Reauthenticate"); } catch {}
+    return false;
+  }
+
+  async _routeReply(frame) {
+    const ack = frame.type === "sd_pull_ack";
+    const key = ack ? frame.file_id : frame.req_id;
+    if (typeof key !== "string") return;
+    const sql = this.ctx.storage.sql;
+    const route = sql.exec(ack ?
+      "SELECT * FROM rpc_routes WHERE file_id=? AND expires>?" :
+      "SELECT * FROM rpc_routes WHERE wire_id=? AND expires>?",key,Date.now()).toArray()[0];
+    if (!route || (ack && frame.dst_path !== route.dst)) return;
+    if (ack) {
+      sql.exec("UPDATE rpc_routes SET file_id=NULL WHERE wire_id=?",route.wire_id);
+      if (frame.ok === true) await this.deleteStagedFile(key);
+    } else {
+      sql.exec("DELETE FROM rpc_routes WHERE wire_id=?",key);
+    }
+    const socket = this.ctx.getWebSockets(route.client)[0];
+    if (!socket || !(await this._authorizedClient(socket))) return;
+    socket.send(JSON.stringify({...frame,req_id:route.request_id,device_id:this._getMeta("device_id")}));
   }
 
   async webSocketMessage(ws, message) {
@@ -458,48 +724,115 @@ export class DeskbotSessionDO extends DurableObject {
       return;
     }
 
+    if (!parsed || typeof parsed !== "object" ||
+        (parsed.device_id !== undefined && parsed.device_id !== this._getMeta("device_id"))) return;
     if (role === "device") {
+      if (!(await this._authorizedSocket(ws))) return;
+      const session = this._getMeta("session");
       this._setMeta("last_seen", new Date().toISOString());
+      await this._scheduleAlarm(Date.now() + DEVICE_HEARTBEAT_TTL_MS);
+      if (session !== this._getMeta("session")) return;
+      if (parsed.type === "device_event" && parsed.event === "ota_progress") {
+        await reportOtaProgress(this.env,this._getMeta("device_id"),parsed.params);
+        return;
+      }
+      if (parsed.type === "music_lookup") {
+        if (this.musicSession !== session || !this.musicLookup) {
+          this.musicSession = session;
+          this.musicLookup = new MusicLookup();
+        }
+        const service = this.musicLookup;
+        this.ctx.waitUntil(service.deliver(parsed, async params => {
+          if (service !== this.musicLookup || session !== this._getMeta("session") ||
+              !(await this._authorizedSocket(ws)) || service.current !== parsed) return;
+          ws.send(JSON.stringify({type:"rpc", cmd:"lyrics_config", params,
+            device_id:this._getMeta("device_id"), req_id:crypto.randomUUID()}));
+        }).catch(() => {}));
+        return;
+      }
+      if (parsed.type === "translate_req") {
+        await this._handleTranslateRequest(ws, parsed);
+        return;
+      }
       if (parsed.type === "telemetry" || parsed.type === "hello") {
         this._setMeta("last_telemetry", JSON.stringify(parsed));
+        // Only firmware advertising support receives this internal RPC.
+        if (typeof parsed.app_presence === "boolean") {
+          let online = false;
+          for (const client of this._clientSockets()) {
+            // Nemo access tokens carry an authenticated owner; dashboard sessions do not.
+            if (client.deserializeAttachment()?.user && await this._authorizedClient(client)) {
+              online = true;
+              break;
+            }
+          }
+          if (online !== parsed.app_presence && session === this._getMeta("session") &&
+              await this._authorizedSocket(ws)) {
+            try {
+              ws.send(JSON.stringify({type:"rpc",cmd:"app_presence",params:{online},
+                device_id:this._getMeta("device_id"),req_id:crypto.randomUUID()}));
+            } catch {}
+          }
+        }
       }
-      if (parsed.type === "sd_pull_ack" && parsed.file_id) {
-        await this.deleteStagedFile(String(parsed.file_id));
+      if (parsed.type === "rpc_reply" || parsed.type === "sd_pull_ack") {
+        return this._routeReply(parsed);
       }
-      this._broadcastClients(text);
+      for (const client of this._clientSockets()) {
+        if (await this._authorizedClient(client) && session === this._getMeta("session")) {
+          try { client.send(JSON.stringify({...parsed,device_id:this._getMeta("device_id")})); } catch {}
+        }
+      }
       return;
     }
 
-    // Client -> forward RPC to active ESP32-S3 device
-    const devs = this._deviceSockets();
-    if (devs.length === 0) {
-      ws.send(
-        JSON.stringify({
-          type: "rpc_reply",
-          req_id: parsed.req_id || "",
-          ok: false,
-          error: "Deskbot-2 is currently offline (WebSocket not connected)",
-        }),
-      );
+    if (!(await this._authorizedClient(ws))) return;
+    if (parsed.type === "ping") {
+      try {
+        ws.send(JSON.stringify({ type: "pong", ts: parsed.ts || Date.now() }));
+      } catch {}
       return;
     }
+
+    if (parsed.type !== "rpc" || typeof parsed.cmd !== "string" ||
+        typeof parsed.req_id !== "string" || !parsed.req_id || parsed.req_id.length > 128) return;
+    const id = this._getMeta("device_id");
+    const reject = error => ws.send(JSON.stringify({type:"rpc_reply",req_id:parsed.req_id,
+      device_id:id,ok:false,error}));
+    if (parsed.cmd === "app_presence") return reject("Reserved command");
+    const device = this._activeDeviceSockets().at(-1);
+    if (!device || !(await this._authorizedSocket(device))) return reject("Deskbot offline");
+    const session = this._getMeta("session");
+    const pull = parsed.cmd === "sd_pull";
+    const params = parsed.params || {};
+    if (pull) {
+      const meta = isValidFileId(params.file_id) && await this.getStagedMeta(params.file_id);
+      if (!meta || meta.dst_path !== params.dst_path || meta.sha256 !== params.sha256 ||
+          meta.size !== params.size) return reject("Staged file mismatch");
+    }
+    if (session !== this._getMeta("session") || ws.readyState !== 1 || device.readyState !== 1) return;
+    const sql = this.ctx.storage.sql;
+    sql.exec("DELETE FROM rpc_routes WHERE expires<=?",Date.now());
+    if (pull && sql.exec("SELECT 1 FROM rpc_routes WHERE file_id IS NOT NULL").toArray().length) {
+      return reject("SD write in progress");
+    }
+    const wire = crypto.randomUUID();
+    sql.exec("INSERT INTO rpc_routes VALUES (?,?,?,?,?,?)",wire,tags[1],parsed.req_id,
+      Date.now()+120000,pull ? params.file_id : null,pull ? params.dst_path : null);
     try {
-      devs[0].send(text);
+      device.send(JSON.stringify({...parsed,req_id:wire,device_id:id}));
     } catch {
-      ws.send(
-        JSON.stringify({
-          type: "rpc_reply",
-          req_id: parsed.req_id || "",
-          ok: false,
-          error: "Failed to forward command to Deskbot-2",
-        }),
-      );
+      sql.exec("DELETE FROM rpc_routes WHERE wire_id=?",wire);
+      reject("Device session closed");
     }
   }
 
   async webSocketClose(ws) {
     const tags = this.ctx.getTags(ws);
-    if (tags[0] === "device" && this._deviceSockets().length <= 1) {
+    if (tags[0] === "client" && tags[1]) {
+      this.ctx.storage.sql.exec("DELETE FROM rpc_routes WHERE client=?",tags[1]);
+    }
+    if (tags[0] === "device" && !this._deviceSockets().some(socket => socket !== ws)) {
       this._broadcastClients({ type: "presence", online: false, ts: Date.now() });
       logEvent("info", "device_ws_disconnected");
     }
@@ -514,6 +847,13 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    if (path === "/privacy" || path === "/delete-account" || path === "/privacy/contact") {
+      const page = await privacyPage(request,env);
+      if (page) return page;
+    }
+    const assetResponse = await serveStaticAsset(request, env);
+    if (assetResponse) return assetResponse;
 
     if (path === "/health") {
       return jsonResp({
@@ -531,20 +871,30 @@ export default {
       if (!isValidDeviceId(deviceId)) {
         return jsonResp({ ok: false, error: "Invalid device_id" }, 400);
       }
-      if (!(await verifyDeviceAuth(request, env))) {
+      const version = await verifyDeviceAuth(request, env, deviceId);
+      if (!version) {
         logEvent("warn", "device_auth_failed", { deviceId });
         return jsonResp({ ok: false, error: "Unauthorized device" }, 401);
       }
       const stub = env.DESKBOT_DO.getByName(deviceId);
       const doUrl = new URL(request.url);
       doUrl.searchParams.set("role", "device");
+      doUrl.searchParams.set("device", deviceId);
+      doUrl.searchParams.set("version", String(version));
       return stub.fetch(new Request(doUrl.toString(), request));
     }
 
-    const pullMatch = path.match(/^\/device\/pull\/([a-zA-Z0-9_-]{3,24})\/([a-zA-Z0-9]{8,32})$/);
+    const otaMatch = path.match(/^\/device\/ota\/([a-z0-9][a-z0-9-]{2,22})\/(poll|report|artifact)(?:\/([a-z0-9-]{1,64}))?$/);
+    if (otaMatch) {
+      const [,deviceId,operation,jobId] = otaMatch;
+      if (!env.NEMO_DB || !env.SD_STAGING) return jsonResp({ok:false,error:"OTA unavailable"},503);
+      if ((operation === "poll") === Boolean(jobId)) return jsonResp({ok:false,error:"Invalid OTA route"},400);
+      return handleDeviceOta(request,env,deviceId,operation,jobId,verifyDeviceAuth);
+    }
+    const pullMatch = path.match(/^\/device\/pull\/([a-z0-9][a-z0-9-]{2,22})\/([a-zA-Z0-9]{8,32})$/);
     if (pullMatch && request.method === "GET") {
       const [, deviceId, fileId] = pullMatch;
-      if (!(await verifyDeviceAuth(request, env))) {
+      if (!(await verifyDeviceAuth(request, env, deviceId))) {
         return jsonResp({ ok: false, error: "Unauthorized device" }, 401);
       }
       const stub = env.DESKBOT_DO.getByName(deviceId);
@@ -553,7 +903,7 @@ export default {
         return jsonResp({ ok: false, error: "Staged file not found or expired" }, 404);
       }
       if (meta.use_r2 && env.SD_STAGING) {
-        const obj = await env.SD_STAGING.get(`staged/${fileId}`);
+        const obj = await env.SD_STAGING.get(meta.object_key || `staged/${fileId}`);
         if (!obj) {
           return jsonResp({ ok: false, error: "Staged R2 object not found or expired" }, 404);
         }
@@ -584,10 +934,10 @@ export default {
       });
     }
 
-    const pushMatch = path.match(/^\/device\/push\/([a-zA-Z0-9_-]{3,24})\/([a-zA-Z0-9]{8,32})$/);
+    const pushMatch = path.match(/^\/device\/push\/([a-z0-9][a-z0-9-]{2,22})\/([a-zA-Z0-9]{8,32})$/);
     if (pushMatch && request.method === "POST") {
       const [, deviceId, fileId] = pushMatch;
-      if (!(await verifyDeviceAuth(request, env))) {
+      if (!(await verifyDeviceAuth(request, env, deviceId))) {
         return jsonResp({ ok: false, error: "Unauthorized device" }, 401);
       }
       const srcPath = sanitizeSdPath(request.headers.get("X-Src-Path") || "") || `recordings/${fileId}.wav`;
@@ -606,10 +956,10 @@ export default {
       const stub = env.DESKBOT_DO.getByName(deviceId);
       let res = null;
       if (useR2) {
-        await env.SD_STAGING.put(`staged/${fileId}`, buf, {
+        await env.SD_STAGING.put(stageKey(env, deviceId, fileId), buf, {
           customMetadata: { dstPath: srcPath, sha256: sha },
         });
-        res = await stub.registerR2StagedFile(fileId, srcPath, sha, buf.byteLength);
+        res = await stub.registerR2StagedFile(fileId, srcPath, sha, buf.byteLength, deviceId);
       } else {
         res = await stub.stageFile(srcPath, sha, buf, fileId);
       }
@@ -627,6 +977,16 @@ export default {
         size: res.size,
         sha256: sha,
       });
+    }
+
+    // ---------------- App Nemo v1 API & Pairing Code ----------------
+    if (path === "/device/pairing-code" || path.startsWith("/api/v1/")) {
+      const nemoResp = await handleNemoApiRequest(request, env, {
+        isValidDeviceId,
+        verifyDeviceAuth,
+        logEvent,
+      });
+      if (nemoResp) return nemoResp;
     }
 
     // ---------------- Dashboard Auth API ----------------
@@ -676,7 +1036,45 @@ export default {
       );
     }
 
-    // ---------------- Protected Browser Dashboard Routes ----------------
+    if (path === "/api/fleet/enroll" && request.method === "POST" && env.FLEET_APPROVAL?.length === 64) {
+      const auth=await verifyDashboardAuth(request,env);
+      if (!auth.ok || auth.mode!=="session") return jsonResp({ok:false},403);
+      try {
+        const result=await enrollHub(request,env);
+        return jsonResp(result,result.ok?200:409,{"Cache-Control":"no-store"});
+      } catch { return jsonResp({ok:false,reason:"enrollment_failed"},502); }
+    }
+    if (path === "/api/fleet/mcp-check" && request.method === "GET") {
+      const auth = await verifyDashboardAuth(request,env);
+      if (!auth.ok || auth.mode !== "session") return jsonResp({ok:false},403);
+      const report = await inspectFleet(env);
+      return jsonResp(report,report.ok ? 200 : 502,{"Cache-Control":"private, no-store"});
+    }
+
+    // ---------------- Protected Browser Dashboard & Mobile WS Routes ----------------
+    if (path === "/ws/client") {
+      const deviceId = url.searchParams.get("device") || "";
+      if (!isValidDeviceId(deviceId) || url.searchParams.getAll("device").length !== 1 ||
+          [request.headers.get("X-Device-Id"),...url.searchParams.getAll("device_id")].some(v=>v!==null && v!==deviceId)) {
+        return jsonResp({ ok: false, error: "Invalid device_id" }, 400);
+      }
+      const nemoWsAuth = await verifyNemoWsAuth(request, env, deviceId);
+      if (nemoWsAuth) {
+        if (!nemoWsAuth.ok) {
+          return jsonResp({ ok: false, error: nemoWsAuth.error }, nemoWsAuth.status);
+        }
+        const stub = env.DESKBOT_DO.getByName(deviceId);
+        const doUrl = new URL(request.url);
+        doUrl.search = "";
+        doUrl.searchParams.set("device", deviceId);
+        doUrl.searchParams.set("role", "client");
+        doUrl.searchParams.set("owner",nemoWsAuth.userId);
+        doUrl.searchParams.set("epoch",String(nemoWsAuth.version));
+        doUrl.searchParams.set("expires",String(nemoWsAuth.expires));
+        return stub.fetch(new Request(doUrl.toString(), request));
+      }
+    }
+
     if (path === "/ws/client" || path.startsWith("/api/device/")) {
       const auth = await verifyDashboardAuth(request, env);
       if (!auth.ok) {
@@ -684,23 +1082,25 @@ export default {
       }
 
       if (path === "/ws/client") {
-        const deviceId = url.searchParams.get("device") || "deskbot-01";
+        const deviceId = url.searchParams.get("device") || "";
         if (!isValidDeviceId(deviceId)) {
           return jsonResp({ ok: false, error: "Invalid device_id" }, 400);
         }
         const stub = env.DESKBOT_DO.getByName(deviceId);
         const doUrl = new URL(request.url);
+        doUrl.search = "";
+        doUrl.searchParams.set("device", deviceId);
         doUrl.searchParams.set("role", "client");
         return stub.fetch(new Request(doUrl.toString(), request));
       }
 
-      const statusMatch = path.match(/^\/api\/device\/([a-zA-Z0-9_-]{3,24})\/status$/);
+      const statusMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/status$/);
       if (statusMatch && request.method === "GET") {
         const stub = env.DESKBOT_DO.getByName(statusMatch[1]);
         return jsonResp(await stub.getStatus());
       }
 
-      const stageMatch = path.match(/^\/api\/device\/([a-zA-Z0-9_-]{3,24})\/stage$/);
+      const stageMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/stage$/);
       if (stageMatch && request.method === "POST") {
         const deviceId = stageMatch[1];
         const dstPath = sanitizeSdPath(url.searchParams.get("dst") || "");
@@ -723,10 +1123,10 @@ export default {
         let res = null;
         if (useR2) {
           const fileId = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
-          await env.SD_STAGING.put(`staged/${fileId}`, buf, {
+          await env.SD_STAGING.put(stageKey(env, deviceId, fileId), buf, {
             customMetadata: { dstPath, sha256: sha },
           });
-          res = await stub.registerR2StagedFile(fileId, dstPath, sha, buf.byteLength);
+          res = await stub.registerR2StagedFile(fileId, dstPath, sha, buf.byteLength, deviceId);
         } else {
           res = await stub.stageFile(dstPath, sha, buf);
         }
@@ -740,7 +1140,7 @@ export default {
         return jsonResp({ ok: true, ...res });
       }
 
-      const dlMatch = path.match(/^\/api\/device\/([a-zA-Z0-9_-]{3,24})\/download\/([a-zA-Z0-9]{8,32})$/);
+      const dlMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/download\/([a-zA-Z0-9]{8,32})$/);
       if (dlMatch && request.method === "GET") {
         const [, deviceId, fileId] = dlMatch;
         const stub = env.DESKBOT_DO.getByName(deviceId);
@@ -758,7 +1158,7 @@ export default {
         const disp = `${asAttachment ? "attachment" : "inline"}; filename="${baseName}"`;
 
         if (meta.use_r2 && env.SD_STAGING) {
-          const obj = await env.SD_STAGING.get(`staged/${fileId}`);
+          const obj = await env.SD_STAGING.get(meta.object_key || `staged/${fileId}`);
           if (!obj) {
             return jsonResp({ ok: false, error: "Staged R2 object not found or expired" }, 404);
           }

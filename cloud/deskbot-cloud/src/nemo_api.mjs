@@ -1,0 +1,583 @@
+// Multi-user Auth, Device Pairing/Claim, and Ownership-Checked Device APIs for App Nemo.
+// Uses Web Crypto API via nemo_auth.mjs and Cloudflare D1 (env.NEMO_DB).
+
+import {
+  validateEmail,
+  validatePassword,
+  hashPassword,
+  verifyPassword,
+  signAccessJwt,
+  verifyAccessJwt,
+  generateRefreshToken,
+  hashOpaqueToken,
+} from "./nemo_auth.mjs";
+import { DEFAULT_MCP_HUB_BASE_URL, memoryToolIdForDevice } from "./mcp_hub_client.mjs";
+import { handleOwnerOta } from "./nemo_ota_api.mjs";
+import { handleNemoPhase2Request } from "./nemo_phase2_api.mjs";
+
+const ACCESS_TTL_SEC = 900;
+const REFRESH_TTL_SEC = 30 * 24 * 60 * 60;
+const PAIRING_CODE_TTL_SEC = 5 * 60;
+const PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+const ALLOWED_CORS_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
+function corsHeaders(request) {
+  const origin = request.headers.get("Origin") || "";
+  if (origin === "https://deskbot.chotdiy.store" || ALLOWED_CORS_ORIGIN_RE.test(origin)) {
+    return {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Max-Age": "86400",
+      Vary: "Origin",
+    };
+  }
+  return {};
+}
+
+function withCors(response, request) {
+  if (!response) return null;
+  const extra = corsHeaders(request);
+  if (Object.keys(extra).length === 0) return response;
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(extra)) {
+    headers.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function jsonResp(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...headers,
+    },
+  });
+}
+
+async function readJsonBody(request) {
+  try {
+    const body = await request.json();
+    return body && typeof body === "object" ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+function generateUuid() {
+  return crypto.randomUUID();
+}
+
+function generatePairingCode(length = 6) {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  let code = "";
+  for (let i = 0; i < length; i++) {
+    code += PAIRING_ALPHABET[bytes[i] % PAIRING_ALPHABET.length];
+  }
+  return code;
+}
+
+export function extractBearerToken(request) {
+  const auth = request.headers.get("Authorization") || "";
+  if (auth.startsWith("Bearer ")) {
+    const tok = auth.slice(7).trim();
+    if (tok) return tok;
+  }
+  const wsProto = request.headers.get("Sec-WebSocket-Protocol") || "";
+  for (const part of wsProto.split(",")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith("bearer.") && trimmed.length > 7) {
+      return trimmed.slice(7);
+    }
+  }
+  return "";
+}
+
+async function authenticateUser(request, env) {
+  const token = extractBearerToken(request);
+  if (!token) {
+    return { ok: false, status: 401, error: "Missing Bearer token" };
+  }
+  const claims = await verifyAccessJwt(env.NEMO_JWT_SECRET, token);
+  if (!claims || typeof claims.sub !== "string" || !claims.sub) {
+    return { ok: false, status: 401, error: "Invalid or expired access token" };
+  }
+  return { ok: true, userId: claims.sub, email: claims.email || "" };
+}
+
+export async function verifyNemoWsAuth(request, env, deviceId) {
+  const token = extractBearerToken(request);
+  if (!token) {
+    return null;
+  }
+  if (!env.NEMO_DB || !env.NEMO_JWT_SECRET) {
+    return { ok: false, status: 503, error: "Nemo auth backend is not configured" };
+  }
+  const claims = await verifyAccessJwt(env.NEMO_JWT_SECRET, token);
+  if (!claims || typeof claims.sub !== "string" || !claims.sub) {
+    return { ok: false, status: 401, error: "Invalid or expired access token" };
+  }
+  const dev = await env.NEMO_DB.prepare(
+    "SELECT owner_user_id, ownership_version FROM devices WHERE device_id = ?",
+  )
+    .bind(deviceId)
+    .first();
+  if (!dev || dev.owner_user_id !== claims.sub) {
+    return { ok: false, status: 403, error: "Device not owned by user" };
+  }
+  return { ok: true, mode: "nemo_jwt", expires:claims.exp, version:dev.ownership_version, userId: claims.sub, email: claims.email || "" };
+}
+
+async function issueSessionTokens(env, user, deviceLabel = "", nowSec = Math.floor(Date.now() / 1000)) {
+  const accessToken = await signAccessJwt(
+    env.NEMO_JWT_SECRET,
+    { sub: user.id, email: user.email },
+    ACCESS_TTL_SEC,
+    nowSec,
+  );
+  const refreshToken = generateRefreshToken();
+  const refreshHash = await hashOpaqueToken(refreshToken);
+  await env.NEMO_DB.prepare(
+    `INSERT INTO refresh_tokens (id, user_id, token_hash, device_label, expires_at, revoked_at, created_at)
+     VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+  )
+    .bind(
+      generateUuid(),
+      user.id,
+      refreshHash,
+      String(deviceLabel || "").slice(0, 64),
+      nowSec + REFRESH_TTL_SEC,
+      nowSec,
+    )
+    .run();
+
+  return {
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    expires_in: ACCESS_TTL_SEC,
+  };
+}
+
+async function requireOwnedDevice(env, userId, deviceId) {
+  const dev = await env.NEMO_DB.prepare(
+    `SELECT device_id, owner_user_id, name, mcp_device_id, ownership_version, claimed_at, last_seen_at, created_at
+     FROM devices WHERE device_id = ?`,
+  )
+    .bind(deviceId)
+    .first();
+  if (!dev || dev.owner_user_id !== userId) {
+    return null;
+  }
+  return dev;
+}
+
+// Serialize memory publication and unlink for one device, including across isolates.
+async function exclusiveDeviceOperation(env, device, operation) {
+  const ticket = crypto.randomUUID();
+  const lock = await env.NEMO_DB.prepare(
+    `INSERT INTO device_operations(device_id,ticket,expires_at)
+     SELECT device_id,?,unixepoch()+90 FROM devices
+     WHERE device_id=? AND owner_user_id=? AND ownership_version=?
+     ON CONFLICT(device_id) DO UPDATE SET ticket=excluded.ticket,expires_at=excluded.expires_at
+     WHERE device_operations.expires_at<unixepoch() RETURNING ticket`
+  ).bind(ticket,device.device_id,device.owner_user_id,device.ownership_version).first();
+  if (!lock) return jsonResp({ok:false,error:"Device busy or binding changed"},409);
+  try {
+    return await operation();
+  } finally {
+    await env.NEMO_DB.prepare("DELETE FROM device_operations WHERE device_id=? AND ticket=?")
+      .bind(device.device_id,ticket).run();
+  }
+}
+
+async function disableMemoryTool(env,device,deps) {
+  if (!device.mcp_device_id) return true;
+  if (!env.MCP_HUB_API_KEY) return false;
+  const base = (env.MCP_HUB_BASE_URL || DEFAULT_MCP_HUB_BASE_URL).replace(/\/+$/, "");
+  const hubId = encodeURIComponent(device.mcp_device_id);
+  const toolId = memoryToolIdForDevice(device.device_id);
+  try {
+    const response = await (deps.fetchImpl || fetch)(`${base}/api/devices/${hubId}/tools/${toolId}`,{
+      method:"POST",redirect:"manual",signal:AbortSignal.timeout(10000),
+      headers:{"Content-Type":"application/json","X-API-Key":env.MCP_HUB_API_KEY},
+      body:JSON.stringify({is_enabled:false})
+    });
+    return response.ok;
+  } catch { return false; }
+}
+
+export async function handleNemoApiRequest(request, env, deps = {}) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const isPairingCodeRoute = path === "/device/pairing-code";
+  const isV1Route = path.startsWith("/api/v1/");
+
+  if (!isPairingCodeRoute && !isV1Route) {
+    return null;
+  }
+
+  if (isV1Route && request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders(request) });
+  }
+
+  const resp = await handleNemoApiRequestInner(request, env, deps, {
+    url,
+    path,
+    isPairingCodeRoute,
+  });
+  return isV1Route ? withCors(resp, request) : resp;
+}
+
+async function handleNemoApiRequestInner(request, env, deps, { url, path, isPairingCodeRoute }) {
+  if (!env.NEMO_DB || (!isPairingCodeRoute && !env.NEMO_JWT_SECRET)) {
+    return jsonResp({ ok: false, error: "Nemo database or JWT secret not configured" }, 503);
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  // ---------------- Device-Authenticated Pairing Code ----------------
+  if (isPairingCodeRoute && request.method === "POST") {
+    const body = await readJsonBody(request);
+    const deviceId = body?.device_id;
+    if (typeof deps.isValidDeviceId === "function" ? !deps.isValidDeviceId(deviceId) : !deviceId) {
+      return jsonResp({ ok: false, error: "Invalid device_id" }, 400);
+    }
+    if (typeof deps.verifyDeviceAuth !== "function" || !(await deps.verifyDeviceAuth(request, env, deviceId))) {
+      return jsonResp({ ok: false, error: "Unauthorized device" }, 401);
+    }
+    const expiresAt = nowSec + PAIRING_CODE_TTL_SEC;
+    let code;
+    for (let n=0; n<5; n++) {
+      code = generatePairingCode(6);
+      try {
+        await env.NEMO_DB.prepare(
+          `INSERT INTO pairing_codes (code, device_id, expires_at, claimed_by_user_id, claimed_at, created_at)
+           VALUES (?, ?, ?, NULL, NULL, ?)`
+        ).bind(code, deviceId, expiresAt, nowSec).run();
+        break;
+      } catch (error) {
+        if (!String(error).includes("UNIQUE constraint failed: pairing_codes.code")) throw error;
+        if (n === 4) return jsonResp({ ok:false, error:"Try again" },503);
+      }
+    }
+
+    deps.logEvent?.("info", "pairing_code_issued", { deviceId, expiresAt });
+    return jsonResp({ ok: true, code, device_id: deviceId, expires_at: expiresAt });
+  }
+
+  // ---------------- Auth Routes ----------------
+  if (path === "/api/v1/auth/register" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    if (!body) return jsonResp({ ok: false, error: "Invalid JSON" }, 400);
+
+    const emailCheck = validateEmail(body.email);
+    if (!emailCheck.ok) return jsonResp({ ok: false, error: emailCheck.error }, 400);
+
+    const pwCheck = validatePassword(body.password);
+    if (!pwCheck.ok) return jsonResp({ ok: false, error: pwCheck.error }, 400);
+
+    const existing = await env.NEMO_DB.prepare("SELECT id FROM users WHERE email = ?")
+      .bind(emailCheck.email)
+      .first();
+    if (existing) {
+      return jsonResp({ ok: false, error: "Email is already registered" }, 409);
+    }
+
+    const userId = generateUuid();
+    const displayName = String(body.display_name || emailCheck.email.split("@")[0]).trim().slice(0, 64);
+    const pwHash = await hashPassword(body.password);
+
+    await env.NEMO_DB.prepare(
+      `INSERT INTO users (id, email, password_hash, display_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(userId, emailCheck.email, pwHash, displayName, nowSec, nowSec)
+      .run();
+
+    const user = { id: userId, email: emailCheck.email, display_name: displayName, created_at: nowSec };
+    const tokens = await issueSessionTokens(env, user, body.device_label || "", nowSec);
+    deps.logEvent?.("info", "nemo_user_registered", { userId });
+    return jsonResp({ ok: true, user, ...tokens }, 201);
+  }
+
+  if (path === "/api/v1/auth/login" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    if (!body) return jsonResp({ ok: false, error: "Invalid JSON" }, 400);
+
+    const emailCheck = validateEmail(body.email);
+    if (!emailCheck.ok || typeof body.password !== "string") {
+      return jsonResp({ ok: false, error: "Invalid email or password" }, 401);
+    }
+
+    const row = await env.NEMO_DB.prepare(
+      "SELECT id, email, password_hash, display_name, created_at FROM users WHERE email = ?",
+    )
+      .bind(emailCheck.email)
+      .first();
+    if (!row || !(await verifyPassword(body.password, row.password_hash))) {
+      return jsonResp({ ok: false, error: "Invalid email or password" }, 401);
+    }
+
+    const user = {
+      id: row.id,
+      email: row.email,
+      display_name: row.display_name,
+      created_at: row.created_at,
+    };
+    const tokens = await issueSessionTokens(env, user, body.device_label || "", nowSec);
+    return jsonResp({ ok: true, user, ...tokens });
+  }
+
+  if (path === "/api/v1/auth/refresh" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    const refreshToken = String(body?.refresh_token || "").trim();
+    if (!refreshToken) {
+      return jsonResp({ ok: false, error: "refresh_token is required" }, 400);
+    }
+
+    const tokenHash = await hashOpaqueToken(refreshToken);
+    const row = await env.NEMO_DB.prepare(
+      `SELECT rt.id AS rt_id, rt.user_id, rt.device_label, rt.expires_at, rt.revoked_at,
+              u.email, u.display_name
+       FROM refresh_tokens rt
+       JOIN users u ON u.id = rt.user_id
+       WHERE rt.token_hash = ?`,
+    )
+      .bind(tokenHash)
+      .first();
+
+    if (!row || row.revoked_at !== null || row.expires_at <= nowSec) {
+      return jsonResp({ ok: false, error: "Invalid or expired refresh token" }, 401);
+    }
+
+    await env.NEMO_DB.prepare("UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?")
+      .bind(nowSec, row.rt_id)
+      .run();
+
+    const tokens = await issueSessionTokens(
+      env,
+      { id: row.user_id, email: row.email },
+      row.device_label || "",
+      nowSec,
+    );
+    return jsonResp({ ok: true, ...tokens });
+  }
+
+  if (path === "/api/v1/auth/logout" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    const refreshToken = String(body?.refresh_token || "").trim();
+    if (refreshToken) {
+      const tokenHash = await hashOpaqueToken(refreshToken);
+      await env.NEMO_DB.prepare(
+        "UPDATE refresh_tokens SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
+      )
+        .bind(nowSec, tokenHash)
+        .run();
+    }
+    return jsonResp({ ok: true });
+  }
+
+  // ---------------- Protected User & Device Routes ----------------
+  const auth = await authenticateUser(request, env);
+  if (!auth.ok) {
+    return jsonResp({ ok: false, error: auth.error }, auth.status);
+  }
+
+  if (path === "/api/v1/account/delete" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    const db = env.NEMO_DB;
+    const uid = auth.userId;
+    const user = await db.prepare("SELECT password_hash FROM users WHERE id=?").bind(uid).first();
+    if (!user || body?.confirm !== "DELETE" || typeof body.password !== "string" ||
+        !(await verifyPassword(body.password,user.password_hash))) {
+      return jsonResp({ok:false,error:"Confirmation failed"},403);
+    }
+    const {results: devices} = await db.prepare(
+      "SELECT device_id,owner_user_id,ownership_version,mcp_device_id FROM devices WHERE owner_user_id=? ORDER BY device_id"
+    ).bind(uid).all();
+    async function remove(index) {
+      if (index < devices.length) {
+        return exclusiveDeviceOperation(env,devices[index],()=>remove(index+1));
+      }
+      const disabled = await Promise.all(devices.map(d=>disableMemoryTool(env,d,deps)));
+      if (disabled.includes(false)) return jsonResp({ok:false,error:"Hub unavailable"},503);
+      const sql = query=>db.prepare(query).bind(uid);
+      // Abort the entire D1 transaction if the device set changed while awaiting the Hub.
+      await db.batch([
+        db.prepare(`SELECT CASE WHEN (SELECT count(*) FROM devices WHERE owner_user_id=?)=?
+          AND EXISTS(SELECT 1 FROM users WHERE id=?) THEN 1 ELSE json('changed') END`)
+          .bind(uid,devices.length,uid),
+        ...devices.map(d=>db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM devices WHERE
+          device_id=? AND owner_user_id=? AND ownership_version=?) THEN 1 ELSE json('changed') END`)
+          .bind(d.device_id,uid,d.ownership_version)),
+        sql("DELETE FROM pairing_codes WHERE claimed_by_user_id=?"),
+        sql("DELETE FROM schedules WHERE user_id=?"),
+        sql("DELETE FROM user_memories WHERE user_id=?"),
+        sql("DELETE FROM refresh_tokens WHERE user_id=?"),
+        sql("DELETE FROM claim_rate WHERE user_id=?"),
+        sql("UPDATE devices SET owner_user_id=NULL,name='Nemo',claimed_at=NULL,mcp_device_id=NULL,mcp_endpoint_url=NULL WHERE owner_user_id=?"),
+        // Preserve the physical reset barrier without keeping a former user's ID.
+        sql("UPDATE released_devices SET prior_owner='reset-required' WHERE prior_owner=?"),
+        sql("DELETE FROM users WHERE id=?")
+      ]);
+      await Promise.allSettled(devices.map(async d=>env.DESKBOT_DO?.getByName(d.device_id).disconnectClients()));
+      return jsonResp({ok:true});
+    }
+    return remove(0);
+  }
+
+  if (path === "/api/v1/auth/me" && request.method === "GET") {
+    const user = await env.NEMO_DB.prepare(
+      "SELECT id, email, display_name, created_at FROM users WHERE id = ?",
+    )
+      .bind(auth.userId)
+      .first();
+    if (!user) return jsonResp({ ok: false, error: "User not found" }, 404);
+    return jsonResp({ ok: true, user });
+  }
+
+  if (path === "/api/v1/devices" && request.method === "GET") {
+    const result = await env.NEMO_DB.prepare(
+      `SELECT device_id, name, mcp_device_id, ownership_version, claimed_at, last_seen_at, created_at
+       FROM devices WHERE owner_user_id = ? ORDER BY claimed_at DESC, device_id ASC`,
+    )
+      .bind(auth.userId)
+      .all();
+    const rows = result?.results || [];
+    const enriched = await Promise.all(
+      rows.map(async (dev) => {
+        let online = false;
+        let lastSeenAt = dev.last_seen_at ?? null;
+        if (env.DESKBOT_DO) {
+          try {
+            const st = await env.DESKBOT_DO.getByName(dev.device_id).getStatus();
+            online = Boolean(st?.online);
+            if (st?.last_seen && Number.isFinite(Date.parse(st.last_seen))) {
+              lastSeenAt = Math.floor(Date.parse(st.last_seen)/1000);
+            } else if (typeof st?.lastSeen === "number") {
+              lastSeenAt = st.lastSeen;
+            }
+          } catch {
+            // Keep offline fallback when DO status lookup fails.
+          }
+        }
+        return { ...dev, online, last_seen_at: lastSeenAt };
+      }),
+    );
+    return jsonResp({ ok: true, devices: enriched });
+  }
+
+  if (path === "/api/v1/devices/claim" && request.method === "POST") {
+    const body = await readJsonBody(request);
+    const code = String(body?.code || "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code)) {
+      return jsonResp({ ok: false, error: "Invalid pairing code format" }, 400);
+    }
+
+    const rate = await env.NEMO_DB.prepare(
+      `INSERT INTO claim_rate VALUES (?, ?, 1)
+       ON CONFLICT(user_id) DO UPDATE SET minute=excluded.minute,
+       attempts=CASE WHEN minute=excluded.minute THEN attempts+1 ELSE 1 END RETURNING attempts`
+    ).bind(auth.userId, Math.floor(nowSec/60)).first();
+    if (rate.attempts > 10) return jsonResp({ ok:false, error:"Too many attempts" },429);
+
+    const pairing = await env.NEMO_DB.prepare(
+      "SELECT code, device_id, expires_at, claimed_at FROM pairing_codes WHERE code = ?",
+    )
+      .bind(code)
+      .first();
+    if (!pairing || pairing.claimed_at !== null || pairing.expires_at <= nowSec) {
+      return jsonResp({ ok: false, error: "Pairing code is invalid or expired" }, 404);
+    }
+
+    const customName = String(body?.name || "").trim().slice(0, 48);
+    const claimed = await env.NEMO_DB.prepare(
+      `UPDATE pairing_codes SET claimed_by_user_id = ?, claimed_at = ?, requested_name = ?
+       WHERE code = ? AND device_id = ? AND claimed_at IS NULL AND expires_at > unixepoch()
+       AND EXISTS (SELECT 1 FROM device_credentials c WHERE c.device_id=pairing_codes.device_id
+         AND c.state='active' AND (c.expires_at IS NULL OR c.expires_at>unixepoch()))
+       AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.device_id=pairing_codes.device_id
+         AND d.owner_user_id IS NOT NULL AND d.owner_user_id<>?)
+       AND NOT EXISTS (SELECT 1 FROM released_devices r WHERE r.device_id=pairing_codes.device_id
+         AND r.prior_owner<>?) RETURNING device_id`
+    ).bind(auth.userId, nowSec, customName || null, code, pairing.device_id, auth.userId, auth.userId).first();
+    if (!claimed) return jsonResp({ ok:false, error:"Cannot claim device" },409);
+
+    const device = await requireOwnedDevice(env, auth.userId, pairing.device_id);
+    deps.logEvent?.("info", "device_claimed", { deviceId: pairing.device_id, userId: auth.userId });
+    return jsonResp({ ok: true, device });
+  }
+
+  const otaMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/ota$/);
+  if (otaMatch) {
+    const owned = await requireOwnedDevice(env, auth.userId, otaMatch[1]);
+    return owned ? handleOwnerOta(request,env,owned) : jsonResp({ok:false,error:"Device not found or forbidden"},403);
+  }
+
+  const devSubMatch = path.match(
+    /^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})(\/(?:schedules|memories).*)$/,
+  );
+  if (devSubMatch) {
+    const [, deviceId, subPath] = devSubMatch;
+    const owned = await requireOwnedDevice(env, auth.userId, deviceId);
+    if (!owned) {
+      return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    }
+    const run = () => handleNemoPhase2Request({ request, env, auth, device: owned, subPath, deps });
+    return subPath.startsWith("/memories") && request.method !== "GET"
+      ? exclusiveDeviceOperation(env,owned,run) : run();
+  }
+
+  const devMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})(?:\/(status))?$/);
+  if (devMatch) {
+    const [, deviceId, subRoute] = devMatch;
+    const owned = await requireOwnedDevice(env, auth.userId, deviceId);
+    if (!owned) {
+      return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    }
+
+    if (subRoute === "status" && request.method === "GET") {
+      if (!env.DESKBOT_DO) {
+        return jsonResp({ ok: false, error: "DESKBOT_DO binding missing" }, 503);
+      }
+      const st = await env.DESKBOT_DO.getByName(deviceId).getStatus();
+      return jsonResp({ ok: true, ...st });
+    }
+
+    if (!subRoute && request.method === "PATCH") {
+      const body = await readJsonBody(request);
+      if (!body) return jsonResp({ ok: false, error: "Invalid JSON" }, 400);
+      const nextName = body.name !== undefined ? String(body.name).trim().slice(0, 48) || owned.name : owned.name;
+      if (body.mcp_device_id !== undefined || body.mcp_endpoint_url !== undefined) {
+        return jsonResp({ ok:false, error:"MCP linking requires operator verification" },403);
+      }
+      await env.NEMO_DB.prepare("UPDATE devices SET name = ? WHERE device_id = ? AND owner_user_id = ?")
+        .bind(nextName, deviceId, auth.userId).run();
+
+      const updated = await requireOwnedDevice(env, auth.userId, deviceId);
+      return jsonResp({ ok: true, device: updated });
+    }
+
+    if (!subRoute && request.method === "DELETE") {
+      return exclusiveDeviceOperation(env,owned,async () => {
+        if (!(await disableMemoryTool(env,owned,deps))) {
+          return jsonResp({ok:false,error:"Cannot disable MCP memory tool. Device remains linked."},502);
+        }
+        await env.NEMO_DB.prepare(
+          "UPDATE devices SET owner_user_id = NULL, claimed_at = NULL, mcp_device_id=NULL, mcp_endpoint_url=NULL WHERE device_id = ? AND owner_user_id = ? AND ownership_version=?"
+        ).bind(deviceId,auth.userId,owned.ownership_version).run();
+        await env.DESKBOT_DO?.getByName(deviceId).disconnectClients();
+        return jsonResp({ok:true});
+      });
+    }
+  }
+
+  return jsonResp({ ok: false, error: "Not found" }, 404);
+}

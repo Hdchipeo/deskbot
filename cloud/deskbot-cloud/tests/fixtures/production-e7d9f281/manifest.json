@@ -1,0 +1,14 @@
+{
+  "version": "e7d9f281-5fb2-4630-8bf3-42609afe8dce",
+  "provenance": "Public bytes captured before config-sync release; compared byte-for-byte again after rollback 2026-12-13T03:42:58Z. No credentials or cookies included.",
+  "files": {
+    "index.html": {
+      "sha256": "364a830322a8a4454d6394feefcea51ccbd2f1225487ae422e3f9030a0e38dbf",
+      "size": 178754
+    },
+    "studio.js": {
+      "sha256": "bef9da5db328879ea0aec60588e4715883cf51c6b3f320ff8c20d9468baebe28",
+      "size": 36614
+    }
+  }
+}

@@ -3,6 +3,11 @@
   "name": "deskbot-cloud",
   "main": "src/worker.mjs",
   "compatibility_date": "2026-12-07",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
   "observability": {
     "enabled": true,
     "logs": {
@@ -46,5 +51,16 @@
       "binding": "SD_STAGING",
       "bucket_name": "deskbot-sd-staging"
     }
-  ]
+  ],
+  "d1_databases": [
+    {
+      "binding": "NEMO_DB",
+      "database_name": "deskbot-nemo-db",
+      "database_id": "fd21b724-b1cb-4e33-a185-24a67219f462",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  }
 }

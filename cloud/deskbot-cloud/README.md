@@ -37,7 +37,7 @@ Chỉnh `public/index.html`, `public/assets/studio.js` và `public/assets/studio
 
 Build đồng bộ Inter/JetBrains Mono từ Fontsource 5.3.1, sinh sprite 35 icon từ `lucide-static` 1.90.0, kiểm tra script Studio/inline, sinh module dashboard và kiểm tra cú pháp Worker. Giấy phép font SIL OFL và icon ISC được lưu cùng assets. Các package này và jsdom chỉ dùng lúc phát triển/build; trình duyệt tải static CSS/JS/SVG/WOFF2.
 
-12 ảnh WebP (khoảng 374 KiB) lấy từ Drive `Deskbot/Image`; nguồn được ghi trong `media-sources.json`. Swatch mắt là minh họa màu, không phải ảnh render renderer LVGL. Preview ảnh trong converter là cùng canvas được encode thành LVGL9.
+12 ảnh WebP (khoảng 374 KiB) chụp Nemo. Tên tệp, kích thước và SHA-256 có trong `photo-manifest.json`. Swatch mắt là minh họa màu, không phải ảnh render renderer LVGL. Preview ảnh trong converter là cùng canvas được encode thành LVGL9.
 
 Hai tài liệu người dùng cung cấp được lưu nguyên văn ở `design/drive/`; nguồn Reachy Mini cũ ở `design/reachy-mini.reference.json`. Đợt upgrade giữ Inter/JetBrains Mono và ảnh thật, chuyển trọng tâm từ landing page sang Studio theo review mới. Token accent mới `#FF5500`; text trên nút cam đổi sang màu tối để tăng tương phản.
 
