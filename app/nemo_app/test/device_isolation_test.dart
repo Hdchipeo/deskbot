@@ -67,8 +67,12 @@ void main() {
         readAccessToken: () async => 'test',
         refreshAccessToken: () async => null);
     final schedule = Completer<void>();
+    final unlinked = <String>[];
     api.raw.interceptors.add(InterceptorsWrapper(onRequest: (opts, h) async {
-      if (opts.path.endsWith('bundle')) {
+      if (opts.method == 'DELETE') {
+        unlinked.add(opts.path);
+        h.resolve(Response(requestOptions: opts, data: {'ok': true}));
+      } else if (opts.path.endsWith('bundle')) {
         requested.complete();
         await schedule.future;
         h.resolve(Response(
@@ -132,5 +136,17 @@ void main() {
       expect(verified.telemetry['board'], target);
     }
     expect(store.saved, {'owner': 'bot-b', 'another': 'bot-a'});
+    final generation = ws.generation;
+    expect(await ctrl.unlinkDevice('unknown'), isFalse);
+    expect(await ctrl.unlinkDevice('bot-a'), isTrue);
+    expect(ctrl.selectedId, 'bot-b');
+    expect(ws.generation, generation);
+    expect(snapshot.devices.map((d) => d.deviceId), ['bot-b']);
+    expect(await ctrl.unlinkDevice('bot-b'), isTrue);
+    expect(ctrl.selectedId, isNull);
+    expect(ws.deviceId, isNull);
+    expect(snapshot.devices, isEmpty);
+    expect(store.saved, {'owner': null, 'another': 'bot-a'});
+    expect(unlinked, ['/api/v1/devices/bot-a', '/api/v1/devices/bot-b']);
   });
 }

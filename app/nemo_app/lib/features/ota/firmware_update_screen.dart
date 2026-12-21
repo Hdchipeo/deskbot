@@ -64,12 +64,18 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
   };
 
   static const Map<String, String> _stateHints = {
-    'approved': 'Thiết bị sẽ tự động bắt đầu khi không thoại, không phát nhạc và nguồn ổn định.',
-    'preflight': 'Kiểm tra chữ ký manifest, dung lượng khe dự phòng và mức RAM nội bộ.',
-    'downloading': 'Không tắt nguồn thiết bị. Đóng ứng dụng không làm gián đoạn quá trình ghi.',
-    'verifying': 'Đang đối chiếu mã băm SHA-256 và đọc lại dữ liệu trên flash trước khi đổi khe.',
-    'rebooting': 'Thiết bị đang tạm ngắt kết nối để khởi động vào firmware mới.',
-    'pending_verify': 'Bo đang tự kiểm tra display, codec, model và NVS. Chỉ báo thành công khi xác nhận valid.',
+    'approved':
+        'Thiết bị sẽ tự động bắt đầu khi không thoại, không phát nhạc và nguồn ổn định.',
+    'preflight':
+        'Kiểm tra chữ ký manifest, dung lượng khe dự phòng và mức RAM nội bộ.',
+    'downloading':
+        'Không tắt nguồn thiết bị. Đóng ứng dụng không làm gián đoạn quá trình ghi.',
+    'verifying':
+        'Đang đối chiếu mã băm SHA-256 và đọc lại dữ liệu trên flash trước khi đổi khe.',
+    'rebooting':
+        'Thiết bị đang tạm ngắt kết nối để khởi động vào firmware mới.',
+    'pending_verify':
+        'Bo đang tự kiểm tra display, codec, model và NVS. Chỉ báo thành công khi xác nhận valid.',
   };
 
   @override
@@ -231,8 +237,32 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _data?['current'] as Map?;
-    final release = _data?['release'] as Map?;
+    final candidateRelease = _data?['release'] as Map?;
     final job = _data?['job'] as Map?;
+    final confirmed = _data?['last_confirmed'] as Map?;
+    int buildNumber(Map? data) {
+      if (data?['build_number'] is num)
+        return (data!['build_number'] as num).toInt();
+      return int.tryParse(RegExp(r'-nemo\.(\d+)$')
+                  .firstMatch(data?['version']?.toString() ?? '')
+                  ?.group(1) ??
+              '') ??
+          0;
+    }
+
+    final confirmedBuild = buildNumber(confirmed) > 0
+        ? buildNumber(confirmed)
+        : (job?['state'] == 'valid' ? buildNumber(job) : 0);
+    final reportedBuild = buildNumber(current);
+    final mismatch = _data?['version_mismatch'] == true ||
+        (reportedBuild > 0 && confirmedBuild > reportedBuild);
+    final release = candidateRelease != null &&
+            buildNumber(candidateRelease) > reportedBuild &&
+            buildNumber(candidateRelease) > confirmedBuild &&
+            !(job?['state'] == 'valid' &&
+                job?['release_id'] == candidateRelease['release_id'])
+        ? candidateRelease
+        : null;
     final history =
         ((_data?['history'] as List?) ?? const []).whereType<Map>().toList();
     final state = job?['state']?.toString();
@@ -330,7 +360,8 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
                 decoration: BoxDecoration(
                   color: NemoTheme.dangerSoft,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: NemoTheme.danger.withValues(alpha: 0.3)),
+                  border: Border.all(
+                      color: NemoTheme.danger.withValues(alpha: 0.3)),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,6 +542,19 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
               ),
             ],
 
+            if (mismatch) ...[
+              const SizedBox(height: 14),
+              Card(
+                child: ListTile(
+                  leading: Icon(CupertinoIcons.exclamationmark_triangle,
+                      color: Theme.of(context).colorScheme.error),
+                  title: const Text('Phiên bản cần đối chiếu'),
+                  subtitle: Text(
+                      'Thiết bị báo ${current?['version'] ?? "không rõ"}, thấp hơn bản OTA đã xác nhận ${confirmed?['version'] ?? job?['version'] ?? ""}. Bản đã xác nhận sẽ không được đề xuất lặp lại.'),
+                ),
+              ),
+            ],
+
             // Available release card
             if (release != null) ...[
               const SizedBox(height: 14),
@@ -608,7 +652,7 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
                   ],
                 ),
               ),
-            ] else if (current != null && !active) ...[
+            ] else if (current != null && !active && !mismatch) ...[
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(16),

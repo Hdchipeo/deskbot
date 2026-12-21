@@ -56,4 +56,40 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     api.raw.close();
   });
+  testWidgets(
+      'Completed release is never offered again when an older build is reported',
+      (tester) async {
+    final api = NemoApiClient(
+        readAccessToken: () async => null,
+        refreshAccessToken: () async => null);
+    api.raw.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+      handler.resolve(Response(requestOptions: request, statusCode: 200, data: {
+        'ok': true,
+        'current': {'version': '2.6.0-nemo.1', 'build_number': 1},
+        'last_confirmed': {'version': '2.6.0-nemo.9', 'build_number': 9},
+        'version_mismatch': true,
+        'release': {
+          'release_id': 'nemo-9',
+          'version': '2.6.0-nemo.9',
+          'build_number': 9
+        },
+        'job': {
+          'release_id': 'nemo-9',
+          'state': 'valid',
+          'version': '2.6.0-nemo.9',
+          'progress': 100
+        },
+      }));
+    }));
+    await tester.pumpWidget(ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+        child: const MaterialApp(
+            home: FirmwareUpdateScreen(deviceId: 'deskbot-01'))));
+    await tester.pumpAndSettle();
+    expect(find.text('Cập nhật ngay'), findsNothing);
+    expect(find.text('Phiên bản cần đối chiếu'), findsOneWidget);
+    expect(find.text('Cập nhật thành công'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    api.raw.close();
+  });
 }

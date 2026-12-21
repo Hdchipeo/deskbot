@@ -304,18 +304,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           ? null
                           : () => context.push(
                               '/ota/${Uri.encodeComponent(device.activeDeviceId!)}'))),
-              const SizedBox(height: 10),
-              Card(
-                  child: ListTile(
-                      leading: const Icon(CupertinoIcons.refresh),
-                      title: const Text('Làm mới kết nối'),
-                      onTap: () async {
-                        await ref.read(wsClientProvider).onAppResumed();
-                        if (mounted)
-                          await ref
-                              .read(deviceControllerProvider.notifier)
-                              .refreshStatus();
-                      })),
             ],
           ]),
     );

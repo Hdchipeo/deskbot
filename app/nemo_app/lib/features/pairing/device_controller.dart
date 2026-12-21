@@ -98,6 +98,7 @@ class DeviceController extends StateNotifier<DeviceState> {
   int _selection = 0;
   int _probe = 0;
   bool _probing = false;
+  final Set<String> _unlinking = {};
   String? get selectedId => mounted ? state.activeDeviceId : null;
 
   final NemoApiClient _api;
@@ -181,6 +182,47 @@ class DeviceController extends StateNotifier<DeviceState> {
           : 'Mã ghép nối không hợp lệ hoặc đã hết hạn';
       state = state.copyWith(loading: false, error: msg);
       return false;
+    }
+  }
+
+  /// Unlink exactly one owned device. Switch sockets only if it was selected.
+  Future<bool> unlinkDevice(String id) async {
+    if (!mounted ||
+        !state.devices.any((d) => d.deviceId == id) ||
+        !_unlinking.add(id)) return false;
+    try {
+      final response = await _api.raw.delete<Map<String, dynamic>>(
+        '/api/v1/devices/${Uri.encodeComponent(id)}',
+      );
+      if (response.data?['ok'] != true) return false;
+      if (!mounted) return true;
+      final remaining = state.devices.where((d) => d.deviceId != id).toList();
+      ++_selection;
+      if (state.activeDeviceId != id) {
+        state = state.copyWith(devices: remaining, loading: false);
+        return true;
+      }
+      ++_probe;
+      _probing = false;
+      state = DeviceState(devices: remaining);
+      final epoch = _selection;
+      await _ws.disconnect();
+      await _storage.saveActiveDeviceId(userId, null);
+      if (mounted && epoch == _selection && remaining.isNotEmpty) {
+        await _activate(remaining.first.deviceId, remaining);
+      }
+      return true;
+    } on DioException catch (e) {
+      if (mounted) {
+        final data = e.response?.data;
+        state = state.copyWith(
+            error: data is Map && data['error'] is String
+                ? data['error'] as String
+                : 'Không thể hủy liên kết thiết bị');
+      }
+      return false;
+    } finally {
+      _unlinking.remove(id);
     }
   }
 
