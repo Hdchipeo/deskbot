@@ -1,5 +1,9 @@
 #include "audio_service.h"
 #include <esp_log.h>
+#if CONFIG_OPUS_TASK_STACK_PSRAM
+#include <esp_heap_caps.h>
+#include <freertos/idf_additions.h>
+#endif
 #include <cstring>
 
 #define RATE_CVT_CFG(_src_rate, _dest_rate, _channel)                                        \
@@ -161,13 +165,27 @@ void AudioService::Start() {
 #endif
 
     /* Start the opus codec task */
-    xTaskCreate(
+#if CONFIG_OPUS_TASK_STACK_PSRAM
+    if (xTaskCreateWithCaps(
+            [](void* arg) {
+                static_cast<AudioService*>(arg)->OpusCodecTask();
+                vTaskDeleteWithCaps(nullptr);
+            },
+            "opus_codec", 24 * 1024, this, 2, &opus_codec_task_handle_,
+            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
+        ESP_LOGI(TAG, "Opus stack: 24576 B in PSRAM");
+        return;
+    }
+    ESP_LOGW(TAG, "PSRAM stack unavailable, falling back to internal RAM for Opus");
+#endif
+    const auto created = xTaskCreate(
         [](void* arg) {
             AudioService* audio_service = (AudioService*)arg;
             audio_service->OpusCodecTask();
             vTaskDelete(NULL);
         },
-        "opus_codec", 2048 * 12, this, 2, &opus_codec_task_handle_);
+        "opus_codec", 24 * 1024, this, 2, &opus_codec_task_handle_);
+    ESP_ERROR_CHECK(created == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 }
 
 void AudioService::Stop() {
@@ -710,7 +728,7 @@ void AudioService::ReleaseWakeWordResources() {
 #endif
 }
 
-void AudioService::EnableVoiceProcessing(bool enable) {
+void AudioService::EnableVoiceProcessing(bool enable, bool reuse_active_input) {
     ESP_LOGD(TAG, "%s voice processing", enable ? "Enabling" : "Disabling");
 
     if (enable) {
@@ -718,7 +736,9 @@ void AudioService::EnableVoiceProcessing(bool enable) {
             return;
         }
         ResetDecoder();
-        audio_input_need_warmup_ = true;
+        // During a local wake the ADC is already capturing. Skip only the
+        // artificial warm-up delay, not the actual cold-input startup.
+        audio_input_need_warmup_ = !reuse_active_input || !codec_->input_enabled();
         {
             std::lock_guard<std::mutex> lock(input_resampler_mutex_);
             if (input_resampler_ != nullptr) {

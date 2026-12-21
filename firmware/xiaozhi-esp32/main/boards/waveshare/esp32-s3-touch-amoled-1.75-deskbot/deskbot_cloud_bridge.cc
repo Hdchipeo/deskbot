@@ -1,7 +1,9 @@
 #include "deskbot_cloud_bridge.h"
+#include "application.h"
 #include "board.h"
 #include "config.h"
 #include "deskbot_scenario_types.h"
+#include "deskbot_sd_http.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -18,9 +20,9 @@
 #include <unistd.h>
 #include <wifi_manager.h>
 
-#if defined(__has_include) && __has_include("deskbot_cloud_local.h")
-#include "deskbot_cloud_local.h"
-#endif
+#include "deskbot_nvs.h"
+#include <esp_mac.h>
+#include <hal/usb_serial_jtag_ll.h>
 
 namespace deskbot_fw {
 
@@ -32,6 +34,23 @@ constexpr const char* kNvsKey = "cfg_v1";
 constexpr size_t      kPullBufBytes = 4096U;
 constexpr size_t      kMaxPullBytes = 32U * 1024U * 1024U;
 constexpr size_t      kMaxPushBytes = 16U * 1024U * 1024U;
+
+void AppendJsonEscaped(std::string& dst, const char* src) {
+    if (src == nullptr) {
+        return;
+    }
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(src); *p != '\0'; ++p) {
+        const char ch = static_cast<char>(*p);
+        if (ch == '"' || ch == '\\') {
+            dst.push_back('\\');
+            dst.push_back(ch);
+        } else if (ch == '\n' || ch == '\r' || ch == '\t') {
+            dst.push_back(' ');
+        } else {
+            dst.push_back(ch);
+        }
+    }
+}
 
 bool IsValidFileId(const char* id) {
     if (id == nullptr) {
@@ -54,68 +73,97 @@ bool IsValidFileId(const char* id) {
     return true;
 }
 
-bool TryImportPairJsonFromSd(DeskbotSdStorage* sd, CloudConfigNvs& cfg) {
-    if (sd == nullptr || !sd->IsMounted()) {
+bool ValidToken(const char* value, size_t size, bool id) {
+    const size_t len = strnlen(value, size);
+    if (len >= size || len < (id ? 3U : 32U)) return false;
+    for (size_t i = 0; i < len; ++i) {
+        const char c = value[i];
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+            (c == '-' && (i || !id)) || (!id && (c == '_' || (c >= 'A' && c <= 'Z')))) continue;
         return false;
-    }
-    char full_path[160]{};
-    if (!DeskbotSdStorage::BuildSafePath("cloud_pair.json", full_path, sizeof(full_path))) {
-        return false;
-    }
-    SemaphoreHandle_t mtx = sd->GetIoMutex();
-    if (mtx == nullptr || xSemaphoreTake(mtx, pdMS_TO_TICKS(300)) != pdTRUE) {
-        return false;
-    }
-    char buf[1024]{};
-    size_t n = 0U;
-    bool found = false;
-    FILE* f = std::fopen(full_path, "rb");
-    if (f != nullptr) {
-        found = true;
-        n = std::fread(buf, 1U, sizeof(buf) - 1U, f);
-        std::fclose(f);
-    }
-    xSemaphoreGive(mtx);
-    if (!found || n == 0U) {
-        return false;
-    }
-    buf[n] = '\0';
-
-    cJSON* root = cJSON_Parse(buf);
-    if (root == nullptr) {
-        return false;
-    }
-    const cJSON* sec = cJSON_GetObjectItemCaseSensitive(root, "secret");
-    if (!cJSON_IsString(sec) || sec->valuestring == nullptr || sec->valuestring[0] == '\0') {
-        cJSON_Delete(root);
-        return false;
-    }
-    std::snprintf(cfg.device_secret, sizeof(cfg.device_secret), "%.47s", sec->valuestring);
-
-    const cJSON* en = cJSON_GetObjectItemCaseSensitive(root, "enabled");
-    cfg.enabled = (cJSON_IsBool(en) && !cJSON_IsTrue(en)) ? 0U : 1U;
-
-    const cJSON* ws = cJSON_GetObjectItemCaseSensitive(root, "ws_url");
-    if (cJSON_IsString(ws) && ws->valuestring[0] != '\0') {
-        std::snprintf(cfg.ws_url, sizeof(cfg.ws_url), "%.95s", ws->valuestring);
-    }
-    const cJSON* pull = cJSON_GetObjectItemCaseSensitive(root, "pull_base_url");
-    if (cJSON_IsString(pull) && pull->valuestring[0] != '\0') {
-        std::snprintf(cfg.pull_base_url, sizeof(cfg.pull_base_url), "%.95s", pull->valuestring);
-    }
-    const cJSON* id = cJSON_GetObjectItemCaseSensitive(root, "device_id");
-    if (cJSON_IsString(id) && id->valuestring[0] != '\0') {
-        std::snprintf(cfg.device_id, sizeof(cfg.device_id), "%.23s", id->valuestring);
-    }
-    cJSON_Delete(root);
-
-    // Delete plaintext pairing file from microSD immediately after importing into NVS.
-    if (xSemaphoreTake(mtx, pdMS_TO_TICKS(300)) == pdTRUE) {
-        unlink(full_path);
-        xSemaphoreGive(mtx);
     }
     return true;
 }
+
+constexpr const char* kLegacyHostPrefix = "//deskbot.chotdiy.store";
+constexpr const char* kApiHostPrefix = "//deskbot-api.chotdiy.store";
+constexpr const char* kDefaultPullBaseUrl = "https://deskbot-api.chotdiy.store/device/pull/";
+
+bool MigrateLegacyDeviceHostStr(std::string& url) {
+    const size_t pos = url.find(kLegacyHostPrefix);
+    if (pos == std::string::npos) {
+        return false;
+    }
+    const size_t end = pos + std::strlen(kLegacyHostPrefix);
+    if (end < url.size() && url[end] != '/' && url[end] != ':' && url[end] != '?') {
+        return false;
+    }
+    url.replace(pos, std::strlen(kLegacyHostPrefix), kApiHostPrefix);
+    return true;
+}
+
+bool MigrateLegacyDeviceHostBuf(char* url, size_t url_sz) {
+    if (url == nullptr || url[0] == '\0') {
+        return false;
+    }
+    std::string tmp(url);
+    if (!MigrateLegacyDeviceHostStr(tmp)) {
+        return false;
+    }
+    std::snprintf(url, url_sz, "%s", tmp.c_str());
+    return true;
+}
+
+bool NormalizePullBaseUrlStr(std::string& url) {
+    const std::string before = url;
+    MigrateLegacyDeviceHostStr(url);
+    if (url.empty()) {
+        url = kDefaultPullBaseUrl;
+    } else if (url.find("/device/pull") == std::string::npos) {
+        while (!url.empty() && url.back() == '/') {
+            url.pop_back();
+        }
+        url += "/device/pull/";
+    } else if (url.back() != '/') {
+        url.push_back('/');
+    }
+    return url != before;
+}
+
+bool NormalizePullBaseUrlBuf(char* url, size_t url_sz) {
+    if (url == nullptr || url_sz == 0U) {
+        return false;
+    }
+    std::string tmp(url);
+    if (!NormalizePullBaseUrlStr(tmp)) {
+        return false;
+    }
+    std::snprintf(url, url_sz, "%s", tmp.c_str());
+    return true;
+}
+
+struct ScopedWifiPerformance {
+    ScopedWifiPerformance() {
+        Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
+    }
+    ~ScopedWifiPerformance() {
+        if (Application::GetInstance().GetDeviceState() == kDeviceStateIdle) {
+            Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+        }
+    }
+};
+
+struct ScopedSdMutex {
+    SemaphoreHandle_t mtx = nullptr;
+    bool locked = false;
+    explicit ScopedSdMutex(SemaphoreHandle_t m, TickType_t wait_ticks = pdMS_TO_TICKS(1000))
+        : mtx(m), locked(m != nullptr && xSemaphoreTake(m, wait_ticks) == pdTRUE) {}
+    ~ScopedSdMutex() {
+        if (locked) {
+            xSemaphoreGive(mtx);
+        }
+    }
+};
 
 } // namespace
 
@@ -141,7 +189,7 @@ CloudConfigNvs DeskbotCloudBridge::MakeDefaultConfig() {
     cfg.enabled = 0U;
     std::snprintf(cfg.ws_url, sizeof(cfg.ws_url), "%s", "wss://deskbot-api.chotdiy.store/ws/device");
     std::snprintf(cfg.pull_base_url, sizeof(cfg.pull_base_url), "%s", "https://deskbot-api.chotdiy.store/device/pull/");
-    std::snprintf(cfg.device_id, sizeof(cfg.device_id), "%s", "deskbot-01");
+
     cfg.crc32 = deskbot::ComputeScenarioCrc32(
         reinterpret_cast<const uint8_t*>(&cfg), offsetof(CloudConfigNvs, crc32));
     return cfg;
@@ -153,7 +201,9 @@ bool DeskbotCloudBridge::ValidateConfig(const CloudConfigNvs& cfg) {
     }
     const uint32_t expected = deskbot::ComputeScenarioCrc32(
         reinterpret_cast<const uint8_t*>(&cfg), offsetof(CloudConfigNvs, crc32));
-    return expected == cfg.crc32;
+    return expected == cfg.crc32 && ValidToken(cfg.device_id, sizeof(cfg.device_id), true) &&
+           ValidToken(cfg.device_secret, sizeof(cfg.device_secret), false) &&
+           memchr(cfg.ws_url, 0, sizeof(cfg.ws_url)) && memchr(cfg.pull_base_url, 0, sizeof(cfg.pull_base_url));
 }
 
 CloudConfigNvs DeskbotCloudBridge::LoadConfigFromNvs() {
@@ -168,22 +218,65 @@ CloudConfigNvs DeskbotCloudBridge::LoadConfigFromNvs() {
     if (err != ESP_OK || len != sizeof(cfg) || !ValidateConfig(cfg)) {
         return MakeDefaultConfig();
     }
+    const bool m1 = MigrateLegacyDeviceHostBuf(cfg.ws_url, sizeof(cfg.ws_url));
+    const bool m2 = NormalizePullBaseUrlBuf(cfg.pull_base_url, sizeof(cfg.pull_base_url));
+    const auto defaults = MakeDefaultConfig();
+    if (strcmp(cfg.ws_url, defaults.ws_url) || strcmp(cfg.pull_base_url, defaults.pull_base_url)) {
+        cfg.enabled = 0;
+        cfg.device_secret[0] = 0;
+        return cfg;
+    }
+    if (m1 || m2) SaveConfigToNvs(cfg);
     return cfg;
 }
 
-void DeskbotCloudBridge::SaveConfigToNvs(CloudConfigNvs cfg) {
-    cfg.magic = 0x4442434CU;
-    cfg.version = 1U;
+bool DeskbotCloudBridge::SaveConfigToNvs(CloudConfigNvs cfg) {
     cfg.crc32 = deskbot::ComputeScenarioCrc32(
         reinterpret_cast<const uint8_t*>(&cfg), offsetof(CloudConfigNvs, crc32));
-    nvs_handle_t handle = 0;
-    if (nvs_open(kNvsNs, NVS_READWRITE, &handle) != ESP_OK) {
-        return;
+    return ValidateConfig(cfg) && SaveVerifiedNvsBlob(kNvsNs, kNvsKey, cfg);
+}
+
+// Early boot only. The secondary USB Serial/JTAG console is TX-only in this
+// board profile. No REPL, SD file or network command can enter this path.
+void DeskbotCloudBridge::ProvisionUsb() {
+    uint8_t mac[6]{};
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) return;
+    char hardware[13]{};
+    for (int i = 0; i < 6; ++i) snprintf(hardware + 2*i, 3, "%02x", mac[i]);
+    ESP_LOGI(kTag, "DBPROV1 READY %s", hardware);
+    char frame[96]{};
+    size_t used = 0;
+    const auto start = esp_timer_get_time();
+    while (esp_timer_get_time() - start < (used ? 2000000 : 500000)) {
+        if (!usb_serial_jtag_ll_rxfifo_data_available()) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+        uint8_t c;
+        if (usb_serial_jtag_ll_read_rxfifo(&c, 1) != 1) continue;
+        if (c != '\n') {
+            if (c < 33 || c > 126 || used >= sizeof(frame)-1) break;
+            frame[used++] = c;
+            continue;
+        }
+        // DBPROV1:<12 hex MAC>:<immutable id>:<43 char key>
+        if (strncmp(frame, "DBPROV1:", 8) || strncmp(frame+8, hardware, 12) || frame[20] != ':') break;
+        char* id = frame+21;
+        char* key = strchr(id, ':');
+        if (!key) break;
+        *key++ = 0;
+        auto cfg = MakeDefaultConfig();
+        if (!ValidToken(id, sizeof(cfg.device_id), true) || strlen(key) != 43 ||
+            !ValidToken(key, sizeof(cfg.device_secret), false)) break;
+        const auto prior = LoadConfigFromNvs();
+        if (prior.device_id[0] && strcmp(prior.device_id, id)) break;
+        strcpy(cfg.device_id, id);
+        strcpy(cfg.device_secret, key);
+        cfg.enabled = 1;
+        ESP_LOGI(kTag, "DBPROV1 %s", SaveConfigToNvs(cfg) ? "SAVED" : "FAILED");
+        break;
     }
-    if (nvs_set_blob(handle, kNvsKey, &cfg, sizeof(cfg)) == ESP_OK) {
-        nvs_commit(handle);
-    }
-    nvs_close(handle);
+    explicit_bzero(frame, sizeof(frame));
 }
 
 bool DeskbotCloudBridge::IsSafeRelPath(const char* raw, char* out_clean, size_t out_sz) {
@@ -258,31 +351,10 @@ bool DeskbotCloudBridge::Init(DeskbotSdStorage* sd,
         return false;
     }
     cfg_ = LoadConfigFromNvs();
-    if (TryImportPairJsonFromSd(sd_, cfg_)) {
-        SaveConfigToNvs(cfg_);
-        ESP_LOGI(kTag, "Imported cloud pairing from /sdcard/cloud_pair.json into NVS (file removed)");
-    }
-#ifdef DESKBOT_CLOUD_LOCAL_SECRET
-    else if (cfg_.device_secret[0] == '\0' && DESKBOT_CLOUD_LOCAL_SECRET[0] != '\0') {
-        std::snprintf(cfg_.device_secret, sizeof(cfg_.device_secret), "%.47s", DESKBOT_CLOUD_LOCAL_SECRET);
-        cfg_.enabled = DESKBOT_CLOUD_LOCAL_ENABLED ? 1U : 0U;
-        if (cfg_.ws_url[0] == '\0') {
-            std::snprintf(cfg_.ws_url, sizeof(cfg_.ws_url), "%.95s", DESKBOT_CLOUD_LOCAL_WS_URL);
-        }
-        if (cfg_.pull_base_url[0] == '\0') {
-            std::snprintf(cfg_.pull_base_url, sizeof(cfg_.pull_base_url), "%.95s", DESKBOT_CLOUD_LOCAL_PULL_URL);
-        }
-        if (cfg_.device_id[0] == '\0') {
-            std::snprintf(cfg_.device_id, sizeof(cfg_.device_id), "%.23s", DESKBOT_CLOUD_LOCAL_DEVICE_ID);
-        }
-        SaveConfigToNvs(cfg_);
-        ESP_LOGI(kTag, "Seeded cloud pairing secret into NVS (enabled=%u, id=%.23s, has_secret=1)",
-                 static_cast<unsigned>(cfg_.enabled), cfg_.device_id);
-    }
-#endif
     initialized_ = true;
 
-    xTaskCreatePinnedToCore(TaskEntry, "deskbot_cloud", 8192, this, 2, &task_, 0);
+    // Unpinned (tskNO_AFFINITY) so TLS handshakes & HTTPS SD pulls run on Core 1 when Core 0 is busy with AFE/Wi-Fi.
+    xTaskCreatePinnedToCore(TaskEntry, "deskbot_cloud", 8192, this, 2, &task_, tskNO_AFFINITY);
     ESP_LOGI(kTag, "Cloud bridge initialized (enabled=%u, has_secret=%u, id=%.23s, url=%.95s)",
              static_cast<unsigned>(cfg_.enabled),
              cfg_.device_secret[0] != '\0' ? 1U : 0U,
@@ -291,41 +363,14 @@ bool DeskbotCloudBridge::Init(DeskbotSdStorage* sd,
     return true;
 }
 
-void DeskbotCloudBridge::Configure(bool enabled,
-                                   const char* ws_url,
-                                   const char* pull_base_url,
-                                   const char* device_id,
-                                   const char* device_secret) {
-    if (!initialized_ || mutex_ == nullptr) {
-        return;
-    }
-    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE) {
-        cfg_.enabled = enabled ? 1U : 0U;
-        if (ws_url != nullptr && ws_url[0] != '\0') {
-            std::snprintf(cfg_.ws_url, sizeof(cfg_.ws_url), "%.95s", ws_url);
-        }
-        if (pull_base_url != nullptr && pull_base_url[0] != '\0') {
-            std::snprintf(cfg_.pull_base_url, sizeof(cfg_.pull_base_url), "%.95s", pull_base_url);
-        }
-        if (device_id != nullptr && device_id[0] != '\0') {
-            std::snprintf(cfg_.device_id, sizeof(cfg_.device_id), "%.23s", device_id);
-        }
-        if (device_secret != nullptr && device_secret[0] != '\0') {
-            std::snprintf(cfg_.device_secret, sizeof(cfg_.device_secret), "%.47s", device_secret);
-        }
-        SaveConfigToNvs(cfg_);
-        xSemaphoreGive(mutex_);
-    }
-    reconnect_req_.store(true, std::memory_order_release);
-}
-
 void DeskbotCloudBridge::SetEnabled(bool enabled) {
     if (!initialized_ || mutex_ == nullptr) {
         return;
     }
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
-        cfg_.enabled = enabled ? 1U : 0U;
-        SaveConfigToNvs(cfg_);
+        auto next = cfg_;
+        next.enabled = enabled ? 1U : 0U;
+        if (SaveConfigToNvs(next)) cfg_.enabled = next.enabled;
         xSemaphoreGive(mutex_);
     }
     reconnect_req_.store(true, std::memory_order_release);
@@ -333,6 +378,179 @@ void DeskbotCloudBridge::SetEnabled(bool enabled) {
 
 void DeskbotCloudBridge::RequestReconnect() {
     reconnect_req_.store(true, std::memory_order_release);
+    if (task_ != nullptr) {
+        xTaskNotifyGive(task_);
+    }
+}
+
+void DeskbotCloudBridge::RequestTranslate(uint32_t req_id, const std::string& text, const char* target_lang) {
+    if (!initialized_ || mutex_ == nullptr || text.empty() || !IsConnected()) {
+        return;
+    }
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(50)) == pdTRUE) {
+        pending_translate_.has_pending = true;
+        pending_translate_.req_id = req_id;
+        pending_translate_.text = (text.size() > 512U) ? text.substr(0U, 512U) : text;
+        std::snprintf(pending_translate_.target, sizeof(pending_translate_.target), "%s",
+                      (target_lang != nullptr && target_lang[0] != '\0') ? target_lang : "vi");
+        xSemaphoreGive(mutex_);
+        if (task_ != nullptr) {
+            xTaskNotifyGive(task_);
+        }
+    }
+}
+
+namespace {
+std::string ExtractHttpsOrigin(const char* url) {
+    if (url == nullptr) return "";
+    const char* scheme = std::strstr(url, "://");
+    if (scheme == nullptr) return "";
+    const char* host_start = scheme + 3;
+    const char* path_start = std::strchr(host_start, '/');
+    const std::string host = (path_start != nullptr)
+                                 ? std::string(host_start, static_cast<size_t>(path_start - host_start))
+                                 : std::string(host_start);
+    if (host.empty()) return "";
+    return std::string("https://") + host;
+}
+} // namespace
+
+bool DeskbotCloudBridge::RequestPairingCode(std::string& out_code,
+                                              std::string& out_device_id,
+                                              std::string& out_err) {
+    out_code.clear();
+    out_device_id.clear();
+    out_err.clear();
+
+    const auto cfg = GetConfig();
+    if (cfg.device_secret[0] == '\0') {
+        out_err = "Thieu device_secret tren mach";
+        return false;
+    }
+    if (!WifiManager::GetInstance().IsConnected()) {
+        out_err = "Chua ket noi Wi-Fi";
+        return false;
+    }
+
+    std::string origin = ExtractHttpsOrigin(cfg.pull_base_url);
+    if (origin.empty()) {
+        origin = ExtractHttpsOrigin(cfg.ws_url);
+    }
+    if (origin.empty()) {
+        origin = "https://deskbot-api.chotdiy.store";
+    }
+    const std::string url = origin + "/device/pairing-code";
+    const std::string dev_id(cfg.device_id);
+    out_device_id = dev_id;
+
+    char body[64]{};
+    const int body_len = std::snprintf(body, sizeof(body), "{\"device_id\":\"%.23s\"}", dev_id.c_str());
+    if (body_len <= 0 || static_cast<size_t>(body_len) >= sizeof(body)) {
+        out_err = "device_id khong hop le";
+        return false;
+    }
+
+    ScopedWifiPerformance wifi_perf;
+    SdTransferHttp http(url);
+    if (!http.Ready()) {
+        out_err = "Khong tao duoc HTTP client";
+        return false;
+    }
+    http.SetTimeout(12000);
+    http.SetHeader("X-Device-Secret", cfg.device_secret);
+    http.SetHeader("Content-Type", "application/json");
+    http.SetHeader("Content-Length", std::to_string(body_len));
+
+    if (const auto open_res = http.Open("POST", url); !open_res) {
+        out_err = "Loi ket noi Cloud";
+        return false;
+    }
+    if (const auto wr_res = http.Write(body, static_cast<size_t>(body_len)); !wr_res) {
+        http.Close();
+        out_err = "Gui yeu cau that bai";
+        return false;
+    }
+    const auto status_res = http.GetStatusCode();
+    if (!status_res) {
+        http.Close();
+        out_err = "Khong nhan duoc phan hoi";
+        return false;
+    }
+
+    char resp_buf[256]{};
+    size_t total = 0U;
+    while (total + 1U < sizeof(resp_buf)) {
+        const auto rd = http.Read(resp_buf + total, sizeof(resp_buf) - 1U - total);
+        if (!rd || *rd <= 0) break;
+        total += static_cast<size_t>(*rd);
+    }
+    resp_buf[total] = '\0';
+    http.Close();
+
+    if (*status_res != 200 && *status_res != 201) {
+        out_err = "Cloud tu choi HTTP " + std::to_string(*status_res);
+        return false;
+    }
+
+    cJSON* root = cJSON_Parse(resp_buf);
+    if (root == nullptr) {
+        out_err = "Phan hoi JSON loi";
+        return false;
+    }
+    const cJSON* ok_obj = cJSON_GetObjectItemCaseSensitive(root, "ok");
+    const cJSON* code_obj = cJSON_GetObjectItemCaseSensitive(root, "code");
+    const cJSON* did_obj = cJSON_GetObjectItemCaseSensitive(root, "device_id");
+    const cJSON* err_obj = cJSON_GetObjectItemCaseSensitive(root, "error");
+    const bool ok = cJSON_IsTrue(ok_obj) && cJSON_IsString(code_obj) && code_obj->valuestring[0] != '\0';
+    if (ok) {
+        out_code = code_obj->valuestring;
+        if (cJSON_IsString(did_obj) && did_obj->valuestring[0] != '\0') {
+            out_device_id = did_obj->valuestring;
+        }
+    } else if (cJSON_IsString(err_obj) && err_obj->valuestring[0] != '\0') {
+        out_err = err_obj->valuestring;
+    } else {
+        out_err = "Khong lay duoc ma ghep noi";
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
+void DeskbotCloudBridge::RequestPairingCodeAsync(PairingResultFn cb) {
+    if (!initialized_ || mutex_ == nullptr) {
+        if (cb) cb(false, "", "", "Cloud bridge chua khoi tao");
+        return;
+    }
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(50)) == pdTRUE) {
+        pending_pairing_.has_pending = true;
+        pending_pairing_.cb = std::move(cb);
+        xSemaphoreGive(mutex_);
+        if (task_ != nullptr) {
+            xTaskNotifyGive(task_);
+        }
+    } else if (cb) {
+        cb(false, "", "", "He thong dang ban");
+    }
+}
+
+void DeskbotCloudBridge::SendDeviceEvent(const char* event_name, const char* params_json) {
+    if (!initialized_ || mutex_ == nullptr || event_name == nullptr || event_name[0] == '\0' || !IsConnected()) {
+        return;
+    }
+    const char* pjson = (params_json != nullptr && params_json[0] != '\0') ? params_json : "{}";
+    std::string frame = "{\"type\":\"device_event\",\"event\":\"";
+    frame += event_name;
+    frame += "\",\"params\":";
+    frame += pjson;
+    frame += "}";
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
+        pending_event_.has_pending = true;
+        pending_event_.payload = std::move(frame);
+        xSemaphoreGive(mutex_);
+        if (task_ != nullptr) {
+            xTaskNotifyGive(task_);
+        }
+    }
 }
 
 CloudConfigNvs DeskbotCloudBridge::GetConfig() const {
@@ -383,38 +601,45 @@ bool DeskbotCloudBridge::ExecuteSdPull(const char* file_id,
     const auto info = sd_->GetInfo();
     if (info.free_bytes < static_cast<uint64_t>(expected_size) + 8ULL * 1024ULL * 1024ULL) {
         out_err = "Insufficient microSD free space (<8MB headroom)";
+        ESP_LOGW(kTag, "SD pull failed (%s): %s", clean_dst, out_err.c_str());
         return false;
     }
 
     const auto cfg = GetConfig();
     std::string url = cfg.pull_base_url;
-    if (!url.empty() && url.back() != '/') {
-        url.push_back('/');
-    }
+    NormalizePullBaseUrlStr(url);
     url += cfg.device_id;
     url.push_back('/');
     url += file_id;
 
+    ESP_LOGI(kTag, "SD pull GET %s -> %s (%u B)",
+             url.c_str(), clean_dst, static_cast<unsigned>(expected_size));
+    ScopedWifiPerformance wifi_perf;
     auto* network = Board::GetInstance().GetNetwork();
     if (network == nullptr) {
         out_err = "Network unavailable";
         return false;
     }
-    auto http = network->CreateHttp(2);
-    if (!http) {
+    SdTransferHttp transfer_http(url);
+    auto* http = &transfer_http;
+    if (!http->Ready()) {
         out_err = "Failed to allocate HTTP client";
         return false;
     }
-    http->SetTimeout(15000);
+    http->SetTimeout(20000);
     http->SetHeader("Authorization", std::string("Bearer ") + cfg.device_secret);
     http->SetHeader("X-Device-Id", cfg.device_id);
+    http->SetHeader("Connection", "close");
     if (auto opened = http->Open("GET", url); !opened) {
         out_err = std::string("HTTP open failed: ") + opened.error().ToString();
+        ESP_LOGW(kTag, "SD pull open failed: %s", out_err.c_str());
         return false;
     }
     auto status = http->GetStatusCode();
     if (!status || *status != 200) {
+        const int st_code = status ? *status : -1;
         out_err = "HTTP error status from staging";
+        ESP_LOGW(kTag, "SD pull failed (status=%d): %s", st_code, url.c_str());
         return false;
     }
 
@@ -425,6 +650,7 @@ bool DeskbotCloudBridge::ExecuteSdPull(const char* file_id,
     }
     if (buf == nullptr) {
         out_err = "OOM pull buffer";
+        ESP_LOGW(kTag, "SD pull failed (%s): %s", clean_dst, out_err.c_str());
         return false;
     }
 
@@ -436,14 +662,36 @@ bool DeskbotCloudBridge::ExecuteSdPull(const char* file_id,
         !DeskbotSdStorage::BuildSafePath(clean_dst, full_dst, sizeof(full_dst))) {
         std::free(buf);
         out_err = "Path buffer overflow";
+        ESP_LOGW(kTag, "SD pull failed (%s): %s", clean_dst, out_err.c_str());
         return false;
     }
 
-    EnsureParentDirs(clean_dst);
-    FILE* fp = std::fopen(full_tmp, "wb");
+    SemaphoreHandle_t sd_mtx = sd_->GetIoMutex();
+    if (sd_mtx == nullptr) {
+        std::free(buf);
+        out_err = "SD mutex unavailable";
+        return false;
+    }
+
+    FILE* fp = nullptr;
+    int open_err = 0;
+    {
+        ScopedSdMutex sd_lock(sd_mtx);
+        if (!sd_lock.locked) {
+            std::free(buf);
+            out_err = "SD mutex timeout";
+            return false;
+        }
+        EnsureParentDirs(clean_dst);
+        fp = std::fopen(full_tmp, "wb");
+        if (fp == nullptr) {
+            open_err = errno;
+        }
+    }
     if (fp == nullptr) {
         std::free(buf);
-        out_err = "Failed to create .tmp file on SD";
+        out_err = "Failed to create .tmp file on SD (errno=" + std::to_string(open_err) + ")";
+        ESP_LOGW(kTag, "SD pull failed (%s -> %s): %s", clean_dst, full_tmp, out_err.c_str());
         return false;
     }
 
@@ -468,9 +716,19 @@ bool DeskbotCloudBridge::ExecuteSdPull(const char* file_id,
             out_err = "Payload exceeded 8MB limit";
             break;
         }
-        if (std::fwrite(buf, 1, static_cast<size_t>(n), fp) != static_cast<size_t>(n)) {
+        bool write_ok = false;
+        {
+            ScopedSdMutex sd_lock(sd_mtx);
+            write_ok = sd_lock.locked &&
+                       (std::fwrite(buf, 1, static_cast<size_t>(n), fp) == static_cast<size_t>(n));
+            if (!sd_lock.locked) {
+                out_err = "SD mutex timeout";
+            } else if (!write_ok) {
+                out_err = "SD write error";
+            }
+        }
+        if (!write_ok) {
             io_ok = false;
-            out_err = "SD write error";
             break;
         }
         if (psa_hash_update(&hash_op, buf, static_cast<size_t>(n)) != PSA_SUCCESS) {
@@ -481,8 +739,11 @@ bool DeskbotCloudBridge::ExecuteSdPull(const char* file_id,
         total_written += static_cast<size_t>(n);
     }
 
-    std::fflush(fp);
-    std::fclose(fp);
+    {
+        ScopedSdMutex sd_lock(sd_mtx, pdMS_TO_TICKS(2000));
+        std::fflush(fp);
+        std::fclose(fp);
+    }
     std::free(buf);
     http->Close();
 
@@ -515,17 +776,36 @@ bool DeskbotCloudBridge::ExecuteSdPull(const char* file_id,
     }
 
     if (!io_ok) {
-        std::remove(full_tmp);
+        {
+            ScopedSdMutex sd_lock(sd_mtx, pdMS_TO_TICKS(1500));
+            std::remove(full_tmp);
+        }
+        ESP_LOGW(kTag, "SD pull failed (%s): %s", clean_dst, out_err.c_str());
         return false;
     }
 
     if (before_write_cb_) {
         before_write_cb_(clean_dst);
     }
-    std::remove(full_dst);
-    if (std::rename(full_tmp, full_dst) != 0) {
-        std::remove(full_tmp);
-        out_err = "Atomic rename failed";
+    bool rename_ok = false;
+    int rename_errno = 0;
+    {
+        ScopedSdMutex sd_lock(sd_mtx, pdMS_TO_TICKS(1500));
+        if (sd_lock.locked) {
+            std::remove(full_dst);
+            if (std::rename(full_tmp, full_dst) == 0) {
+                rename_ok = true;
+            } else {
+                rename_errno = errno;
+                std::remove(full_tmp);
+            }
+        } else {
+            rename_errno = EBUSY;
+        }
+    }
+    if (!rename_ok) {
+        out_err = "Atomic rename failed (errno=" + std::to_string(rename_errno) + ")";
+        ESP_LOGW(kTag, "SD pull failed (%s -> %s): %s", full_tmp, full_dst, out_err.c_str());
         return false;
     }
     if (after_change_cb_) {
@@ -596,6 +876,7 @@ bool DeskbotCloudBridge::ExecuteSdPush(const char* src_path,
 
     const auto cfg = GetConfig();
     std::string url = cfg.pull_base_url;
+    NormalizePullBaseUrlStr(url);
     const size_t pull_pos = url.find("/device/pull");
     if (pull_pos != std::string::npos) {
         url.replace(pull_pos, std::strlen("/device/pull"), "/device/push");
@@ -620,8 +901,10 @@ bool DeskbotCloudBridge::ExecuteSdPush(const char* src_path,
         out_err = "Network unavailable";
         return false;
     }
-    auto http = network->CreateHttp(2);
-    if (!http) {
+    ScopedWifiPerformance wifi_perf;
+    SdTransferHttp transfer_http(url);
+    auto* http = &transfer_http;
+    if (!http->Ready()) {
         if (xSemaphoreTake(sd_mtx, pdMS_TO_TICKS(300)) == pdTRUE) {
             std::fclose(fp);
             xSemaphoreGive(sd_mtx);
@@ -730,6 +1013,64 @@ bool DeskbotCloudBridge::ExecuteSdPush(const char* src_path,
     return true;
 }
 
+bool DeskbotCloudBridge::ExecuteSdHash(const char* src_path, std::string& out_data,
+                                      std::string& out_err) {
+    char clean[104]{}, full[160]{};
+    if (!IsSafeRelPath(src_path, clean, sizeof(clean)) || clean[0] == '\0' ||
+        !DeskbotSdStorage::BuildSafePath(clean, full, sizeof(full))) {
+        out_err = "Unsafe src_path";
+        return false;
+    }
+    auto* buffer = static_cast<uint8_t*>(
+        heap_caps_malloc(kPullBufBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (buffer == nullptr) {
+        out_err = "OOM hash buffer";
+        return false;
+    }
+    ScopedSdMutex lock(sd_->GetIoMutex());
+    if (!lock.locked) {
+        std::free(buffer);
+        out_err = "SD mutex timeout";
+        return false;
+    }
+    struct stat st{};
+    FILE* fp = (stat(full, &st) == 0 && S_ISREG(st.st_mode)) ? std::fopen(full, "rb") : nullptr;
+    if (fp == nullptr || st.st_size < 0 || static_cast<size_t>(st.st_size) > kMaxPullBytes) {
+        if (fp != nullptr) std::fclose(fp);
+        std::free(buffer);
+        out_err = "Source file not found on SD or exceeds hash limit";
+        return false;
+    }
+    psa_hash_operation_t op = PSA_HASH_OPERATION_INIT;
+    bool ok = psa_hash_setup(&op, PSA_ALG_SHA_256) == PSA_SUCCESS;
+    size_t bytes = 0;
+    while (ok) {
+        const size_t n = std::fread(buffer, 1, kPullBufBytes, fp);
+        if (std::ferror(fp)) { ok = false; break; }
+        if (n == 0) break;
+        bytes += n;
+        ok = psa_hash_update(&op, buffer, n) == PSA_SUCCESS;
+    }
+    std::fclose(fp);
+    std::free(buffer);
+    uint8_t digest[32]{};
+    size_t length = 0;
+    if (ok) ok = psa_hash_finish(&op, digest, sizeof(digest), &length) == PSA_SUCCESS;
+    psa_hash_abort(&op);
+    if (!ok || length != sizeof(digest) || bytes != static_cast<size_t>(st.st_size)) {
+        out_err = "SD read/hash failed";
+        return false;
+    }
+    char hex[65]{};
+    for (size_t i = 0; i < sizeof(digest); ++i) {
+        std::snprintf(hex + i * 2, 3, "%02x", static_cast<unsigned>(digest[i]));
+    }
+    out_data = "{\"path\":\"";
+    AppendJsonEscaped(out_data, clean);
+    out_data += "\",\"size\":" + std::to_string(bytes) + ",\"sha256\":\"" + hex + "\"}";
+    return true;
+}
+
 bool DeskbotCloudBridge::HandleBuiltinSdRpc(const char* cmd,
                                             const cJSON* params,
                                             std::string& out_data_json,
@@ -737,6 +1078,11 @@ bool DeskbotCloudBridge::HandleBuiltinSdRpc(const char* cmd,
     if (sd_ == nullptr || !sd_->IsMounted()) {
         out_err = "microSD is not mounted";
         return false;
+    }
+
+    if (std::strcmp(cmd, "sd_hash") == 0) {
+        const cJSON* path = cJSON_GetObjectItemCaseSensitive(params, "path");
+        return ExecuteSdHash(cJSON_IsString(path) ? path->valuestring : "", out_data_json, out_err);
     }
 
     if (std::strcmp(cmd, "sd_list") == 0) {
@@ -855,11 +1201,71 @@ void DeskbotCloudBridge::TaskEntry(void* arg) {
 void DeskbotCloudBridge::RunTaskLoop() {
     uint32_t backoff_ms = 3000U;
     std::unique_ptr<WebSocket> ws{};
+    int64_t last_music_poll = 0;
     int64_t last_telemetry_us = 0LL;
+
+    auto send_ws_payload = [&](const std::string& payload, const char* context) -> bool {
+        bool sent = false;
+        if (ws) {
+            auto send_frames = [&]() {
+                return SendCloudTextFrames(payload.data(), payload.size(),
+                    [&](const char* data, size_t size, bool fin) {
+                        return ws->Send(data, size, false, fin);
+                    });
+            };
+            if (payload.size() >= 4096U) {
+                ScopedWifiPerformance wifi_perf;
+                sent = send_frames();
+            } else {
+                sent = send_frames();
+            }
+        }
+        if (sent) {
+            return true;
+        }
+        ESP_LOGW(kTag, "%s send failed (%u B); reconnecting",
+                 context, static_cast<unsigned>(payload.size()));
+        if (ws) {
+            ws->Close();
+            ws.reset();
+        }
+        connected_.store(false, std::memory_order_release);
+        return false;
+    };
+
+    auto flush_pending_pong = [&]() {
+        std::array<uint8_t, 125> data{};
+        size_t length = 0;
+        taskENTER_CRITICAL(&pong_mux_);
+        const bool pending = pending_pong_.Take(data, length);
+        taskEXIT_CRITICAL(&pong_mux_);
+        if (!pending) return true;
+        if (ws && ws->IsConnected() && ws->SendPong(data.data(), length)) return true;
+        if (ws) { ws->Close(); ws.reset(); }
+        connected_.store(false, std::memory_order_release);
+        return false;
+    };
 
     while (true) {
         stack_hwm_.store(uxTaskGetStackHighWaterMark(nullptr), std::memory_order_release);
         const auto cfg = GetConfig();
+
+        PendingPairingReq preq{};
+        if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
+            if (pending_pairing_.has_pending) {
+                preq = std::move(pending_pairing_);
+                pending_pairing_.has_pending = false;
+            }
+            xSemaphoreGive(mutex_);
+        }
+        if (preq.has_pending && preq.cb) {
+            std::string code;
+            std::string dev_id;
+            std::string err;
+            const bool ok = RequestPairingCode(code, dev_id, err);
+            preq.cb(ok, code, dev_id, err);
+        }
+
         const bool want_connect = (cfg.enabled != 0U) && (cfg.device_secret[0] != '\0') &&
                                   WifiManager::GetInstance().IsConnected();
 
@@ -884,13 +1290,29 @@ void DeskbotCloudBridge::RunTaskLoop() {
             }
             ws = network->CreateWebSocket(1);
             if (ws) {
+                taskENTER_CRITICAL(&pong_mux_);
+                pending_pong_.Reset();
+                taskEXIT_CRITICAL(&pong_mux_);
+                ws->OnPing([this](const char* data, size_t length) {
+                    taskENTER_CRITICAL(&pong_mux_);
+                    const bool valid = pending_pong_.Store(data, length);
+                    taskEXIT_CRITICAL(&pong_mux_);
+                    if (!valid) reconnect_req_.store(true, std::memory_order_release);
+                    if (task_ != nullptr) xTaskNotifyGive(task_);
+                });
+                ws->OnPong([this](const char*, size_t) { heartbeat_.OnPong(esp_timer_get_time()); });
                 ws->SetHeader("Authorization", (std::string("Bearer ") + cfg.device_secret).c_str());
                 ws->SetHeader("X-Device-Id", cfg.device_id);
                 ws->OnData([this](const char* data, size_t len, bool binary) {
                     if (!binary && data != nullptr && len > 0U && rx_queue_ != nullptr) {
+                        // Authenticated server traffic also proves liveness;
+                        // do not reconnect an active RPC stream for a delayed Pong.
+                        heartbeat_.OnTraffic(esp_timer_get_time());
                         auto* copy = new std::string(data, len);
                         if (xQueueSend(rx_queue_, &copy, 0) != pdTRUE) {
                             delete copy;
+                        } else if (task_ != nullptr) {
+                            xTaskNotifyGive(task_);
                         }
                     }
                 });
@@ -901,6 +1323,7 @@ void DeskbotCloudBridge::RunTaskLoop() {
                     connected_.store(true, std::memory_order_release);
                     backoff_ms = 3000U;
                     last_telemetry_us = 0LL;
+                    heartbeat_.Reset(esp_timer_get_time());
                     ESP_LOGI(kTag, "Connected to Deskbot Cloud (%s)", cfg.ws_url);
                 } else {
                     ESP_LOGW(kTag, "WS connect failed: %s (retry in %lums)",
@@ -913,6 +1336,7 @@ void DeskbotCloudBridge::RunTaskLoop() {
             }
         }
 
+        if (!flush_pending_pong()) continue;
         // Drain incoming RPC queue safely inside worker task
         std::string* msg = nullptr;
         while (xQueueReceive(rx_queue_, &msg, 0) == pdTRUE) {
@@ -924,7 +1348,14 @@ void DeskbotCloudBridge::RunTaskLoop() {
                         const cJSON* id_obj = cJSON_GetObjectItemCaseSensitive(root, "req_id");
                         const cJSON* cmd_obj = cJSON_GetObjectItemCaseSensitive(root, "cmd");
                         const cJSON* par_obj = cJSON_GetObjectItemCaseSensitive(root, "params");
-                        if (cJSON_IsString(t_obj) && std::strcmp(t_obj->valuestring, "rpc") == 0 &&
+                        if (cJSON_IsString(t_obj) && std::strcmp(t_obj->valuestring, "translate_res") == 0) {
+                            const cJSON* ok_obj = cJSON_GetObjectItemCaseSensitive(root, "ok");
+                            const cJSON* txt_obj = cJSON_GetObjectItemCaseSensitive(root, "text");
+                            if (cJSON_IsTrue(ok_obj) && cJSON_IsNumber(id_obj) && cJSON_IsString(txt_obj) &&
+                                txt_obj->valuestring[0] != '\0' && translate_cb_) {
+                                translate_cb_(static_cast<uint32_t>(id_obj->valuedouble), txt_obj->valuestring);
+                            }
+                        } else if (cJSON_IsString(t_obj) && std::strcmp(t_obj->valuestring, "rpc") == 0 &&
                             cJSON_IsString(cmd_obj)) {
                             const char* req_id = cJSON_IsString(id_obj) ? id_obj->valuestring : "";
                             const char* cmd = cmd_obj->valuestring;
@@ -950,13 +1381,21 @@ void DeskbotCloudBridge::RunTaskLoop() {
                                     pull_fail_count_++;
                                 }
                                 // Explicit ack so DO/R2 deletes staging blob right away
-                                char ack[200]{};
-                                std::snprintf(ack, sizeof(ack),
-                                              "{\"type\":\"sd_pull_ack\",\"file_id\":\"%.31s\",\"dst_path\":\"%.95s\",\"ok\":%s}",
-                                              cJSON_IsString(fid) ? fid->valuestring : "",
-                                              cJSON_IsString(dst) ? dst->valuestring : "",
-                                              ok ? "true" : "false");
-                                ws->Send(ack);
+                                const char* fid_str = cJSON_IsString(fid) ? fid->valuestring : "";
+                                const char* dst_str = cJSON_IsString(dst) ? dst->valuestring : "";
+                                std::string ack = "{\"type\":\"sd_pull_ack\",\"file_id\":\"";
+                                AppendJsonEscaped(ack, fid_str);
+                                ack += "\",\"dst_path\":\"";
+                                AppendJsonEscaped(ack, dst_str);
+                                ack += "\",\"ok\":";
+                                ack += ok ? "true" : "false";
+                                if (!ok && !err_str.empty()) {
+                                    ack += ",\"error\":\"";
+                                    AppendJsonEscaped(ack, err_str.c_str());
+                                    ack += "\"";
+                                }
+                                ack += "}";
+                                send_ws_payload(ack, "SD pull ack");
                             } else if (std::strcmp(cmd, "sd_push") == 0 && cJSON_IsObject(par_obj)) {
                                 const cJSON* src = cJSON_GetObjectItemCaseSensitive(par_obj, "src_path");
                                 const cJSON* fid = cJSON_GetObjectItemCaseSensitive(par_obj, "file_id");
@@ -971,7 +1410,8 @@ void DeskbotCloudBridge::RunTaskLoop() {
                                                   fid_str, src_str, static_cast<unsigned>(pushed_bytes));
                                     data_json = ok_buf;
                                 }
-                            } else if (std::strcmp(cmd, "sd_list") == 0 ||
+                            } else if (std::strcmp(cmd, "sd_hash") == 0 ||
+                                       std::strcmp(cmd, "sd_list") == 0 ||
                                        std::strcmp(cmd, "sd_mkdir") == 0 ||
                                        std::strcmp(cmd, "sd_delete") == 0) {
                                 ok = HandleBuiltinSdRpc(cmd, par_obj, data_json, err_str);
@@ -990,32 +1430,97 @@ void DeskbotCloudBridge::RunTaskLoop() {
                                 reply += data_json.empty() ? "null" : data_json;
                             } else {
                                 reply += ",\"error\":\"";
-                                for (char ch : err_str) {
-                                    if (ch == '"' || ch == '\\') reply.push_back('\\');
-                                    reply.push_back(ch);
-                                }
+                                AppendJsonEscaped(reply, err_str.c_str());
                                 reply += "\"";
                             }
                             reply += "}";
-                            ws->Send(reply);
+                            send_ws_payload(reply, "RPC reply");
                         }
                         cJSON_Delete(root);
                     }
                 }
                 delete msg;
                 msg = nullptr;
+                if (!flush_pending_pong()) break;
+                if (!ws || !ws->IsConnected()) {
+                    break;
+                }
+            }
+        }
+        if (!ws || !ws->IsConnected()) {
+            continue;
+        }
+
+        // Flush pending subtitle translation request immediately if WS is connected
+        if (ws && ws->IsConnected() && mutex_ != nullptr) {
+            PendingDeviceEvent ev{};
+            if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
+                if (pending_event_.has_pending) {
+                    ev = std::move(pending_event_);
+                    pending_event_.has_pending = false;
+                }
+                xSemaphoreGive(mutex_);
+            }
+            if (ev.has_pending && !ev.payload.empty()) {
+                if (!send_ws_payload(ev.payload, "Device event")) {
+                    continue;
+                }
+            }
+            PendingTranslate tr{};
+            if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
+                if (pending_translate_.has_pending) {
+                    tr = std::move(pending_translate_);
+                    pending_translate_.has_pending = false;
+                }
+                xSemaphoreGive(mutex_);
+            }
+            if (tr.has_pending && !tr.text.empty()) {
+                cJSON* req = cJSON_CreateObject();
+                if (req != nullptr) {
+                    cJSON_AddStringToObject(req, "type", "translate_req");
+                    cJSON_AddNumberToObject(req, "req_id", static_cast<double>(tr.req_id));
+                    cJSON_AddStringToObject(req, "target", tr.target);
+                    cJSON_AddStringToObject(req, "text", tr.text.c_str());
+                    char* json_str = cJSON_PrintUnformatted(req);
+                    bool tr_ok = true;
+                    if (json_str != nullptr) {
+                        tr_ok = send_ws_payload(std::string(json_str), "Translate req");
+                        cJSON_free(json_str);
+                    }
+                    cJSON_Delete(req);
+                    if (!tr_ok) {
+                        continue;
+                    }
+                }
             }
         }
 
         // Send 15-second heartbeat telemetry
         const int64_t now_us = esp_timer_get_time();
+        if (ws && ws->IsConnected() && music_lookup_ && now_us - last_music_poll >= 500000) {
+            last_music_poll = now_us;
+            const auto frame = music_lookup_();
+            if (!frame.empty() && !send_ws_payload(frame, "Music lookup")) continue;
+        }
         if (ws && ws->IsConnected() && telemetry_cb_ &&
             (last_telemetry_us == 0LL || (now_us - last_telemetry_us) >= 15000000LL)) {
             last_telemetry_us = now_us;
-            ws->Send(telemetry_cb_());
+            if (!send_ws_payload(telemetry_cb_(), "Telemetry")) {
+                continue;
+            }
+        }
+        if (ws && ws->IsConnected()) {
+            const auto action = heartbeat_.Tick(esp_timer_get_time());
+            if (action == CloudHeartbeat::Action::kPing) ws->Ping();
+            else if (action == CloudHeartbeat::Action::kReconnect) {
+                ESP_LOGW(kTag, "Cloud pong timeout; reconnecting");
+                ws->Close();
+                ws.reset();
+                connected_.store(false, std::memory_order_release);
+            }
         }
 
-        vTaskDelay(pdMS_TO_TICKS(150));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(150));
     }
 }
 

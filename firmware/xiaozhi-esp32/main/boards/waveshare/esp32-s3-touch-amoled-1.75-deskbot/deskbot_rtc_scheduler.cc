@@ -19,6 +19,7 @@ namespace {
 constexpr const char* kTag = "DeskbotRtcSched";
 constexpr const char* kNvsNs = "deskbot_alarm";
 constexpr const char* kNvsKey = "alarms_v1";
+constexpr const char* kDatedKey = "dated_v1";
 constexpr uint8_t kRegSeconds = 0x04U;
 constexpr int64_t kMinValidEpoch2024 = 1704067200LL; // 2024-01-01 00:00:00 UTC
 
@@ -235,6 +236,14 @@ bool DeskbotRtcScheduler::Init(i2c_master_bus_handle_t i2c_bus) {
         return false;
     }
     store_ = LoadStoreFromNvs();
+    nvs_handle_t dated_handle = 0;
+    if (nvs_open(kNvsNs, NVS_READONLY, &dated_handle) == ESP_OK) {
+        size_t bytes = sizeof(dated_events_);
+        if (nvs_get_blob(dated_handle,kDatedKey,dated_events_,&bytes) != ESP_OK ||
+            bytes != sizeof(dated_events_)) std::memset(dated_events_,0,sizeof(dated_events_));
+        nvs_close(dated_handle);
+        for (auto& event : dated_events_) event.label[sizeof(event.label)-1] = 0;
+    }
 
     if (i2c_bus != nullptr && i2c_master_probe(i2c_bus, kPcf85063Addr, 50) == ESP_OK) {
         i2c_device_config_t dev_cfg = {};
@@ -272,9 +281,11 @@ bool DeskbotRtcScheduler::Init(i2c_master_bus_handle_t i2c_bus) {
 }
 
 void DeskbotRtcScheduler::MaybeSyncRtcFromSystemLocked(int64_t sys_utc) {
-    if (rtc_dev_ == nullptr || rtc_synced_from_sntp_ || sys_utc < kMinValidEpoch2024) {
-        return;
-    }
+    if (rtc_dev_ == nullptr || sys_utc < kMinValidEpoch2024) return;
+    const int64_t now_us = esp_timer_get_time();
+    if (last_rtc_check_us_ != 0 &&
+        now_us-last_rtc_check_us_ < 30000000LL &&
+        std::llabs((sys_utc-last_rtc_check_epoch_)-(now_us-last_rtc_check_us_)/1000000LL) <= 3LL) return;
     struct tm rtc_tm{};
     bool need_write = !ReadRtcTimeLocked(rtc_tm);
     if (!need_write) {
@@ -285,10 +296,11 @@ void DeskbotRtcScheduler::MaybeSyncRtcFromSystemLocked(int64_t sys_utc) {
         struct tm sys_tm{};
         EpochToUtcTm(sys_utc, sys_tm);
         if (WriteRtcTimeLocked(sys_tm)) {
-            ESP_LOGI(kTag, "Synced PCF85063 RTC from valid system clock");
+            ESP_LOGI(kTag, "Synced PCF85063 RTC from UTC system clock");
         }
     }
-    rtc_synced_from_sntp_ = true;
+    last_rtc_check_us_ = esp_timer_get_time();
+    last_rtc_check_epoch_ = sys_utc;
 }
 
 bool DeskbotRtcScheduler::SetUtcEpoch(int64_t epoch_utc) {
@@ -304,7 +316,8 @@ bool DeskbotRtcScheduler::SetUtcEpoch(int64_t epoch_utc) {
     struct tm utc_tm{};
     EpochToUtcTm(epoch_utc, utc_tm);
     const bool rtc_ok = (rtc_dev_ == nullptr) || WriteRtcTimeLocked(utc_tm);
-    rtc_synced_from_sntp_ = true;
+    last_rtc_check_us_ = esp_timer_get_time();
+    last_rtc_check_epoch_ = epoch_utc;
     xSemaphoreGive(mutex_);
     return rtc_ok;
 }
@@ -320,6 +333,26 @@ bool DeskbotRtcScheduler::SetTimezoneOffsetMin(int16_t tz_offset_min) {
     SaveStoreToNvs(store_);
     xSemaphoreGive(mutex_);
     return true;
+}
+
+bool DeskbotRtcScheduler::SaveDatedEvents(const DatedEvent* events) {
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNs,NVS_READWRITE,&handle) != ESP_OK) return false;
+    auto err = nvs_set_blob(handle,kDatedKey,events,sizeof(DatedEvent)*kMaxDatedEvents);
+    if (err == ESP_OK) err = nvs_commit(handle);
+    nvs_close(handle);
+    return err == ESP_OK;
+}
+
+bool DeskbotRtcScheduler::ReplaceDatedEvents(const DatedEvent* events,size_t count) {
+    if (!initialized_ || count > kMaxDatedEvents || !events) return false;
+    if (xSemaphoreTake(mutex_,pdMS_TO_TICKS(100)) != pdTRUE) return false;
+    // Caller initializes the whole array. Commit once, separately from daily alarms.
+    const bool same = std::memcmp(dated_events_,events,sizeof(dated_events_)) == 0;
+    const bool ok = same || SaveDatedEvents(events);
+    if (ok && !same) std::memcpy(dated_events_,events,sizeof(dated_events_));
+    xSemaphoreGive(mutex_);
+    return ok;
 }
 
 bool DeskbotRtcScheduler::SetAlarm(const AlarmSlot& in_slot) {
@@ -537,6 +570,26 @@ void DeskbotRtcScheduler::Tick1Hz(RtcTriggerEvent& out_event) {
         }
     }
 
+    if (!out_event.triggered && utc_epoch >= kMinValidEpoch2024) {
+        bool dated_dirty = false;
+        for (auto& event : dated_events_) {
+            if (event.epoch_utc < kMinValidEpoch2024 || utc_epoch < event.epoch_utc) continue;
+            // Avoid ringing for expired events when a robot was offline or its clock was corrected.
+            if (utc_epoch-event.epoch_utc < 60) {
+                out_event.triggered = true;
+                out_event.dated = true;
+                out_event.kind = 1U;
+                out_event.volume_pct = 70U;
+                std::snprintf(out_event.label,sizeof(out_event.label),"%s",event.label);
+                std::snprintf(out_event.sound_path,sizeof(out_event.sound_path),"notify/timer_finish_01.ogg");
+                std::snprintf(out_event.scenario_family,sizeof(out_event.scenario_family),"greet_hello");
+            }
+            event = {};
+            dated_dirty = true;
+            if (out_event.triggered) break;
+        }
+        if (dated_dirty) SaveDatedEvents(dated_events_);
+    }
     xSemaphoreGive(mutex_);
 }
 
@@ -563,10 +616,11 @@ std::string DeskbotRtcScheduler::GetStatusJson() const {
 
         char hdr[240]{};
         std::snprintf(hdr, sizeof(hdr),
-                      "{\"rtc_present\":%s,\"time_valid\":%s,\"local_time\":\"%04d-%02d-%02d %02d:%02d:%02d\","
+                      "{\"rtc_present\":%s,\"time_valid\":%s,\"epoch_utc\":%lld,\"local_time\":\"%04d-%02d-%02d %02d:%02d:%02d\","
                       "\"tz_offset_min\":%d,\"ringing\":%s,\"timer_sec\":%ld,\"snooze_sec\":%ld,\"alarms\":[",
                       rtc_dev_ ? "true" : "false",
                       time_valid ? "true" : "false",
+                      static_cast<long long>(utc_epoch),
                       local_tm.tm_year + 1900,
                       local_tm.tm_mon + 1,
                       local_tm.tm_mday,

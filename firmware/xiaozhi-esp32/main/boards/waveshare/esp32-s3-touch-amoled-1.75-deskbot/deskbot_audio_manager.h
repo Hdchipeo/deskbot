@@ -63,6 +63,7 @@ public:
     void SetExternalMusicActive(bool active);
     bool IsExternalMusicActive() const { return engine_.IsExternalMusicActive(); }
     void StopAll();
+    bool SubmitSceneVoice(const deskbot::VoiceCommand& command);
 
     // Channel A (BGM / Relax / Music / Alarm) controls
     bool StartBgm(const char* rel_path,
@@ -117,6 +118,17 @@ private:
                              bool bypass_state_gate = false);
     bool IsAudioAllowedLocked(bool is_idle_scenario, bool bypass_state_gate = false) const;
     bool TryDispatchPendingExplicitLocked();
+    void ServiceSceneVoiceLocked();
+    void CancelSceneVoiceLocked();
+    bool ValidateSceneVoiceAsset(const deskbot::VoiceCue& cue, char* resolved, size_t capacity);
+    DeskbotSdStorage* voice_sd_ = nullptr;
+    portMUX_TYPE voice_mux_ = portMUX_INITIALIZER_UNLOCKED;
+    deskbot::VoiceCommand pending_voice_{};
+    bool voice_pending_ = false;
+    int64_t voice_submitted_us_ = 0, voice_deadline_us_ = 0;
+    uint32_t voice_latest_generation_ = 0;
+    std::atomic<uint32_t> voice_serial_{0}, voice_owner_{0};
+    uint8_t voice_verify_buffer_[2048]{};
 
     static deskbot::AudioConfigNvs LoadConfigFromNvs();
     static void SaveConfigToNvs(const deskbot::AudioConfigNvs& cfg);

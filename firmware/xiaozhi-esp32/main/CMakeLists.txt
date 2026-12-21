@@ -451,6 +451,7 @@ elseif(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT)
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_30_4)
     set(BUILTIN_ICON_FONT font_material_symbols_30_4)
     set(DEFAULT_EMOJI_COLLECTION noto-color-emoji_64)
+    set(DEFAULT_ASSETS_EXTRA_FILES "${CMAKE_CURRENT_SOURCE_DIR}/boards/${BOARD_DIR}/assets_extra")
 elseif(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75)
     set(BOARD_DIR "waveshare/esp32-s3-touch-amoled-1.75")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_30_4)
@@ -1219,6 +1220,8 @@ idf_component_register(SRCS ${SOURCES}
                         deskbot_scenarios
                         deskbot_audio
                         deskbot_music
+                        deskbot_wifi_ui
+                        deskbot_imu
                         nvs_flash
                         esp_pm
                         esp_psram
@@ -1236,6 +1239,7 @@ idf_component_register(SRCS ${SOURCES}
                         esp_driver_tsens
                         esp_app_format
                         app_update
+                        esp_http_client
                         spi_flash
                         mbedtls
                         console
@@ -1412,6 +1416,20 @@ endforeach()
 endif()
 
 
+if(CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT)
+    if(NOT CONFIG_PARTITION_TABLE_CUSTOM_FILENAME STREQUAL "partitions/v2/deskbot-16m.csv")
+        message(FATAL_ERROR "Deskbot requires deskbot-16m.csv. Use firmware/build_deskbot.sh")
+    endif()
+    set(FONT_NAME "font_noto_sans_common_30_4.bin")
+    set(FONT_SOURCE "${NOTO_FONTS_PATH}/cbin/${FONT_NAME}")
+    set(FONT_INDEX "${CMAKE_BINARY_DIR}/deskbot_font.idx")
+    set(SD_FONT "${CMAKE_BINARY_DIR}/sdcard/fonts/${FONT_NAME}")
+    add_custom_command(OUTPUT "${FONT_INDEX}.S" "${FONT_INDEX}" "${SD_FONT}"
+        COMMAND python "${PROJECT_DIR}/scripts/deskbot_font.py" "${FONT_SOURCE}" "${FONT_INDEX}" "${SD_FONT}"
+        DEPENDS "${FONT_SOURCE}" "${PROJECT_DIR}/scripts/deskbot_font.py" VERBATIM)
+    target_sources(${COMPONENT_LIB} PRIVATE "${FONT_INDEX}.S")
+endif()
+
 # Function to build default assets based on configuration
 function(build_default_assets_bin)
     # Set output path for generated assets.bin
@@ -1428,7 +1446,7 @@ function(build_default_assets_bin)
     )
 
     # Add builtin text font if defined
-    if(BUILTIN_TEXT_FONT)
+    if(BUILTIN_TEXT_FONT AND NOT CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT)
         list(APPEND BUILD_ARGS "--builtin_text_font" "${BUILTIN_TEXT_FONT}")
         string(REPLACE "_basic_" "_common_" COMMON_TEXT_FONT "${BUILTIN_TEXT_FONT}")
         set(COMMON_TEXT_FONT_FILE "${NOTO_FONTS_PATH}/cbin/${COMMON_TEXT_FONT}.bin")
@@ -1452,6 +1470,8 @@ function(build_default_assets_bin)
     # Add default assets extra files if defined
     if(DEFAULT_ASSETS_EXTRA_FILES)
         list(APPEND BUILD_ARGS "--extra_files" "${DEFAULT_ASSETS_EXTRA_FILES}")
+        file(GLOB DEFAULT_ASSETS_EXTRA_DEP CONFIGURE_DEPENDS "${DEFAULT_ASSETS_EXTRA_FILES}/*")
+        list(APPEND DEFAULT_ASSETS_DEPENDENCIES ${DEFAULT_ASSETS_EXTRA_DEP})
     endif()
 
     list(APPEND BUILD_ARGS "--esp_sr_model_path" "${ESP_SR_MODEL_PATH}")

@@ -432,6 +432,7 @@ bool DeskbotSdAudioStreamer::OpenOggStream(StreamChannel& ch, FILE* f) {
         std::memcmp(magic, "OggS", 4) != 0 || std::fseek(f, 0, SEEK_SET) != 0) {
         return false;
     }
+    ch.ogg_input.Reset();
     ch.demuxer->Reset();
     if (ch.opus_dec != nullptr) {
         esp_opus_dec_reset(ch.opus_dec);
@@ -705,33 +706,30 @@ void DeskbotSdAudioStreamer::RefillChannel(StreamChannel& ch) {
     if (ch.file == nullptr || ch.eof_reached) {
         return;
     }
-    constexpr size_t kMinSafetySpace = kOpusOutMaxSamples;
+    // A mono 8 kHz WAV chunk can expand to three times as many output samples.
+    constexpr size_t kMaxWavChunkSamples = (kFileReadChunkBytes / sizeof(int16_t)) * 3U;
+    const size_t reserve = ch.format == StreamFormat::kOggOpus ? kOpusOutMaxSamples : kMaxWavChunkSamples;
     bool rewound_once = false;
 
-    while (!ch.eof_reached && (kPcmRingCapacity - ch.ring_count) >= kMinSafetySpace) {
+    while (!ch.eof_reached && (kPcmRingCapacity - ch.ring_count) >= reserve) {
         if (ch.format == StreamFormat::kOggOpus) {
-            const size_t n = std::fread(ch.file_buf, 1U, kFileReadChunkBytes, ch.file);
-            if (n > 0U) {
-                ch.demuxer->Process(ch.file_buf, n);
-                if (ch.demuxer->HasError()) {
-                    ESP_LOGW(kTag, "OggDemuxer parse error — stopping stream");
-                    CloseChannelFile(ch);
-                    break;
-                }
+            const size_t packet_budget = (kPcmRingCapacity - ch.ring_count) / kOpusOutMaxSamples;
+            const auto result = ch.ogg_input.Pump(ch.file, ch.file_buf, kFileReadChunkBytes,
+                                                 *ch.demuxer, packet_budget);
+            if (result == OggInput::Result::kMore) continue;
+            if (result == OggInput::Result::kReadError && sd_ != nullptr) {
+                sd_->ReportIoError();
             }
-            if (n < kFileReadChunkBytes) {
-                if (std::ferror(ch.file) != 0 && sd_ != nullptr) {
-                    sd_->ReportIoError();
-                    CloseChannelFile(ch);
-                    break;
-                }
-                if (ch.loop && !rewound_once && RewindChannelForLoop(ch)) {
-                    rewound_once = true;
-                    continue;
-                }
-                CloseChannelFile(ch);
-                break;
+            if (result == OggInput::Result::kInvalidStream) {
+                ESP_LOGW(kTag, "Invalid or incomplete Ogg stream: %s", ch.active_rel_path);
             }
+            if (result == OggInput::Result::kEnd && ch.loop &&
+                !rewound_once && RewindChannelForLoop(ch)) {
+                rewound_once = true;
+                continue;
+            }
+            CloseChannelFile(ch);
+            break;
         } else if (ch.format == StreamFormat::kWavPcm) {
             const size_t frame_bytes = static_cast<size_t>(ch.wav.channels) * sizeof(int16_t);
             const size_t max_bytes = std::min<size_t>(kFileReadChunkBytes, ch.wav.data_remaining);

@@ -336,6 +336,7 @@ bool DeskbotMusicJukebox::StartTrackLocked(size_t idx,
     sleep_min_ = sleep_min;
     active_ = true;
     paused_ = false;
+    playing_atomic_.store(true, std::memory_order_release);
     ScenarioFamilyForGenre(tr.genre, out_scenario_family, fam_sz);
     return true;
 }
@@ -468,6 +469,7 @@ void DeskbotMusicJukebox::Pause() {
     if (active_ && audio_mgr_ != nullptr) {
         audio_mgr_->PauseBgm();
         paused_ = true;
+        playing_atomic_.store(false, std::memory_order_release);
     }
     xSemaphoreGive(mutex_);
 }
@@ -479,6 +481,7 @@ void DeskbotMusicJukebox::Resume() {
     if (active_ && audio_mgr_ != nullptr) {
         audio_mgr_->ResumeBgm();
         paused_ = false;
+        playing_atomic_.store(true, std::memory_order_release);
     }
     xSemaphoreGive(mutex_);
 }
@@ -489,6 +492,7 @@ void DeskbotMusicJukebox::Stop() {
     }
     active_ = false;
     paused_ = false;
+    playing_atomic_.store(false, std::memory_order_release);
     if (audio_mgr_ != nullptr) {
         audio_mgr_->StopBgm();
     }

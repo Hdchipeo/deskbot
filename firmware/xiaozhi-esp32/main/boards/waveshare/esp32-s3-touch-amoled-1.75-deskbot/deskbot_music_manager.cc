@@ -38,10 +38,10 @@ bool DeskbotMusicManager::Init(DeskbotAudioCodec* codec) {
     ring_tail_.store(0U, std::memory_order_relaxed);
     ring_drops_.store(0U, std::memory_order_relaxed);
 
-    // Pinned to Core 0 at priority 1 (below Wi-Fi/TCP/Audio TX) so Core 1 stays free for taskLVGL + IDLE1.
+    // Pinned to Core 0 at priority 2 (above mn_detect=1 so music FFT doesn't lag behind, below audio_afe=3 / Wi-Fi).
     // 5120 bytes provides > 3 KB safety margin after moving FFT/comb/drain scratch buffers off the stack.
     const BaseType_t rc = xTaskCreatePinnedToCore(
-        TaskEntry, "deskbot_music", 5120, this, 1, &music_task_, 0);
+        TaskEntry, "deskbot_music", 5120, this, 2, &music_task_, 0);
     if (rc != pdPASS || music_task_ == nullptr) {
         ESP_LOGE(kTag, "Failed to create deskbot_music task");
         return false;
@@ -190,9 +190,11 @@ void DeskbotMusicManager::RunTaskLoop() {
     constexpr uint32_t kMask = kRingSamples - 1U;
     bool logged_first_fft = false;
     deskbot::MusicDetectState prev_logged_state = deskbot::MusicDetectState::kIdleSilence;
+    bool more_pending = false;
 
     while (true) {
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20));
+        ulTaskNotifyTake(pdTRUE, more_pending ? pdMS_TO_TICKS(2) : pdMS_TO_TICKS(20));
+        more_pending = false;
 
         if (config_dirty_.exchange(false, std::memory_order_acq_rel)) {
             const deskbot::MusicConfigNvs cfg = GetConfig();
@@ -212,7 +214,19 @@ void DeskbotMusicManager::RunTaskLoop() {
         analyzer_.SetServoActivity(servo_activity_.load(std::memory_order_acquire));
 
         bool updated = false;
-        while (true) {
+        const uint32_t q_tail = ring_tail_.load(std::memory_order_relaxed);
+        const uint32_t q_head = ring_head_.load(std::memory_order_acquire);
+        const uint32_t q_avail = (q_head - q_tail) & ~1U;
+        if (q_avail > (kDrainChunkSamples * 6U)) {
+            const uint32_t keep_samples = kDrainChunkSamples * 4U;
+            const uint32_t skip_tail = (q_head - keep_samples) & ~1U;
+            ring_tail_.store(skip_tail, std::memory_order_release);
+            ring_drops_.fetch_add(1U, std::memory_order_relaxed);
+        }
+
+        constexpr uint32_t kMaxChunksPerWake = 4U;
+        uint32_t chunks_done = 0U;
+        while (chunks_done < kMaxChunksPerWake) {
             const uint32_t tail = ring_tail_.load(std::memory_order_relaxed);
             const uint32_t head = ring_head_.load(std::memory_order_acquire);
             const uint32_t avail = (head - tail) & ~1U; // complete stereo pairs
@@ -238,7 +252,14 @@ void DeskbotMusicManager::RunTaskLoop() {
                        !dsp_max_us_.compare_exchange_weak(prev_max, elapsed_us, std::memory_order_relaxed)) {
                 }
             }
+            chunks_done++;
+            if (chunks_done == 2U && (head - (tail + count)) >= 2U) {
+                vTaskDelay(1);
+            }
         }
+        more_pending = (((ring_head_.load(std::memory_order_acquire) -
+                            ring_tail_.load(std::memory_order_relaxed)) &
+                           ~1U) > 0U);
 
         if (updated || susp) {
             const deskbot::MusicFrame mf = analyzer_.GetFrame();

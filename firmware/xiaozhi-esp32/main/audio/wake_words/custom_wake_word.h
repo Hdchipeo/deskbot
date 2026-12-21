@@ -31,6 +31,7 @@ public:
     void OnWakeWordDetected(std::function<void(const std::string& wake_word)> callback);
     void Start();
     void Stop();
+    void ResetDetector();
     size_t GetFeedSize();
     void EncodeWakeWordData();
     bool GetWakeWordOpus(std::vector<uint8_t>& opus);
@@ -55,12 +56,25 @@ private:
     float threshold_ = 0.2;
     std::deque<Command> commands_;
  
+    static constexpr size_t kDetectTaskStackBytes = 8192;
+    static constexpr size_t kRingCapacitySamples = 16384; // 1.024s @ 16kHz = 32KB PSRAM (power of 2)
+    static constexpr size_t kMaxQueuedSamples = 10240;    // ~640ms cap; drop oldest if backlog exceeds this
+
     std::function<void(const std::string& wake_word)> wake_word_detected_callback_;
     AudioCodec* codec_ = nullptr;
     std::string last_detected_wake_word_;
     std::atomic<bool> running_ = false;
-    std::vector<int16_t> input_buffer_;
-    std::mutex input_buffer_mutex_;
+    int16_t* ring_buf_ = nullptr;
+    size_t ring_head_ = 0;
+    size_t ring_tail_ = 0;
+    std::mutex ring_mutex_;
+    std::atomic<bool> reset_requested_{false};
+    std::atomic<bool> stop_task_{false};
+    std::atomic<bool> detect_task_exited_{true};
+    TaskHandle_t detect_task_ = nullptr;
+    StaticTask_t* detect_task_buffer_ = nullptr;
+    StackType_t* detect_task_stack_ = nullptr;
+    std::vector<int16_t> chunk_buf_;
 
     TaskHandle_t wake_word_encode_task_ = nullptr;
     StaticTask_t* wake_word_encode_task_buffer_ = nullptr;
@@ -70,6 +84,7 @@ private:
     std::mutex wake_word_mutex_;
     std::condition_variable wake_word_cv_;
 
+    void DetectTask();
     void FeedSamples(const int16_t* data, size_t samples, bool mono);
     void ParseWakenetModelConfig();
 };

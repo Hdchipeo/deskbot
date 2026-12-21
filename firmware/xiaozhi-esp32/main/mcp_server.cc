@@ -156,6 +156,7 @@ void McpServer::AddUserOnlyTools() {
                     });
 
     // Firmware upgrade
+#if !CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
     AddUserOnlyTool(
         "self.upgrade_firmware",
         "Upgrade firmware from a specific URL. This will download and install the firmware, then "
@@ -176,6 +177,8 @@ void McpServer::AddUserOnlyTools() {
 
             return true;
         });
+
+#endif
 
     // Display control
 #ifdef HAVE_LVGL
@@ -328,6 +331,7 @@ void McpServer::AddUserOnlyTools() {
     }
 #endif  // HAVE_LVGL
 
+#if !CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
     // Assets download url (always registered — Settings storage works regardless of partition
     // layout)
     AddUserOnlyTool("self.assets.set_download_url", "Set the download url for the assets",
@@ -338,6 +342,7 @@ void McpServer::AddUserOnlyTools() {
                         settings.SetString("download_url", url);
                         return true;
                     });
+#endif
 }
 
 void McpServer::LogToolInventory() const {

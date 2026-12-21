@@ -136,7 +136,7 @@ public:
 
     void EnableWakeWordDetection(bool enable);
     void ReleaseWakeWordResources();
-    void EnableVoiceProcessing(bool enable);
+    void EnableVoiceProcessing(bool enable, bool reuse_active_input = false);
     void EnableAudioTesting(bool enable);
     void EnableDeviceAec(bool enable);
 

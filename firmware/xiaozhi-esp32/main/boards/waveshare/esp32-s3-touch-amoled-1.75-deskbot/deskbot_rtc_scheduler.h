@@ -31,8 +31,14 @@ struct AlarmStoreNvs {
     uint32_t  crc32 = 0U;
 };
 
+struct DatedEvent {
+    int64_t epoch_utc = 0;
+    char label[24]{};
+};
+
 struct RtcTriggerEvent {
     bool    triggered = false;
+    bool    dated = false;
     uint8_t kind = 0U;      // 0=alarm, 1=reminder, 2=relax
     uint8_t id = 0U;
     uint8_t volume_pct = 85U;
@@ -46,6 +52,7 @@ struct RtcTriggerEvent {
 class DeskbotRtcScheduler {
 public:
     static constexpr size_t  kMaxAlarms = 8U;
+    static constexpr size_t  kMaxDatedEvents = 32U;
     static constexpr uint8_t kPcf85063Addr = 0x51U;
 
     DeskbotRtcScheduler() = default;
@@ -64,6 +71,7 @@ public:
     int16_t GetTimezoneOffsetMin() const { return store_.tz_offset_min; }
 
     bool SetAlarm(const AlarmSlot& slot);
+    bool ReplaceDatedEvents(const DatedEvent* events, size_t count);
     bool DeleteAlarm(uint8_t id);
     bool EnableAlarm(uint8_t id, bool enabled);
 
@@ -93,8 +101,11 @@ private:
     i2c_master_dev_handle_t rtc_dev_ = nullptr;
     mutable SemaphoreHandle_t mutex_ = nullptr;
     AlarmStoreNvs store_{};
+    DatedEvent dated_events_[kMaxDatedEvents]{};
+    static bool SaveDatedEvents(const DatedEvent* events);
 
-    bool     rtc_synced_from_sntp_ = false;
+    int64_t  last_rtc_check_us_ = 0;
+    int64_t  last_rtc_check_epoch_ = 0;
     bool     ringing_ = false;
     uint8_t  last_ring_id_ = 0U;
     uint8_t  last_ring_kind_ = 0U;

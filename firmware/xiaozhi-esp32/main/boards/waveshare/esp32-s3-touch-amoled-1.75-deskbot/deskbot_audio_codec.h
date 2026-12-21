@@ -104,6 +104,7 @@ protected:
     int Write(const int16_t* data, int samples) override;
 
 private:
+    void PrepareI2sForOpenLocked(bool capture);
     void CreateDuplexChannels(gpio_num_t mclk,
                               gpio_num_t bclk,
                               gpio_num_t ws,
@@ -116,7 +117,7 @@ private:
     static constexpr uint32_t kHpfPrechargeFrames = 1200U; // 50 ms @ 24 kHz
 
     static MicConfigNvs LoadConfigFromNvs();
-    static void SaveConfigToNvs(const MicConfigNvs& cfg);
+    static bool SaveConfigToNvs(const MicConfigNvs& cfg);
 
     const audio_codec_data_if_t* data_if_ = nullptr;
     const audio_codec_ctrl_if_t* out_ctrl_if_ = nullptr;
@@ -147,6 +148,7 @@ private:
     float    hpf_y2_ = 0.0f;
     float    gate_env_sq_ = 0.0f;
     float    gate_gain_ = 1.0f;
+    float    aec_dig_gain_ = 1.0f;
     uint32_t gate_hold_samples_ = 0U;
     int64_t  last_ref_active_us_ = 0LL;
 

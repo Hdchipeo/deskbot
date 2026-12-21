@@ -22,6 +22,7 @@ constexpr const char* kTag = "DeskbotSD";
 constexpr uint32_t kMaxConsecutiveIoErrors = 5U;
 
 constexpr const char* kStandardDirs[] = {
+    "covercache",
     "config",
     "scenarios",
     "scenarios/conversation",
@@ -58,6 +59,7 @@ constexpr const char* kStandardDirs[] = {
     "media/wallpapers",
     "models",
     "fonts",
+    "firmware",
     "recordings",
     "backup",
     "logs",
