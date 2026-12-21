@@ -98,6 +98,7 @@ class DeviceController extends StateNotifier<DeviceState> {
   int _selection = 0;
   int _probe = 0;
   bool _probing = false;
+  bool _unlinking = false;
   String? get selectedId => mounted ? state.activeDeviceId : null;
 
   final NemoApiClient _api;
@@ -184,6 +185,55 @@ class DeviceController extends StateNotifier<DeviceState> {
     }
   }
 
+  /// Unlink exactly one owned device. Switch sockets only if it was selected.
+  Future<bool> unlinkDevice(String id) async {
+    if (!mounted || _unlinking || !state.devices.any((d) => d.deviceId == id)) {
+      return false;
+    }
+    _unlinking = true;
+    try {
+      final response = await _api.raw.delete<Map<String, dynamic>>(
+        '/api/v1/devices/${Uri.encodeComponent(id)}',
+      );
+      if (response.data?['ok'] != true) {
+        if (mounted) {
+          state = state.copyWith(error: 'Không thể hủy liên kết thiết bị');
+        }
+        return false;
+      }
+      if (!mounted) return true;
+      final remaining = state.devices.where((d) => d.deviceId != id).toList();
+      ++_selection;
+      if (state.activeDeviceId != id) {
+        state = state.copyWith(devices: remaining, loading: false);
+        return true;
+      }
+      ++_probe;
+      _probing = false;
+      state = DeviceState(devices: remaining);
+      final epoch = _selection;
+      await _ws.disconnect();
+      if (!mounted || epoch != _selection) return true;
+      if (remaining.length == 1) {
+        await _activate(remaining.single.deviceId, remaining);
+      } else {
+        await _storage.saveActiveDeviceId(userId, null);
+      }
+      return true;
+    } on DioException catch (e) {
+      if (mounted) {
+        final data = e.response?.data;
+        state = state.copyWith(
+            error: data is Map && data['error'] is String
+                ? data['error'] as String
+                : 'Không thể hủy liên kết thiết bị');
+      }
+      return false;
+    } finally {
+      _unlinking = false;
+    }
+  }
+
   Future<void> refreshStatus() async {
     final id = selectedId;
     if (id == null || id != _ws.deviceId) return;
@@ -216,12 +266,16 @@ class DeviceController extends StateNotifier<DeviceState> {
   Future<Map<String, dynamic>> sendRpc(String cmd,
       {Map<String, dynamic> params = const {}}) async {
     final id = selectedId;
-    final epoch = _selection;
+    // Editing another device changes the list, not this socket session.
+    final generation = _ws.generation;
     if (id == null || !state.ready || _ws.deviceId != id) {
       throw StateError('Deskbot chưa sẵn sàng');
     }
     final reply = await _ws.sendRpc(cmd, params: params);
-    if (!mounted || epoch != _selection || reply['device_id'] != id) {
+    if (!mounted ||
+        selectedId != id ||
+        generation != _ws.generation ||
+        reply['device_id'] != id) {
       throw StateError('Phiên Deskbot đã đổi');
     }
     return reply;

@@ -35,6 +35,8 @@ void main() {
     final readyB = Completer<void>();
     final release = Completer<void>();
     final requested = Completer<void>();
+    final commandReceived = Completer<void>();
+    final finishCommand = Completer<void>();
     final commands = <String>[];
     server.listen((request) async {
       final id = request.uri.queryParameters['device'];
@@ -42,7 +44,12 @@ void main() {
       socket.listen((raw) async {
         final frame = jsonDecode(raw as String);
         commands.add('$id/${frame["cmd"]}');
-        if (frame['cmd'] != 'get_status') return;
+        if (frame['cmd'] == 'list_scenarios') {
+          commandReceived.complete();
+          await finishCommand.future;
+        } else if (frame['cmd'] != 'get_status') {
+          return;
+        }
         if (id == 'bot-b' && !readyB.isCompleted) {
           readyB.complete();
           await release.future;
@@ -67,8 +74,12 @@ void main() {
         readAccessToken: () async => 'test',
         refreshAccessToken: () async => null);
     final schedule = Completer<void>();
+    final unlinked = <String>[];
     api.raw.interceptors.add(InterceptorsWrapper(onRequest: (opts, h) async {
-      if (opts.path.endsWith('bundle')) {
+      if (opts.method == 'DELETE') {
+        unlinked.add(opts.path);
+        h.resolve(Response(requestOptions: opts, data: {'ok': true}));
+      } else if (opts.path.endsWith('bundle')) {
         requested.complete();
         await schedule.future;
         h.resolve(Response(
@@ -132,5 +143,21 @@ void main() {
       expect(verified.telemetry['board'], target);
     }
     expect(store.saved, {'owner': 'bot-b', 'another': 'bot-a'});
+    final generation = ws.generation;
+    expect(await ctrl.unlinkDevice('unknown'), isFalse);
+    final list = ctrl.sendRpc('list_scenarios');
+    await commandReceived.future.timeout(const Duration(seconds: 3));
+    expect(await ctrl.unlinkDevice('bot-a'), isTrue);
+    finishCommand.complete();
+    expect((await list)['device_id'], 'bot-b');
+    expect(ctrl.selectedId, 'bot-b');
+    expect(ws.generation, generation);
+    expect(snapshot.devices.map((d) => d.deviceId), ['bot-b']);
+    expect(await ctrl.unlinkDevice('bot-b'), isTrue);
+    expect(ctrl.selectedId, isNull);
+    expect(ws.deviceId, isNull);
+    expect(snapshot.devices, isEmpty);
+    expect(store.saved, {'owner': null, 'another': 'bot-a'});
+    expect(unlinked, ['/api/v1/devices/bot-a', '/api/v1/devices/bot-b']);
   });
 }

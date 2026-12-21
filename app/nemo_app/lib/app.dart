@@ -12,6 +12,7 @@ import 'features/pairing/pairing_screen.dart';
 import 'features/phone_bridge/phone_bridge_screen.dart';
 import 'features/shell/nemo_shell_screen.dart';
 import 'features/ota/firmware_update_screen.dart';
+import 'features/pairing/manage_devices_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final auth = ref.watch(authControllerProvider.select((a) => a.status));
@@ -35,6 +36,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
       GoRoute(path: '/register', builder: (_, __) => const RegisterScreen()),
       GoRoute(path: '/pair', builder: (_, __) => const PairingScreen()),
+      GoRoute(
+          path: '/devices', builder: (_, __) => const ManageDevicesScreen()),
       GoRoute(path: '/bridge', builder: (_, __) => const PhoneBridgeScreen()),
       GoRoute(
           path: '/ota/:deviceId',

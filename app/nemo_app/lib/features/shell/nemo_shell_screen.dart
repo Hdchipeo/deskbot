@@ -125,7 +125,9 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
           PopupMenuButton<String>(
             tooltip: 'Tài khoản và quyền riêng tư',
             onSelected: (action) {
-              if (action == 'logout') {
+              if (action == 'devices') {
+                context.push('/devices');
+              } else if (action == 'logout') {
                 ref.read(authControllerProvider.notifier).logout().then((_) {
                   if (context.mounted) context.go('/login');
                 });
@@ -139,6 +141,7 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
               }
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'devices', child: Text('Quản lý thiết bị')),
               PopupMenuItem(
                   value: 'privacy', child: Text('Chính sách quyền riêng tư')),
               PopupMenuItem(value: 'logout', child: Text('Đăng xuất')),

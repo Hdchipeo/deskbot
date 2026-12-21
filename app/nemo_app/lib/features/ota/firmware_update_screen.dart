@@ -64,12 +64,18 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
   };
 
   static const Map<String, String> _stateHints = {
-    'approved': 'Thiết bị sẽ tự động bắt đầu khi không thoại, không phát nhạc và nguồn ổn định.',
-    'preflight': 'Kiểm tra chữ ký manifest, dung lượng khe dự phòng và mức RAM nội bộ.',
-    'downloading': 'Không tắt nguồn thiết bị. Đóng ứng dụng không làm gián đoạn quá trình ghi.',
-    'verifying': 'Đang đối chiếu mã băm SHA-256 và đọc lại dữ liệu trên flash trước khi đổi khe.',
-    'rebooting': 'Thiết bị đang tạm ngắt kết nối để khởi động vào firmware mới.',
-    'pending_verify': 'Bo đang tự kiểm tra display, codec, model và NVS. Chỉ báo thành công khi xác nhận valid.',
+    'approved':
+        'Thiết bị sẽ tự động bắt đầu khi không thoại, không phát nhạc và nguồn ổn định.',
+    'preflight':
+        'Kiểm tra chữ ký manifest, dung lượng khe dự phòng và mức RAM nội bộ.',
+    'downloading':
+        'Không tắt nguồn thiết bị. Đóng ứng dụng không làm gián đoạn quá trình ghi.',
+    'verifying':
+        'Đang đối chiếu mã băm SHA-256 và đọc lại dữ liệu trên flash trước khi đổi khe.',
+    'rebooting':
+        'Thiết bị đang tạm ngắt kết nối để khởi động vào firmware mới.',
+    'pending_verify':
+        'Bo đang tự kiểm tra display, codec, model và NVS. Chỉ báo thành công khi xác nhận valid.',
   };
 
   @override
@@ -116,7 +122,37 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
   }
 
+  int _buildNumber(Map? data) {
+    final build = data?['build_number'];
+    if (build is num) return build.toInt();
+    final match =
+        RegExp(r'-nemo\.(\d+)$').firstMatch(data?['version']?.toString() ?? '');
+    return int.tryParse(match?.group(1) ?? '') ?? 0;
+  }
+
+  int get _confirmedBuild {
+    final confirmed = _buildNumber(_data?['last_confirmed'] as Map?);
+    final job = _data?['job'] as Map?;
+    final valid = job?['state'] == 'valid' ? _buildNumber(job) : 0;
+    return confirmed > valid ? confirmed : valid;
+  }
+
+  Map? get _availableRelease {
+    final release = _data?['release'] as Map?;
+    final job = _data?['job'] as Map?;
+    final build = _buildNumber(release);
+    if (release?['release_id'] == null ||
+        build <= _buildNumber(_data?['current'] as Map?) ||
+        build <= _confirmedBuild ||
+        (job?['state'] == 'valid' &&
+            job?['release_id'] == release?['release_id'])) {
+      return null;
+    }
+    return release;
+  }
+
   Future<void> _approve(Map release) async {
+    final device = widget.deviceId;
     final releaseId = release['release_id'];
     final version = release['version']?.toString() ?? 'mới';
     final sizeLabel = _formatSizeMb(release['size']);
@@ -144,6 +180,18 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
     );
     if (confirmed != true || !mounted) return;
 
+    // Polling can replace the offer while the confirmation dialog is open.
+    final latest = _availableRelease;
+    if (device != widget.deviceId ||
+        _error != null ||
+        _activeStates.contains(_data?['job']?['state']) ||
+        latest?['release_id'] != releaseId ||
+        _buildNumber(latest) != _buildNumber(release)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Trạng thái đã thay đổi. Vui lòng kiểm tra lại bản cập nhật.')));
+      return;
+    }
     setState(() => _submitting = true);
     try {
       final response = await ref
@@ -231,8 +279,11 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
   @override
   Widget build(BuildContext context) {
     final current = _data?['current'] as Map?;
-    final release = _data?['release'] as Map?;
     final job = _data?['job'] as Map?;
+    final confirmed = _data?['last_confirmed'] as Map?;
+    final mismatch = _data?['version_mismatch'] == true ||
+        (_buildNumber(current) > 0 && _confirmedBuild > _buildNumber(current));
+    final release = _availableRelease;
     final history =
         ((_data?['history'] as List?) ?? const []).whereType<Map>().toList();
     final state = job?['state']?.toString();
@@ -330,7 +381,8 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
                 decoration: BoxDecoration(
                   color: NemoTheme.dangerSoft,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: NemoTheme.danger.withValues(alpha: 0.3)),
+                  border: Border.all(
+                      color: NemoTheme.danger.withValues(alpha: 0.3)),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -511,6 +563,19 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
               ),
             ],
 
+            if (mismatch) ...[
+              const SizedBox(height: 14),
+              Card(
+                child: ListTile(
+                  leading: Icon(CupertinoIcons.exclamationmark_triangle,
+                      color: Theme.of(context).colorScheme.error),
+                  title: const Text('Phiên bản cần đối chiếu'),
+                  subtitle: Text(
+                      'Thiết bị báo ${current?['version'] ?? "không rõ"}, thấp hơn bản OTA đã xác nhận ${confirmed?['version'] ?? job?['version'] ?? ""}. Bản đã xác nhận sẽ không được đề xuất lặp lại.'),
+                ),
+              ),
+            ],
+
             // Available release card
             if (release != null) ...[
               const SizedBox(height: 14),
@@ -608,7 +673,7 @@ class _FirmwareUpdateScreenState extends ConsumerState<FirmwareUpdateScreen> {
                   ],
                 ),
               ),
-            ] else if (current != null && !active) ...[
+            ] else if (current != null && !active && !mismatch) ...[
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(16),
