@@ -1570,7 +1570,8 @@ int RunSmokeTest() {
             deskbot::DeskbotEyes::GetEmotionVariantCount(deskbot::EmotionId::kThinking) != 3U ||
             deskbot::DeskbotEyes::GetEmotionVariantCount(deskbot::EmotionId::kConfused) != 3U ||
             deskbot::DeskbotEyes::GetEmotionVariantCount(deskbot::EmotionId::kHappy) != 5U ||
-            deskbot::DeskbotEyes::GetEmotionVariantCount(deskbot::EmotionId::kLoving) != 2U) {
+            deskbot::DeskbotEyes::GetEmotionVariantCount(deskbot::EmotionId::kLaughing) != 4U ||
+            deskbot::DeskbotEyes::GetEmotionVariantCount(deskbot::EmotionId::kLoving) != 4U) {
             std::fprintf(stderr, "[FAIL] Emotion variant counts mismatch\n");
             return 97;
         }
@@ -1629,6 +1630,34 @@ int RunSmokeTest() {
                     std::fprintf(stderr, "[FAIL] Wake expression missed family=%d variant=%d\n", f, v);
                     return 101;
                 }
+            }
+        }
+        for (uint8_t lv = 0U; lv < 4U; ++lv) {
+            eyes.SetEmotionVariant(deskbot::EmotionId::kLaughing, lv);
+            if (eyes.GetEmotionVariant() != lv ||
+                eyes.GetCurrentPose().accent != deskbot::EyeAccent::kNone) {
+                std::fprintf(stderr, "[FAIL] kLaughing variant %u must be eyes-only\n", lv);
+                return 97;
+            }
+            for (int f = 0; f < 16; ++f) eyes.Tick(25);
+            if (eyes.GetCurrentPose().cheek_blush_alpha > 0.01f) {
+                std::fprintf(stderr, "[FAIL] kLaughing variant %u blush did not clear (%.3f)\n",
+                             lv, static_cast<double>(eyes.GetCurrentPose().cheek_blush_alpha));
+                return 97;
+            }
+        }
+        for (uint8_t lv = 0U; lv < 4U; ++lv) {
+            eyes.SetEmotionVariant(deskbot::EmotionId::kLoving, lv);
+            if (eyes.GetEmotionVariant() != lv ||
+                eyes.GetCurrentPose().accent != deskbot::EyeAccent::kNone) {
+                std::fprintf(stderr, "[FAIL] kLoving variant %u must be eyes-only\n", lv);
+                return 97;
+            }
+            for (int f = 0; f < 16; ++f) eyes.Tick(25);
+            if (eyes.GetCurrentPose().cheek_blush_alpha > 0.01f) {
+                std::fprintf(stderr, "[FAIL] kLoving variant %u blush did not clear (%.3f)\n",
+                             lv, static_cast<double>(eyes.GetCurrentPose().cheek_blush_alpha));
+                return 97;
             }
         }
         if (!round_disp.GetStats().all_aligned_2px) {

@@ -1,0 +1,193 @@
+{
+  "schema_version": 3,
+  "name": "act_gaming",
+  "family": "emo_acting",
+  "category": "idle_play",
+  "context_mode": "full",
+  "duration_ms": 48000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "acting,emo_reference",
+  "description": "Chơi game rồi bị phát hiện",
+  "renderer": "portable_rig_v3",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "",
+  "eye_keys": [],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "arcade_beep",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 7000,
+      "cue": "arcade_beep",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 14000,
+      "cue": "arcade_beep",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 28000,
+      "cue": "gasp_wow",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 36000,
+      "cue": "ta_da",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 43000,
+      "cue": "sigh_relief",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    }
+  ],
+  "rig_recipe": "act_gaming",
+  "eye_policy": "deskbot_native",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Cầm tay cầm game"
+    },
+    {
+      "t_ms": 4000,
+      "action": "Bấm nút liên tục; mắt nhìn trái phải"
+    },
+    {
+      "t_ms": 12000,
+      "action": "Nghiêng đầu theo thao tác né"
+    },
+    {
+      "t_ms": 22000,
+      "action": "Tăng nhịp bấm, tập trung"
+    },
+    {
+      "t_ms": 28000,
+      "action": "Bị phát hiện: ngừng tay, nhìn sang bạn"
+    },
+    {
+      "t_ms": 35000,
+      "action": "Quay lại trận đấu"
+    },
+    {
+      "t_ms": 36000,
+      "action": "Thắng: biểu cảm happy, sao bật lên"
+    },
+    {
+      "t_ms": 44000,
+      "action": "Hạ tay cầm"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "expressive",
+    "max_vel_dps": 75,
+    "max_acc_dps2": 280,
+    "duration_ms": 48000,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 4000,
+        "pan_deg": 0,
+        "tilt_deg": -4,
+        "event": "game.play"
+      },
+      {
+        "at_ms": 12000,
+        "pan_deg": -12,
+        "tilt_deg": -3,
+        "event": "game.dodge.left"
+      },
+      {
+        "at_ms": 17000,
+        "pan_deg": 12,
+        "tilt_deg": -3,
+        "event": "game.dodge.right"
+      },
+      {
+        "at_ms": 22000,
+        "pan_deg": -10,
+        "tilt_deg": -4,
+        "event": "game.intense"
+      },
+      {
+        "at_ms": 27000,
+        "pan_deg": -10,
+        "tilt_deg": -4,
+        "event": "game.hold"
+      },
+      {
+        "at_ms": 28000,
+        "pan_deg": -10,
+        "tilt_deg": -4,
+        "event": "caught.freeze"
+      },
+      {
+        "at_ms": 30000,
+        "pan_deg": -16,
+        "tilt_deg": 4,
+        "event": "caught.look"
+      },
+      {
+        "at_ms": 34000,
+        "pan_deg": -16,
+        "tilt_deg": 4,
+        "event": "caught.hold"
+      },
+      {
+        "at_ms": 35000,
+        "pan_deg": 0,
+        "tilt_deg": -3,
+        "event": "game.resume"
+      },
+      {
+        "at_ms": 36000,
+        "pan_deg": 0,
+        "tilt_deg": 7,
+        "event": "game.win"
+      },
+      {
+        "at_ms": 42000,
+        "pan_deg": 0,
+        "tilt_deg": 3,
+        "event": "win.hold"
+      },
+      {
+        "at_ms": 44000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "controller.lower"
+      },
+      {
+        "at_ms": 48000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
+}

@@ -1,0 +1,181 @@
+{
+  "schema_version": 3,
+  "name": "act_camping",
+  "family": "emo_acting",
+  "category": "relax",
+  "context_mode": "full",
+  "duration_ms": 48000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "acting,emo_reference",
+  "description": "Nhóm lửa và nướng đồ ăn",
+  "renderer": "portable_rig_v3",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "",
+  "eye_keys": [],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "wake_ack",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 7000,
+      "cue": "power_up",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 11000,
+      "cue": "zen_chime",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 28000,
+      "cue": "yummy_munch",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 35000,
+      "cue": "yummy_munch",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 44000,
+      "cue": "sleep_sigh",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    }
+  ],
+  "rig_recipe": "act_camping",
+  "eye_policy": "deskbot_native",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Chà hai bàn tay"
+    },
+    {
+      "t_ms": 7000,
+      "action": "Nhóm lửa và nhìn ngọn lửa"
+    },
+    {
+      "t_ms": 11000,
+      "action": "Đưa hai tay tới gần lửa sưởi"
+    },
+    {
+      "t_ms": 19000,
+      "action": "Đảo bàn tay theo hơi ấm"
+    },
+    {
+      "t_ms": 26000,
+      "action": "Lấy xiên và đưa thức ăn trên lửa"
+    },
+    {
+      "t_ms": 31000,
+      "action": "Nướng và nhìn theo đầu xiên"
+    },
+    {
+      "t_ms": 38000,
+      "action": "Mời món nướng với biểu cảm delicious"
+    },
+    {
+      "t_ms": 44000,
+      "action": "Hạ xiên và thu bếp"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "gentle",
+    "max_vel_dps": 50,
+    "max_acc_dps2": 180,
+    "duration_ms": 48000,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 4000,
+        "pan_deg": 0,
+        "tilt_deg": -5,
+        "event": "hands.rub"
+      },
+      {
+        "at_ms": 7000,
+        "pan_deg": 0,
+        "tilt_deg": -8,
+        "event": "fire.light"
+      },
+      {
+        "at_ms": 11000,
+        "pan_deg": -6,
+        "tilt_deg": -6,
+        "event": "hands.warm"
+      },
+      {
+        "at_ms": 19000,
+        "pan_deg": 6,
+        "tilt_deg": -6,
+        "event": "hands.turn"
+      },
+      {
+        "at_ms": 24000,
+        "pan_deg": 0,
+        "tilt_deg": -6,
+        "event": "warm.hold"
+      },
+      {
+        "at_ms": 26000,
+        "pan_deg": -7,
+        "tilt_deg": -5,
+        "event": "skewer.place"
+      },
+      {
+        "at_ms": 31000,
+        "pan_deg": 7,
+        "tilt_deg": -4,
+        "event": "skewer.turn"
+      },
+      {
+        "at_ms": 38000,
+        "pan_deg": 0,
+        "tilt_deg": 5,
+        "event": "food.offer"
+      },
+      {
+        "at_ms": 43000,
+        "pan_deg": 0,
+        "tilt_deg": 3,
+        "event": "food.hold"
+      },
+      {
+        "at_ms": 44000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "stove.close"
+      },
+      {
+        "at_ms": 48000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
+}

@@ -1,0 +1,193 @@
+{
+  "schema_version": 3,
+  "name": "story_lakeside_camp",
+  "family": "neon_stories",
+  "category": "relax",
+  "context_mode": "full",
+  "duration_ms": 64000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "story,neon,64s",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "gifs/stories/lakeside_camp.gif",
+  "bg_media_opacity": 255,
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "thinking",
+      "override_gaze": true,
+      "gaze_x": -0.5,
+      "gaze_y": 0.2,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 8000,
+      "emotion": "confident",
+      "override_gaze": true,
+      "gaze_x": 0.6,
+      "gaze_y": -0.3,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 16000,
+      "emotion": "happy",
+      "override_gaze": true,
+      "gaze_x": 0,
+      "gaze_y": -0.4,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 24000,
+      "emotion": "surprised",
+      "override_gaze": true,
+      "gaze_x": -0.6,
+      "gaze_y": -0.6,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 32000,
+      "emotion": "thinking",
+      "override_gaze": true,
+      "gaze_x": 0.4,
+      "gaze_y": 0.4,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 40000,
+      "emotion": "relaxed",
+      "override_gaze": true,
+      "gaze_x": -0.3,
+      "gaze_y": 0.1,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 48000,
+      "emotion": "loving",
+      "override_gaze": true,
+      "gaze_x": 0.4,
+      "gaze_y": -0.8,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 56000,
+      "emotion": "sleepy",
+      "override_gaze": true,
+      "gaze_x": 0,
+      "gaze_y": 0,
+      "use_mouth_override": false
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": -14,
+      "tilt_deg": -3,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 8000,
+      "pan_deg": 18,
+      "tilt_deg": 5,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 16000,
+      "pan_deg": 0,
+      "tilt_deg": 4,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 24000,
+      "pan_deg": -20,
+      "tilt_deg": 10,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 32000,
+      "pan_deg": 12,
+      "tilt_deg": -6,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 40000,
+      "pan_deg": -8,
+      "tilt_deg": 2,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 48000,
+      "pan_deg": 10,
+      "tilt_deg": 12,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 56000,
+      "pan_deg": 0,
+      "tilt_deg": 0,
+      "duration_ms": 4000,
+      "ease": "min_jerk"
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "data_scan",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 8000,
+      "cue": "ack_yes",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 16000,
+      "cue": "ta_da",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 24000,
+      "cue": "ocean_wave",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 32000,
+      "cue": "bubble_blip",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 40000,
+      "cue": "ocean_wave",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 48000,
+      "cue": "zen_chime",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 56000,
+      "cue": "sleep_sigh",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    }
+  ],
+  "props": [],
+  "emitters": []
+}

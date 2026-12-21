@@ -14,6 +14,7 @@ import shutil
 import struct
 import subprocess
 import zlib
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -605,6 +606,97 @@ def _category_sd_subdir(cat: str) -> str:
     return "custom"
 
 
+def resolve_bundle_asset(sd_dir: Path, rel: str) -> Path | None:
+    """Resolve a relative asset inside the bundle, including symlink containment."""
+    if not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+        return None
+    root = sd_dir.resolve()
+    for prefix in ("", "media", "sounds"):
+        candidate = (root / prefix / rel).resolve()
+        if candidate.is_relative_to(root) and candidate.is_file():
+            return candidate
+    return None
+
+
+def write_bundle_manifest(sd_out_dir: Path, scenarios_meta: list[dict[str, Any]]) -> dict[str, Any]:
+    """Single stdlib manifest writer used by Studio exports and the asset pipeline."""
+    audio_files = sorted(
+        p.relative_to(sd_out_dir).as_posix()
+        for p in (sd_out_dir / "sounds").rglob("*")
+        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".ogg", ".wav")
+    )
+    packs_dir = sd_out_dir / "sounds" / "packs"
+    sound_packs = sorted(p.name for p in packs_dir.iterdir() if p.is_dir() and not p.name.startswith(".")) if packs_dir.is_dir() else []
+
+    missing_refs: list[str] = []
+    for sc in scenarios_meta:
+        for rel in [sc.get("media_asset", ""), sc.get("bg_media_asset", ""), *sc.get("audio_assets", [])]:
+            if not rel:
+                continue
+            if not resolve_bundle_asset(sd_out_dir, rel):
+                missing_refs.append(f"{sc['name']} -> {rel}")
+
+    # Exclude the manifest itself to keep repeated exports idempotent.
+    total_bytes = sum(p.stat().st_size for p in sd_out_dir.rglob("*") if p.is_file() and p != sd_out_dir / "deskbot.json")
+    sprite_count = sum(
+        1 for p in (sd_out_dir / "media" / "sprites").rglob("*")
+        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".bin", ".png")
+    ) if (sd_out_dir / "media" / "sprites").is_dir() else 0
+    wallpaper_count = sum(
+        1 for p in (sd_out_dir / "media" / "wallpapers").rglob("*")
+        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".bin", ".png")
+    ) if (sd_out_dir / "media" / "wallpapers").is_dir() else 0
+    eye_overlay_count = sum(
+        1 for p in (sd_out_dir / "media" / "eyes").rglob("*")
+        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".bin", ".png", ".gif")
+    ) if (sd_out_dir / "media" / "eyes").is_dir() else 0
+    family_count = len({s.get("family", "") for s in scenarios_meta if s.get("family")})
+    manifest = {
+        "schema_version": 3,
+        "scenario_count": len(scenarios_meta),
+        "family_count": family_count,
+        "gif_count": sum(1 for p in (sd_out_dir / "media" / "gifs").rglob("*.gif") if p.is_file()),
+        "sprite_count": sprite_count,
+        "wallpaper_count": wallpaper_count,
+        "eye_overlay_count": eye_overlay_count,
+        "music_count": sum(1 for p in (sd_out_dir / "music").rglob("*") if p.is_file() and p.suffix.lower() in (".ogg", ".wav")),
+        "sound_file_count": len(audio_files),
+        "sound_packs": sound_packs,
+        "total_bytes": total_bytes,
+        "missing_refs": missing_refs,
+        "scenarios": [
+            {
+                "name": s["name"],
+                "family": s["family"],
+                "path": s["path"],
+                "category": s["category"],
+                "context_mode": s["context_mode"],
+                "tags": s["tags"],
+                "bytes": s["bytes"],
+            }
+            for s in scenarios_meta
+        ],
+        "audio_files": audio_files,
+    }
+    catalog_path = Path(__file__).resolve().parents[2] / "scenarios/catalog.library50.json"
+    if catalog_path.is_file():
+        catalog = json.loads(catalog_path.read_text())
+        expected = {e["canonical_id"] for e in catalog["entries"]}
+        if catalog.get("status") == "active" and {s["name"] for s in scenarios_meta} == expected and len(scenarios_meta) == 50:
+            manifest["library"] = "library50"
+            manifest["rig_registry_version"] = catalog["rig_registry_version"]
+            manifest["rig_registry_sha256"] = catalog["rig_registry_sha256"]
+            aliases_path = catalog_path.parent / "library50-aliases.json"
+            manifest["compatibility"] = json.loads(aliases_path.read_text())
+            (sd_out_dir / "config").mkdir(parents=True, exist_ok=True)
+            (sd_out_dir / "config/rig-registry.txt").write_text(f"{catalog['rig_registry_version']} {catalog['rig_registry_sha256']}\n")
+    manifest["total_bytes"] = sum(p.stat().st_size for p in sd_out_dir.rglob("*") if p.is_file() and p != sd_out_dir / "deskbot.json")
+    (sd_out_dir / "deskbot.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return manifest
+
+
 def export_sd_bundle(
     scenarios_dir: Path,
     out_dir: Path,
@@ -685,6 +777,9 @@ def export_sd_bundle(
             "context_mode": dec.get("context_mode", "full"),
             "tags": dec.get("tags", ""),
             "bytes": len(dbs_bytes),
+            "media_asset": dec.get("media_asset", ""),
+            "bg_media_asset": dec.get("bg_media_asset", ""),
+            "audio_assets": [ak["asset"] for ak in dec.get("audio_keys", []) if ak.get("asset")],
         })
 
     converted_audio: list[str] = []
@@ -716,15 +811,7 @@ def export_sd_bundle(
                 )
                 converted_audio.append(str(dst.relative_to(out_dir)))
 
-    manifest = {
-        "schema_version": DBS_VERSION,
-        "scenario_count": len(exported_scenarios),
-        "scenarios": exported_scenarios,
-        "audio_files": converted_audio,
-    }
-    (out_dir / "deskbot.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    write_bundle_manifest(out_dir, exported_scenarios)
     return {
         "out_dir": str(out_dir),
         "scenario_count": len(exported_scenarios),
@@ -733,10 +820,9 @@ def export_sd_bundle(
     }
 
 
-def _run_self_test() -> int:
+def _run_self_test_in(dist_dir: Path) -> int:
     repo_root = Path(__file__).resolve().parents[2]
     scen_dir = repo_root / "scenarios"
-    dist_dir = scen_dir / "dist"
     dist_dir.mkdir(parents=True, exist_ok=True)
 
     # Verify any existing v1 .dbs files remain readable
@@ -744,7 +830,7 @@ def _run_self_test() -> int:
         dec_old = decode_dbs(old_dbs.read_bytes())
         assert dec_old["name"], f"Empty name in {old_dbs.name}"
 
-    json_files = sorted(scen_dir.glob("*.deskbot.json"))
+    json_files = sorted(p for p in scen_dir.rglob("*.deskbot.json") if "dist" not in p.relative_to(scen_dir).parts)
     if not json_files:
         raise RuntimeError("No .deskbot.json files found in scenarios/")
 
@@ -766,7 +852,7 @@ def _run_self_test() -> int:
         out_dbs.write_bytes(dbs)
         out_hdr = dist_dir / f"{src['name']}.h"
         out_hdr.write_text(export_cpp_header(src), encoding="utf-8")
-        print(f"[PASS] {jf.name}: v2={len(dbs)}B v1={len(dbs_v1)}B -> {out_dbs.relative_to(repo_root)} + {out_hdr.relative_to(repo_root)}")
+        print(f"[PASS] {jf.name}: v2={len(dbs)}B v1={len(dbs_v1)}B -> {out_dbs.name} + {out_hdr.name}")
 
     # Verify v2 tags + audio_keys + optional media_asset round-trip
     sample = json.loads(json_files[0].read_text(encoding="utf-8"))
@@ -792,6 +878,11 @@ def _run_self_test() -> int:
     bundle_res = export_sd_bundle(scen_dir, dist_dir / "sdcard_bundle")
     print(f"[PASS] SD bundle exported: {bundle_res['scenario_count']} scenarios -> {bundle_res['out_dir']}")
     return 0
+
+
+def _run_self_test() -> int:
+    with tempfile.TemporaryDirectory(prefix="deskbot_codec_test_") as tmp:
+        return _run_self_test_in(Path(tmp))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,2363 @@
+{
+  "schema": "deskbot.voice-script.v1",
+  "pack_id": "deskbabble_v1",
+  "status": "TTS_scripts_ready_not_runtime_integrated",
+  "voice_reference_url": "https://fish.audio/app/text-to-speech/?modelId=a32d9b151ae044bf9b3472367bc8af7f",
+  "voice_reference_id": "a32d9b151ae044bf9b3472367bc8af7f",
+  "observed_fish_model": "Fish Audio Drama 3 Creative",
+  "observed_speed": 1,
+  "observed_volume": 0,
+  "catalog_sha256": "9a5cf49f61fc5269e14be8e64f52ce12b708b9344a28b046b39cc48d817cbc84",
+  "rig_registry_version": 4,
+  "rig_registry_sha256": "67193545a31da5c550118789cd938c69cd23061a8e322862385a013560774daa",
+  "scene_count": 50,
+  "clip_count": 88,
+  "duration_policy": "Budgets only; measure downloaded takes and listen before assigning runtime cues. Never compress servo timeline.",
+  "scenes": [
+    {
+      "canonical_id": "greet_hello__v1",
+      "title": "Chào và vẫy tay",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "greet_hello__v1__01",
+          "scene_id": "greet_hello__v1",
+          "scene_title": "Chào và vẫy tay",
+          "cue_event": "wave.begin",
+          "planned_start_ms": 1200,
+          "max_duration_ms": 3000,
+          "text_plain": "Bello! Pata kiki, amigo!",
+          "direction": "cheerful, playful",
+          "text_tagged": "[cheerful, playful] Bello! Pata kiki, amigo!",
+          "expected_source_filename": "greet_hello__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v01_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v01_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "say_goodbye__v1",
+      "title": "Vẫy chào tạm biệt",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "say_goodbye__v1__01",
+          "scene_id": "say_goodbye__v1",
+          "scene_title": "Vẫy chào tạm biệt",
+          "cue_event": "wave.begin",
+          "planned_start_ms": 1200,
+          "max_duration_ms": 3000,
+          "text_plain": "Babai! Tiki toma, a presto!",
+          "direction": "warm, cheerful",
+          "text_tagged": "[warm, cheerful] Babai! Tiki toma, a presto!",
+          "expected_source_filename": "say_goodbye__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v02_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v02_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "agree_yes__v1",
+      "title": "Gật đầu đồng ý",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "agree_yes__v1__01",
+          "scene_id": "agree_yes__v1",
+          "scene_title": "Gật đầu đồng ý",
+          "cue_event": "like.hold",
+          "planned_start_ms": 1200,
+          "max_duration_ms": 2700,
+          "text_plain": "Si si! Toma tiki!",
+          "direction": "bright, confident",
+          "text_tagged": "[bright, confident] Si si! Toma tiki!",
+          "expected_source_filename": "agree_yes__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v03_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v03_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "disagree_no__v1",
+      "title": "Lắc đầu từ chối nhẹ",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "disagree_no__v1__01",
+          "scene_id": "disagree_no__v1",
+          "scene_title": "Lắc đầu từ chối nhẹ",
+          "cue_event": "refuse.right",
+          "planned_start_ms": 800,
+          "max_duration_ms": 3000,
+          "text_plain": "No no... piki poko.",
+          "direction": "gentle, hesitant",
+          "text_tagged": "[gentle, hesitant] No no... piki poko.",
+          "expected_source_filename": "disagree_no__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v04_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v04_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "listen_attentive__v1",
+      "title": "Lắng nghe chăm chú",
+      "duration_ms": 5500,
+      "loop": false,
+      "context_mode": "listen_quiet",
+      "clips": [],
+      "play_scope": "silent_quiet_listen",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Không phát tiếng để bảo toàn Quiet-Listen."
+    },
+    {
+      "canonical_id": "think_deep__v1",
+      "title": "Suy nghĩ rồi trả lời",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "think_deep__v1__01",
+          "scene_id": "think_deep__v1",
+          "scene_title": "Suy nghĩ rồi trả lời",
+          "cue_event": "think.look",
+          "planned_start_ms": 1200,
+          "max_duration_ms": 3100,
+          "text_plain": "Hmm... tika, taka... aha?",
+          "direction": "thoughtful, curious",
+          "text_tagged": "[thoughtful, curious] Hmm... tika, taka... aha?",
+          "expected_source_filename": "think_deep__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v06_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v06_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "curious_ask__v1",
+      "title": "Tò mò và hỏi lại",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "curious_ask__v1__01",
+          "scene_id": "curious_ask__v1",
+          "scene_title": "Tò mò và hỏi lại",
+          "cue_event": "question.look",
+          "planned_start_ms": 1440,
+          "max_duration_ms": 2900,
+          "text_plain": "Eh? Kiki toma? Paka?",
+          "direction": "curious, rising intonation",
+          "text_tagged": "[curious, rising intonation] Eh? Kiki toma? Paka?",
+          "expected_source_filename": "curious_ask__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v07_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v07_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "explain_search__v1",
+      "title": "Tra cứu thông tin",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "explain_search__v1__01",
+          "scene_id": "explain_search__v1",
+          "scene_title": "Tra cứu thông tin",
+          "cue_event": "search.start",
+          "planned_start_ms": 1104,
+          "max_duration_ms": 3000,
+          "text_plain": "Dove, dove... tiki trova!",
+          "direction": "focused, then pleased",
+          "text_tagged": "[focused, then pleased] Dove, dove... tiki trova!",
+          "expected_source_filename": "explain_search__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v08_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v08_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "explain_tech__v1",
+      "title": "Giải thích từng bước",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "explain_tech__v1__01",
+          "scene_id": "explain_tech__v1",
+          "scene_title": "Giải thích từng bước",
+          "cue_event": "explain.step1",
+          "planned_start_ms": 1200,
+          "max_duration_ms": 3000,
+          "text_plain": "Primo tiki. Poi taka!",
+          "direction": "clear, lightly confident",
+          "text_tagged": "[clear, lightly confident] Primo tiki. Poi taka!",
+          "expected_source_filename": "explain_tech__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v09_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v09_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "eureka_idea__v1",
+      "title": "Nảy ra ý tưởng",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "eureka_idea__v1__01",
+          "scene_id": "eureka_idea__v1",
+          "scene_title": "Nảy ra ý tưởng",
+          "cue_event": "bulb.appear",
+          "planned_start_ms": 1440,
+          "max_duration_ms": 3100,
+          "text_plain": "Aha! Luma kiki, bella idea!",
+          "direction": "excited",
+          "text_tagged": "[excited] Aha! Luma kiki, bella idea!",
+          "expected_source_filename": "eureka_idea__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v10_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v10_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "comfort_empathy__v1",
+      "title": "An ủi người dùng",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "comfort_empathy__v1__01",
+          "scene_id": "comfort_empathy__v1",
+          "scene_title": "An ủi người dùng",
+          "cue_event": "comfort.attend",
+          "planned_start_ms": 1440,
+          "max_duration_ms": 3000,
+          "text_plain": "Oh... piano, piccolo. Toma.",
+          "direction": "soft, reassuring",
+          "text_tagged": "[soft, reassuring] Oh... piano, piccolo. Toma.",
+          "expected_source_filename": "comfort_empathy__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v11_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v11_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "motivate_cheer__v1",
+      "title": "Động viên và cổ vũ",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "motivate_cheer__v1__01",
+          "scene_id": "motivate_cheer__v1",
+          "scene_title": "Động viên và cổ vũ",
+          "cue_event": "cheer.prepare",
+          "planned_start_ms": 1056,
+          "max_duration_ms": 3200,
+          "text_plain": "Dai dai! Pata kiki, bravo!",
+          "direction": "encouraging, bouncy",
+          "text_tagged": "[encouraging, bouncy] Dai dai! Pata kiki, bravo!",
+          "expected_source_filename": "motivate_cheer__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v12_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v12_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "tell_joke__v1",
+      "title": "Kể chuyện vui",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "tell_joke__v1__01",
+          "scene_id": "tell_joke__v1",
+          "scene_title": "Kể chuyện vui",
+          "cue_event": "joke.setup",
+          "planned_start_ms": 1200,
+          "max_duration_ms": 3100,
+          "text_plain": "Pota... potato? Banana moustache!",
+          "direction": "mischievous, teasing",
+          "text_tagged": "[mischievous, teasing] Pota... potato? Banana moustache!",
+          "expected_source_filename": "tell_joke__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v13_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v13_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "celebrate_win__v1",
+      "title": "Vỗ tay chúc mừng",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "celebrate_win__v1__01",
+          "scene_id": "celebrate_win__v1",
+          "scene_title": "Vỗ tay chúc mừng",
+          "cue_event": "clap.open",
+          "planned_start_ms": 960,
+          "max_duration_ms": 3200,
+          "text_plain": "Bravissimo! Pata pata, yippee!",
+          "direction": "delighted, celebrating",
+          "text_tagged": "[delighted, celebrating] Bravissimo! Pata pata, yippee!",
+          "expected_source_filename": "celebrate_win__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v14_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v14_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "apologize_oops__v1",
+      "title": "Xin lỗi và làm hòa",
+      "duration_ms": 4800,
+      "loop": false,
+      "context_mode": "talk_overlay",
+      "clips": [
+        {
+          "clip_id": "apologize_oops__v1__01",
+          "scene_id": "apologize_oops__v1",
+          "scene_title": "Xin lỗi và làm hòa",
+          "cue_event": "sorry.bow",
+          "planned_start_ms": 1680,
+          "max_duration_ms": 2700,
+          "text_plain": "Oopsy... scusi, amiko.",
+          "direction": "apologetic, small voice",
+          "text_tagged": "[apologetic, small voice] Oopsy... scusi, amiko.",
+          "expected_source_filename": "apologize_oops__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v15_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v15_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "morning_wakeup__v1",
+      "title": "Thức dậy và vươn vai",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "morning_wakeup__v1__01",
+          "scene_id": "morning_wakeup__v1",
+          "scene_title": "Thức dậy và vươn vai",
+          "cue_event": "eyes.open",
+          "planned_start_ms": 3250,
+          "max_duration_ms": 2900,
+          "text_plain": "Aaah... bello giorno, tiki!",
+          "direction": "sleepy, then brighter",
+          "text_tagged": "[sleepy, then brighter] Aaah... bello giorno, tiki!",
+          "expected_source_filename": "morning_wakeup__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v16_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v16_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "drink_water__v1",
+      "title": "Nhắc uống nước",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "drink_water__v1__01",
+          "scene_id": "drink_water__v1",
+          "scene_title": "Nhắc uống nước",
+          "cue_event": "cup.lift",
+          "planned_start_ms": 1430,
+          "max_duration_ms": 3600,
+          "text_plain": "Aqua tiki! Glu glu... ah!",
+          "direction": "inviting, relieved",
+          "text_tagged": "[inviting, relieved] Aqua tiki! Glu glu... ah!",
+          "expected_source_filename": "drink_water__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v17_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v17_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "stretch_break__v1",
+      "title": "Nghỉ và giãn người",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "stretch_break__v1__01",
+          "scene_id": "stretch_break__v1",
+          "scene_title": "Nghỉ và giãn người",
+          "cue_event": "stretch.left",
+          "planned_start_ms": 1430,
+          "max_duration_ms": 3500,
+          "text_plain": "Lungo tiki... lungo taka!",
+          "direction": "stretching, unhurried",
+          "text_tagged": "[stretching, unhurried] Lungo tiki... lungo taka!",
+          "expected_source_filename": "stretch_break__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v18_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v18_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "pomodoro_focus__v1",
+      "title": "Tập trung với Pomodoro",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "pomodoro_focus__v1__01",
+          "scene_id": "pomodoro_focus__v1",
+          "scene_title": "Tập trung với Pomodoro",
+          "cue_event": "prepare",
+          "planned_start_ms": 0,
+          "max_duration_ms": 2800,
+          "text_plain": "Foko, foko... tiki shh.",
+          "direction": "quiet, focused",
+          "text_tagged": "[quiet, focused] Foko, foko... tiki shh.",
+          "expected_source_filename": "pomodoro_focus__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v19_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v19_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "battery_charge__v1",
+      "title": "Nhận biết đang sạc",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "battery_charge__v1__01",
+          "scene_id": "battery_charge__v1",
+          "scene_title": "Nhận biết đang sạc",
+          "cue_event": "charge.detect",
+          "planned_start_ms": 1625,
+          "max_duration_ms": 3100,
+          "text_plain": "Bzz... energo tiki! Ahh.",
+          "direction": "relieved, contented",
+          "text_tagged": "[relieved, contented] Bzz... energo tiki! Ahh.",
+          "expected_source_filename": "battery_charge__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v20_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v20_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "weather_rainy__v1",
+      "title": "Trời mưa và che ô",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "weather_rainy__v1__01",
+          "scene_id": "weather_rainy__v1",
+          "scene_title": "Trời mưa và che ô",
+          "cue_event": "rain.notice",
+          "planned_start_ms": 1300,
+          "max_duration_ms": 3200,
+          "text_plain": "Plip plop! Ombra, ombrello!",
+          "direction": "surprised, then relieved",
+          "text_tagged": "[surprised, then relieved] Plip plop! Ombra, ombrello!",
+          "expected_source_filename": "weather_rainy__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v21_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v21_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "weather_sunny__v1",
+      "title": "Nắng và quạt mát",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "weather_sunny__v1__01",
+          "scene_id": "weather_sunny__v1",
+          "scene_title": "Nắng và quạt mát",
+          "cue_event": "sun.notice",
+          "planned_start_ms": 1430,
+          "max_duration_ms": 3200,
+          "text_plain": "Sole sole! Fiu... fresco!",
+          "direction": "warm, playful, relieved",
+          "text_tagged": "[warm, playful, relieved] Sole sole! Fiu... fresco!",
+          "expected_source_filename": "weather_sunny__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v22_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v22_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "game_coin_flip__v1",
+      "title": "Tung và hứng đồng xu",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "game_coin_flip__v1__01",
+          "scene_id": "game_coin_flip__v1",
+          "scene_title": "Tung và hứng đồng xu",
+          "cue_event": "coin.prepare",
+          "planned_start_ms": 780,
+          "max_duration_ms": 2100,
+          "text_plain": "Upa tiki... hop!",
+          "direction": "anticipating, playful",
+          "text_tagged": "[anticipating, playful] Upa tiki... hop!",
+          "expected_source_filename": "game_coin_flip__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v23_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v23_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "game_coin_flip__v1__02",
+          "scene_id": "game_coin_flip__v1",
+          "scene_title": "Tung và hứng đồng xu",
+          "cue_event": "coin.catch",
+          "planned_start_ms": 4550,
+          "max_duration_ms": 1700,
+          "text_plain": "Ta-da! Koini!",
+          "direction": "pleased, quick",
+          "text_tagged": "[pleased, quick] Ta-da! Koini!",
+          "expected_source_filename": "game_coin_flip__v1__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v23_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v23_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "game_dice_roll__v1",
+      "title": "Lắc và tung xúc xắc",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "game_dice_roll__v1__01",
+          "scene_id": "game_dice_roll__v1",
+          "scene_title": "Lắc và tung xúc xắc",
+          "cue_event": "dice.shake",
+          "planned_start_ms": 780,
+          "max_duration_ms": 2200,
+          "text_plain": "Raka raka... rolla!",
+          "direction": "playful, suspenseful",
+          "text_tagged": "[playful, suspenseful] Raka raka... rolla!",
+          "expected_source_filename": "game_dice_roll__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v24_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v24_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "game_dice_roll__v1__02",
+          "scene_id": "game_dice_roll__v1",
+          "scene_title": "Lắc và tung xúc xắc",
+          "cue_event": "dice.land",
+          "planned_start_ms": 4550,
+          "max_duration_ms": 1700,
+          "text_plain": "Ta-da!",
+          "direction": "surprised, quick",
+          "text_tagged": "[surprised, quick] Ta-da!",
+          "expected_source_filename": "game_dice_roll__v1__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v24_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v24_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "game_rps_play__v1",
+      "title": "Oẳn tù tì",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "game_rps_play__v1__01",
+          "scene_id": "game_rps_play__v1",
+          "scene_title": "Oẳn tù tì",
+          "cue_event": "prepare",
+          "planned_start_ms": 0,
+          "max_duration_ms": 1550,
+          "text_plain": "Ki, ka, po!",
+          "direction": "rhythmic, crisp, quick",
+          "text_tagged": "[rhythmic, crisp, quick] Ki, ka, po!",
+          "expected_source_filename": "game_rps_play__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v25_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v25_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "game_rps_play__v1__02",
+          "scene_id": "game_rps_play__v1",
+          "scene_title": "Oẳn tù tì",
+          "cue_event": "rps.reveal",
+          "planned_start_ms": 1755,
+          "max_duration_ms": 1500,
+          "text_plain": "Ta-daaa!",
+          "direction": "playful reveal",
+          "text_tagged": "[playful reveal] Ta-daaa!",
+          "expected_source_filename": "game_rps_play__v1__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v25_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v25_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "game_peekaboo__v1",
+      "title": "Ú òa bằng hai tay",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "game_peekaboo__v1__01",
+          "scene_id": "game_peekaboo__v1",
+          "scene_title": "Ú òa bằng hai tay",
+          "cue_event": "peek.cover",
+          "planned_start_ms": 1625,
+          "max_duration_ms": 2100,
+          "text_plain": "Dove kiki...?",
+          "direction": "hushed, teasing",
+          "text_tagged": "[hushed, teasing] Dove kiki...?",
+          "expected_source_filename": "game_peekaboo__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v26_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v26_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "game_peekaboo__v1__02",
+          "scene_id": "game_peekaboo__v1",
+          "scene_title": "Ú òa bằng hai tay",
+          "cue_event": "peek.reveal",
+          "planned_start_ms": 4550,
+          "max_duration_ms": 1600,
+          "text_plain": "Bello! Buu!",
+          "direction": "bright, surprising",
+          "text_tagged": "[bright, surprising] Bello! Buu!",
+          "expected_source_filename": "game_peekaboo__v1__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v26_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v26_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "game_pet_play__v1",
+      "title": "Chơi với thú cưng",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "game_pet_play__v1__01",
+          "scene_id": "game_pet_play__v1",
+          "scene_title": "Chơi với thú cưng",
+          "cue_event": "pet.enter",
+          "planned_start_ms": 1430,
+          "max_duration_ms": 3300,
+          "text_plain": "Bello, piccolo! Vieni tiki!",
+          "direction": "friendly, coaxing",
+          "text_tagged": "[friendly, coaxing] Bello, piccolo! Vieni tiki!",
+          "expected_source_filename": "game_pet_play__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v27_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v27_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "emo_love_mode__v1",
+      "title": "Gửi trái tim",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "emo_love_mode__v1__01",
+          "scene_id": "emo_love_mode__v1",
+          "scene_title": "Gửi trái tim",
+          "cue_event": "kiss.release",
+          "planned_start_ms": 4420,
+          "max_duration_ms": 1800,
+          "text_plain": "Muah! Toma, amore.",
+          "direction": "affectionate, gentle",
+          "text_tagged": "[affectionate, gentle] Muah! Toma, amore.",
+          "expected_source_filename": "emo_love_mode__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v28_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v28_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "emo_cool_swagger__v1",
+      "title": "Tạo dáng tự tin",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "emo_cool_swagger__v1__01",
+          "scene_id": "emo_cool_swagger__v1",
+          "scene_title": "Tạo dáng tự tin",
+          "cue_event": "glasses.adjust",
+          "planned_start_ms": 1625,
+          "max_duration_ms": 3400,
+          "text_plain": "Oho... bella figura, tiki!",
+          "direction": "laid back, cheeky",
+          "text_tagged": "[laid back, cheeky] Oho... bella figura, tiki!",
+          "expected_source_filename": "emo_cool_swagger__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v29_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v29_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "emo_scared_spook__v1",
+      "title": "Giật mình rồi bình tĩnh",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "emo_scared_spook__v1__01",
+          "scene_id": "emo_scared_spook__v1",
+          "scene_title": "Giật mình rồi bình tĩnh",
+          "cue_event": "scare.react",
+          "planned_start_ms": 1300,
+          "max_duration_ms": 3500,
+          "text_plain": "Eep! ... Ah, piki poko.",
+          "direction": "startled, then reassured",
+          "text_tagged": "[startled, then reassured] Eep! ... Ah, piki poko.",
+          "expected_source_filename": "emo_scared_spook__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v30_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v30_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "emo_silly_goof__v1",
+      "title": "Làm trò tinh nghịch",
+      "duration_ms": 6500,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "emo_silly_goof__v1__01",
+          "scene_id": "emo_silly_goof__v1",
+          "scene_title": "Làm trò tinh nghịch",
+          "cue_event": "silly.point_eye",
+          "planned_start_ms": 1625,
+          "max_duration_ms": 3000,
+          "text_plain": "Nya nya! Tiki winko!",
+          "direction": "mischievous, teasing",
+          "text_tagged": "[mischievous, teasing] Nya nya! Tiki winko!",
+          "expected_source_filename": "emo_silly_goof__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v31_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v31_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "mus_lofi_study__v1",
+      "title": "Chill theo nhạc lofi",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "mus_lofi_study__v1__01",
+          "scene_id": "mus_lofi_study__v1",
+          "scene_title": "Chill theo nhạc lofi",
+          "cue_event": "bar",
+          "planned_start_ms": 0,
+          "max_duration_ms": 2400,
+          "text_plain": "Mmm... luma lofi.",
+          "direction": "soft, relaxed",
+          "text_tagged": "[soft, relaxed] Mmm... luma lofi.",
+          "expected_source_filename": "mus_lofi_study__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v32_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v32_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "mus_acoustic__v1",
+      "title": "Gảy đàn acoustic",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "mus_acoustic__v1__01",
+          "scene_id": "mus_acoustic__v1",
+          "scene_title": "Gảy đàn acoustic",
+          "cue_event": "prepare",
+          "planned_start_ms": 0,
+          "max_duration_ms": 2600,
+          "text_plain": "Dingi danga, bella chitarra!",
+          "direction": "musical, lightly playful",
+          "text_tagged": "[musical, lightly playful] Dingi danga, bella chitarra!",
+          "expected_source_filename": "mus_acoustic__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v33_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v33_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "mus_edm_rave__v1",
+      "title": "DJ theo nhạc EDM",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "mus_edm_rave__v1__01",
+          "scene_id": "mus_edm_rave__v1",
+          "scene_title": "DJ theo nhạc EDM",
+          "cue_event": "prepare",
+          "planned_start_ms": 0,
+          "max_duration_ms": 2500,
+          "text_plain": "Duma duma! Tiki drop!",
+          "direction": "energetic, crisp",
+          "text_tagged": "[energetic, crisp] Duma duma! Tiki drop!",
+          "expected_source_filename": "mus_edm_rave__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v34_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v34_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "mus_synthwave__v1",
+      "title": "Chơi synthwave",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "mus_synthwave__v1__01",
+          "scene_id": "mus_synthwave__v1",
+          "scene_title": "Chơi synthwave",
+          "cue_event": "prepare",
+          "planned_start_ms": 0,
+          "max_duration_ms": 2700,
+          "text_plain": "Novi neon... luma tiki!",
+          "direction": "dreamy, rhythmic",
+          "text_tagged": "[dreamy, rhythmic] Novi neon... luma tiki!",
+          "expected_source_filename": "mus_synthwave__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v35_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v35_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "hol_tet_vn__v1",
+      "title": "Chúc Tết và tặng lì xì",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "hol_tet_vn__v1__01",
+          "scene_id": "hol_tet_vn__v1",
+          "scene_title": "Chúc Tết và tặng lì xì",
+          "cue_event": "tet.greet",
+          "planned_start_ms": 1625,
+          "max_duration_ms": 3400,
+          "text_plain": "Bello Tet! Lixi tiki, fortuna!",
+          "direction": "festive, warm",
+          "text_tagged": "[festive, warm] Bello Tet! Lixi tiki, fortuna!",
+          "expected_source_filename": "hol_tet_vn__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v36_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v36_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "hol_mid_autumn__v1",
+      "title": "Rước đèn Trung thu",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "hol_mid_autumn__v1__01",
+          "scene_id": "hol_mid_autumn__v1",
+          "scene_title": "Rước đèn Trung thu",
+          "cue_event": "lantern.lift",
+          "planned_start_ms": 1625,
+          "max_duration_ms": 3300,
+          "text_plain": "Luma luna! Tiki lanterna!",
+          "direction": "wondering, delighted",
+          "text_tagged": "[wondering, delighted] Luma luna! Tiki lanterna!",
+          "expected_source_filename": "hol_mid_autumn__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v37_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v37_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "hol_christmas__v1",
+      "title": "Mở quà Giáng sinh",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "hol_christmas__v1__01",
+          "scene_id": "hol_christmas__v1",
+          "scene_title": "Mở quà Giáng sinh",
+          "cue_event": "gift.open",
+          "planned_start_ms": 1755,
+          "max_duration_ms": 3400,
+          "text_plain": "Oho! Regalo, bella sorpresa!",
+          "direction": "surprised, delighted",
+          "text_tagged": "[surprised, delighted] Oho! Regalo, bella sorpresa!",
+          "expected_source_filename": "hol_christmas__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v38_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v38_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "hol_halloween__v1",
+      "title": "Trò Halloween",
+      "duration_ms": 6500,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "hol_halloween__v1__01",
+          "scene_id": "hol_halloween__v1",
+          "scene_title": "Trò Halloween",
+          "cue_event": "pumpkin.show",
+          "planned_start_ms": 1625,
+          "max_duration_ms": 3300,
+          "text_plain": "Buu! Zuka tiki... ghosto!",
+          "direction": "spooky but playful",
+          "text_tagged": "[spooky but playful] Buu! Zuka tiki... ghosto!",
+          "expected_source_filename": "hol_halloween__v1__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v39_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v39_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Cảnh loop chỉ phát lời ở lượt đầu, không nói lại mỗi vòng."
+    },
+    {
+      "canonical_id": "pixel_pet_parade",
+      "title": "Đoàn thú cưng đi qua",
+      "duration_ms": 8000,
+      "loop": true,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "pixel_pet_parade__01",
+          "scene_id": "pixel_pet_parade",
+          "scene_title": "Đoàn thú cưng đi qua",
+          "cue_event": "parade.farewell",
+          "planned_start_ms": 6300,
+          "max_duration_ms": 1500,
+          "text_plain": "Babai, piccoli!",
+          "direction": "gentle, friendly",
+          "text_tagged": "[gentle, friendly] Babai, piccoli!",
+          "expected_source_filename": "pixel_pet_parade__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v40_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v40_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "intro_once",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": "Parade im lặng tới đoạn vẫy tay cuối; chỉ cue đồ họa, không thêm chuyển động cổ."
+    },
+    {
+      "canonical_id": "act_breakfast",
+      "title": "Ăn sáng và nhấp trà",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_breakfast__01",
+          "scene_id": "act_breakfast",
+          "scene_title": "Ăn sáng và nhấp trà",
+          "cue_event": "cup.lift",
+          "planned_start_ms": 2000,
+          "max_duration_ms": 2850,
+          "text_plain": "Bello mattina! Toma te tiki.",
+          "direction": "sleepy, warming up",
+          "text_tagged": "[sleepy, warming up] Bello mattina! Toma te tiki.",
+          "expected_source_filename": "act_breakfast__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v41_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v41_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_breakfast__02",
+          "scene_id": "act_breakfast",
+          "scene_title": "Ăn sáng và nhấp trà",
+          "cue_event": "tea.sip",
+          "planned_start_ms": 5000,
+          "max_duration_ms": 3100,
+          "text_plain": "Mmm... te caldo, piano.",
+          "direction": "contented, unhurried",
+          "text_tagged": "[contented, unhurried] Mmm... te caldo, piano.",
+          "expected_source_filename": "act_breakfast__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v41_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v41_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_breakfast__03",
+          "scene_id": "act_breakfast",
+          "scene_title": "Ăn sáng và nhấp trà",
+          "cue_event": "bread.take",
+          "planned_start_ms": 17000,
+          "max_duration_ms": 2800,
+          "text_plain": "Pani piki! Toma toma.",
+          "direction": "eager, playful",
+          "text_tagged": "[eager, playful] Pani piki! Toma toma.",
+          "expected_source_filename": "act_breakfast__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v41_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v41_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_breakfast__04",
+          "scene_id": "act_breakfast",
+          "scene_title": "Ăn sáng và nhấp trà",
+          "cue_event": "tea.resip",
+          "planned_start_ms": 29000,
+          "max_duration_ms": 2900,
+          "text_plain": "Glu glu... bella vita.",
+          "direction": "relaxed, contented",
+          "text_tagged": "[relaxed, contented] Glu glu... bella vita.",
+          "expected_source_filename": "act_breakfast__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v41_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v41_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_breakfast__05",
+          "scene_id": "act_breakfast",
+          "scene_title": "Ăn sáng và nhấp trà",
+          "cue_event": "content",
+          "planned_start_ms": 42000,
+          "max_duration_ms": 1900,
+          "text_plain": "Ahh... pancia felice!",
+          "direction": "satisfied, soft",
+          "text_tagged": "[satisfied, soft] Ahh... pancia felice!",
+          "expected_source_filename": "act_breakfast__05.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v41_05.ogg",
+          "expected_sd_relative_path": "sounds/voice/v41_05.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "act_bartender",
+      "title": "Bartender pha đồ uống",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_bartender__01",
+          "scene_id": "act_bartender",
+          "scene_title": "Bartender pha đồ uống",
+          "cue_event": "bottle.lift",
+          "planned_start_ms": 1500,
+          "max_duration_ms": 2900,
+          "text_plain": "Bello! Tiki mixo, pronto?",
+          "direction": "confident, welcoming",
+          "text_tagged": "[confident, welcoming] Bello! Tiki mixo, pronto?",
+          "expected_source_filename": "act_bartender__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v42_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v42_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_bartender__02",
+          "scene_id": "act_bartender",
+          "scene_title": "Bartender pha đồ uống",
+          "cue_event": "bottle.adjust",
+          "planned_start_ms": 12000,
+          "max_duration_ms": 3000,
+          "text_plain": "Piki poco... goccia goccia.",
+          "direction": "focused, careful",
+          "text_tagged": "[focused, careful] Piki poco... goccia goccia.",
+          "expected_source_filename": "act_bartender__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v42_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v42_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_bartender__03",
+          "scene_id": "act_bartender",
+          "scene_title": "Bartender pha đồ uống",
+          "cue_event": "pour.second",
+          "planned_start_ms": 18000,
+          "max_duration_ms": 2900,
+          "text_plain": "Mika maka, mela papaya!",
+          "direction": "playful, rhythmic",
+          "text_tagged": "[playful, rhythmic] Mika maka, mela papaya!",
+          "expected_source_filename": "act_bartender__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v42_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v42_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_bartender__04",
+          "scene_id": "act_bartender",
+          "scene_title": "Bartender pha đồ uống",
+          "cue_event": "glass.offer",
+          "planned_start_ms": 34000,
+          "max_duration_ms": 3100,
+          "text_plain": "Ta-da! Toma fresco, amiko!",
+          "direction": "proud, inviting",
+          "text_tagged": "[proud, inviting] Ta-da! Toma fresco, amiko!",
+          "expected_source_filename": "act_bartender__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v42_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v42_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "act_fishing",
+      "title": "Quăng cần và kéo cá",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_fishing__01",
+          "scene_id": "act_fishing",
+          "scene_title": "Quăng cần và kéo cá",
+          "cue_event": "cast.release",
+          "planned_start_ms": 2000,
+          "max_duration_ms": 2800,
+          "text_plain": "Hopa! Peski, dove tiki?",
+          "direction": "hopeful, playful",
+          "text_tagged": "[hopeful, playful] Hopa! Peski, dove tiki?",
+          "expected_source_filename": "act_fishing__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v43_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v43_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_fishing__02",
+          "scene_id": "act_fishing",
+          "scene_title": "Quăng cần và kéo cá",
+          "cue_event": "float.wait",
+          "planned_start_ms": 5000,
+          "max_duration_ms": 3000,
+          "text_plain": "Shh... piano, peski peski.",
+          "direction": "hushed, patient",
+          "text_tagged": "[hushed, patient] Shh... piano, peski peski.",
+          "expected_source_filename": "act_fishing__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v43_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v43_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_fishing__03",
+          "scene_id": "act_fishing",
+          "scene_title": "Quăng cần và kéo cá",
+          "cue_event": "line.tension",
+          "planned_start_ms": 12000,
+          "max_duration_ms": 3300,
+          "text_plain": "Oh! Tira tiki, tira taka!",
+          "direction": "excited, effortful",
+          "text_tagged": "[excited, effortful] Oh! Tira tiki, tira taka!",
+          "expected_source_filename": "act_fishing__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v43_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v43_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_fishing__04",
+          "scene_id": "act_fishing",
+          "scene_title": "Quăng cần và kéo cá",
+          "cue_event": "fish.rise",
+          "planned_start_ms": 22000,
+          "max_duration_ms": 2800,
+          "text_plain": "Oho! Piccolo peski!",
+          "direction": "surprised, delighted",
+          "text_tagged": "[surprised, delighted] Oho! Piccolo peski!",
+          "expected_source_filename": "act_fishing__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v43_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v43_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_fishing__05",
+          "scene_id": "act_fishing",
+          "scene_title": "Quăng cần và kéo cá",
+          "cue_event": "fish.release",
+          "planned_start_ms": 36000,
+          "max_duration_ms": 2800,
+          "text_plain": "Vai vai... babai, peski!",
+          "direction": "gentle, affectionate",
+          "text_tagged": "[gentle, affectionate] Vai vai... babai, peski!",
+          "expected_source_filename": "act_fishing__05.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v43_05.ogg",
+          "expected_sd_relative_path": "sounds/voice/v43_05.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "act_camping",
+      "title": "Nhóm lửa và nướng đồ ăn",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_camping__01",
+          "scene_id": "act_camping",
+          "scene_title": "Nhóm lửa và nướng đồ ăn",
+          "cue_event": "hands.rub",
+          "planned_start_ms": 4000,
+          "max_duration_ms": 2800,
+          "text_plain": "Brr... mani tiki, caldo!",
+          "direction": "chilly, hopeful",
+          "text_tagged": "[chilly, hopeful] Brr... mani tiki, caldo!",
+          "expected_source_filename": "act_camping__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v44_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v44_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_camping__02",
+          "scene_id": "act_camping",
+          "scene_title": "Nhóm lửa và nướng đồ ăn",
+          "cue_event": "fire.light",
+          "planned_start_ms": 7000,
+          "max_duration_ms": 2200,
+          "text_plain": "Fua! Luma fuoco!",
+          "direction": "excited, brief",
+          "text_tagged": "[excited, brief] Fua! Luma fuoco!",
+          "expected_source_filename": "act_camping__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v44_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v44_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_camping__03",
+          "scene_id": "act_camping",
+          "scene_title": "Nhóm lửa và nướng đồ ăn",
+          "cue_event": "hands.warm",
+          "planned_start_ms": 11000,
+          "max_duration_ms": 2900,
+          "text_plain": "Ahh... bella caldina.",
+          "direction": "relieved, relaxed",
+          "text_tagged": "[relieved, relaxed] Ahh... bella caldina.",
+          "expected_source_filename": "act_camping__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v44_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v44_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_camping__04",
+          "scene_id": "act_camping",
+          "scene_title": "Nhóm lửa và nướng đồ ăn",
+          "cue_event": "skewer.turn",
+          "planned_start_ms": 31000,
+          "max_duration_ms": 3000,
+          "text_plain": "Rosta rosta... piki paprika!",
+          "direction": "focused, playful",
+          "text_tagged": "[focused, playful] Rosta rosta... piki paprika!",
+          "expected_source_filename": "act_camping__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v44_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v44_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_camping__05",
+          "scene_id": "act_camping",
+          "scene_title": "Nhóm lửa và nướng đồ ăn",
+          "cue_event": "food.offer",
+          "planned_start_ms": 38000,
+          "max_duration_ms": 2800,
+          "text_plain": "Mmm! Toma, amiko!",
+          "direction": "pleased, inviting",
+          "text_tagged": "[pleased, inviting] Mmm! Toma, amiko!",
+          "expected_source_filename": "act_camping__05.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v44_05.ogg",
+          "expected_sd_relative_path": "sounds/voice/v44_05.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "act_gaming",
+      "title": "Chơi game rồi bị phát hiện",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_gaming__01",
+          "scene_id": "act_gaming",
+          "scene_title": "Chơi game rồi bị phát hiện",
+          "cue_event": "game.play",
+          "planned_start_ms": 4000,
+          "max_duration_ms": 2800,
+          "text_plain": "Tiki turbo! Pata pata!",
+          "direction": "excited, rhythmic",
+          "text_tagged": "[excited, rhythmic] Tiki turbo! Pata pata!",
+          "expected_source_filename": "act_gaming__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v45_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v45_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_gaming__02",
+          "scene_id": "act_gaming",
+          "scene_title": "Chơi game rồi bị phát hiện",
+          "cue_event": "game.dodge.left",
+          "planned_start_ms": 12000,
+          "max_duration_ms": 2400,
+          "text_plain": "Sinistra! Hopa tiki!",
+          "direction": "quick, alert",
+          "text_tagged": "[quick, alert] Sinistra! Hopa tiki!",
+          "expected_source_filename": "act_gaming__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v45_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v45_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_gaming__03",
+          "scene_id": "act_gaming",
+          "scene_title": "Chơi game rồi bị phát hiện",
+          "cue_event": "caught.look",
+          "planned_start_ms": 30000,
+          "max_duration_ms": 3200,
+          "text_plain": "Eh...? Io? Piki innocento.",
+          "direction": "caught, sheepish",
+          "text_tagged": "[caught, sheepish] Eh...? Io? Piki innocento.",
+          "expected_source_filename": "act_gaming__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v45_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v45_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_gaming__04",
+          "scene_id": "act_gaming",
+          "scene_title": "Chơi game rồi bị phát hiện",
+          "cue_event": "game.win",
+          "planned_start_ms": 36000,
+          "max_duration_ms": 2900,
+          "text_plain": "Yippee! Tiki campione!",
+          "direction": "triumphant, joyful",
+          "text_tagged": "[triumphant, joyful] Yippee! Tiki campione!",
+          "expected_source_filename": "act_gaming__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v45_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v45_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "act_read_work",
+      "title": "Đọc sách rồi gõ bàn phím",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_read_work__01",
+          "scene_id": "act_read_work",
+          "scene_title": "Đọc sách rồi gõ bàn phím",
+          "cue_event": "book.read",
+          "planned_start_ms": 2000,
+          "max_duration_ms": 2600,
+          "text_plain": "Hmm... libro tiki, pagina.",
+          "direction": "thoughtful, soft",
+          "text_tagged": "[thoughtful, soft] Hmm... libro tiki, pagina.",
+          "expected_source_filename": "act_read_work__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v46_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v46_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_read_work__02",
+          "scene_id": "act_read_work",
+          "scene_title": "Đọc sách rồi gõ bàn phím",
+          "cue_event": "paper.read",
+          "planned_start_ms": 13000,
+          "max_duration_ms": 3100,
+          "text_plain": "Mika nota... aha, capito!",
+          "direction": "considering, then pleased",
+          "text_tagged": "[considering, then pleased] Mika nota... aha, capito!",
+          "expected_source_filename": "act_read_work__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v46_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v46_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_read_work__03",
+          "scene_id": "act_read_work",
+          "scene_title": "Đọc sách rồi gõ bàn phím",
+          "cue_event": "keyboard.enter",
+          "planned_start_ms": 23000,
+          "max_duration_ms": 2800,
+          "text_plain": "Taka taka, koda kiki!",
+          "direction": "focused, rhythmic",
+          "text_tagged": "[focused, rhythmic] Taka taka, koda kiki!",
+          "expected_source_filename": "act_read_work__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v46_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v46_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_read_work__04",
+          "scene_id": "act_read_work",
+          "scene_title": "Đọc sách rồi gõ bàn phím",
+          "cue_event": "result.review",
+          "planned_start_ms": 37000,
+          "max_duration_ms": 3000,
+          "text_plain": "Oho... fatto bene, tiki.",
+          "direction": "satisfied, gentle",
+          "text_tagged": "[satisfied, gentle] Oho... fatto bene, tiki.",
+          "expected_source_filename": "act_read_work__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v46_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v46_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "act_painting",
+      "title": "Vẽ tranh trên giá vẽ",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_painting__01",
+          "scene_id": "act_painting",
+          "scene_title": "Vẽ tranh trên giá vẽ",
+          "cue_event": "brush.touch",
+          "planned_start_ms": 3000,
+          "max_duration_ms": 2900,
+          "text_plain": "Piki pennello... blu tiki!",
+          "direction": "careful, curious",
+          "text_tagged": "[careful, curious] Piki pennello... blu tiki!",
+          "expected_source_filename": "act_painting__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v47_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v47_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_painting__02",
+          "scene_id": "act_painting",
+          "scene_title": "Vẽ tranh trên giá vẽ",
+          "cue_event": "stroke.mountain",
+          "planned_start_ms": 14000,
+          "max_duration_ms": 3000,
+          "text_plain": "Monta maka, luma stella.",
+          "direction": "dreamy, lightly musical",
+          "text_tagged": "[dreamy, lightly musical] Monta maka, luma stella.",
+          "expected_source_filename": "act_painting__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v47_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v47_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_painting__03",
+          "scene_id": "act_painting",
+          "scene_title": "Vẽ tranh trên giá vẽ",
+          "cue_event": "artwork.watch",
+          "planned_start_ms": 27000,
+          "max_duration_ms": 2800,
+          "text_plain": "Hmm... manca piki cosa?",
+          "direction": "thoughtful, curious",
+          "text_tagged": "[thoughtful, curious] Hmm... manca piki cosa?",
+          "expected_source_filename": "act_painting__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v47_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v47_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_painting__04",
+          "scene_id": "act_painting",
+          "scene_title": "Vẽ tranh trên giá vẽ",
+          "cue_event": "artwork.reveal",
+          "planned_start_ms": 34000,
+          "max_duration_ms": 3000,
+          "text_plain": "Ta-daaa! Bella pittura!",
+          "direction": "proud, delighted",
+          "text_tagged": "[proud, delighted] Ta-daaa! Bella pittura!",
+          "expected_source_filename": "act_painting__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v47_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v47_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "act_sleep_poke",
+      "title": "Ngủ và bị đánh thức",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_sleep_poke__01",
+          "scene_id": "act_sleep_poke",
+          "scene_title": "Ngủ và bị đánh thức",
+          "cue_event": "sleep.begin",
+          "planned_start_ms": 3000,
+          "max_duration_ms": 2400,
+          "text_plain": "Mmm... nanna tiki.",
+          "direction": "sleepy, fading softly",
+          "text_tagged": "[sleepy, fading softly] Mmm... nanna tiki.",
+          "expected_source_filename": "act_sleep_poke__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v48_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v48_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_sleep_poke__02",
+          "scene_id": "act_sleep_poke",
+          "scene_title": "Ngủ và bị đánh thức",
+          "cue_event": "poke.wake",
+          "planned_start_ms": 11400,
+          "max_duration_ms": 2000,
+          "text_plain": "Eh?! Chi tiki?!",
+          "direction": "sleepy, startled",
+          "text_tagged": "[sleepy, startled] Eh?! Chi tiki?!",
+          "expected_source_filename": "act_sleep_poke__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v48_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v48_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_sleep_poke__03",
+          "scene_id": "act_sleep_poke",
+          "scene_title": "Ngủ và bị đánh thức",
+          "cue_event": "protest.hold",
+          "planned_start_ms": 17000,
+          "max_duration_ms": 3200,
+          "text_plain": "Poki poki... piano, amiko.",
+          "direction": "mildly grumpy, gentle",
+          "text_tagged": "[mildly grumpy, gentle] Poki poki... piano, amiko.",
+          "expected_source_filename": "act_sleep_poke__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v48_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v48_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_sleep_poke__04",
+          "scene_id": "act_sleep_poke",
+          "scene_title": "Ngủ và bị đánh thức",
+          "cue_event": "eyes.rub",
+          "planned_start_ms": 28000,
+          "max_duration_ms": 2800,
+          "text_plain": "Uffa... occhi piki poko.",
+          "direction": "drowsy, small voice",
+          "text_tagged": "[drowsy, small voice] Uffa... occhi piki poko.",
+          "expected_source_filename": "act_sleep_poke__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v48_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v48_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_sleep_poke__05",
+          "scene_id": "act_sleep_poke",
+          "scene_title": "Ngủ và bị đánh thức",
+          "cue_event": "sleep.resume",
+          "planned_start_ms": 38000,
+          "max_duration_ms": 2500,
+          "text_plain": "Nanna... babai.",
+          "direction": "sleepy, fading softly",
+          "text_tagged": "[sleepy, fading softly] Nanna... babai.",
+          "expected_source_filename": "act_sleep_poke__05.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v48_05.ogg",
+          "expected_sd_relative_path": "sounds/voice/v48_05.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "act_birthday",
+      "title": "Nâng bánh và thổi nến",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_birthday__01",
+          "scene_id": "act_birthday",
+          "scene_title": "Nâng bánh và thổi nến",
+          "cue_event": "cake.raise",
+          "planned_start_ms": 4000,
+          "max_duration_ms": 3100,
+          "text_plain": "Oho! Torta tiki, festa!",
+          "direction": "warm, celebratory",
+          "text_tagged": "[warm, celebratory] Oho! Torta tiki, festa!",
+          "expected_source_filename": "act_birthday__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v49_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v49_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_birthday__02",
+          "scene_id": "act_birthday",
+          "scene_title": "Nâng bánh và thổi nến",
+          "cue_event": "blow.prepare",
+          "planned_start_ms": 14000,
+          "max_duration_ms": 3200,
+          "text_plain": "Desi desi... bella stella.",
+          "direction": "hushed, wishful",
+          "text_tagged": "[hushed, wishful] Desi desi... bella stella.",
+          "expected_source_filename": "act_birthday__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v49_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v49_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_birthday__03",
+          "scene_id": "act_birthday",
+          "scene_title": "Nâng bánh và thổi nến",
+          "cue_event": "blow.begin",
+          "planned_start_ms": 21000,
+          "max_duration_ms": 2200,
+          "text_plain": "Fuuu...",
+          "direction": "gentle blowing breath, unvoiced",
+          "text_tagged": "[gentle blowing breath, unvoiced] Fuuu...",
+          "expected_source_filename": "act_birthday__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v49_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v49_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_birthday__04",
+          "scene_id": "act_birthday",
+          "scene_title": "Nâng bánh và thổi nến",
+          "cue_event": "happy",
+          "planned_start_ms": 29000,
+          "max_duration_ms": 3000,
+          "text_plain": "Yippee! Festa, amiko!",
+          "direction": "joyful, celebratory",
+          "text_tagged": "[joyful, celebratory] Yippee! Festa, amiko!",
+          "expected_source_filename": "act_birthday__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v49_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v49_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_birthday__05",
+          "scene_id": "act_birthday",
+          "scene_title": "Nâng bánh và thổi nến",
+          "cue_event": "cake.offer",
+          "planned_start_ms": 34000,
+          "max_duration_ms": 3000,
+          "text_plain": "Toma torta! Piki porzione.",
+          "direction": "warm, inviting",
+          "text_tagged": "[warm, inviting] Toma torta! Piki porzione.",
+          "expected_source_filename": "act_birthday__05.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v49_05.ogg",
+          "expected_sd_relative_path": "sounds/voice/v49_05.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    },
+    {
+      "canonical_id": "act_magic",
+      "title": "Đũa phép và bóng bay",
+      "duration_ms": 48000,
+      "loop": false,
+      "context_mode": "full",
+      "clips": [
+        {
+          "clip_id": "act_magic__01",
+          "scene_id": "act_magic",
+          "scene_title": "Đũa phép và bóng bay",
+          "cue_event": "wand.arc.start",
+          "planned_start_ms": 5000,
+          "max_duration_ms": 3200,
+          "text_plain": "Mika maka... luma leviosa!",
+          "direction": "mysterious, building excitement",
+          "text_tagged": "[mysterious, building excitement] Mika maka... luma leviosa!",
+          "expected_source_filename": "act_magic__01.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v50_01.ogg",
+          "expected_sd_relative_path": "sounds/voice/v50_01.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_magic__02",
+          "scene_id": "act_magic",
+          "scene_title": "Đũa phép và bóng bay",
+          "cue_event": "balloon.appear",
+          "planned_start_ms": 13000,
+          "max_duration_ms": 3000,
+          "text_plain": "Oho! Balla ballooni!",
+          "direction": "wondering, delighted",
+          "text_tagged": "[wondering, delighted] Oho! Balla ballooni!",
+          "expected_source_filename": "act_magic__02.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v50_02.ogg",
+          "expected_sd_relative_path": "sounds/voice/v50_02.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_magic__03",
+          "scene_id": "act_magic",
+          "scene_title": "Đũa phép và bóng bay",
+          "cue_event": "pop.react",
+          "planned_start_ms": 31200,
+          "max_duration_ms": 2200,
+          "text_plain": "Eep! ... Dove ballooni?",
+          "direction": "startled, then puzzled",
+          "text_tagged": "[startled, then puzzled] Eep! ... Dove ballooni?",
+          "expected_source_filename": "act_magic__03.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v50_03.ogg",
+          "expected_sd_relative_path": "sounds/voice/v50_03.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        },
+        {
+          "clip_id": "act_magic__04",
+          "scene_id": "act_magic",
+          "scene_title": "Đũa phép và bóng bay",
+          "cue_event": "star.reveal",
+          "planned_start_ms": 36000,
+          "max_duration_ms": 3000,
+          "text_plain": "Ta-daaa! Stellina tiki!",
+          "direction": "proud, sparkling delight",
+          "text_tagged": "[proud, sparkling delight] Ta-daaa! Stellina tiki!",
+          "expected_source_filename": "act_magic__04.wav",
+          "preferred_source_format": "wav",
+          "dbs_asset": "voice/v50_04.ogg",
+          "expected_sd_relative_path": "sounds/voice/v50_04.ogg",
+          "status": "script_ready_audio_not_imported",
+          "measured_duration_ms": null
+        }
+      ],
+      "play_scope": "once_per_explicit_play",
+      "suppress_if": [
+        "Listening",
+        "assistant_TTS_active",
+        "user_speech_active"
+      ],
+      "min_retrigger_interval_ms": 60000,
+      "notes": ""
+    }
+  ]
+}

@@ -1,0 +1,187 @@
+{
+  "schema_version": 3,
+  "name": "act_magic",
+  "family": "emo_acting",
+  "category": "idle_play",
+  "context_mode": "full",
+  "duration_ms": 48000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "acting,emo_reference",
+  "description": "Đũa phép và bóng bay",
+  "renderer": "portable_rig_v3",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "",
+  "eye_keys": [],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "curious",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 14000,
+      "cue": "power_up",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 30000,
+      "cue": "firework_pop",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 33000,
+      "cue": "gasp_wow",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 37000,
+      "cue": "ta_da",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    }
+  ],
+  "rig_recipe": "act_magic",
+  "eye_policy": "deskbot_native",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Đưa đũa phép và mở bàn tay còn lại"
+    },
+    {
+      "t_ms": 5000,
+      "action": "Vung đũa theo cung, mắt theo đầu đũa"
+    },
+    {
+      "t_ms": 13000,
+      "action": "Làm bóng bay xuất hiện trên bàn tay"
+    },
+    {
+      "t_ms": 19000,
+      "action": "Ngắm bóng, đổi nhịp cổ"
+    },
+    {
+      "t_ms": 30000,
+      "action": "Bóng nổ và mắt surprised"
+    },
+    {
+      "t_ms": 33000,
+      "action": "Dừng một nhịp trước màn kết"
+    },
+    {
+      "t_ms": 34000,
+      "action": "Biến ra ngôi sao, biểu cảm happy"
+    },
+    {
+      "t_ms": 44000,
+      "action": "Hạ đũa và cúi chào"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "tracking",
+    "max_vel_dps": 60,
+    "max_acc_dps2": 200,
+    "duration_ms": 48000,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 5000,
+        "pan_deg": -13,
+        "tilt_deg": 5,
+        "event": "wand.arc.start"
+      },
+      {
+        "at_ms": 10000,
+        "pan_deg": 13,
+        "tilt_deg": 8,
+        "event": "wand.arc.end"
+      },
+      {
+        "at_ms": 13000,
+        "pan_deg": 8,
+        "tilt_deg": 9,
+        "event": "balloon.appear"
+      },
+      {
+        "at_ms": 19000,
+        "pan_deg": -9,
+        "tilt_deg": 8,
+        "event": "balloon.watch"
+      },
+      {
+        "at_ms": 27000,
+        "pan_deg": 8,
+        "tilt_deg": 8,
+        "event": "balloon.watch2"
+      },
+      {
+        "at_ms": 30000,
+        "pan_deg": 8,
+        "tilt_deg": 8,
+        "event": "balloon.pop"
+      },
+      {
+        "at_ms": 31200,
+        "pan_deg": -8,
+        "tilt_deg": 10,
+        "event": "pop.react"
+      },
+      {
+        "at_ms": 33000,
+        "pan_deg": -8,
+        "tilt_deg": 10,
+        "event": "magic.pause"
+      },
+      {
+        "at_ms": 36000,
+        "pan_deg": 0,
+        "tilt_deg": 5,
+        "event": "star.reveal"
+      },
+      {
+        "at_ms": 42000,
+        "pan_deg": 0,
+        "tilt_deg": 4,
+        "event": "star.hold"
+      },
+      {
+        "at_ms": 44000,
+        "pan_deg": 0,
+        "tilt_deg": -6,
+        "event": "magic.bow"
+      },
+      {
+        "at_ms": 47000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "bow.recover"
+      },
+      {
+        "at_ms": 48000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
+}

@@ -108,13 +108,15 @@ uint8_t DeskbotEyes::GetEmotionVariantCount(EmotionId emotion) {
     switch (emotion) {
         case EmotionId::kHappy:
             return 5U;
+        case EmotionId::kLaughing:
+        case EmotionId::kLoving:
+            return 4U;
         case EmotionId::kSurprised:
         case EmotionId::kThinking:
         case EmotionId::kConfused:
             return 3U;
         case EmotionId::kSad:
         case EmotionId::kAngry:
-        case EmotionId::kLoving:
         case EmotionId::kSleepy:
             return 2U;
         default:
@@ -226,6 +228,9 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion, uint8_t variant) {
             break;
 
         case EmotionId::kLaughing:
+            // Eyes-only laughing presets: no cheek blush, no mouth, no star/sparkle accent.
+            p.cheek_blush_alpha = 0.0f;
+            p.accent            = EyeAccent::kNone;
             p.left_width_px     = 104.0f;
             p.right_width_px    = 104.0f;
             p.left_height_px    = 108.0f;
@@ -234,9 +239,62 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion, uint8_t variant) {
             p.left_lower_lid    = 0.70f;
             p.right_lower_lid   = 0.70f;
             p.lower_fillet_px   = 16.0f;
-            p.cheek_blush_alpha = 0.80f;
             p.eye_color_hex     = 0x62F7D8U;
-            p.accent            = EyeAccent::kSparkles;
+            switch (variant % 4U) {
+                case 1U:
+                    // Variant 1: Cười đểu (một mắt nheo, một mắt mở to tinh ranh + liếc ngang)
+                    p.left_width_px    = 98.0f;
+                    p.right_width_px   = 104.0f;
+                    p.left_height_px   = 96.0f;
+                    p.right_height_px  = 132.0f;
+                    p.corner_radius_px = 42.0f;
+                    p.bottom_radius_px = 40.0f;
+                    p.left_upper_lid   = 0.44f;
+                    p.right_upper_lid  = 0.0f;
+                    p.left_lower_lid   = 0.46f;
+                    p.right_lower_lid  = 0.30f;
+                    p.left_brow_angle  = 14.0f;
+                    p.right_brow_angle = 0.0f;
+                    p.upper_fillet_px  = 10.0f;
+                    p.lower_fillet_px  = 16.0f;
+                    p.gaze_x           = 0.42f;
+                    p.gaze_y           = -0.04f;
+                    p.eye_color_hex    = 0x45F2D6U;
+                    break;
+                case 2U:
+                    // Variant 2: Cười khoái chí (gleeful plump high-energy crescent squint)
+                    p.left_width_px    = 110.0f;
+                    p.right_width_px   = 110.0f;
+                    p.left_height_px   = 104.0f;
+                    p.right_height_px  = 104.0f;
+                    p.corner_radius_px = 46.0f;
+                    p.eye_spacing_px   = 82.0f;
+                    p.left_lower_lid   = 0.78f;
+                    p.right_lower_lid  = 0.78f;
+                    p.lower_fillet_px  = 20.0f;
+                    p.gaze_y           = -0.14f;
+                    p.eye_color_hex    = 0x70FFE0U;
+                    break;
+                case 3U:
+                    // Variant 3: Cười toét (bold wide high-arched laughing crescents, full dome top)
+                    p.left_width_px    = 112.0f;
+                    p.right_width_px   = 112.0f;
+                    p.left_height_px   = 118.0f;
+                    p.right_height_px  = 118.0f;
+                    p.corner_radius_px = 54.0f;
+                    p.eye_spacing_px   = 82.0f;
+                    p.left_upper_lid   = 0.0f;
+                    p.right_upper_lid  = 0.0f;
+                    p.left_lower_lid   = 0.82f;
+                    p.right_lower_lid  = 0.82f;
+                    p.lower_fillet_px  = 10.0f;
+                    p.gaze_y           = -0.10f;
+                    p.eye_color_hex    = 0x7AFFC8U;
+                    break;
+                case 0U:
+                default:
+                    break;
+            }
             break;
 
         case EmotionId::kFunny:
@@ -305,6 +363,9 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion, uint8_t variant) {
             break;
 
         case EmotionId::kLoving:
+            // Eyes-only loving presets: no cheek blush, no mouth, no heart/sparkle accents.
+            p.cheek_blush_alpha = 0.0f;
+            p.accent            = EyeAccent::kNone;
             p.left_width_px     = 98.0f;
             p.right_width_px    = 98.0f;
             p.left_height_px    = 118.0f;
@@ -313,14 +374,52 @@ EyePose DeskbotEyes::GetPresetPose(EmotionId emotion, uint8_t variant) {
             p.left_lower_lid    = 0.42f;
             p.right_lower_lid   = 0.42f;
             p.lower_fillet_px   = 16.0f;
-            p.cheek_blush_alpha = 0.90f;
             p.eye_color_hex     = 0xFF6BB5U;
-            p.accent            = EyeAccent::kHearts;
-            if ((variant % 2U) == 1U) {
-                p.left_lower_lid    = 0.56f;
-                p.right_lower_lid   = 0.56f;
-                p.cheek_blush_alpha = 0.98f;
-                p.gaze_y            = -0.14f;
+            switch (variant % 4U) {
+                case 1U:
+                    // Variant 1: Ngọt ngào / say đắm (sweet adoring upward squint)
+                    p.left_lower_lid   = 0.58f;
+                    p.right_lower_lid  = 0.58f;
+                    p.lower_fillet_px  = 18.0f;
+                    p.gaze_y           = -0.14f;
+                    p.eye_color_hex    = 0xFF77C2U;
+                    break;
+                case 2U:
+                    // Variant 2: E ấp / ngượng yêu (shy affectionate puppy-love side-glance)
+                    p.left_width_px    = 96.0f;
+                    p.right_width_px   = 96.0f;
+                    p.left_height_px   = 122.0f;
+                    p.right_height_px  = 122.0f;
+                    p.corner_radius_px = 44.0f;
+                    p.left_upper_lid   = 0.16f;
+                    p.right_upper_lid  = 0.16f;
+                    p.left_lower_lid   = 0.34f;
+                    p.right_lower_lid  = 0.34f;
+                    p.left_brow_angle  = -11.0f;
+                    p.right_brow_angle = 11.0f;
+                    p.upper_fillet_px  = 14.0f;
+                    p.lower_fillet_px  = 16.0f;
+                    p.gaze_x           = -0.26f;
+                    p.gaze_y           = 0.06f;
+                    p.eye_color_hex    = 0xFF85C8U;
+                    break;
+                case 3U:
+                    // Variant 3: Si mê / tan chảy (dreamy blissful wide pink crescents)
+                    p.left_width_px    = 108.0f;
+                    p.right_width_px   = 108.0f;
+                    p.left_height_px   = 114.0f;
+                    p.right_height_px  = 114.0f;
+                    p.corner_radius_px = 50.0f;
+                    p.eye_spacing_px   = 82.0f;
+                    p.left_lower_lid   = 0.76f;
+                    p.right_lower_lid  = 0.76f;
+                    p.lower_fillet_px  = 14.0f;
+                    p.gaze_y           = -0.12f;
+                    p.eye_color_hex    = 0xFF5CA8U;
+                    break;
+                case 0U:
+                default:
+                    break;
             }
             break;
 
@@ -1518,11 +1617,37 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
     float extra_y = std::sin(anim_time_s_ * 1.8f) * 2.6f + blink_close * 2.5f;
     float extra_x = 0.0f;
     if (current_emotion_ == EmotionId::kLaughing) {
+        switch (current_emotion_variant_ % 4U) {
+            case 1U:
+                // Cười đểu: subtle sly chuckle
+                extra_y += std::sin(anim_time_s_ * 9.0f) * 1.8f;
+                break;
+            case 2U:
+                // Cười khoái chí: lively bounce + playful sway
 #ifdef ESP_PLATFORM
-        extra_y += std::sin(anim_time_s_ * 12.0f) * 3.5f;
+                extra_y += std::sin(anim_time_s_ * 15.0f) * 4.5f;
 #else
-        extra_y += std::sin(anim_time_s_ * 14.0f) * 4.5f;
+                extra_y += std::sin(anim_time_s_ * 16.0f) * 5.2f;
 #endif
+                extra_x += std::sin(anim_time_s_ * 7.5f) * 2.0f;
+                break;
+            case 3U:
+                // Cười toét: energetic burst-laugh bounce
+#ifdef ESP_PLATFORM
+                extra_y += std::sin(anim_time_s_ * 18.0f) * 5.0f;
+#else
+                extra_y += std::sin(anim_time_s_ * 19.0f) * 5.5f;
+#endif
+                break;
+            case 0U:
+            default:
+#ifdef ESP_PLATFORM
+                extra_y += std::sin(anim_time_s_ * 12.0f) * 3.5f;
+#else
+                extra_y += std::sin(anim_time_s_ * 14.0f) * 4.5f;
+#endif
+                break;
+        }
     } else if (current_emotion_ == EmotionId::kAngry || current_emotion_ == EmotionId::kShocked) {
         extra_x += std::sin(anim_time_s_ * 34.0f) * 2.5f;
     }
@@ -1580,7 +1705,8 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
                                     ? (1.0f + smooth_audio_rms_ * 0.14f)
                                     : (music_idle_active ? (1.0f + music_bass_pulse_ * 0.09f) : 1.0f);
 #endif
-    const float heart_pulse = (current_pose_.accent == EyeAccent::kHearts)
+    const float heart_pulse = (current_pose_.accent == EyeAccent::kHearts ||
+                               current_emotion_ == EmotionId::kLoving)
                                   ? (1.0f + 0.035f * std::sin(anim_time_s_ * 5.2f))
                                   : 1.0f;
 
@@ -1783,7 +1909,9 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
         }
     }
 
-    const uint8_t blush_opa = (current_emotion_ == EmotionId::kHappy)
+    const uint8_t blush_opa = (current_emotion_ == EmotionId::kHappy ||
+                               current_emotion_ == EmotionId::kLaughing ||
+                               current_emotion_ == EmotionId::kLoving)
         ? 0U
         : static_cast<uint8_t>(
               ClampF(current_pose_.cheek_blush_alpha + touch_happy_boost_ * 0.45f, 0.0f, 1.0f) * 190.0f);
@@ -1934,11 +2062,9 @@ void DeskbotEyes::UpdateAccents(int32_t left_cx, int32_t right_cx, int32_t eye_c
 
 KawaiiMouthType DeskbotEyes::DefaultMouthForEmotion(EmotionId emotion, uint8_t variant) const {
     switch (emotion) {
-        case EmotionId::kLoving:
         case EmotionId::kWinking:
         case EmotionId::kFunny:
             return KawaiiMouthType::kCatW;
-        case EmotionId::kLaughing:
         case EmotionId::kDelicious:
             return KawaiiMouthType::kOpenLaugh;
         case EmotionId::kConfident:
@@ -1960,6 +2086,8 @@ KawaiiMouthType DeskbotEyes::DefaultMouthForEmotion(EmotionId emotion, uint8_t v
         case EmotionId::kCrying:
             return KawaiiMouthType::kSadFrown;
         case EmotionId::kHappy:
+        case EmotionId::kLaughing:
+        case EmotionId::kLoving:
         case EmotionId::kNeutral:
         case EmotionId::kAngry:
         case EmotionId::kCool:

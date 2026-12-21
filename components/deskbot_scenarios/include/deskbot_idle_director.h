@@ -1,46 +1,32 @@
 #pragma once
-
 #include "deskbot_scenario_engine.h"
+#include "deskbot_autoplay.h"
 #include <cstdint>
 
 namespace deskbot {
-
-// Autonomous IDLE director that picks playful, context-aware scenarios when Deskbot-2 is idle.
+// One canonical scheduler for Idle, next gestures and manual playback history.
 class IdleDirector {
 public:
-    using ExternalScenarioPickerFn = bool (*)(uint32_t rng_val, ScenarioDef& out_def, void* user_data);
-
-    IdleDirector() = default;
-
-    void SetEnabled(bool enabled) { enabled_ = enabled; }
+    void Attach(ScenarioEngine& engine);
+    void SetEnabled(bool enabled) { enabled_ = enabled; idle_timer_ms_ = 0; }
     bool IsEnabled() const { return enabled_; }
-
+    void SetSeed(uint32_t seed);
     void SetIntervalRange(float min_s, float max_s);
-    void SetExternalScenarioPicker(ExternalScenarioPickerFn picker,
-                                   void* user_data = nullptr,
-                                   uint8_t external_chance_pct = 50U);
-    void NotifyUserActivity();
-
-    // Immediately picks and plays the next weighted IDLE scenario (useful for demo/testing).
-    ScenarioId TriggerNext(ScenarioEngine& engine);
-
-    void Tick(uint32_t dt_ms, DeviceUiState state, ScenarioEngine& engine);
-
+    void NotifyUserActivity() { idle_timer_ms_ = 0; }
+    ScenarioId TriggerNext(ScenarioEngine& engine, AutoplayTrigger trigger = AutoplayTrigger::kNext);
+    void Tick(uint32_t elapsed_ms, DeviceUiState state, ScenarioEngine& engine);
+    AutoplayScheduler& Scheduler() { return scheduler_; }
+    const AutoplayScheduler& Scheduler() const { return scheduler_; }
 private:
-    ScenarioId PickNextScenario(const ScenarioEngine& engine);
-    uint32_t NextRand();
-
-    bool       enabled_ = true;
-    float      interval_min_s_ = 12.0f;
-    float      interval_max_s_ = 24.0f;
-    float      idle_timer_s_ = 0.0f;
-    float      next_trigger_s_ = 14.0f;
-    ScenarioId last_picked_ = ScenarioId::kNone;
-    uint32_t   rng_state_ = 0xCAFEBABEU;
-    ExternalScenarioPickerFn ext_picker_ = nullptr;
-    void*      ext_user_data_ = nullptr;
-    uint8_t    ext_chance_pct_ = 50U;
-    ScenarioDef ext_tmp_def_{};
+    static void Playback(const char* name, bool started, bool completed, uint8_t priority, void* user);
+    uint32_t NextRest(bool after_long);
+    bool enabled_ = true;
+    uint32_t interval_min_ms_ = 20000, interval_max_ms_ = 45000;
+    uint64_t idle_timer_ms_ = 0;
+    uint32_t next_trigger_ms_ = 20000;
+    int pending_scene_ = -1;
+    AutoplayTrigger pending_trigger_ = AutoplayTrigger::kIdle;
+    AutoplayScheduler scheduler_{};
+    ScenarioDef next_def_{};
 };
-
 } // namespace deskbot

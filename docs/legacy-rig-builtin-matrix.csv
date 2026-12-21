@@ -1,0 +1,35 @@
+numeric_id,enum_id,name,target_recipe,policy,status
+1,kChristmas,christmas,hol_christmas__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+2,kTetNewYear,tet_new_year,hol_tet_vn__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+3,kBirthday,birthday,act_birthday,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+4,kMusicGroove,music_groove,mus_edm_rave__v1,"giữ numeric ID; resolve canonical + input đã kiểm chứng; MusicFrame/vibe thực; adapter chỉ chọn đồ họa, không đổi/phát đè nhạc",planned_adapter_with_inputs
+5,kCoffeeBreak,coffee_break,act_breakfast,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+6,kYummyFood,yummy_food,act_breakfast,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+7,kBeachChill,beach_chill,,giữ numeric ID; trả not_available an toàn; không chạy script cũ ngoài catalog50,planned_disable
+8,kMovieNight,movie_night,,giữ numeric ID; trả not_available an toàn; không chạy script cũ ngoài catalog50,planned_disable
+9,kSpaMassage,spa_massage,,giữ numeric ID; trả not_available an toàn; không chạy script cũ ngoài catalog50,planned_disable
+10,kWebSearch,web_search,explain_search__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+11,kCodingPc,coding_pc,act_read_work,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+12,kDeepThinking,deep_thinking,think_deep__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+13,kWeatherRain,weather_rain,weather_rainy__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+14,kWeatherHotSun,weather_hot_sun,weather_sunny__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+15,kWeatherSnowCold,weather_snow_cold,weather_rainy__v1,"giữ numeric ID; resolve canonical + input đã kiểm chứng; weather_kind=snow/cold; renderer phải hỗ trợ dữ liệu này, không vẽ mưa thay tuyết",planned_adapter_with_inputs
+16,kWeatherStorm,weather_storm,weather_rainy__v1,"giữ numeric ID; resolve canonical + input đã kiểm chứng; weather_kind=storm; dùng dữ liệu thật, cùng canonical weather stage",planned_adapter_with_inputs
+17,kWeatherCloudy,weather_cloudy,weather_sunny__v1,giữ numeric ID; resolve canonical + input đã kiểm chứng; weather_kind=cloudy; không hiển thị nắng sai dữ liệu,planned_adapter_with_inputs
+18,kIdleButterfly,idle_butterfly,pixel_pet_parade,giữ numeric ID; resolve canonical + input đã kiểm chứng; actor_kind=butterfly; input đã khai báo của cùng recipe parade,planned_adapter_with_inputs
+19,kIdleCatWalk,idle_cat_walk,pixel_pet_parade,giữ numeric ID; resolve canonical + input đã kiểm chứng; actor_kind=cat; không tạo scene/DBS mới,planned_adapter_with_inputs
+20,kIdleBouncingBall,idle_bouncing_ball,,giữ numeric ID; trả not_available an toàn; không chạy script cũ ngoài catalog50,planned_disable
+21,kIdlePeekaboo,idle_peekaboo,game_peekaboo__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+22,kIdleYawnStretch,idle_yawn_stretch,stretch_break__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+23,kIdleDogPlay,idle_dog_play,game_pet_play__v1,giữ numeric ID; resolve canonical + input đã kiểm chứng; actor_kind=dog; giữ input pet rõ nghĩa,planned_adapter_with_inputs
+24,kIdleFishSwim,idle_fish_swim,pixel_pet_parade,giữ numeric ID; resolve canonical + input đã kiểm chứng; actor_kind=fish; input đã khai báo của cùng recipe parade,planned_adapter_with_inputs
+25,kIdleGaming,idle_gaming,act_gaming,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+26,kPomodoroFocus,pomodoro_focus,pomodoro_focus__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+27,kBatteryCharging,battery_charging,battery_charge__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+28,kImuDizzy,imu_dizzy,,giữ numeric ID; trả not_available an toàn; không chạy script cũ ngoài catalog50,planned_disable
+29,kMusicLofiChill,music_lofi_chill,mus_lofi_study__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+30,kMusicDiscoRetro,music_disco_retro,mus_edm_rave__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+31,kMusicRockEnergy,music_rock_energy,mus_edm_rave__v1,"giữ numeric ID; resolve canonical + input đã kiểm chứng; MusicFrame/vibe rock thực; giữ beat, energy và audio owner",planned_adapter_with_inputs
+32,kMusicAcousticDream,music_acoustic_dream,mus_acoustic__v1,"giữ numeric ID; resolve canonical và context; ghi rõ redirect, duration/loop thay đổi",planned_adapter
+33,kMusicWaltzGrace,music_waltz_grace,mus_acoustic__v1,"giữ numeric ID; resolve canonical + input đã kiểm chứng; MusicFrame + meter 3/4 thực; giữ nhịp, không đổi bài nhạc",planned_adapter_with_inputs
+34,kMusicSwingGroove,music_swing_groove,mus_synthwave__v1,giữ numeric ID; resolve canonical + input đã kiểm chứng; MusicFrame + swing/vibe thực; giữ nhịp và audio owner,planned_adapter_with_inputs

@@ -1,0 +1,193 @@
+{
+  "schema_version": 3,
+  "name": "story_space_expedition",
+  "family": "neon_stories",
+  "category": "idle_play",
+  "context_mode": "full",
+  "duration_ms": 64000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "story,neon,64s",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "gifs/stories/space_expedition.gif",
+  "bg_media_opacity": 255,
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "thinking",
+      "override_gaze": true,
+      "gaze_x": -0.4,
+      "gaze_y": -0.5,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 8000,
+      "emotion": "confident",
+      "override_gaze": true,
+      "gaze_x": 0.4,
+      "gaze_y": -0.4,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 16000,
+      "emotion": "surprised",
+      "override_gaze": true,
+      "gaze_x": 0,
+      "gaze_y": -0.5,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 24000,
+      "emotion": "shocked",
+      "override_gaze": true,
+      "gaze_x": 0,
+      "gaze_y": -0.8,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 32000,
+      "emotion": "relaxed",
+      "override_gaze": true,
+      "gaze_x": 0.5,
+      "gaze_y": -0.2,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 40000,
+      "emotion": "surprised",
+      "override_gaze": true,
+      "gaze_x": -0.6,
+      "gaze_y": -0.4,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 48000,
+      "emotion": "thinking",
+      "override_gaze": true,
+      "gaze_x": 0,
+      "gaze_y": 0.4,
+      "use_mouth_override": false
+    },
+    {
+      "t_ms": 56000,
+      "emotion": "happy",
+      "override_gaze": true,
+      "gaze_x": 0,
+      "gaze_y": 0,
+      "use_mouth_override": false
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": -10,
+      "tilt_deg": 4,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 8000,
+      "pan_deg": 12,
+      "tilt_deg": 6,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 16000,
+      "pan_deg": 0,
+      "tilt_deg": 8,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 24000,
+      "pan_deg": 0,
+      "tilt_deg": 12,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 32000,
+      "pan_deg": 20,
+      "tilt_deg": 6,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 40000,
+      "pan_deg": -20,
+      "tilt_deg": 8,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 48000,
+      "pan_deg": -6,
+      "tilt_deg": -5,
+      "duration_ms": 2400,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 56000,
+      "pan_deg": 0,
+      "tilt_deg": 0,
+      "duration_ms": 4000,
+      "ease": "min_jerk"
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "data_scan",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 8000,
+      "cue": "ack_yes",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 16000,
+      "cue": "drumroll",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 24000,
+      "cue": "power_up",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 32000,
+      "cue": "zen_chime",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 40000,
+      "cue": "gasp_wow",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 48000,
+      "cue": "data_scan",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 56000,
+      "cue": "ta_da",
+      "volume_pct": 48,
+      "pitch_semitones": 0
+    }
+  ],
+  "props": [],
+  "emitters": []
+}

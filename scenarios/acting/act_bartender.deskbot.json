@@ -1,0 +1,181 @@
+{
+  "schema_version": 3,
+  "name": "act_bartender",
+  "family": "emo_acting",
+  "category": "food",
+  "context_mode": "full",
+  "duration_ms": 48000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "acting,emo_reference",
+  "description": "Bartender pha đồ uống",
+  "renderer": "portable_rig_v3",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "",
+  "eye_keys": [],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "curious",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 4000,
+      "cue": "bubble_blip",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 13000,
+      "cue": "bubble_blip",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 22000,
+      "cue": "steam_sip",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 32000,
+      "cue": "bubble_blip",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 43000,
+      "cue": "ta_da",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    }
+  ],
+  "rig_recipe": "act_bartender",
+  "eye_policy": "deskbot_native",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Giữ ly và lấy chai"
+    },
+    {
+      "t_ms": 1500,
+      "action": "Nâng chai, cổ nhìn theo đầu chai"
+    },
+    {
+      "t_ms": 3000,
+      "action": "Dòng nước nối từ cổ chai tới miệng ly"
+    },
+    {
+      "t_ms": 9000,
+      "action": "Dừng rót và đổi góc chai"
+    },
+    {
+      "t_ms": 18000,
+      "action": "Rót lần hai, theo dõi mức chất lỏng"
+    },
+    {
+      "t_ms": 27000,
+      "action": "Chỉnh chai và hoàn thành ly"
+    },
+    {
+      "t_ms": 34000,
+      "action": "Hai tay nâng ly mời bạn"
+    },
+    {
+      "t_ms": 44000,
+      "action": "Hạ ly và thu đạo cụ"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "tracking",
+    "max_vel_dps": 60,
+    "max_acc_dps2": 200,
+    "duration_ms": 48000,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 1500,
+        "pan_deg": -8,
+        "tilt_deg": 5,
+        "event": "bottle.lift"
+      },
+      {
+        "at_ms": 3000,
+        "pan_deg": -10,
+        "tilt_deg": -5,
+        "event": "pour.begin"
+      },
+      {
+        "at_ms": 9000,
+        "pan_deg": -10,
+        "tilt_deg": -5,
+        "event": "pour.end"
+      },
+      {
+        "at_ms": 12000,
+        "pan_deg": 5,
+        "tilt_deg": -3,
+        "event": "bottle.adjust"
+      },
+      {
+        "at_ms": 18000,
+        "pan_deg": -10,
+        "tilt_deg": -5,
+        "event": "pour.second"
+      },
+      {
+        "at_ms": 24000,
+        "pan_deg": -10,
+        "tilt_deg": -5,
+        "event": "pour.hold"
+      },
+      {
+        "at_ms": 27000,
+        "pan_deg": 4,
+        "tilt_deg": -3,
+        "event": "pour.finish"
+      },
+      {
+        "at_ms": 34000,
+        "pan_deg": 0,
+        "tilt_deg": 5,
+        "event": "glass.offer"
+      },
+      {
+        "at_ms": 41000,
+        "pan_deg": 0,
+        "tilt_deg": 5,
+        "event": "glass.hold"
+      },
+      {
+        "at_ms": 44000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "props.lower"
+      },
+      {
+        "at_ms": 48000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
+}

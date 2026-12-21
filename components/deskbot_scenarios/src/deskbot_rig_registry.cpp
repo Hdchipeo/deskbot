@@ -1038,10 +1038,12 @@ const Alias aliases[]={
 const char* retired[]={"christmas_magic","mind_blown_wow__v1","mind_blown_wow__v2","mind_blown_wow__v3","mind_blown_wow__v4","praise_user__v1","praise_user__v2","praise_user__v3","praise_user__v4","sarcastic_sus__v1","sarcastic_sus__v2","sarcastic_sus__v3","sarcastic_sus__v4","disco_retro_fever","emo_angry_puff__v1","emo_angry_puff__v2","emo_angry_puff__v3","emo_angry_puff__v4","emo_bored_wait__v1","emo_bored_wait__v2","emo_bored_wait__v3","emo_bored_wait__v4","emo_joy_burst__v1","emo_joy_burst__v2","emo_joy_burst__v3","emo_joy_burst__v4","emo_sad_blues__v1","emo_sad_blues__v2","emo_sad_blues__v3","emo_sad_blues__v4","emo_shy_blush__v1","emo_shy_blush__v2","emo_shy_blush__v3","emo_shy_blush__v4","emo_zen_chill__v1","emo_zen_chill__v2","emo_zen_chill__v3","emo_zen_chill__v4","game_lucky_draw__v1","game_lucky_draw__v2","game_lucky_draw__v3","game_lucky_draw__v4","hol_valentine__v1","hol_valentine__v2","hol_valentine__v3","hol_valentine__v4","kawaii_cafe_chill","lofi_cafe_chill","neon_music_party","rainy_day_mood"};
 const char* builtin_names[]={nullptr,"hol_christmas__v1","hol_tet_vn__v1","act_birthday","mus_edm_rave__v1","act_breakfast","act_breakfast",nullptr,nullptr,nullptr,"explain_search__v1","act_read_work","think_deep__v1","weather_rainy__v1","weather_sunny__v1","weather_rainy__v1","weather_rainy__v1","weather_sunny__v1","pixel_pet_parade","pixel_pet_parade",nullptr,"game_peekaboo__v1","stretch_break__v1","game_pet_play__v1","pixel_pet_parade","act_gaming","pomodoro_focus__v1","battery_charge__v1",nullptr,"mus_lofi_study__v1","mus_edm_rave__v1","mus_edm_rave__v1","mus_acoustic__v1","mus_acoustic__v1","mus_synthwave__v1"};
 #include "deskbot_singing_generated.inc"
+static_assert(sizeof(singing_recipes) / sizeof(*singing_recipes) == kPreviewSceneCount - kLibrarySceneCount);
 } // namespace
-const RigRecipe& RigRecipeAt(size_t i) {  
-    if(i>=kLibrarySceneCount && i<kLibrarySceneCount+9) return singing_recipes[i-kLibrarySceneCount];
-    return recipes[i < kLibrarySceneCount ? i : 0]; }
+const RigRecipe& RigRecipeAt(size_t i) {
+    if(i>=kLibrarySceneCount && i<kPreviewSceneCount) return singing_recipes[i-kLibrarySceneCount];
+    return recipes[i < kLibrarySceneCount ? i : 0];
+}
 const char* ResolveLibraryName(const char* name) {
     if (!name) return nullptr;
     for (const auto& r: recipes) if (!std::strcmp(name,r.name)) return r.name;

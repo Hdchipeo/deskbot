@@ -69,6 +69,9 @@ def transcode_to_opus(
     dst: Path,
     profile: str = "sfx",
     force: bool = False,
+    *,
+    deterministic: bool = False,
+    post_gain_db: float = 0.0,
 ) -> dict[str, Any]:
     if profile not in AUDIO_PROFILES:
         raise ValueError(f"Unknown audio profile '{profile}'. Expected one of {sorted(AUDIO_PROFILES)}")
@@ -93,6 +96,8 @@ def transcode_to_opus(
         af = "alimiter=limit=-1.5dB:attack=2:release=25"
     else:
         af = f"loudnorm=I={cfg['lufs']}:TP=-1.5:LRA={cfg['lra']}"
+    if post_gain_db:
+        af += f",volume={post_gain_db:.4f}dB"
 
     tmp = dst.with_name(f".{dst.stem}.tmp{dst.suffix}")
     try:
@@ -117,6 +122,7 @@ def transcode_to_opus(
                 "on",
                 "-application",
                 "audio",
+                *(["-fflags", "+bitexact", "-flags:a", "+bitexact", "-map_metadata", "-1"] if deterministic else []),
                 str(tmp),
             ],
             check=True,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import os
 import random
@@ -15,6 +16,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from .gif_pipeline import normalize_gif
+from .gif_motifs import draw_named_motif
 from .sprite_pipeline import _apply_circle_mask, decode_lvgl9_bin_header, encode_lvgl9_bin
 
 SPRITE_STYLES: tuple[str, ...] = ("neon", "pixel", "kawaii", "flat", "scifi")
@@ -777,8 +779,11 @@ def _render_eye_overlay_gif_frames(name: str, n_frames: int = 12) -> list[Image.
 def _render_gif_frames(cat: str, name: str, n_frames: int = 12) -> list[Image.Image]:
     s = 180 if cat == "bg" else 160
     cx, cy = s * 0.5, s * 0.5
-    rng_seed = abs(hash((cat, name))) & 0xFFFFFFFF
+    rng_seed = int.from_bytes(hashlib.sha256(f"{cat}/{name}".encode()).digest()[:4], "big")
     frames: list[Image.Image] = []
+
+    def has(token: str) -> bool:
+        return f"_{token}_" in f"_{name}_"
 
     for f in range(n_frames):
         ph = 2.0 * math.pi * f / n_frames
@@ -789,6 +794,10 @@ def _render_gif_frames(cat: str, name: str, n_frames: int = 12) -> list[Image.Im
             im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
         dr = ImageDraw.Draw(im)
 
+        if cat != "bg" and draw_named_motif(dr, name, ph, f):
+            frames.append(im)
+            continue
+
         # ---- Category: bg (22) ----
         if cat == "bg":
             if name in ("rain_drops_window", "weather_rain_pour"):
@@ -797,7 +806,7 @@ def _render_gif_frames(cat: str, name: str, n_frames: int = 12) -> list[Image.Im
                     ry = (rng.randint(0, s) + f * 15) % s
                     dr.line((rx, ry, rx - 3, ry + 16), fill=(110, 215, 255, 220), width=3)
             elif name in ("snowfall_gentle", "sakura_falling", "autumn_leaves"):
-                col = (240, 248, 255, 235) if "snow" in name else ((255, 165, 200, 235) if "sakura" in name else (255, 160, 50, 235))
+                col = (240, 248, 255, 235) if has("snow") else ((255, 165, 200, 235) if has("sakura") else (255, 160, 50, 235))
                 for i in range(20):
                     sx = (rng.randint(10, s - 10) + int(8 * math.sin(ph + i))) % s
                     sy = (rng.randint(0, s) + f * 14) % s
@@ -805,7 +814,7 @@ def _render_gif_frames(cat: str, name: str, n_frames: int = 12) -> list[Image.Im
             elif name in ("cyber_tunnel", "galaxy_warp", "radar_scanner"):
                 for r_i in range(4):
                     rr = ((f * 8 + r_i * 22) % 86) + 4
-                    col = (53, 220, 255, 220) if "cyber" in name or "radar" in name else (190, 120, 255, 220)
+                    col = (53, 220, 255, 220) if has("cyber") or has("radar") else (190, 120, 255, 220)
                     dr.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), outline=col, width=3)
                 if name == "radar_scanner":
                     dr.line((cx, cy, cx + 76 * math.cos(ph), cy + 76 * math.sin(ph)), fill=(0, 255, 163, 255), width=4)
@@ -814,7 +823,26 @@ def _render_gif_frames(cat: str, name: str, n_frames: int = 12) -> list[Image.Im
                     y_head = (rng.randint(0, s) + f * 15) % s
                     for k in range(5):
                         dr.rectangle((col_x, (y_head - k * 14) % s, col_x + 8, ((y_head - k * 14) % s) + 9), fill=(40, 255, 95, 240 - k * 40))
-            elif name in ("fireworks_night", "confetti_party_bg", "disco_lights", "lanterns_floating"):
+            elif name == "lanterns_floating":
+                for k in range(5):
+                    x = 26 + k * 31
+                    y = (k * 33 - f * 7) % 140 + 12
+                    dr.ellipse((x - 9, y - 13, x + 9, y + 13), fill=(255, 150, 60, 255), outline=(255, 230, 150, 255), width=2)
+                    dr.line((x, y + 13, x, y + 25), fill=(255, 80, 90, 255), width=2)
+            elif name == "disco_lights":
+                for k, col in enumerate(((255, 70, 180, 150), (50, 200, 255, 150), (100, 255, 170, 150))):
+                    x = 90 + 65 * math.sin(ph + k * 2)
+                    dr.polygon([(90, 16), (x - 30, 168), (x + 30, 168)], fill=col)
+                dr.ellipse((67, 18, 113, 64), fill=(190, 210, 240, 255))
+                for x in (77, 90, 103): dr.line((x, 22, x, 60), fill=(60, 80, 120, 255), width=2)
+            elif name == "fireworks_night":
+                for k in range(3):
+                    x, y = 46 + k * 44, 53 + (k % 2) * 45
+                    r = 5 + (f * 5 + k * 14) % 38
+                    for ray in range(10):
+                        a = ray * math.pi / 5
+                        dr.line((x+r*0.35*math.cos(a),y+r*0.35*math.sin(a),x+r*math.cos(a),y+r*math.sin(a)),fill=(255,100+k*60,150,255),width=2)
+            elif name == "confetti_party_bg":
                 pal = [(255, 80, 140, 240), (53, 220, 255, 240), (255, 215, 70, 240), (90, 255, 150, 240)]
                 for i in range(12):
                     ang = i * math.pi / 6.0 + ph * 0.5
@@ -822,7 +850,7 @@ def _render_gif_frames(cat: str, name: str, n_frames: int = 12) -> list[Image.Im
                     px, py = cx + dist * math.cos(ang), cy + dist * math.sin(ang)
                     dr.ellipse((px - 5, py - 5, px + 5, py + 5), fill=pal[i % len(pal)])
             elif name in ("aurora_wave", "ocean_waves_glow", "sunset_clouds_drift"):
-                col = (50, 255, 180, 210) if "aurora" in name else ((50, 200, 255, 210) if "ocean" in name else (255, 145, 75, 210))
+                col = (50, 255, 180, 210) if has("aurora") else ((50, 200, 255, 210) if has("ocean") else (255, 145, 75, 210))
                 for band in range(3):
                     pts = [(x, cy - 24 + band * 26 + 14 * math.sin(ph + x * 0.05 + band)) for x in range(0, s + 10, 12)]
                     dr.line(pts, fill=col, width=7)
@@ -839,7 +867,7 @@ def _render_gif_frames(cat: str, name: str, n_frames: int = 12) -> list[Image.Im
                     px = rng.randint(20, s - 20)
                     py = (rng.randint(20, s - 20) - f * 10) % s
                     r = 4 + int(3 * math.sin(ph + i))
-                    col = (255, 110, 180, 220) if "heart" in name else ((255, 165, 50, 230) if "campfire" in name else (120, 235, 255, 230))
+                    col = (255, 110, 180, 220) if has("heart") else ((255, 165, 50, 230) if has("campfire") else (120, 235, 255, 230))
                     dr.ellipse((px - r, py - r, px + r, py + r), fill=col)
 
         # ---- Category: meme / explain / emotion / holiday ----
@@ -848,109 +876,117 @@ def _render_gif_frames(cat: str, name: str, n_frames: int = 12) -> list[Image.Im
             pulse = 1.0 + 0.12 * math.sin(ph)
 
             # Visual themes matched semantically by name
-            if "heart" in name or "love" in name or "kiss" in name or "valentine" in name or "rose" in name or "shy" in name:
+            if has("heart") or has("love") or has("kiss") or has("valentine") or has("rose") or has("shy"):
                 sc = 40 * pulse
                 dr.polygon(_heart_points(cx, cy + dy, sc), fill=(255, 70, 130, 255), outline=(255, 225, 235, 255), width=4)
                 for k in range(3):
                     a = ph + k * 2.1
                     dr.polygon(_heart_points(cx + 50 * math.cos(a), cy + 50 * math.sin(a), 12), fill=(255, 175, 205, 240))
-            elif "star" in name or "excited" in name or "proud" in name or "sparkle" in name or "galaxy" in name:
+            elif has("star") or has("excited") or has("proud") or has("sparkle") or has("galaxy"):
                 dr.polygon(_star_points(cx, cy + dy, 46 * pulse, 20 * pulse, rot=-math.pi / 2 + 0.15 * math.sin(ph)), fill=(255, 215, 60, 255), outline=(255, 250, 220, 255), width=4)
-            elif "fire" in name or "angry" in name or "grumpy" in name or "fine" in name or "table_flip" in name:
+            elif has("fire") or has("angry") or has("grumpy") or has("fine") or has("table_flip"):
                 dr.polygon([(cx, 22 + dy), (cx + 42, 74), (cx + 36, 128), (cx, 142), (cx - 36, 128), (cx - 42, 74)], fill=(255, 85, 25, 255), outline=(255, 220, 140, 255), width=4)
                 dr.polygon([(cx, 58 + dy), (cx + 22, 92), (cx, 128), (cx - 22, 92)], fill=(255, 225, 60, 255))
-            elif "rain" in name or "sad" in name or "crying" in name or "sick" in name:
+            elif has("rain") or has("sad") or has("crying") or has("sick"):
                 dr.ellipse((34, 34 + dy, 80, 80 + dy), fill=(130, 200, 240, 255), outline=(220, 245, 255, 255), width=4)
                 dr.ellipse((66, 24 + dy, 118, 76 + dy), fill=(130, 200, 240, 255), outline=(220, 245, 255, 255), width=4)
                 dr.rectangle((52, 46 + dy, 102, 80 + dy), fill=(130, 200, 240, 255))
                 for dx in (54, 80, 106):
                     ry = 86 + ((f * 6 + dx) % 44)
                     dr.line((dx, ry, dx - 4, ry + 16), fill=(70, 205, 255, 255), width=5)
-            elif "bolt" in name or "shocked" in name or "lightning" in name or "storm" in name:
+            elif has("bolt") or has("shocked") or has("lightning") or has("storm"):
                 sc = pulse
                 pts = [(88, 18), (44, 82), (76, 82), (62, 142), (118, 68), (84, 68)]
                 dr.polygon([(cx + (x - cx) * sc, cy + (y - cy) * sc) for x, y in pts], fill=(255, 235, 30, 255), outline=(255, 255, 255, 255), width=4)
-            elif "stonks" in name or "chart" in name:
-                is_down = "down" in name
+            elif has("stonks") or has("chart"):
+                is_down = has("down")
                 pts = [(24, 42), (58, 72), (88, 62), (132, 118)] if is_down else [(24, 118), (58, 86), (88, 96), (132, 38)]
                 col = (255, 75, 95, 255) if is_down else (0, 245, 160, 255)
                 dr.line(pts, fill=col, width=9)
                 kx, ky = pts[-1]
                 dr.ellipse((kx - 8 + dy // 2, ky - 8, kx + 8 + dy // 2, ky + 8), fill=(255, 255, 255, 255))
-            elif "loading" in name or "gears" in name or "sync" in name or "thinking" in name or "orbit" in name:
+            elif has("loading") or has("gears") or has("sync") or has("thinking") or has("orbit"):
                 for dot in range(8):
                     a = ph + dot * math.pi / 4.0
                     dx, dy2 = cx + 44 * math.cos(a), cy + 44 * math.sin(a)
                     r = 6 + (dot % 3) * 3
                     dr.ellipse((dx - r, dy2 - r, dx + r, dy2 + r), fill=(53, 220, 255, 255))
-            elif "checkmark" in name or "yes" in name:
+            elif has("checkmark") or has("yes"):
                 dr.ellipse((24, 24, 136, 136), fill=(20, 200, 130, 245), outline=(220, 255, 240, 255), width=4)
                 dr.line((50, 82, 72, 104, 112, 54), fill=(255, 255, 255, 255), width=10)
-            elif "warning" in name or "no_nope" in name or "error" in name or "surprised" in name:
-                col = (255, 200, 40, 255) if "warning" in name or "surprised" in name else (255, 65, 90, 255)
+            elif has("warning") or has("no_nope") or has("error") or has("surprised"):
+                col = (255, 200, 40, 255) if has("warning") or has("surprised") else (255, 65, 90, 255)
                 dr.polygon([(cx, 22 + dy), (136, 132), (24, 132)], fill=col, outline=(255, 255, 255, 255), width=4)
                 dr.line((cx, 54 + dy, cx, 98 + dy), fill=(30, 20, 30, 255), width=8)
                 dr.ellipse((cx - 5, 108 + dy, cx + 5, 118 + dy), fill=(30, 20, 30, 255))
-            elif "confetti" in name or "fireworks" in name or "new_year" in name or "big_win" in name:
+            elif has("confetti") or has("fireworks") or has("new_year") or has("big_win"):
                 pal = [(255, 80, 150, 255), (53, 220, 255, 255), (255, 215, 50, 255), (80, 255, 160, 255)]
                 for i in range(12):
                     a = i * math.pi / 6.0 + ph * 0.4
                     r = 16 + ((f * 9 + i * 7) % 52)
                     px, py = cx + r * math.cos(a), cy + r * math.sin(a)
                     dr.ellipse((px - 6, py - 6, px + 6, py + 6), fill=pal[i % len(pal)])
-            elif "lightbulb" in name or "idea" in name:
+            elif has("lightbulb") or has("idea"):
                 dr.ellipse((46, 26 + dy, 114, 94 + dy), fill=(255, 230, 75, 255), outline=(255, 255, 220, 255), width=4)
                 dr.rounded_rectangle((62, 92 + dy, 98, 118 + dy), radius=6, fill=(180, 200, 220, 255))
                 for i in range(5):
                     a = -math.pi + i * math.pi / 4.0
                     r0, r1 = 44 + 4 * math.sin(ph), 58 + 4 * math.sin(ph)
                     dr.line((cx + r0 * math.cos(a), 60 + dy + r0 * math.sin(a), cx + r1 * math.cos(a), 60 + dy + r1 * math.sin(a)), fill=(255, 240, 140, 255), width=4)
-            elif "tet_" in name or "lantern" in name or "christmas" in name or "santa" in name or "birthday" in name or "halloween" in name or "graduation" in name:
-                if "tet_apricot" in name:
+            elif has("tet") or has("lantern") or has("christmas") or has("santa") or has("birthday") or has("halloween") or has("graduation"):
+                if has("tet_apricot"):
                     for k in range(5):
                         a = ph * 0.25 + k * 2 * math.pi / 5
                         dr.ellipse((cx + 30 * math.cos(a) - 18, cy + dy + 30 * math.sin(a) - 18, cx + 30 * math.cos(a) + 18, cy + dy + 30 * math.sin(a) + 18), fill=(255, 215, 45, 255))
                     dr.ellipse((cx - 14, cy + dy - 14, cx + 14, cy + dy + 14), fill=(235, 60, 45, 255))
-                elif "tet_lucky" in name:
+                elif has("tet_lucky"):
                     dr.rounded_rectangle((42, 24 + dy, 118, 134 + dy), radius=12, fill=(230, 35, 50, 255), outline=(255, 215, 0, 255), width=5)
                     dr.ellipse((62, 58 + dy, 98, 94 + dy), fill=(255, 215, 0, 255))
-                elif "christmas" in name or "santa" in name:
+                elif has("christmas") or has("santa"):
                     dr.polygon([(cx, 22 + dy), (126, 118), (34, 118)], fill=(35, 185, 85, 255), outline=(220, 255, 225, 255), width=4)
                     dr.polygon(_star_points(cx, 22 + dy, 14, 6), fill=(255, 220, 50, 255))
                     dr.ellipse((60, 68, 72, 80), fill=(255, 70, 90, 255))
                     dr.ellipse((90, 88, 102, 100), fill=(53, 220, 255, 255))
-                elif "halloween" in name:
+                elif has("halloween"):
                     dr.ellipse((28, 36 + dy, 132, 130 + dy), fill=(255, 120, 20, 255), outline=(90, 35, 10, 255), width=4)
                     dr.polygon([(52, 66 + dy), (68, 66 + dy), (60, 52 + dy)], fill=(255, 235, 80, 255))
                     dr.polygon([(92, 66 + dy), (108, 66 + dy), (100, 52 + dy)], fill=(255, 235, 80, 255))
                 else:
                     dr.rounded_rectangle((36, 54 + dy, 124, 128 + dy), radius=12, fill=(255, 130, 175, 255), outline=(255, 240, 245, 255), width=4)
                     dr.ellipse((74, 24 + dy, 86, 48 + dy), fill=(255, 220, 60, 255))
-            elif "coffee" in name or "chill" in name or "sip_tea" in name:
+            elif has("coffee") or has("chill") or has("sip_tea"):
                 dr.rounded_rectangle((36, 58, 114, 124), radius=14, fill=(198, 139, 89, 255), outline=(255, 240, 220, 255), width=4)
                 dr.arc((104, 68, 134, 104), -90, 90, fill=(255, 240, 220, 255), width=6)
                 for sx in (58, 76, 94):
                     sy_off = int(6 * math.sin(ph + sx))
                     dr.arc((sx - 6, 26 + sy_off, sx + 6, 50 + sy_off), 90, 270, fill=(255, 245, 230, 220), width=4)
-            elif "rocket" in name:
+            elif has("rocket"):
                 dr.polygon([(cx, 20 + dy), (106, 68 + dy), (98, 112 + dy), (62, 112 + dy), (54, 68 + dy)], fill=(235, 240, 250, 255), outline=(53, 220, 255, 255), width=4)
                 dr.ellipse((68, 54 + dy, 92, 78 + dy), fill=(53, 220, 255, 255))
                 dr.polygon([(68, 114 + dy), (80, 142 + dy + int(6 * math.sin(ph * 2))), (92, 114 + dy)], fill=(255, 165, 40, 255))
             else:
                 # Expressive animated face / emblem fallback tailored to mood/utility
                 face_col = (53, 220, 255, 255)
-                if "angry" in name or "sus" in name:
+                if has("angry") or has("sus"):
                     face_col = (255, 80, 95, 255)
-                elif "money" in name or "cool" in name:
+                elif has("money") or has("cool"):
                     face_col = (0, 245, 160, 255)
-                elif "ghost" in name or "mind" in name or "confused" in name:
+                elif has("ghost") or has("mind") or has("confused"):
                     face_col = (195, 125, 255, 255)
                 dr.rounded_rectangle((28, 34 + dy, 132, 126 + dy), radius=30, fill=face_col, outline=(255, 255, 255, 255), width=4)
                 dr.ellipse((48, 62 + dy, 68, 84 + dy), fill=(15, 20, 35, 255))
                 dr.ellipse((92, 62 + dy, 112, 84 + dy), fill=(15, 20, 35, 255))
                 dr.arc((60, 82 + dy, 100, 108 + dy), 15, 165, fill=(15, 20, 35, 255), width=5)
 
-        frames.append(im)
+        # Each named motif has a deterministic accent palette, including related
+        # star/heart/fire variants. This avoids byte-identical library aliases.
+        tint = [(0, 0, 0), (8, -10, 4), (-10, 8, 10), (12, 2, -12)][rng_seed % 4]
+        pixels = np.asarray(im).copy()
+        rgb = pixels[..., :3].astype(np.int16)
+        lit = rgb.max(axis=2) > 25
+        rgb[lit] = np.clip(rgb[lit] + tint, 0, 255)
+        pixels[..., :3] = rgb.astype(np.uint8)
+        frames.append(Image.fromarray(pixels))
     return frames
 
 

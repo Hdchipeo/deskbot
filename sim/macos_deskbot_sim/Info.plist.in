@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>deskbot_sim</string>
+  <key>CFBundleIdentifier</key><string>local.deskbot.studio</string>
+  <key>CFBundleName</key><string>Deskbot Studio</string>
+  <key>CFBundleDisplayName</key><string>Deskbot Studio</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>2</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Use microphone input for Deskbot music preview when selected.</string>
+</dict></plist>

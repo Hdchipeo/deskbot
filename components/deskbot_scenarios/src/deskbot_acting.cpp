@@ -1312,14 +1312,15 @@ void ActingRig::DrawRecipe(float t, float u,
     break;
   case RigAction::Music: {
     const bool singing = variant >= 10;
-    // The authored arrival knots are 40 ms early to compensate the servo
-    // reference filter. Hands peak at the original vocal accent.
+    // Only the neck anticipates the vocal. Hands follow the original attacks.
+    const bool chorus = singing && recipe_->servo && recipe_->servo->vocal_climax_ms &&
+        std::fabs(t - recipe_->servo->vocal_climax_ms * .001f) < 1.25f;
     float accent = 0.0f;
     if (singing && recipe_->servo) {
       for (uint16_t i = 0; i < recipe_->servo->count; ++i) {
         const auto &cue = recipe_->servo->cues[i];
         if (std::strcmp(cue.event, "voice.accent")) continue;
-        const float distance = std::fabs(t - (cue.at_ms + 40) * .001f);
+        const float distance = std::fabs(t - (cue.at_ms + recipe_->servo->vocal_lead_ms) * .001f);
         if (distance < .24f) {
           const float envelope = .5f + .5f * std::cos(pi * distance / .24f);
           accent = std::max(accent, envelope);
@@ -1392,7 +1393,7 @@ void ActingRig::DrawRecipe(float t, float u,
           }
         } else if (variant == 15) {
           // Rap: stage Point on verses, hype Fist pump mid-verse, Open crowd hype on climax accents.
-          if (u >= 0.65f && pulse > 0.45f) {
+          if (chorus && pulse > 0.45f) {
             PoseHand(146, y - 6 - 14 * pulse, .86f, -.26f - .12f * pulse, false, HandPose::Open);
           } else if (u >= 0.38f && u < 0.65f) {
             PoseHand(148 + 8 * pulse, y + 2 - 14 * pulse, .86f, -.18f - .14f * pulse, false, HandPose::Fist);
@@ -1450,7 +1451,7 @@ void ActingRig::DrawRecipe(float t, float u,
         const float yy=-5+2*k;
         Path({{-49,yy},{98,yy}},cx,cy,1,angle,0xB5CFDA,1);
       }
-      const float solo = (u > 0.45f && u < 0.80f) ? (12.0f * std::sin(t * 2.4f)) : 0.0f;
+      const float solo = chorus ? (12.0f * pulse) : 0.0f;
       const Point knob=point(-43,19), fret=point(43+5*pulse+solo,0), pick=point(-31,7-14*pulse);
       Ellipse(knob.x,knob.y,4,4,0xFFB759,2);
       ContactHand(fret.x,fret.y,.85f,angle,true,HandPose::Handle);
@@ -1487,7 +1488,7 @@ void ActingRig::DrawRecipe(float t, float u,
             {222, y - 4}},
            0, 0, 1, 0, 0x406B85, 1);
       Box(233 + 7 * music, y + 24, 8, 6, 0xFFCD75, 2);
-      if (singing && u >= 0.58f && u < 0.76f && pulse > 0.42f) {
+      if (chorus && pulse > 0.42f) {
         // EDM drop climax: hands up celebration!
         PoseHand(150, y - 16 - 14 * pulse, .84f, -.32f, false, HandPose::Open);
         PoseHand(316, y - 16 - 14 * pulse, .84f, .32f, true, HandPose::Open);

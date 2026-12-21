@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageSequence
 
-MAX_CO5300_GIF_DIM = 360
+MAX_CO5300_GIF_DIM = 466
 
 GIF_PRESETS: dict[str, dict[str, Any]] = {
     "meme": {"max_dim": 240, "fps": 12, "colors": 96, "circular_vignette": False, "lossy": 30},
@@ -20,6 +20,9 @@ GIF_PRESETS: dict[str, dict[str, Any]] = {
     "holiday": {"max_dim": 240, "fps": 12, "colors": 96, "circular_vignette": False, "lossy": 30},
     "bg": {"max_dim": 260, "fps": 10, "colors": 64, "circular_vignette": True, "lossy": 35},
     "eye_overlay": {"max_dim": 120, "fps": 12, "colors": 64, "circular_vignette": False, "lossy": 25},
+    "reaction": {"max_dim": 320, "fps": 12, "colors": 128, "circular_vignette": False, "lossy": 15},
+    "fullscreen": {"max_dim": 466, "fps": 12, "colors": 128, "circular_vignette": False, "lossy": 15},
+    "story": {"max_dim": 466, "fps": 8, "colors": 128, "circular_vignette": False, "lossy": 15},
 }
 
 
@@ -52,6 +55,9 @@ def probe_gif(path: Path) -> dict[str, Any]:
         w, h = im.size
         frames = getattr(im, "n_frames", 1)
         dur = im.info.get("duration", 100)
+        # Decode every frame; a valid header does not imply an intact stream.
+        for frame in ImageSequence.Iterator(im):
+            frame.load()
     return {
         "path": str(path),
         "width": int(w),
@@ -72,6 +78,8 @@ def normalize_gif(
         raise ValueError(f"Unknown GIF preset '{preset}'. Expected one of {sorted(GIF_PRESETS)}")
     if not src.is_file():
         raise FileNotFoundError(f"Source image/GIF not found: {src}")
+    if max_frames < 1:
+        raise ValueError("max_frames must be positive")
 
     cfg = GIF_PRESETS[preset]
     max_dim = min(MAX_CO5300_GIF_DIM, int(cfg["max_dim"]))
@@ -101,7 +109,10 @@ def normalize_gif(
         raise ValueError(f"No frames decoded from {src}")
 
     # Resample timeline cleanly to target FPS while capping total frames
-    total_ms = sum(raw_durations)
+    # GIF delays are integer centiseconds. Quantize cumulative boundaries, not
+    # each frame separately, so a frame cap never speeds up the animation.
+    total_cs = max(2, int(round(sum(raw_durations) / 10)))
+    total_ms = total_cs * 10
     sampled: list[Image.Image] = []
     if len(raw_frames) == 1 or total_ms <= frame_delay_ms:
         sampled = [raw_frames[0]]
@@ -122,9 +133,27 @@ def normalize_gif(
                     break
             sampled.append(raw_frames[chosen])
 
+    boundaries = [round(i * total_cs / len(sampled)) for i in range(len(sampled) + 1)]
+    sampled_durations = [(b - a) * 10 for a, b in zip(boundaries, boundaries[1:])]
+
     pal_frames: list[Image.Image] = []
+    reaction_palette = None
+    opaque_frames = preset in {"reaction", "fullscreen", "story"}
+    if opaque_frames:
+        # A single palette avoids frame-to-frame color shimmer in photo GIFs.
+        samples = sampled[::max(1, len(sampled) // 12)][:12]
+        atlas = Image.new("RGB", (out_w, out_h * len(samples)), "black")
+        for i, frame in enumerate(samples):
+            matte = Image.new("RGBA", frame.size, "black")
+            matte.alpha_composite(frame)
+            atlas.paste(matte.convert("RGB"), (0, i * out_h))
+        reaction_palette = atlas.quantize(colors=colors, method=Image.Quantize.MEDIANCUT)
     for fr in sampled:
-        if cfg["circular_vignette"]:
+        if reaction_palette is not None:
+            matte = Image.new("RGBA", fr.size, "black")
+            matte.alpha_composite(fr)
+            pal_frames.append(matte.convert("RGB").quantize(palette=reaction_palette, dither=Image.Dither.NONE))
+        elif cfg["circular_vignette"]:
             # Flatten onto pure AMOLED black for background GIFs
             bg = Image.new("RGBA", fr.size, (0, 0, 0, 255))
             bg.alpha_composite(fr)
@@ -159,9 +188,12 @@ def normalize_gif(
         save_kwargs: dict[str, Any] = {
             "save_all": len(pal_frames) > 1,
             "append_images": pal_frames[1:] if len(pal_frames) > 1 else [],
-            "duration": frame_delay_ms,
+            "duration": sampled_durations if len(pal_frames) > 1 else sampled_durations[0],
             "loop": 0,
-            "optimize": True,
+            # LVGL's ARGB GIF decoder turns delta transparency into alpha=0
+            # rather than retaining prior pixels. Reaction cards therefore use
+            # complete opaque frames; Pillow emits full frames with disposal 2.
+            "optimize": not opaque_frames,
             "disposal": 2,
         }
         if any("transparency" in f.info for f in pal_frames):
@@ -169,7 +201,7 @@ def normalize_gif(
         pal_frames[0].save(tmp, format="GIF", **save_kwargs)
 
         gifsicle = shutil.which("gifsicle")
-        if gifsicle:
+        if gifsicle and not opaque_frames:
             opt_tmp = dst.with_name(f".{dst.stem}.opt{dst.suffix}")
             subprocess.run(
                 [gifsicle, "-O3", f"--lossy={cfg['lossy']}", str(tmp), "-o", str(opt_tmp)],

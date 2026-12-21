@@ -6,7 +6,11 @@ if(ESP_PLATFORM)
             "src/deskbot_builtin_scenarios.cpp"
             "src/deskbot_scenario_codec.cpp"
             "src/deskbot_scenario_engine.cpp"
+            "src/deskbot_acting.cpp"
+            "src/deskbot_servo_plan.cpp"
+            "src/deskbot_rig_registry.cpp"
             "src/deskbot_idle_director.cpp"
+            "src/deskbot_autoplay.cpp"
         INCLUDE_DIRS "include"
         REQUIRES deskbot_eyes deskbot_motion deskbot_audio deskbot_music lvgl__lvgl
     )
@@ -17,7 +21,11 @@ else()
         src/deskbot_builtin_scenarios.cpp
         src/deskbot_scenario_codec.cpp
         src/deskbot_scenario_engine.cpp
+        src/deskbot_acting.cpp
+        src/deskbot_servo_plan.cpp
+        src/deskbot_rig_registry.cpp
         src/deskbot_idle_director.cpp
+        src/deskbot_autoplay.cpp
     )
     target_include_directories(deskbot_scenarios PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"

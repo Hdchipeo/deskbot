@@ -21,7 +21,7 @@
 #define LV_LIMITS_INCLUDE       <limits.h>
 #define LV_STDARG_INCLUDE       <stdarg.h>
 
-#define LV_MEM_SIZE             (512 * 1024U)
+#define LV_MEM_SIZE             (8 * 1024 * 1024U)
 #define LV_MEM_POOL_EXPAND_SIZE 0
 #define LV_MEM_ADR              0
 
@@ -66,12 +66,21 @@
 #define LV_USE_ARC               1
 #define LV_USE_BAR               1
 #define LV_USE_BUTTON            1
+#define LV_USE_BUTTONMATRIX      1
 #define LV_USE_CHECKBOX          1
 #define LV_USE_IMAGE             1
+#define LV_USE_GIF               1
+#define LV_USE_LODEPNG           1
+#define LV_USE_QRCODE            1
+#define LV_USE_FS_STDIO          1
+#define LV_FS_STDIO_LETTER       'S'
+#define LV_FS_STDIO_PATH         ""
+#define LV_FS_STDIO_CACHE_SIZE   0
 #define LV_USE_LABEL             1
 #define LV_USE_LINE              1
 #define LV_USE_SLIDER            1
 #define LV_USE_SWITCH            1
+#define LV_USE_TEXTAREA          1
 
 /* Layouts */
 #define LV_USE_FLEX              1

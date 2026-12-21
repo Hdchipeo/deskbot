@@ -347,70 +347,7 @@ def build_master_manifest(
     gif_index: dict[str, Any],
     music_index: dict[str, Any],
 ) -> dict[str, Any]:
-    audio_files = sorted(
-        p.relative_to(sd_out_dir).as_posix()
-        for p in (sd_out_dir / "sounds").rglob("*")
-        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".ogg", ".wav")
-    )
-    packs_dir = sd_out_dir / "sounds" / "packs"
-    sound_packs = sorted(p.name for p in packs_dir.iterdir() if p.is_dir() and not p.name.startswith(".")) if packs_dir.is_dir() else []
-
-    missing_refs: list[str] = []
-    for sc in scenarios_meta:
-        for rel in [sc.get("media_asset", ""), sc.get("bg_media_asset", ""), *sc.get("audio_assets", [])]:
-            if not rel:
-                continue
-            cand1 = sd_out_dir / rel
-            cand2 = sd_out_dir / "media" / rel
-            cand3 = sd_out_dir / "sounds" / rel
-            if not (cand1.is_file() or cand2.is_file() or cand3.is_file()):
-                missing_refs.append(f"{sc['name']} -> {rel}")
-
-    total_bytes = sum(p.stat().st_size for p in sd_out_dir.rglob("*") if p.is_file())
-    sprite_count = sum(
-        1 for p in (sd_out_dir / "media" / "sprites").rglob("*")
-        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".bin", ".png")
-    ) if (sd_out_dir / "media" / "sprites").is_dir() else 0
-    wallpaper_count = sum(
-        1 for p in (sd_out_dir / "media" / "wallpapers").rglob("*")
-        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".bin", ".png")
-    ) if (sd_out_dir / "media" / "wallpapers").is_dir() else 0
-    eye_overlay_count = sum(
-        1 for p in (sd_out_dir / "media" / "eyes").rglob("*")
-        if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".bin", ".png", ".gif")
-    ) if (sd_out_dir / "media" / "eyes").is_dir() else 0
-    family_count = len({s.get("family", "") for s in scenarios_meta if s.get("family")})
-    manifest = {
-        "schema_version": 3,
-        "scenario_count": len(scenarios_meta),
-        "family_count": family_count,
-        "gif_count": gif_index.get("count", 0),
-        "sprite_count": sprite_count,
-        "wallpaper_count": wallpaper_count,
-        "eye_overlay_count": eye_overlay_count,
-        "music_count": music_index.get("count", 0),
-        "sound_file_count": len(audio_files),
-        "sound_packs": sound_packs,
-        "total_bytes": total_bytes,
-        "missing_refs": missing_refs,
-        "scenarios": [
-            {
-                "name": s["name"],
-                "family": s["family"],
-                "path": s["path"],
-                "category": s["category"],
-                "context_mode": s["context_mode"],
-                "tags": s["tags"],
-                "bytes": s["bytes"],
-            }
-            for s in scenarios_meta
-        ],
-        "audio_files": audio_files,
-    }
-    (sd_out_dir / "deskbot.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    return manifest
+    return load_scenario_codec().write_bundle_manifest(sd_out_dir, scenarios_meta)
 
 
 def build_sd_bundle(
@@ -436,9 +373,16 @@ def verify_sd_bundle(sd_dir: Path) -> tuple[bool, list[str]]:
         return False, [f"Bundle directory does not exist: {sd_dir}"]
 
     codec = load_scenario_codec()
+    scenario_files: dict[str, dict[str, Any]] = {}
     for dbs_file in sorted((sd_dir / "scenarios").rglob("*.dbs")) if (sd_dir / "scenarios").is_dir() else []:
         try:
-            codec.decode_dbs(dbs_file.read_bytes())
+            sc = codec.decode_dbs(dbs_file.read_bytes())
+            scenario_files[dbs_file.relative_to(sd_dir).as_posix()] = sc
+            refs = [sc.get("media_asset", ""), sc.get("bg_media_asset", "")]
+            refs += [ak.get("asset", "") for ak in sc.get("audio_keys", [])]
+            for rel in refs:
+                if rel and codec.resolve_bundle_asset(sd_dir, rel) is None:
+                    errors.append(f"Missing/unsafe asset: {sc['name']} -> {rel}")
         except Exception as exc:
             errors.append(f"Corrupt .dbs {dbs_file.relative_to(sd_dir)}: {exc}")
 
@@ -485,22 +429,64 @@ def verify_sd_bundle(sd_dir: Path) -> tuple[bool, list[str]]:
             try:
                 parsed = json.loads(req_json.read_text(encoding="utf-8"))
                 if req_json.name == "deskbot.json":
+                    rows = parsed.get("scenarios", [])
+                    if parsed.get("scenario_count") != len(scenario_files) or len(rows) != len(scenario_files):
+                        errors.append("deskbot.json scenario_count does not match .dbs files")
+                    if {row["path"] for row in rows} != set(scenario_files) or len(rows) != len(scenario_files):
+                        errors.append("deskbot.json scenario paths do not match .dbs files")
+                    for row in rows:
+                        sc = scenario_files.get(row["path"])
+                        if sc and (row.get("name") != sc["name"] or row.get("bytes") != (sd_dir / row["path"]).stat().st_size):
+                            errors.append(f"deskbot.json stale scenario metadata: {row['path']}")
+                    for field, directory, exts in [
+                        ("gif_count", "media/gifs", {".gif"}),
+                        ("sound_file_count", "sounds", {".ogg", ".wav"}),
+                        ("music_count", "music", {".ogg", ".wav"}),
+                        ("sprite_count", "media/sprites", {".bin", ".png"}),
+                        ("wallpaper_count", "media/wallpapers", {".bin", ".png"}),
+                        ("eye_overlay_count", "media/eyes", {".bin", ".png", ".gif"}),
+                    ]:
+                        actual = sum(1 for p in (sd_dir / directory).rglob("*") if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in exts)
+                        if parsed.get(field) != actual:
+                            errors.append(f"deskbot.json stale {field}: expected {actual}")
+                    actual_audio = {p.relative_to(sd_dir).as_posix() for p in (sd_dir / "sounds").rglob("*") if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".ogg", ".wav")}
+                    if set(parsed.get("audio_files", [])) != actual_audio:
+                        errors.append("deskbot.json audio_files do not match sound files")
+                    families = {sc.get("family", sc["name"].split("__v")[0]) for sc in scenario_files.values()}
+                    if parsed.get("family_count") != len(families):
+                        errors.append("deskbot.json family_count does not match .dbs files")
+                    actual_bytes = sum(p.stat().st_size for p in sd_dir.rglob("*") if p.is_file() and p != sd_dir / "deskbot.json")
+                    if parsed.get("total_bytes") != actual_bytes:
+                        errors.append("deskbot.json total_bytes does not match payload files")
                     m_refs = parsed.get("missing_refs") or []
                     if m_refs:
                         errors.append(f"deskbot.json reports {len(m_refs)} missing_refs: {m_refs[:5]}")
                 elif req_json.name == "gif_index.json":
                     if req_json.stat().st_size > 131072:
                         errors.append(f"gif_index.json exceeds 131072B ({req_json.stat().st_size}B)")
+                    actual_gifs = {"gifs/" + p.relative_to(sd_dir / "media" / "gifs").as_posix() for p in (sd_dir / "media" / "gifs").rglob("*.gif")}
+                    rows = parsed.get("items", [])
+                    if parsed.get("count") != len(rows) or len(rows) != len(actual_gifs) or {str(row.get("path", "")) for row in rows} != actual_gifs:
+                        errors.append("gif_index.json count/paths do not match GIF files")
                     for item in parsed.get("items", []):
                         rel = str(item.get("path", ""))
-                        if not (sd_dir / "media" / rel).is_file():
+                        target = codec.resolve_bundle_asset(sd_dir, rel)
+                        if target is None:
                             errors.append(f"gif_index.json missing target: {rel}")
+                        else:
+                            info = probe_gif(target)
+                            if any(item.get(k) != info[v] for k, v in [("w", "width"), ("h", "height"), ("frames", "frames"), ("bytes", "bytes")]):
+                                errors.append(f"gif_index.json stale metadata: {rel}")
                 elif req_json.name == "music_index.json":
                     if req_json.stat().st_size > 65536:
                         errors.append(f"music_index.json exceeds 65536B ({req_json.stat().st_size}B)")
+                    tracks = parsed.get("tracks", [])
+                    actual_music = {p.relative_to(sd_dir).as_posix() for p in (sd_dir / "music").rglob("*") if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in (".ogg", ".wav")}
+                    if parsed.get("count") != len(tracks) or len(tracks) != len(actual_music) or {tr.get("path") for tr in tracks} != actual_music:
+                        errors.append("music_index.json count/paths do not match music files")
                     for tr in parsed.get("tracks", []):
                         rel = str(tr.get("path", ""))
-                        if not (sd_dir / rel).is_file():
+                        if codec.resolve_bundle_asset(sd_dir, rel) is None:
                             errors.append(f"music_index.json missing target: {rel}")
             except Exception as exc:
                 errors.append(f"Invalid JSON {req_json.relative_to(sd_dir)}: {exc}")

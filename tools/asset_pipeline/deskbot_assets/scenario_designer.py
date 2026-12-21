@@ -823,6 +823,12 @@ def generate_scenarios_library(
     force: bool = False,
 ) -> dict[str, Any]:
     """Generates 54 scenario families x 4 variants = 216 validated .deskbot.json files."""
+    catalog_path = Path(__file__).resolve().parents[3] / "scenarios/catalog.library50.json"
+    if scenarios_dir.resolve() == catalog_path.parent and catalog_path.exists():
+        catalog=json.loads(catalog_path.read_text())
+        if catalog.get("status")=="active":
+            # Production scenes are authored; the old variant generator cannot overwrite them.
+            return {"created":0,"skipped":50,"total_generated":50,"profile":"library50"}
     codec = load_scenario_codec()
     created = 0
     skipped = 0

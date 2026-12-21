@@ -1,0 +1,224 @@
+source,old_name,family,disposition,canonical_target,reason
+scenarios/christmas_magic.deskbot.json,christmas_magic,christmas_magic,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/agree_yes__v1.deskbot.json,agree_yes__v1,agree_yes,keep,agree_yes__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/agree_yes__v2.deskbot.json,agree_yes__v2,agree_yes,alias_planned,agree_yes__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/agree_yes__v3.deskbot.json,agree_yes__v3,agree_yes,alias_planned,agree_yes__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/agree_yes__v4.deskbot.json,agree_yes__v4,agree_yes,alias_planned,agree_yes__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/apologize_oops__v1.deskbot.json,apologize_oops__v1,apologize_oops,keep,apologize_oops__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/apologize_oops__v2.deskbot.json,apologize_oops__v2,apologize_oops,alias_planned,apologize_oops__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/apologize_oops__v3.deskbot.json,apologize_oops__v3,apologize_oops,alias_planned,apologize_oops__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/apologize_oops__v4.deskbot.json,apologize_oops__v4,apologize_oops,alias_planned,apologize_oops__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/celebrate_win__v1.deskbot.json,celebrate_win__v1,celebrate_win,keep,celebrate_win__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/celebrate_win__v2.deskbot.json,celebrate_win__v2,celebrate_win,alias_planned,celebrate_win__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/celebrate_win__v3.deskbot.json,celebrate_win__v3,celebrate_win,alias_planned,celebrate_win__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/celebrate_win__v4.deskbot.json,celebrate_win__v4,celebrate_win,alias_planned,celebrate_win__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/comfort_empathy__v1.deskbot.json,comfort_empathy__v1,comfort_empathy,keep,comfort_empathy__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/comfort_empathy__v2.deskbot.json,comfort_empathy__v2,comfort_empathy,alias_planned,comfort_empathy__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/comfort_empathy__v3.deskbot.json,comfort_empathy__v3,comfort_empathy,alias_planned,comfort_empathy__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/comfort_empathy__v4.deskbot.json,comfort_empathy__v4,comfort_empathy,alias_planned,comfort_empathy__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/curious_ask__v1.deskbot.json,curious_ask__v1,curious_ask,keep,curious_ask__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/curious_ask__v2.deskbot.json,curious_ask__v2,curious_ask,alias_planned,curious_ask__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/curious_ask__v3.deskbot.json,curious_ask__v3,curious_ask,alias_planned,curious_ask__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/curious_ask__v4.deskbot.json,curious_ask__v4,curious_ask,alias_planned,curious_ask__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/disagree_no__v1.deskbot.json,disagree_no__v1,disagree_no,keep,disagree_no__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/disagree_no__v2.deskbot.json,disagree_no__v2,disagree_no,alias_planned,disagree_no__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/disagree_no__v3.deskbot.json,disagree_no__v3,disagree_no,alias_planned,disagree_no__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/disagree_no__v4.deskbot.json,disagree_no__v4,disagree_no,alias_planned,disagree_no__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/eureka_idea__v1.deskbot.json,eureka_idea__v1,eureka_idea,keep,eureka_idea__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/eureka_idea__v2.deskbot.json,eureka_idea__v2,eureka_idea,alias_planned,eureka_idea__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/eureka_idea__v3.deskbot.json,eureka_idea__v3,eureka_idea,alias_planned,eureka_idea__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/eureka_idea__v4.deskbot.json,eureka_idea__v4,eureka_idea,alias_planned,eureka_idea__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/explain_search__v1.deskbot.json,explain_search__v1,explain_search,keep,explain_search__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/explain_search__v2.deskbot.json,explain_search__v2,explain_search,alias_planned,explain_search__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/explain_search__v3.deskbot.json,explain_search__v3,explain_search,alias_planned,explain_search__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/explain_search__v4.deskbot.json,explain_search__v4,explain_search,alias_planned,explain_search__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/explain_tech__v1.deskbot.json,explain_tech__v1,explain_tech,keep,explain_tech__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/explain_tech__v2.deskbot.json,explain_tech__v2,explain_tech,alias_planned,explain_tech__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/explain_tech__v3.deskbot.json,explain_tech__v3,explain_tech,alias_planned,explain_tech__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/explain_tech__v4.deskbot.json,explain_tech__v4,explain_tech,alias_planned,explain_tech__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/greet_hello__v1.deskbot.json,greet_hello__v1,greet_hello,keep,greet_hello__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/greet_hello__v2.deskbot.json,greet_hello__v2,greet_hello,alias_planned,greet_hello__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/greet_hello__v3.deskbot.json,greet_hello__v3,greet_hello,alias_planned,greet_hello__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/greet_hello__v4.deskbot.json,greet_hello__v4,greet_hello,alias_planned,greet_hello__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/listen_attentive__v1.deskbot.json,listen_attentive__v1,listen_attentive,keep,listen_attentive__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/listen_attentive__v2.deskbot.json,listen_attentive__v2,listen_attentive,alias_planned,listen_attentive__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/listen_attentive__v3.deskbot.json,listen_attentive__v3,listen_attentive,alias_planned,listen_attentive__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/listen_attentive__v4.deskbot.json,listen_attentive__v4,listen_attentive,alias_planned,listen_attentive__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/mind_blown_wow__v1.deskbot.json,mind_blown_wow__v1,mind_blown_wow,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/mind_blown_wow__v2.deskbot.json,mind_blown_wow__v2,mind_blown_wow,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/mind_blown_wow__v3.deskbot.json,mind_blown_wow__v3,mind_blown_wow,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/mind_blown_wow__v4.deskbot.json,mind_blown_wow__v4,mind_blown_wow,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/motivate_cheer__v1.deskbot.json,motivate_cheer__v1,motivate_cheer,keep,motivate_cheer__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/motivate_cheer__v2.deskbot.json,motivate_cheer__v2,motivate_cheer,alias_planned,motivate_cheer__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/motivate_cheer__v3.deskbot.json,motivate_cheer__v3,motivate_cheer,alias_planned,motivate_cheer__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/motivate_cheer__v4.deskbot.json,motivate_cheer__v4,motivate_cheer,alias_planned,motivate_cheer__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/praise_user__v1.deskbot.json,praise_user__v1,praise_user,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/praise_user__v2.deskbot.json,praise_user__v2,praise_user,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/praise_user__v3.deskbot.json,praise_user__v3,praise_user,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/praise_user__v4.deskbot.json,praise_user__v4,praise_user,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/sarcastic_sus__v1.deskbot.json,sarcastic_sus__v1,sarcastic_sus,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/sarcastic_sus__v2.deskbot.json,sarcastic_sus__v2,sarcastic_sus,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/sarcastic_sus__v3.deskbot.json,sarcastic_sus__v3,sarcastic_sus,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/sarcastic_sus__v4.deskbot.json,sarcastic_sus__v4,sarcastic_sus,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/conversation/say_goodbye__v1.deskbot.json,say_goodbye__v1,say_goodbye,keep,say_goodbye__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/say_goodbye__v2.deskbot.json,say_goodbye__v2,say_goodbye,alias_planned,say_goodbye__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/say_goodbye__v3.deskbot.json,say_goodbye__v3,say_goodbye,alias_planned,say_goodbye__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/say_goodbye__v4.deskbot.json,say_goodbye__v4,say_goodbye,alias_planned,say_goodbye__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/tell_joke__v1.deskbot.json,tell_joke__v1,tell_joke,keep,tell_joke__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/tell_joke__v2.deskbot.json,tell_joke__v2,tell_joke,alias_planned,tell_joke__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/tell_joke__v3.deskbot.json,tell_joke__v3,tell_joke,alias_planned,tell_joke__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/tell_joke__v4.deskbot.json,tell_joke__v4,tell_joke,alias_planned,tell_joke__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/think_deep__v1.deskbot.json,think_deep__v1,think_deep,keep,think_deep__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/conversation/think_deep__v2.deskbot.json,think_deep__v2,think_deep,alias_planned,think_deep__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/think_deep__v3.deskbot.json,think_deep__v3,think_deep,alias_planned,think_deep__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/conversation/think_deep__v4.deskbot.json,think_deep__v4,think_deep,alias_planned,think_deep__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/battery_charge__v1.deskbot.json,battery_charge__v1,battery_charge,keep,battery_charge__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/daily/battery_charge__v2.deskbot.json,battery_charge__v2,battery_charge,alias_planned,battery_charge__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/battery_charge__v3.deskbot.json,battery_charge__v3,battery_charge,alias_planned,battery_charge__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/battery_charge__v4.deskbot.json,battery_charge__v4,battery_charge,alias_planned,battery_charge__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/coffee_break__v1.deskbot.json,coffee_break__v1,coffee_break,alias_planned,act_breakfast,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/coffee_break__v2.deskbot.json,coffee_break__v2,coffee_break,alias_planned,act_breakfast,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/coffee_break__v3.deskbot.json,coffee_break__v3,coffee_break,alias_planned,act_breakfast,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/coffee_break__v4.deskbot.json,coffee_break__v4,coffee_break,alias_planned,act_breakfast,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/drink_water__v1.deskbot.json,drink_water__v1,drink_water,keep,drink_water__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/daily/drink_water__v2.deskbot.json,drink_water__v2,drink_water,alias_planned,drink_water__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/drink_water__v3.deskbot.json,drink_water__v3,drink_water,alias_planned,drink_water__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/drink_water__v4.deskbot.json,drink_water__v4,drink_water,alias_planned,drink_water__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/goodnight_sleep__v1.deskbot.json,goodnight_sleep__v1,goodnight_sleep,alias_planned,act_sleep_poke,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/goodnight_sleep__v2.deskbot.json,goodnight_sleep__v2,goodnight_sleep,alias_planned,act_sleep_poke,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/goodnight_sleep__v3.deskbot.json,goodnight_sleep__v3,goodnight_sleep,alias_planned,act_sleep_poke,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/goodnight_sleep__v4.deskbot.json,goodnight_sleep__v4,goodnight_sleep,alias_planned,act_sleep_poke,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/meal_time__v1.deskbot.json,meal_time__v1,meal_time,alias_planned,act_breakfast,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/meal_time__v2.deskbot.json,meal_time__v2,meal_time,alias_planned,act_breakfast,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/meal_time__v3.deskbot.json,meal_time__v3,meal_time,alias_planned,act_breakfast,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/meal_time__v4.deskbot.json,meal_time__v4,meal_time,alias_planned,act_breakfast,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/daily/morning_wakeup__v1.deskbot.json,morning_wakeup__v1,morning_wakeup,keep,morning_wakeup__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/daily/morning_wakeup__v2.deskbot.json,morning_wakeup__v2,morning_wakeup,alias_planned,morning_wakeup__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/morning_wakeup__v3.deskbot.json,morning_wakeup__v3,morning_wakeup,alias_planned,morning_wakeup__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/morning_wakeup__v4.deskbot.json,morning_wakeup__v4,morning_wakeup,alias_planned,morning_wakeup__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/pomodoro_focus__v1.deskbot.json,pomodoro_focus__v1,pomodoro_focus,keep,pomodoro_focus__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/daily/pomodoro_focus__v2.deskbot.json,pomodoro_focus__v2,pomodoro_focus,alias_planned,pomodoro_focus__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/pomodoro_focus__v3.deskbot.json,pomodoro_focus__v3,pomodoro_focus,alias_planned,pomodoro_focus__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/pomodoro_focus__v4.deskbot.json,pomodoro_focus__v4,pomodoro_focus,alias_planned,pomodoro_focus__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/stretch_break__v1.deskbot.json,stretch_break__v1,stretch_break,keep,stretch_break__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/daily/stretch_break__v2.deskbot.json,stretch_break__v2,stretch_break,alias_planned,stretch_break__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/stretch_break__v3.deskbot.json,stretch_break__v3,stretch_break,alias_planned,stretch_break__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/stretch_break__v4.deskbot.json,stretch_break__v4,stretch_break,alias_planned,stretch_break__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/weather_rainy__v1.deskbot.json,weather_rainy__v1,weather_rainy,keep,weather_rainy__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/daily/weather_rainy__v2.deskbot.json,weather_rainy__v2,weather_rainy,alias_planned,weather_rainy__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/weather_rainy__v3.deskbot.json,weather_rainy__v3,weather_rainy,alias_planned,weather_rainy__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/weather_rainy__v4.deskbot.json,weather_rainy__v4,weather_rainy,alias_planned,weather_rainy__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/weather_sunny__v1.deskbot.json,weather_sunny__v1,weather_sunny,keep,weather_sunny__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/daily/weather_sunny__v2.deskbot.json,weather_sunny__v2,weather_sunny,alias_planned,weather_sunny__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/weather_sunny__v3.deskbot.json,weather_sunny__v3,weather_sunny,alias_planned,weather_sunny__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/daily/weather_sunny__v4.deskbot.json,weather_sunny__v4,weather_sunny,alias_planned,weather_sunny__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/disco_retro_fever.deskbot.json,disco_retro_fever,disco_retro_fever,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_angry_puff__v1.deskbot.json,emo_angry_puff__v1,emo_angry_puff,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_angry_puff__v2.deskbot.json,emo_angry_puff__v2,emo_angry_puff,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_angry_puff__v3.deskbot.json,emo_angry_puff__v3,emo_angry_puff,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_angry_puff__v4.deskbot.json,emo_angry_puff__v4,emo_angry_puff,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_bored_wait__v1.deskbot.json,emo_bored_wait__v1,emo_bored_wait,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_bored_wait__v2.deskbot.json,emo_bored_wait__v2,emo_bored_wait,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_bored_wait__v3.deskbot.json,emo_bored_wait__v3,emo_bored_wait,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_bored_wait__v4.deskbot.json,emo_bored_wait__v4,emo_bored_wait,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_cool_swagger__v1.deskbot.json,emo_cool_swagger__v1,emo_cool_swagger,keep,emo_cool_swagger__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/emotion_expr/emo_cool_swagger__v2.deskbot.json,emo_cool_swagger__v2,emo_cool_swagger,alias_planned,emo_cool_swagger__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_cool_swagger__v3.deskbot.json,emo_cool_swagger__v3,emo_cool_swagger,alias_planned,emo_cool_swagger__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_cool_swagger__v4.deskbot.json,emo_cool_swagger__v4,emo_cool_swagger,alias_planned,emo_cool_swagger__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_joy_burst__v1.deskbot.json,emo_joy_burst__v1,emo_joy_burst,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_joy_burst__v2.deskbot.json,emo_joy_burst__v2,emo_joy_burst,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_joy_burst__v3.deskbot.json,emo_joy_burst__v3,emo_joy_burst,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_joy_burst__v4.deskbot.json,emo_joy_burst__v4,emo_joy_burst,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_love_mode__v1.deskbot.json,emo_love_mode__v1,emo_love_mode,keep,emo_love_mode__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/emotion_expr/emo_love_mode__v2.deskbot.json,emo_love_mode__v2,emo_love_mode,alias_planned,emo_love_mode__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_love_mode__v3.deskbot.json,emo_love_mode__v3,emo_love_mode,alias_planned,emo_love_mode__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_love_mode__v4.deskbot.json,emo_love_mode__v4,emo_love_mode,alias_planned,emo_love_mode__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_sad_blues__v1.deskbot.json,emo_sad_blues__v1,emo_sad_blues,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_sad_blues__v2.deskbot.json,emo_sad_blues__v2,emo_sad_blues,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_sad_blues__v3.deskbot.json,emo_sad_blues__v3,emo_sad_blues,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_sad_blues__v4.deskbot.json,emo_sad_blues__v4,emo_sad_blues,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_scared_spook__v1.deskbot.json,emo_scared_spook__v1,emo_scared_spook,keep,emo_scared_spook__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/emotion_expr/emo_scared_spook__v2.deskbot.json,emo_scared_spook__v2,emo_scared_spook,alias_planned,emo_scared_spook__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_scared_spook__v3.deskbot.json,emo_scared_spook__v3,emo_scared_spook,alias_planned,emo_scared_spook__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_scared_spook__v4.deskbot.json,emo_scared_spook__v4,emo_scared_spook,alias_planned,emo_scared_spook__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_shy_blush__v1.deskbot.json,emo_shy_blush__v1,emo_shy_blush,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_shy_blush__v2.deskbot.json,emo_shy_blush__v2,emo_shy_blush,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_shy_blush__v3.deskbot.json,emo_shy_blush__v3,emo_shy_blush,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_shy_blush__v4.deskbot.json,emo_shy_blush__v4,emo_shy_blush,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_silly_goof__v1.deskbot.json,emo_silly_goof__v1,emo_silly_goof,keep,emo_silly_goof__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/emotion_expr/emo_silly_goof__v2.deskbot.json,emo_silly_goof__v2,emo_silly_goof,alias_planned,emo_silly_goof__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_silly_goof__v3.deskbot.json,emo_silly_goof__v3,emo_silly_goof,alias_planned,emo_silly_goof__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_silly_goof__v4.deskbot.json,emo_silly_goof__v4,emo_silly_goof,alias_planned,emo_silly_goof__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/emotion_expr/emo_zen_chill__v1.deskbot.json,emo_zen_chill__v1,emo_zen_chill,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_zen_chill__v2.deskbot.json,emo_zen_chill__v2,emo_zen_chill,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_zen_chill__v3.deskbot.json,emo_zen_chill__v3,emo_zen_chill,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/emotion_expr/emo_zen_chill__v4.deskbot.json,emo_zen_chill__v4,emo_zen_chill,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/games/game_coin_flip__v1.deskbot.json,game_coin_flip__v1,game_coin_flip,keep,game_coin_flip__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/games/game_coin_flip__v2.deskbot.json,game_coin_flip__v2,game_coin_flip,alias_planned,game_coin_flip__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_coin_flip__v3.deskbot.json,game_coin_flip__v3,game_coin_flip,alias_planned,game_coin_flip__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_coin_flip__v4.deskbot.json,game_coin_flip__v4,game_coin_flip,alias_planned,game_coin_flip__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_dice_roll__v1.deskbot.json,game_dice_roll__v1,game_dice_roll,keep,game_dice_roll__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/games/game_dice_roll__v2.deskbot.json,game_dice_roll__v2,game_dice_roll,alias_planned,game_dice_roll__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_dice_roll__v3.deskbot.json,game_dice_roll__v3,game_dice_roll,alias_planned,game_dice_roll__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_dice_roll__v4.deskbot.json,game_dice_roll__v4,game_dice_roll,alias_planned,game_dice_roll__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_lucky_draw__v1.deskbot.json,game_lucky_draw__v1,game_lucky_draw,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/games/game_lucky_draw__v2.deskbot.json,game_lucky_draw__v2,game_lucky_draw,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/games/game_lucky_draw__v3.deskbot.json,game_lucky_draw__v3,game_lucky_draw,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/games/game_lucky_draw__v4.deskbot.json,game_lucky_draw__v4,game_lucky_draw,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/games/game_peekaboo__v1.deskbot.json,game_peekaboo__v1,game_peekaboo,keep,game_peekaboo__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/games/game_peekaboo__v2.deskbot.json,game_peekaboo__v2,game_peekaboo,alias_planned,game_peekaboo__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_peekaboo__v3.deskbot.json,game_peekaboo__v3,game_peekaboo,alias_planned,game_peekaboo__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_peekaboo__v4.deskbot.json,game_peekaboo__v4,game_peekaboo,alias_planned,game_peekaboo__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_pet_play__v1.deskbot.json,game_pet_play__v1,game_pet_play,keep,game_pet_play__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/games/game_pet_play__v2.deskbot.json,game_pet_play__v2,game_pet_play,alias_planned,game_pet_play__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_pet_play__v3.deskbot.json,game_pet_play__v3,game_pet_play,alias_planned,game_pet_play__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_pet_play__v4.deskbot.json,game_pet_play__v4,game_pet_play,alias_planned,game_pet_play__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_rps_play__v1.deskbot.json,game_rps_play__v1,game_rps_play,keep,game_rps_play__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/games/game_rps_play__v2.deskbot.json,game_rps_play__v2,game_rps_play,alias_planned,game_rps_play__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_rps_play__v3.deskbot.json,game_rps_play__v3,game_rps_play,alias_planned,game_rps_play__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/games/game_rps_play__v4.deskbot.json,game_rps_play__v4,game_rps_play,alias_planned,game_rps_play__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_birthday__v1.deskbot.json,hol_birthday__v1,hol_birthday,alias_planned,act_birthday,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/holiday/hol_birthday__v2.deskbot.json,hol_birthday__v2,hol_birthday,alias_planned,act_birthday,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/holiday/hol_birthday__v3.deskbot.json,hol_birthday__v3,hol_birthday,alias_planned,act_birthday,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/holiday/hol_birthday__v4.deskbot.json,hol_birthday__v4,hol_birthday,alias_planned,act_birthday,nội dung ăn/uống/ngủ/sinh nhật được thay bằng rig mới
+scenarios/holiday/hol_christmas__v1.deskbot.json,hol_christmas__v1,hol_christmas,keep,hol_christmas__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/holiday/hol_christmas__v2.deskbot.json,hol_christmas__v2,hol_christmas,alias_planned,hol_christmas__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_christmas__v3.deskbot.json,hol_christmas__v3,hol_christmas,alias_planned,hol_christmas__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_christmas__v4.deskbot.json,hol_christmas__v4,hol_christmas,alias_planned,hol_christmas__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_halloween__v1.deskbot.json,hol_halloween__v1,hol_halloween,keep,hol_halloween__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/holiday/hol_halloween__v2.deskbot.json,hol_halloween__v2,hol_halloween,alias_planned,hol_halloween__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_halloween__v3.deskbot.json,hol_halloween__v3,hol_halloween,alias_planned,hol_halloween__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_halloween__v4.deskbot.json,hol_halloween__v4,hol_halloween,alias_planned,hol_halloween__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_mid_autumn__v1.deskbot.json,hol_mid_autumn__v1,hol_mid_autumn,keep,hol_mid_autumn__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/holiday/hol_mid_autumn__v2.deskbot.json,hol_mid_autumn__v2,hol_mid_autumn,alias_planned,hol_mid_autumn__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_mid_autumn__v3.deskbot.json,hol_mid_autumn__v3,hol_mid_autumn,alias_planned,hol_mid_autumn__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_mid_autumn__v4.deskbot.json,hol_mid_autumn__v4,hol_mid_autumn,alias_planned,hol_mid_autumn__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_tet_vn__v1.deskbot.json,hol_tet_vn__v1,hol_tet_vn,keep,hol_tet_vn__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/holiday/hol_tet_vn__v2.deskbot.json,hol_tet_vn__v2,hol_tet_vn,alias_planned,hol_tet_vn__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_tet_vn__v3.deskbot.json,hol_tet_vn__v3,hol_tet_vn,alias_planned,hol_tet_vn__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_tet_vn__v4.deskbot.json,hol_tet_vn__v4,hol_tet_vn,alias_planned,hol_tet_vn__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/holiday/hol_valentine__v1.deskbot.json,hol_valentine__v1,hol_valentine,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/holiday/hol_valentine__v2.deskbot.json,hol_valentine__v2,hol_valentine,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/holiday/hol_valentine__v3.deskbot.json,hol_valentine__v3,hol_valentine,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/holiday/hol_valentine__v4.deskbot.json,hol_valentine__v4,hol_valentine,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/kawaii_cafe_chill.deskbot.json,kawaii_cafe_chill,kawaii_cafe_chill,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/lofi_cafe_chill.deskbot.json,lofi_cafe_chill,lofi_cafe_chill,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/music/mus_acoustic__v1.deskbot.json,mus_acoustic__v1,mus_acoustic,keep,mus_acoustic__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/music/mus_acoustic__v2.deskbot.json,mus_acoustic__v2,mus_acoustic,alias_planned,mus_acoustic__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_acoustic__v3.deskbot.json,mus_acoustic__v3,mus_acoustic,alias_planned,mus_acoustic__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_acoustic__v4.deskbot.json,mus_acoustic__v4,mus_acoustic,alias_planned,mus_acoustic__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_edm_rave__v1.deskbot.json,mus_edm_rave__v1,mus_edm_rave,keep,mus_edm_rave__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/music/mus_edm_rave__v2.deskbot.json,mus_edm_rave__v2,mus_edm_rave,alias_planned,mus_edm_rave__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_edm_rave__v3.deskbot.json,mus_edm_rave__v3,mus_edm_rave,alias_planned,mus_edm_rave__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_edm_rave__v4.deskbot.json,mus_edm_rave__v4,mus_edm_rave,alias_planned,mus_edm_rave__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_lofi_study__v1.deskbot.json,mus_lofi_study__v1,mus_lofi_study,keep,mus_lofi_study__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/music/mus_lofi_study__v2.deskbot.json,mus_lofi_study__v2,mus_lofi_study,alias_planned,mus_lofi_study__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_lofi_study__v3.deskbot.json,mus_lofi_study__v3,mus_lofi_study,alias_planned,mus_lofi_study__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_lofi_study__v4.deskbot.json,mus_lofi_study__v4,mus_lofi_study,alias_planned,mus_lofi_study__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_synthwave__v1.deskbot.json,mus_synthwave__v1,mus_synthwave,keep,mus_synthwave__v1,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/music/mus_synthwave__v2.deskbot.json,mus_synthwave__v2,mus_synthwave,alias_planned,mus_synthwave__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_synthwave__v3.deskbot.json,mus_synthwave__v3,mus_synthwave,alias_planned,mus_synthwave__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/music/mus_synthwave__v4.deskbot.json,mus_synthwave__v4,mus_synthwave,alias_planned,mus_synthwave__v1,"gộp biến thể v2-v4 về một scene, không giữ timeline riêng"
+scenarios/neon_music_party.deskbot.json,neon_music_party,neon_music_party,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"
+scenarios/pixel_pet_parade.deskbot.json,pixel_pet_parade,pixel_pet_parade,keep,pixel_pet_parade,một canonical scene cho mỗi hành vi đã tuyển
+scenarios/rainy_day_mood.deskbot.json,rainy_day_mood,rainy_day_mood,retire_planned,,"ít khác biệt, trùng vai trò, hoặc không ưu tiên trong giới hạn 50"

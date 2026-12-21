@@ -157,7 +157,7 @@ bool FeedMonoInChunks(deskbot::MusicAnalyzer& az, const std::vector<int16_t>& mo
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     std::printf("[TEST] Starting Deskbot-2 Phase 1 & 2 DSP/Dance verification...\n");
 
     // 1. NVS Config CRC32 verification
@@ -283,6 +283,94 @@ int main() {
     }
     std::printf("[PASS] Speech / Fan Noise / Isolated Claps / Echo-Ref 0%% false positive\n");
 
+    FILE* trace = argc == 2 ? std::fopen(argv[1], "w") : nullptr;
+    if (argc == 2 && !trace) return 44;
+    if (trace) std::fprintf(trace, "bpm,time_ms,pan,tilt\n");
+    // End-to-end: compare actual motion commands to the source kick grid,
+    // including genre changes and bars where legacy styles would rest.
+    for (int bpm : {72, 96, 120, 140, 160}) {
+        deskbot::MusicAnalyzer az;
+        az.Init(kRate);
+        const auto pcm = SynthMusicTrack(bpm, 36.0f);
+        deskbot::DanceEngine dance;
+        dance.Init();
+        NullServoHal hal;
+        deskbot::MotionEngine motion;
+        motion.Init(&hal);
+        motion.SetDeviceState(deskbot::DeviceUiState::kIdle);
+        std::vector<float> tilt;
+        float left = 0, right = 0;
+        for (size_t i = 0; i < pcm.size(); i += 240) {
+            az.PushPcm(pcm.data() + i, 240, 1U);
+            if (i % 480 == 0) continue;
+            const auto pose = dance.Step(az.GetFrame(), motion.GetEstimatedCurrentMa(), 20);
+            motion.SetMusicDanceOverride(pose.blend_alpha > 0.001f, pose.pan_deg, pose.tilt_deg,
+                                         pose.gaze_x, pose.gaze_y, pose.blend_alpha);
+            motion.Tick(20);
+            const auto& cmd = motion.GetTelemetry();
+            if (!std::isfinite(cmd.tilt_deg) || !std::isfinite(cmd.pan_deg) || std::fabs(pose.pan_deg) > 14.01f || pose.in_phrase_rest) return 40;
+            tilt.push_back(cmd.tilt_deg);
+            if (trace) std::fprintf(trace, "%d,%zu,%.5f,%.5f\n", bpm, tilt.size()*20, cmd.pan_deg, cmd.tilt_deg);
+            if (tilt.size() > 400) {
+                left = std::min(left, cmd.pan_deg);
+                right = std::max(right, cmd.pan_deg);
+            }
+        }
+        if (left > -3 || right < 3) return 45;
+        const float period = 60000.0f / bpm;
+        std::vector<float> errors;
+        for (int beat = 0; beat * period < 35000; ++beat) {
+            const float t = beat * period - deskbot::DanceEngine::kNodLeadMs;
+            if (beat * period < 8000) continue;
+            const int center = static_cast<int>(std::round(t / 20)) - 1;
+            const int radius = static_cast<int>(period / 40);
+            const auto first = tilt.begin() + center - radius;
+            const auto last = tilt.begin() + center + radius + 1;
+            const auto dip = std::min_element(first, last);
+            const float err = std::fabs(20.0f * (dip - tilt.begin() + 1) - t);
+            if (err > 60 || *std::max_element(first, last) - *dip < 0.5f) {
+                std::fprintf(stderr, "[FAIL] Beat Nod %d BPM beat %d error %.1f ms or weak nod\n", bpm, beat, err);
+                return 41;
+            }
+            errors.push_back(err);
+        }
+        std::sort(errors.begin(), errors.end());
+        const float median = errors[errors.size() / 2];
+        const float p95 = errors[static_cast<size_t>(0.95f * errors.size())];
+        std::printf("[Beat Nod %d BPM, lead compensated] beats=%zu median=%.1f p95=%.1f max=%.1f ms\n",
+                    bpm, errors.size(), median, p95, errors.back());
+        if (median > 20 || p95 > 40) return 42;
+        for (int tick = 0; tick < 22; ++tick) {
+            if (dance.Step({}, 0, 20).blend_alpha != 0 && tick == 21) return 43;
+        }
+    }
+
+    if (trace) std::fclose(trace);
+
+    // A meter change may realign pan but must never interrupt the tilt pulse.
+    for (int meter : {2, 3, 4}) {
+        deskbot::DanceEngine dance;
+        auto cfg = deskbot::MakeDefaultMusicConfig();
+        cfg.dance_intensity_pct = 100;
+        deskbot::FinalizeMusicConfig(cfg);
+        dance.Init(cfg);
+        deskbot::MusicFrame f{};
+        f.external_music_active = true;
+        f.state = deskbot::MusicDetectState::kMusicActive;
+        f.bpm = 120;
+        f.meter_conf = 1;
+        float previous = 0;
+        for (int tick = 0; tick < 2000; ++tick) {
+            f.beats_per_bar = tick < 900 ? meter : 3;
+            f.beat_phase = (tick % 25) / 25.0f;
+            f.bar_beat = (tick / 25) % f.beats_per_bar;
+            const auto p = dance.Step(f, 100, 20);
+            if (std::fabs(p.pan_deg - previous) > 1.6f || !std::isfinite(p.pan_deg)) return 46;
+            previous = p.pan_deg;
+            if (tick > 100 && tick % 25 == 23 && std::fabs(p.tilt_deg - 0.214f) > 0.02f) return 47;
+        }
+    }
+
     // 4. DanceEngine + MotionEngine Quiet-Listen Preemption & Thermal Derating
     {
         deskbot::DanceEngine dance;
@@ -290,6 +378,7 @@ int main() {
         cfg.max_continuous_min = 1U; // 60s continuous limit for fast test
         deskbot::FinalizeMusicConfig(cfg);
         dance.Init(cfg);
+        dance.SetStyleOverride(deskbot::DanceStyle::kPartyFigure8);
 
         NullServoHal hal;
         deskbot::MotionEngine motion;

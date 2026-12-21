@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "source_pages": [
+    "https://living.ai/play-with-emo/",
+    "https://www.youtube.com/@livingai7293/shorts"
+  ],
+  "method": "Visual annotation of locally cached 30 fps clips sampled at 2 fps. Time windows are approximate. Head and camera motion are not eye rotation measurements.",
+  "clips": [
+    {
+      "source": "https://www.youtube.com/shorts/CTg2ja4rGNg",
+      "title_vi": "Ngủ và bị chọc",
+      "observations": [
+        {"from_s": 0, "to_s": 1, "eye_shape": "thin_horizontal", "event_vi": "Mắt hạ thành dải ngang trong lúc ngủ và lúc chạm."},
+        {"from_s": 1, "to_s": 2, "eye_shape": "wide_then_slanted", "event_vi": "Mắt mở thành khối, sau đó mép trên đổi độ nghiêng khi phản ứng."}
+      ],
+      "deskbot_clips": ["wake_bloom", "surprise_rebound"]
+    },
+    {
+      "source": "https://www.youtube.com/shorts/dUMAz73zEsQ",
+      "title_vi": "Làm việc",
+      "observations": [
+        {"from_s": 9, "to_s": 10.5, "eye_shape": "low_and_compressed", "event_vi": "Hai mắt thấp và hẹp khi các phím xuất hiện phía dưới."},
+        {"from_s": 10.5, "to_s": 12, "eye_shape": "expands_upwards", "event_vi": "Mắt mở cao hơn khi tư thế chú ý đổi."}
+      ],
+      "deskbot_clips": ["focus_glance", "curious_orbit"]
+    },
+    {
+      "source": "https://www.youtube.com/shorts/_jW6YezT5og",
+      "title_vi": "Bartender",
+      "observations": [
+        {"from_s": 2, "to_s": 5, "eye_shape": "alternating_low_and_open", "event_vi": "Mắt thu thấp ở một số nhịp thao tác rồi mở lại. Đạo cụ che một phần mắt nên không lấy số đo hướng nhìn hoặc góc xoay."}
+      ],
+      "deskbot_clips": ["pour_follow", "playful_tilt"]
+    }
+  ],
+  "authoring": "Original Deskbot poses and timing. Roll, gaze paths, scale and easing in deskbot-eye-motion.json are authored values inspired by the observations."
+}

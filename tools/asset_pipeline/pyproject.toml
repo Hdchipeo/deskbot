@@ -6,6 +6,8 @@ requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26.0",
     "pillow>=10.0.0",
+    "resvg-py>=0.5.0,<0.6",
+    "svg-path>=6.3,<8",
 ]
 
 [project.scripts]
