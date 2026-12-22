@@ -74,6 +74,7 @@ public:
     void SetEmotionVisualOnly(const char* emotion);
     deskbot::EmotionId TriggerWakeExpression();
     void SetChatMessage(const char* role, const char* content) override;
+    void SetActivationCode(const char* code) override;
     void SetStatus(const char* status) override;
     void ShowNotification(const char* notification, int duration_ms = 3000) override;
     void ShowNotification(const std::string& notification, int duration_ms = 3000) override;
@@ -260,6 +261,7 @@ private:
     DeskbotPhoneUi phone_ui_{};
     std::atomic<bool> pending_voice_mic_active_{false};
     std::atomic<uint32_t> pending_ota_ui_{0};
+    std::atomic<uint32_t> pending_activation_code_{0};
     std::atomic<int> pending_lyrics_{-1};
     lv_font_t* lyrics_font_ = nullptr;
     uint8_t* lyrics_font_buf_ = nullptr;

@@ -73,6 +73,7 @@ public:
     void ApplyIslandConfig(const DynamicIslandConfig& cfg);
     void SetVoiceMicActive(bool active);
     void SetOtaProgress(OtaUiPhase phase, uint8_t progress);
+    void SetActivationCode(uint32_t encoded_code);
     const DynamicIslandConfig& GetIslandConfig() const { return island_cfg_; }
     static DynamicIslandConfig SanitizeIslandConfig(DynamicIslandConfig cfg);
     static DynamicIslandConfig LoadIslandConfigNvs();
@@ -163,6 +164,11 @@ private:
     uint32_t ota_status_ = 0;
     uint32_t ota_hide_at_ = 0;
     bool ota_visible_ = false;
+
+    lv_obj_t* activation_card_ = nullptr;
+    lv_obj_t* activation_code_label_ = nullptr;
+    uint32_t activation_code_ = 0;
+    bool activation_visible_ = false;
 
     // Independent privacy indicator, visible while voice chat processes microphone audio.
     lv_obj_t* voice_mic_dot_ = nullptr;

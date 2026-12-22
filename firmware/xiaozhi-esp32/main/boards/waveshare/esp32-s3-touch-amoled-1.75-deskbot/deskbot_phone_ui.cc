@@ -504,6 +504,30 @@ void DeskbotPhoneUi::Init(lv_obj_t* parent,
     lv_bar_set_range(ota_bar_, 0, 100);
     lv_obj_add_flag(ota_card_, LV_OBJ_FLAG_HIDDEN);
 
+    // Persistent setup island. The code remains legible above the boot greeting.
+    activation_card_ = lv_obj_create(parent);
+    lv_obj_remove_style_all(activation_card_);
+    lv_obj_clear_flag(activation_card_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(activation_card_, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(activation_card_, 238, 78);
+    lv_obj_align(activation_card_, LV_ALIGN_TOP_MID, 0, kPillTopY);
+    lv_obj_set_style_bg_color(activation_card_, lv_color_hex(0x14171F), 0);
+    lv_obj_set_style_bg_opa(activation_card_, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(activation_card_, 39, 0);
+    lv_obj_set_style_border_color(activation_card_, lv_color_hex(0x26D9FF), 0);
+    lv_obj_set_style_border_width(activation_card_, 1, 0);
+    auto* activation_title = lv_label_create(activation_card_);
+    if (font_body) lv_obj_set_style_text_font(activation_title, font_body, 0);
+    lv_obj_set_style_text_color(activation_title, lv_color_white(), 0);
+    lv_label_set_text(activation_title, "Kích hoạt XiaoZhi");
+    lv_obj_align(activation_title, LV_ALIGN_TOP_MID, 0, 10);
+    activation_code_label_ = lv_label_create(activation_card_);
+    if (font_title) lv_obj_set_style_text_font(activation_code_label_, font_title, 0);
+    lv_obj_set_style_text_color(activation_code_label_, lv_color_hex(0x26D9FF), 0);
+    lv_obj_set_style_text_letter_space(activation_code_label_, 5, 0);
+    lv_obj_align(activation_code_label_, LV_ALIGN_BOTTOM_MID, 0, -11);
+    lv_obj_add_flag(activation_card_, LV_OBJ_FLAG_HIDDEN);
+
     // Keep the voice-chat indicator separate so it never changes capsule layout.
     voice_mic_dot_ = lv_obj_create(parent);
     lv_obj_remove_style_all(voice_mic_dot_);
@@ -878,7 +902,7 @@ void DeskbotPhoneUi::StartMusicIslandCollapse(bool immediate) {
 
 void DeskbotPhoneUi::SyncIslandVisibility() {
     uint8_t mode = 0U;
-    const bool show_music_pill = (!notify_visible_ && !notify_animating_out_) &&
+    const bool show_music_pill = (!activation_visible_ && !notify_visible_ && !notify_animating_out_) &&
                                  media_state_.active && media_state_.playing && !media_fullscreen_ &&
                                  island_cfg_.enabled && island_cfg_.music_island && !pair_visible_;
     if (show_music_pill) {
@@ -888,10 +912,10 @@ void DeskbotPhoneUi::SyncIslandVisibility() {
             lv_obj_move_foreground(music_island_);
         }
     } else {
-        const bool immediate = (notify_visible_ || media_fullscreen_ || pair_visible_);
+        const bool immediate = (activation_visible_ || notify_visible_ || media_fullscreen_ || pair_visible_);
         StartMusicIslandCollapse(immediate);
     }
-    if (ota_visible_ || notify_visible_) {
+    if (ota_visible_ || activation_visible_ || notify_visible_) {
         mode = 2U;
     } else if (show_music_pill) {
         mode = 1U;
@@ -1219,6 +1243,26 @@ void DeskbotPhoneUi::HideMedia() {
     SyncIslandVisibility();
 }
 
+void DeskbotPhoneUi::SetActivationCode(uint32_t encoded_code) {
+    if (activation_card_ == nullptr) return;
+    if (encoded_code > 1000000U) encoded_code = 0;
+    const bool visible = encoded_code != 0 && !ota_visible_;
+    if (encoded_code != activation_code_) {
+        activation_code_ = encoded_code;
+        char text[7]{};
+        if (encoded_code != 0) {
+            std::snprintf(text, sizeof(text), "%06u", static_cast<unsigned>(encoded_code - 1U));
+        }
+        lv_label_set_text(activation_code_label_, text);
+        lv_obj_align(activation_code_label_, LV_ALIGN_BOTTOM_MID, 0, -11);
+    }
+    if (visible != activation_visible_) {
+        activation_visible_ = visible;
+        lv_obj_set_flag(activation_card_, LV_OBJ_FLAG_HIDDEN, !visible);
+        SyncIslandVisibility();
+    }
+}
+
 void DeskbotPhoneUi::SetOtaProgress(OtaUiPhase phase, uint8_t progress) {
     const uint32_t status = PackOtaUi(phase,progress);
     if (status == ota_status_ || ota_card_ == nullptr) return;
@@ -1304,6 +1348,10 @@ void DeskbotPhoneUi::Tick(uint32_t now_ms) {
     }
     if (notify_visible_ && static_cast<int32_t>(now_ms - notify_hide_at_ms_) >= 0) {
         DismissNotification();
+    }
+    if (activation_visible_ && !ota_visible_ &&
+        lv_obj_get_index(activation_card_) + 1 != lv_obj_get_child_count(lv_obj_get_parent(activation_card_))) {
+        lv_obj_move_foreground(activation_card_);
     }
     RefreshMicIndicator();
     if (!media_state_.active || !media_state_.playing || pair_visible_) return;

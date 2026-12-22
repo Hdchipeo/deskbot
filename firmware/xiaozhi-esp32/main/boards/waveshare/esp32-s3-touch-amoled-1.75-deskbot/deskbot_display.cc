@@ -510,6 +510,7 @@ void DeskbotLcdDisplay::EyesTimerCb(lv_timer_t* timer) {
         self->phone_ui_.SetVoiceMicActive(self->pending_voice_mic_active_.load(std::memory_order_acquire));
         const auto ota = self->pending_ota_ui_.load(std::memory_order_acquire);
         self->phone_ui_.SetOtaProgress(static_cast<OtaUiPhase>(ota >> 8),static_cast<uint8_t>(ota));
+        self->phone_ui_.SetActivationCode(self->pending_activation_code_.load(std::memory_order_acquire));
         self->phone_ui_.Tick(now_ms);
         const int64_t dt_tick_us = esp_timer_get_time() - t0_us;
         if (dt_tick_us > 0) {
@@ -962,6 +963,22 @@ void DeskbotLcdDisplay::ApplyTranslatedSubtitle(uint32_t req_id, const std::stri
     if (subtitle_.GetConfig().enabled != 0U) {
         subtitle_.ShowText(translated.c_str(), lv_tick_get());
     }
+}
+
+void DeskbotLcdDisplay::SetActivationCode(const char* code) {
+    // Store the six decimal digits plus one, reserving zero for the hidden state.
+    uint32_t value = 0;
+    if (code != nullptr && std::strlen(code) == 6) {
+        for (size_t i = 0; i < 6; ++i) {
+            if (code[i] < '0' || code[i] > '9') {
+                pending_activation_code_.store(0, std::memory_order_release);
+                return;
+            }
+            value = value * 10U + static_cast<uint32_t>(code[i] - '0');
+        }
+        ++value;
+    }
+    pending_activation_code_.store(value, std::memory_order_release);
 }
 
 void DeskbotLcdDisplay::SetStatus(const char* /*status*/) {
