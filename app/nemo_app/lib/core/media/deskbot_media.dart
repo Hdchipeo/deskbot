@@ -20,52 +20,44 @@ class DeskbotPhoto {
 class DeskbotMedia {
   const DeskbotMedia._();
 
-  static const String heroPhoto = 'assets/images/deskbot/img_7439.webp';
-  static const String closeupPhoto = 'assets/images/deskbot/img_7437.webp';
-  static const String companionPhoto = 'assets/images/deskbot/img_7442.webp';
-  static const String musicPhoto = 'assets/images/deskbot/img_7432.webp';
+  static const String heroPhoto = 'assets/images/deskbot/img_8054.webp';
+  static const String closeupPhoto = 'assets/images/deskbot/img_8026.webp';
+  static const String companionPhoto = 'assets/images/deskbot/img_8034.webp';
+  static const String musicPhoto = 'assets/images/deskbot/img_8027.webp';
 
   static const List<DeskbotPhoto> gallery = [
     DeskbotPhoto(
-      assetPath: heroPhoto,
-      title: 'Góc làm việc',
-      caption: 'Deskbot thân trắng, đôi mắt hồng Sakura và hai anten đỏ nổi bật trên bàn.',
-    ),
+        assetPath: heroPhoto,
+        title: 'Nemo',
+        caption: 'Nemo với đế đỏ và đôi mắt xanh.'),
     DeskbotPhoto(
-      assetPath: closeupPhoto,
-      title: 'Cận cảnh màn hình',
-      caption: 'Màn hình tròn sắc nét cùng chi tiết hoàn thiện thân vỏ.',
-    ),
+        assetPath: closeupPhoto,
+        title: 'Cận cảnh',
+        caption: 'Màn hình tròn và vỏ trắng.'),
     DeskbotPhoto(
-      assetPath: companionPhoto,
-      title: 'Đồng hành mỗi ngày',
-      caption: 'Kịch bản biểu cảm, thông báo đẩy và tương tác giọng nói tức thì.',
-    ),
+        assetPath: companionPhoto,
+        title: 'Góc làm việc',
+        caption: 'Nemo trên bàn cạnh màn hình máy tính.'),
     DeskbotPhoto(
-      assetPath: musicPhoto,
-      title: 'Không gian âm nhạc',
-      caption: 'Deskbot trong góc thư giãn với ánh sáng xanh dịu và trình phát nhạc.',
-    ),
+        assetPath: musicPhoto,
+        title: 'Biểu cảm',
+        caption: 'Nemo nhìn nghiêng với biểu cảm vui vẻ.'),
     DeskbotPhoto(
-      assetPath: 'assets/images/deskbot/img_7438.webp',
-      title: 'Lời chào buổi sáng',
-      caption: 'Kích hoạt kịch bản Greet Hello và đọc nhanh lịch trình trong ngày.',
-    ),
+        assetPath: 'assets/images/deskbot/img_8030.webp',
+        title: 'Đồng hành',
+        caption: 'Nemo nhìn từ góc bàn làm việc.'),
     DeskbotPhoto(
-      assetPath: 'assets/images/deskbot/img_7440.webp',
-      title: 'Sắc màu Neon',
-      caption: 'Nhún nhảy theo điệu nhạc với biểu cảm mắt rực rỡ.',
-    ),
+        assetPath: 'assets/images/deskbot/img_8035.webp',
+        title: 'Nemo trên bàn',
+        caption: 'Toàn cảnh góc làm việc.'),
     DeskbotPhoto(
-      assetPath: 'assets/images/deskbot/img_7441.webp',
-      title: 'Góc cà phê chill',
-      caption: 'Chế độ K-Cafe thư giãn nhẹ nhàng trên bàn học hoặc bàn làm việc.',
-    ),
+        assetPath: 'assets/images/deskbot/img_8032.webp',
+        title: 'Góc nghiêng',
+        caption: 'Cận cảnh thân vỏ và đôi mắt xanh.'),
     DeskbotPhoto(
-      assetPath: 'assets/images/deskbot/img_7445.webp',
-      title: 'Phản hồi nhanh',
-      caption: 'Gọi tên để trò chuyện AI tiếng Việt và ghi nhớ thông tin quan trọng.',
-    ),
+        assetPath: 'assets/images/deskbot/img_8025.webp',
+        title: 'Nemo cổ điển',
+        caption: 'Nemo với đế đỏ nhìn chính diện.'),
   ];
 }
 
@@ -165,7 +157,8 @@ class DeskbotPhotoGalleryStrip extends StatelessWidget {
         return Dialog(
           backgroundColor: NemoTheme.obsidian,
           insetPadding: const EdgeInsets.all(16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(24),
             child: Column(

@@ -91,16 +91,22 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
             PopupMenuButton<String>(
               tooltip: 'Chọn Deskbot',
               icon: const Icon(CupertinoIcons.device_phone_portrait, size: 21),
-              onSelected: (id) =>
-                  ref.read(deviceControllerProvider.notifier).selectDevice(id),
-              itemBuilder: (_) => devState.devices
-                  .map(
-                    (d) => PopupMenuItem<String>(
+              onSelected: (id) {
+                if (id == 'manage_devices') {
+                  context.push('/devices');
+                } else {
+                  ref.read(deviceControllerProvider.notifier).selectDevice(id);
+                }
+              },
+              itemBuilder: (_) => [
+                ...devState.devices.map((d) => PopupMenuItem<String>(
                       value: d.deviceId,
                       child: Text('${d.name} (${d.deviceId})'),
-                    ),
-                  )
-                  .toList(),
+                    )),
+                const PopupMenuDivider(),
+                const PopupMenuItem(
+                    value: 'manage_devices', child: Text('Quản lý thiết bị')),
+              ],
             ),
           IconButton(
             tooltip: 'Thông báo & Trình phát nhạc',

@@ -19,9 +19,8 @@ class CustomizeScreen extends ConsumerStatefulWidget {
 class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   static const List<MapEntry<String, String>> _soundPacks = [
     MapEntry('deskbot_core', 'Mặc định'),
-    MapEntry('r2d2_droid', 'Robot Sci-Fi'),
-    MapEntry('cute_chime', 'Chuông nhẹ nhàng'),
-    MapEntry('retro_8bit', 'Cổ điển 8-bit'),
+    MapEntry('droid_sci_fi', 'Robot Sci-Fi'),
+    MapEntry('synth', 'Âm tổng hợp'),
   ];
 
   static const List<MapEntry<String, String>> _danceStyles = [
@@ -54,7 +53,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
 
   bool _eyeBusy = false;
   String _selectedEye = 'emo_classic';
-  String _selectedPack = 'deskbot_core';
+  bool _changingPack = false;
   String _selectedDance = 'auto';
   double _volumePct = 75;
   double _danceIntensity = 80;
@@ -66,7 +65,6 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   String _subDisplayMode = 'wrap';
   double _subBgOpacity = 170;
   double _subAutoHideSec = 5;
-  int _tzOffsetMin = 420;
 
   bool _islandEnabled = true;
   String _islandStyle = 'white';
@@ -228,6 +226,11 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   Widget build(BuildContext context) {
     final device = ref.watch(deviceControllerProvider);
     final wsConnected = device.ready;
+    final reportedPack =
+        device.telemetry['pack'] ?? device.telemetry['sd_pack'];
+    final selectedPack = _soundPacks.any((p) => p.key == reportedPack)
+        ? reportedPack as String
+        : null;
     final activeTheme = NemoTheme.eyeThemeByKey(_selectedEye);
 
     return ListView(
@@ -589,7 +592,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                         color: NemoTheme.ink)),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  initialValue: _selectedPack,
+                  key: ValueKey((selectedPack, _changingPack)),
+                  initialValue: selectedPack,
                   decoration: const InputDecoration(
                     labelText: 'Hiệu ứng âm thanh',
                     prefixIcon: Icon(CupertinoIcons.speaker_2, size: 19),
@@ -598,14 +602,44 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                       .map((p) =>
                           DropdownMenuItem(value: p.key, child: Text(p.value)))
                       .toList(),
-                  onChanged: (v) {
-                    if (v == null) return;
-                    final label =
-                        _soundPacks.firstWhere((e) => e.key == v).value;
-                    setState(() => _selectedPack = v);
-                    _send('set_sound_pack', {'pack': v},
-                        'Đã đổi hiệu ứng âm thanh: $label');
-                  },
+                  onChanged: !wsConnected || _changingPack
+                      ? null
+                      : (v) async {
+                          if (v == null || v == selectedPack) return;
+                          setState(() => _changingPack = true);
+                          final controller =
+                              ref.read(deviceControllerProvider.notifier);
+                          final target = device.activeDeviceId;
+                          try {
+                            final reply = await controller
+                                .sendRpc('set_sound_pack', params: {'pack': v});
+                            if (reply['ok'] != true ||
+                                reply['data'] is! Map ||
+                                reply['data']['pack'] != v) {
+                              throw StateError(
+                                  'Gói âm thanh chưa được xác nhận');
+                            }
+                            if (mounted)
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                  content: Text(
+                                      'Đã đổi hiệu ứng âm thanh: ${_soundPacks.firstWhere((p) => p.key == v).value}')));
+                          } catch (_) {
+                            if (mounted)
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text(
+                                          'Không xác nhận được thay đổi')));
+                          } finally {
+                            if (mounted &&
+                                ref
+                                        .read(deviceControllerProvider)
+                                        .activeDeviceId ==
+                                    target) {
+                              await controller.refreshStatus();
+                            }
+                            if (mounted) setState(() => _changingPack = false);
+                          }
+                        },
                 ),
                 const SizedBox(height: 14),
                 Row(
@@ -898,54 +932,6 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     icon: const Icon(CupertinoIcons.text_bubble, size: 18),
                     label: const Text('Xem thử phụ đề trên Deskbot'),
                   ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Múi giờ',
-                    style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: NemoTheme.ink)),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
-                  initialValue: _tzOffsetMin,
-                  decoration: const InputDecoration(
-                    labelText: 'Múi giờ hiển thị',
-                    prefixIcon: Icon(CupertinoIcons.globe, size: 19),
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                        value: 420, child: Text('Việt Nam (UTC+7)')),
-                    DropdownMenuItem(
-                        value: 480,
-                        child: Text('Singapore / Trung Quốc (UTC+8)')),
-                    DropdownMenuItem(
-                        value: 540, child: Text('Nhật Bản / Hàn Quốc (UTC+9)')),
-                    DropdownMenuItem(
-                        value: 0, child: Text('Giờ quốc tế (UTC+0)')),
-                  ],
-                  onChanged: (v) {
-                    if (v == null) return;
-                    setState(() => _tzOffsetMin = v);
-                    _send(
-                      'set_timezone',
-                      {
-                        'tz_offset_min': v,
-                        'epoch_utc':
-                            DateTime.now().millisecondsSinceEpoch ~/ 1000,
-                      },
-                      'Đã đồng bộ múi giờ & đồng hồ',
-                    );
-                  },
                 ),
               ],
             ),
