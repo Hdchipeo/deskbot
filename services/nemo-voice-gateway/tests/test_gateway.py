@@ -4,7 +4,7 @@ import time
 import unittest
 from unittest.mock import patch
 from websockets.asyncio.client import connect
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 from nemo_gateway.codec import Codec, pack_frame, unpack_frame
 from nemo_gateway.providers import GeminiProvider, MockProvider
 from nemo_gateway.server import Gateway, Config
@@ -450,6 +450,265 @@ class GeminiAdapterTest(unittest.IsolatedAsyncioTestCase):
             )
             await p.cancel_turn()
             self.assertTrue(ws.closed)
+
+
+class PacingRecoveryTest(unittest.IsolatedAsyncioTestCase):
+    async def test_downlink_pacing_recovers_after_upstream_pause(self):
+        class PausingProvider:
+            def __init__(self):
+                self.q = asyncio.Queue()
+
+            async def start(self):
+                pass
+
+            def set_listen_mode(self, mode):
+                _ = mode
+
+            async def audio(self, pcm):
+                _ = pcm
+
+            async def end(self):
+                frame = bytes(24000 * 60 // 1000 * 2)
+                for _ in range(4):
+                    await self.q.put(('audio', frame))
+                await asyncio.sleep(0.35)
+                for _ in range(6):
+                    await self.q.put(('audio', frame))
+                await self.q.put(('done', None))
+
+            async def cancel_turn(self):
+                pass
+
+            async def events(self):
+                while True:
+                    yield await self.q.get()
+
+            async def close(self):
+                pass
+
+        gw = Gateway(
+            Config(
+                TOKEN,
+                port=0,
+                idle_seconds=5,
+                max_seconds=15,
+                pacing_enabled=True,
+                pacing_burst_frames=3,
+                tts_start_lead_ms=10,
+            ),
+            provider_factory=PausingProvider,
+        )
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        try:
+            with self.assertLogs('nemo', level='INFO') as logs:
+                async with connect(
+                    url, additional_headers={'Authorization': f'Bearer {TOKEN}'}
+                ) as ws:
+                    await ws.send(json.dumps({
+                        'type': 'hello',
+                        'version': 1,
+                        'transport': 'websocket',
+                        'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                    }))
+                    session = json.loads(await ws.recv())['session_id']
+                    await ws.send(json.dumps({
+                        'type': 'listen', 'state': 'start', 'mode': 'manual', 'session_id': session
+                    }))
+                    with Codec(16000, True) as enc:
+                        await ws.send(pack_frame(1, enc.encode(bytes(1920))))
+                    await ws.send(json.dumps({'type': 'listen', 'state': 'stop', 'session_id': session}))
+                    times = []
+                    while True:
+                        m = await asyncio.wait_for(ws.recv(), 4)
+                        if isinstance(m, bytes):
+                            times.append(time.monotonic())
+                        else:
+                            d = json.loads(m)
+                            if d.get('type') == 'tts' and d.get('state') == 'stop':
+                                break
+                    self.assertEqual(len(times), 10)
+                    # Post-pause 6 frames with burst=3 must pace the tail instead of dumping all 6 at once.
+                    post_pause_span_ms = (times[9] - times[4]) * 1000
+                    self.assertGreaterEqual(post_pause_span_ms, 130)
+                deadline = time.monotonic() + 2
+                while gw.active and time.monotonic() < deadline:
+                    await asyncio.sleep(0.01)
+            joined = '\n'.join(logs.output)
+            self.assertIn("'downlink_underruns': 1", joined)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_provider_interrupted_emits_interrupted_stop_and_continues(self):
+        class InterruptingProvider:
+            def __init__(self):
+                self.q = asyncio.Queue()
+                self.audio_chunks = 0
+                self.turn2_sent = False
+
+            async def start(self):
+                pass
+
+            def set_listen_mode(self, mode):
+                _ = mode
+
+            async def audio(self, pcm):
+                _ = pcm
+                self.audio_chunks += 1
+                if self.audio_chunks == 1:
+                    frame = bytes(24000 * 60 // 1000 * 2)
+                    for _ in range(12):
+                        await self.q.put(('audio', frame))
+                    await asyncio.sleep(0.05)
+                    await self.q.put(('interrupted', None))
+                elif not self.turn2_sent and self.audio_chunks >= 2:
+                    self.turn2_sent = True
+                    frame = bytes(24000 * 60 // 1000 * 2)
+                    await self.q.put(('audio', frame))
+                    await self.q.put(('audio', frame))
+                    await self.q.put(('done', None))
+
+            async def end(self):
+                pass
+
+            async def cancel_turn(self):
+                pass
+
+            async def events(self):
+                while True:
+                    yield await self.q.get()
+
+            async def close(self):
+                pass
+
+        gw = Gateway(
+            Config(
+                TOKEN,
+                port=0,
+                idle_seconds=5,
+                max_seconds=15,
+                pacing_enabled=True,
+                pacing_burst_frames=2,
+                tts_start_lead_ms=10,
+            ),
+            provider_factory=InterruptingProvider,
+        )
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        try:
+            with self.assertLogs('nemo', level='INFO') as logs:
+                async with connect(
+                    url, additional_headers={'Authorization': f'Bearer {TOKEN}'}
+                ) as ws:
+                    await ws.send(json.dumps({
+                        'type': 'hello',
+                        'version': 2,
+                        'transport': 'websocket',
+                        'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                    }))
+                    session = json.loads(await ws.recv())['session_id']
+                    await ws.send(json.dumps({
+                        'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                    }))
+                    with Codec(16000, True) as enc:
+                        await ws.send(pack_frame(2, enc.encode(bytes(1920))))
+                        got_interrupted = False
+                        while not got_interrupted:
+                            m = await asyncio.wait_for(ws.recv(), 4)
+                            if isinstance(m, str):
+                                d = json.loads(m)
+                                if d.get('type') == 'tts' and d.get('state') == 'stop' and d.get('interrupted') is True:
+                                    got_interrupted = True
+                        self.assertTrue(got_interrupted)
+                        # Send turn 2 on the same open WebSocket session.
+                        await ws.send(pack_frame(2, enc.encode(bytes(1920))))
+                        turn2_frames = 0
+                        while True:
+                            m = await asyncio.wait_for(ws.recv(), 4)
+                            if isinstance(m, bytes):
+                                turn2_frames += 1
+                            else:
+                                d = json.loads(m)
+                                if d.get('type') == 'tts' and d.get('state') == 'stop':
+                                    self.assertIsNone(d.get('interrupted'))
+                                    break
+                        self.assertEqual(turn2_frames, 2)
+                deadline = time.monotonic() + 2
+                while gw.active and time.monotonic() < deadline:
+                    await asyncio.sleep(0.01)
+            self.assertIn("'barge_in_count': 1", '\n'.join(logs.output))
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_idle_timeout_fires_during_silent_audio_stream(self):
+        class SilentProvider:
+            def __init__(self):
+                self.q = asyncio.Queue()
+
+            async def start(self):
+                pass
+
+            def set_listen_mode(self, mode):
+                _ = mode
+
+            async def audio(self, pcm):
+                _ = pcm
+
+            async def end(self):
+                pass
+
+            async def cancel_turn(self):
+                pass
+
+            async def events(self):
+                while True:
+                    yield await self.q.get()
+
+            async def close(self):
+                pass
+
+        gw = Gateway(
+            Config(TOKEN, port=0, idle_seconds=1, max_seconds=10),
+            provider_factory=SilentProvider,
+        )
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        try:
+            async with connect(
+                url, additional_headers={'Authorization': f'Bearer {TOKEN}'}
+            ) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello',
+                    'version': 2,
+                    'transport': 'websocket',
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await ws.recv())['session_id']
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    silence = pack_frame(2, enc.encode(bytes(1920)))
+                    deadline = time.monotonic() + 3.0
+                    closed = False
+                    while time.monotonic() < deadline:
+                        try:
+                            await ws.send(silence)
+                        except ConnectionClosed:
+                            closed = True
+                            break
+                        await asyncio.sleep(0.06)
+                self.assertTrue(closed)
+                await asyncio.wait_for(ws.wait_closed(), 2)
+                self.assertEqual(ws.close_code, 1000)
+        finally:
+            srv.close()
+            await srv.wait_closed()
 
 
 if __name__ == '__main__':

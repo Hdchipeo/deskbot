@@ -37,14 +37,14 @@ class Config:
     voice: str = ''
     host: str = '127.0.0.1'
     port: int = 8080
-    max_seconds: int = 120
-    idle_seconds: int = 30
+    max_seconds: int = 300
+    idle_seconds: int = 20
     language: str = 'vi-VN'
     device_allowlist: tuple[str, ...] = ()
     pacing_enabled: bool = True
-    pacing_burst_frames: int = 3
-    tts_start_lead_ms: int = 40
-    preroll_max_frames: int = 10
+    pacing_burst_frames: int = 8
+    tts_start_lead_ms: int = 120
+    preroll_max_frames: int = 30
     abort_closes_session: bool = False
     mock_auto_trigger_frames: int = 15
 
@@ -60,14 +60,14 @@ class Config:
             voice=os.environ.get('NEMO_GEMINI_VOICE', '').strip(),
             host=os.environ.get('NEMO_HOST', '127.0.0.1').strip() or '127.0.0.1',
             port=int(os.environ.get('NEMO_PORT', '8080')),
-            max_seconds=int(os.environ.get('NEMO_MAX_SECONDS', '120')),
-            idle_seconds=int(os.environ.get('NEMO_IDLE_SECONDS', '30')),
+            max_seconds=int(os.environ.get('NEMO_MAX_SECONDS', '300')),
+            idle_seconds=int(os.environ.get('NEMO_IDLE_SECONDS', '20')),
             language=os.environ.get('NEMO_LANGUAGE', 'vi-VN'),
             device_allowlist=allowlist,
             pacing_enabled=_env_bool('NEMO_PACING', True),
-            pacing_burst_frames=int(os.environ.get('NEMO_PACING_BURST_FRAMES', '3')),
-            tts_start_lead_ms=int(os.environ.get('NEMO_TTS_START_LEAD_MS', '40')),
-            preroll_max_frames=int(os.environ.get('NEMO_PREROLL_MAX_FRAMES', '10')),
+            pacing_burst_frames=int(os.environ.get('NEMO_PACING_BURST_FRAMES', '8')),
+            tts_start_lead_ms=int(os.environ.get('NEMO_TTS_START_LEAD_MS', '120')),
+            preroll_max_frames=int(os.environ.get('NEMO_PREROLL_MAX_FRAMES', '30')),
             abort_closes_session=_env_bool('NEMO_ABORT_CLOSES_SESSION', False),
             mock_auto_trigger_frames=int(os.environ.get('NEMO_MOCK_AUTO_TRIGGER_FRAMES', '15')),
         )
@@ -182,6 +182,7 @@ class Gateway:
             'output_frames': 0,
             'preroll_dropped': 0,
             'downlink_queue_peak': 0,
+            'downlink_underruns': 0,
             'barge_in_count': 0,
             'setup_ms': None,
         }
@@ -271,7 +272,7 @@ class Gateway:
                     except TimeoutError:
                         return gen == active_generation
 
-                async def clear_turn_output(emit_stop=True):
+                async def clear_turn_output(emit_stop=True, interrupted=False):
                     nonlocal active_generation, speaking
                     active_generation += 1
                     cancel_event.set()
@@ -281,7 +282,10 @@ class Gateway:
                     _drain_queue(downlink_queue)
                     if emit_stop and speaking:
                         speaking = False
-                        await send_json('tts', state='stop')
+                        if interrupted:
+                            await send_json('tts', state='stop', interrupted=True)
+                        else:
+                            await send_json('tts', state='stop')
 
                 async def close_provider_instance(prov):
                     if prov is not None:
@@ -334,7 +338,8 @@ class Gateway:
                         elif kind == 'stt':
                             await send_json('stt', text=value[:1024])
                         elif kind == 'interrupted':
-                            await clear_turn_output(emit_stop=True)
+                            counters['barge_in_count'] += 1
+                            await clear_turn_output(emit_stop=True, interrupted=True)
                             turn_gen = active_generation
                         elif kind == 'done':
                             if pcm_buffer:
@@ -421,11 +426,13 @@ class Gateway:
                         await upstream_queue.put(('end', None))
 
                 async def downlink_sender():
-                    nonlocal speaking, timestamp
-                    pace_start = None
-                    pace_sent = 0
+                    nonlocal speaking, timestamp, last_activity
+                    next_send = None
+                    last_sent_at = None
                     frame_s = duration / 1000.0
+                    burst_s = max(1, self.cfg.pacing_burst_frames) * frame_s
                     lead_s = self.cfg.tts_start_lead_ms / 1000.0
+                    underrun_gap_s = max(0.15, 2.5 * frame_s)
                     while True:
                         gen, kind, payload = await downlink_queue.get()
                         if gen != active_generation:
@@ -434,22 +441,34 @@ class Gateway:
                             if not speaking:
                                 await send_json('tts', state='start')
                                 speaking = True
+                                last_activity = time.monotonic()
                                 while pending_sentences and gen == active_generation:
                                     await send_json('tts', state='sentence_start', text=pending_sentences.popleft())
                                 if not await wait_interruptible(lead_s, gen):
                                     continue
-                                pace_start = time.monotonic()
-                                pace_sent = 0
-                            elif self.cfg.pacing_enabled and pace_sent >= self.cfg.pacing_burst_frames:
-                                target = pace_start + (pace_sent - self.cfg.pacing_burst_frames + 1) * frame_s
-                                delay = target - time.monotonic()
+                                now = time.monotonic()
+                                next_send = now - (burst_s - frame_s)
+                                last_sent_at = None
+                            if self.cfg.pacing_enabled:
+                                now = time.monotonic()
+                                if last_sent_at is not None and (now - last_sent_at) > underrun_gap_s:
+                                    counters['downlink_underruns'] += 1
+                                # Bounded token bucket: refill up to burst_s without unbounded catch-up bursts.
+                                floor = now - (burst_s - frame_s)
+                                if next_send is None or next_send < floor:
+                                    next_send = floor
+                                delay = next_send - now
                                 if delay > 0 and not await wait_interruptible(delay, gen):
                                     continue
                             if gen != active_generation:
                                 continue
                             await send_binary(pack_frame(version, payload, timestamp))
                             timestamp += duration
-                            pace_sent += 1
+                            sent_at = time.monotonic()
+                            last_sent_at = sent_at
+                            last_activity = sent_at
+                            if self.cfg.pacing_enabled:
+                                next_send = (next_send if next_send is not None else sent_at) + frame_s
                             counters['output_bytes'] += frame_bytes
                             counters['output_frames'] += 1
                         elif kind == 'sentence':
@@ -462,8 +481,9 @@ class Gateway:
                                 await send_json('tts', state='sentence_start', text=pending_sentences.popleft())
                             if speaking and gen == active_generation:
                                 speaking = False
-                                pace_start = None
-                                pace_sent = 0
+                                next_send = None
+                                last_sent_at = None
+                                last_activity = time.monotonic()
                                 await send_json('tts', state='stop')
 
                 with Codec(16000, False) as decoder, Codec(24000, True) as encoder:
@@ -476,14 +496,22 @@ class Gateway:
                                 bg.result()
                         if provider_error is not None:
                             raise provider_error
-                        if time.monotonic() - last_activity > self.cfg.idle_seconds:
+                        if (
+                            not speaking
+                            and downlink_queue.empty()
+                            and time.monotonic() - last_activity > self.cfg.idle_seconds
+                        ):
+                            log.info(
+                                'session=%s idle timeout after %.1fs without dialogue',
+                                session_id,
+                                time.monotonic() - last_activity,
+                            )
                             await ws.close(1000, 'idle timeout')
                             break
                         try:
                             event = await asyncio.wait_for(ws.recv(), 0.25)
                         except TimeoutError:
                             continue
-                        last_activity = time.monotonic()
                         if isinstance(event, bytes):
                             pcm = decoder.decode(unpack_frame(version, event))
                             counters['input_bytes'] += len(pcm)
@@ -506,6 +534,8 @@ class Gateway:
                             if msg.get('session_id', session_id) != session_id:
                                 raise ValueError('wrong session')
                             typ, state = msg.get('type'), msg.get('state')
+                            if typ in ('listen', 'abort'):
+                                last_activity = time.monotonic()
                             if typ == 'listen' and state == 'start':
                                 listen_mode = msg.get('mode', listen_mode)
                                 if provider is not None and hasattr(provider, 'set_listen_mode'):
@@ -522,11 +552,11 @@ class Gateway:
                             elif typ == 'abort':
                                 counters['barge_in_count'] += 1
                                 if self.cfg.abort_closes_session:
-                                    await clear_turn_output(emit_stop=True)
+                                    await clear_turn_output(emit_stop=True, interrupted=True)
                                     await ws.close(1000, 'cancelled')
                                     break
                                 # In-session barge-in keeps the device WebSocket open for DB-001.
-                                await clear_turn_output(emit_stop=True)
+                                await clear_turn_output(emit_stop=True, interrupted=True)
                                 pending_end = False
                                 preroll.clear()
                                 _drain_queue(upstream_queue)
@@ -536,6 +566,8 @@ class Gateway:
                                         provider = None
                                         await stop_provider_tasks(cancel_upstream_queue=True)
                                         await close_provider_instance(old_prov)
+                                        # Pre-warm next upstream session immediately after barge-in.
+                                        ensure_provider_starting()
                                     else:
                                         if hasattr(provider, 'cancel_turn'):
                                             await provider.cancel_turn()
@@ -603,12 +635,16 @@ async def main():
     logging.getLogger('websockets').setLevel(logging.WARNING)
     async with Gateway(cfg).serve():
         log.info(
-            'Nemo pilot mode=%s %s:%d pacing=%s lead_ms=%d allowlist=%d (max one session)',
+            'Nemo pilot mode=%s %s:%d pacing=%s lead_ms=%d burst=%d preroll=%d idle_s=%d max_s=%d allowlist=%d (max one session)',
             cfg.provider,
             cfg.host,
             cfg.port,
             cfg.pacing_enabled,
             cfg.tts_start_lead_ms,
+            cfg.pacing_burst_frames,
+            cfg.preroll_max_frames,
+            cfg.idle_seconds,
+            cfg.max_seconds,
             len(cfg.device_allowlist),
         )
         await asyncio.Future()
