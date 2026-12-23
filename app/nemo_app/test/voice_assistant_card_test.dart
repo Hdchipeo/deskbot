@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nemo_app/core/models/nemo_models.dart';
 import 'package:nemo_app/features/customize/voice_assistant_card.dart';
+import 'package:nemo_app/features/customize/voice_preview_player.dart';
 
 void main() {
   testWidgets(
@@ -94,7 +95,9 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Aoede'));
     await tester.pump();
-    await tester.tap(find.text('Lưu & đồng bộ xuống Nemo'));
+    final saveBtn = find.text('Lưu & đồng bộ xuống Nemo');
+    await tester.ensureVisible(saveBtn);
+    await tester.tap(saveBtn);
     await tester.pumpAndSettle();
 
     expect(savedPayload, {
@@ -102,6 +105,7 @@ void main() {
       'preset': 'english_practice',
       'language': 'en-US',
       'voice': 'Aoede',
+      'custom_prompt': '',
       'idle_seconds': 20,
     });
     expect(find.text('Đã lưu và đồng bộ ngay xuống Nemo'), findsOneWidget);
@@ -182,5 +186,67 @@ void main() {
     expect(find.text('DeepSeek'), findsOneWidget);
     expect(find.text('XiaoZhi'), findsNothing);
     expect(find.text('Tạm dừng'), findsOneWidget);
+  });
+
+  testWidgets('preview button and custom role prompt work cleanly',
+      (tester) async {
+    String? previewedVoice;
+    String? previewedLang;
+    Map<String, dynamic>? savedPayload;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: VoiceAssistantCard(
+              deviceId: 'deskbot-01',
+              online: true,
+              loadConfig: (_) async => const VoiceAssistantConfig(
+                deviceId: 'deskbot-01',
+                mode: 'nemo_pilot',
+                voice: 'Kore',
+                language: 'vi-VN',
+              ),
+              previewVoice: (voice, language) async {
+                previewedVoice = voice;
+                previewedLang = language;
+                return const VoicePreviewResult(ok: true);
+              },
+              saveConfig: (_, payload) async {
+                savedPayload = payload;
+                return (
+                  config: VoiceAssistantConfig(
+                    deviceId: 'deskbot-01',
+                    mode: 'nemo_pilot',
+                    voice: 'Kore',
+                    language: 'vi-VN',
+                    customPrompt: payload['custom_prompt'] as String? ?? '',
+                  ),
+                  pushed: true,
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Nghe thử'));
+    await tester.pumpAndSettle();
+    expect(previewedVoice, 'Kore');
+    expect(previewedLang, 'vi-VN');
+
+    await tester.tap(find.text('Hài hước'));
+    await tester.pump();
+    final saveBtn = find.text('Lưu & đồng bộ xuống Nemo');
+    await tester.ensureVisible(saveBtn);
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(
+      savedPayload?['custom_prompt'],
+      'Vui tính, dí dỏm, hay đùa nhẹ nhàng để người dùng thư giãn.',
+    );
   });
 }

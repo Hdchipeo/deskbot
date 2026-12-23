@@ -9,6 +9,10 @@ import android.provider.CalendarContract
 import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.Manifest
+import android.media.MediaPlayer
+import android.speech.tts.TextToSpeech
+import java.io.File
+import java.util.Locale
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -29,6 +33,50 @@ class MainActivity : FlutterActivity() {
     private var mediaBridgeStarted = false
     private var calendarResult: MethodChannel.Result? = null
     private val calendarPermissionCode = 7102
+    private var previewMediaPlayer: MediaPlayer? = null
+    private var previewTts: TextToSpeech? = null
+    private var previewTtsReady = false
+    private var pendingSpeak: (() -> Unit)? = null
+
+    private fun stopPreviewAudio() {
+        try {
+            previewMediaPlayer?.stop()
+        } catch (_: Exception) {}
+        try {
+            previewMediaPlayer?.release()
+        } catch (_: Exception) {}
+        previewMediaPlayer = null
+        try {
+            previewTts?.stop()
+        } catch (_: Exception) {}
+    }
+
+    private fun speakWithTts(text: String, language: String, pitch: Float, rate: Float) {
+        val runSpeak = {
+            try {
+                val locale = if (language.startsWith("en")) Locale.US else Locale("vi", "VN")
+                previewTts?.language = locale
+                previewTts?.setPitch(pitch.coerceIn(0.5f, 2.0f))
+                previewTts?.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
+                previewTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nemo_preview")
+            } catch (_: Exception) {}
+        }
+        if (previewTts == null) {
+            pendingSpeak = { runSpeak() }
+            previewTts = TextToSpeech(applicationContext) { status ->
+                mainHandler.post {
+                    previewTtsReady = (status == TextToSpeech.SUCCESS)
+                    val task = pendingSpeak
+                    pendingSpeak = null
+                    if (previewTtsReady) task?.invoke()
+                }
+            }
+        } else if (previewTtsReady) {
+            runSpeak()
+        } else {
+            pendingSpeak = { runSpeak() }
+        }
+    }
 
     private fun readCalendar(result: MethodChannel.Result) {
         Thread {
@@ -125,6 +173,53 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(null)
                 }
+                "playAudioBytes" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    if (bytes == null || bytes.size < 44) {
+                        result.error("INVALID_AUDIO", "Missing audio bytes", null)
+                    } else {
+                        stopPreviewAudio()
+                        try {
+                            val outFile = File(cacheDir, "nemo_voice_preview.wav")
+                            outFile.writeBytes(bytes)
+                            val player = MediaPlayer().apply {
+                                setDataSource(outFile.absolutePath)
+                                setOnCompletionListener { mp ->
+                                    mp.release()
+                                    if (previewMediaPlayer === mp) previewMediaPlayer = null
+                                }
+                                setOnErrorListener { mp, _, _ ->
+                                    mp.release()
+                                    if (previewMediaPlayer === mp) previewMediaPlayer = null
+                                    true
+                                }
+                                prepare()
+                                start()
+                            }
+                            previewMediaPlayer = player
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("PLAY_FAILED", e.message, null)
+                        }
+                    }
+                }
+                "speakPreview" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val language = call.argument<String>("language") ?: "vi-VN"
+                    val pitch = (call.argument<Double>("pitch") ?: 1.0).toFloat()
+                    val rate = (call.argument<Double>("rate") ?: 1.0).toFloat()
+                    if (text.isEmpty()) {
+                        result.error("INVALID_TEXT", "Missing preview text", null)
+                    } else {
+                        stopPreviewAudio()
+                        speakWithTts(text, language, pitch, rate)
+                        result.success(true)
+                    }
+                }
+                "stopPreviewAudio" -> {
+                    stopPreviewAudio()
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -168,6 +263,11 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        stopPreviewAudio()
+        previewTts?.shutdown()
+        previewTts = null
+        previewTtsReady = false
+        pendingSpeak = null
         NemoNotificationService.onNotificationCaptured = null
         if (mediaBridgeStarted) {
             mediaBridge?.stop()

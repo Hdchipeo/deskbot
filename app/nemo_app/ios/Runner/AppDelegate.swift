@@ -1,11 +1,14 @@
 import Flutter
 import UIKit
 import EventKit
+import AVFoundation
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let calendarStore = EKEventStore()
   private let bridgeChannelName = "store.chotdiy.nemo/phone_bridge"
+  private var previewPlayer: AVAudioPlayer?
+  private let speechSynth = AVSpeechSynthesizer()
 
   override func application(
     _ application: UIApplication,
@@ -83,6 +86,52 @@ import EventKit
           result(nil)
         case "configureBridge", "mediaControl":
           // On iOS, notifications and playback sync run over BLE ANCS/AMS directly in Deskbot-2 firmware.
+          result(nil)
+        case "playAudioBytes":
+          guard let args = call.arguments as? [String: Any],
+                let typed = args["bytes"] as? FlutterStandardTypedData else {
+            result(FlutterError(code: "INVALID_AUDIO", message: "Missing audio bytes", details: nil))
+            return
+          }
+          self.speechSynth.stopSpeaking(at: .immediate)
+          self.previewPlayer?.stop()
+          do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try AVAudioSession.sharedInstance().setActive(true)
+            let player = try AVAudioPlayer(data: typed.data)
+            player.prepareToPlay()
+            player.play()
+            self.previewPlayer = player
+            result(true)
+          } catch {
+            result(FlutterError(code: "PLAY_FAILED", message: error.localizedDescription, details: nil))
+          }
+        case "speakPreview":
+          guard let args = call.arguments as? [String: Any],
+                let text = args["text"] as? String, !text.isEmpty else {
+            result(FlutterError(code: "INVALID_TEXT", message: "Missing preview text", details: nil))
+            return
+          }
+          let language = (args["language"] as? String) ?? "vi-VN"
+          let pitch = (args["pitch"] as? NSNumber)?.floatValue ?? 1.0
+          let rate = (args["rate"] as? NSNumber)?.floatValue ?? 0.5
+          self.previewPlayer?.stop()
+          self.speechSynth.stopSpeaking(at: .immediate)
+          do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try AVAudioSession.sharedInstance().setActive(true)
+          } catch {
+            // Keep attempting speech synthesis even if session activation warns.
+          }
+          let utterance = AVSpeechUtterance(string: text)
+          utterance.voice = AVSpeechSynthesisVoice(language: language)
+          utterance.pitchMultiplier = max(0.5, min(2.0, pitch))
+          utterance.rate = max(AVSpeechUtteranceMinimumSpeechRate, min(AVSpeechUtteranceMaximumSpeechRate, rate))
+          self.speechSynth.speak(utterance)
+          result(true)
+        case "stopPreviewAudio":
+          self.previewPlayer?.stop()
+          self.speechSynth.stopSpeaking(at: .immediate)
           result(nil)
         default:
           result(FlutterMethodNotImplemented)

@@ -274,6 +274,7 @@ class VoiceAssistantConfig {
     this.preset = 'vi_general',
     this.language = 'vi-VN',
     this.voice = '',
+    this.customPrompt = '',
     this.idleSeconds = 20,
     this.maxSeconds = 300,
     this.dailyMinutesLimit = 30,
@@ -287,6 +288,7 @@ class VoiceAssistantConfig {
   final String preset;
   final String language;
   final String voice;
+  final String customPrompt;
   final int idleSeconds;
   final int maxSeconds;
   final int dailyMinutesLimit;
@@ -302,6 +304,7 @@ class VoiceAssistantConfig {
       preset: json['preset'] as String? ?? 'vi_general',
       language: json['language'] as String? ?? 'vi-VN',
       voice: json['voice'] as String? ?? '',
+      customPrompt: json['custom_prompt'] as String? ?? '',
       idleSeconds: (json['idle_seconds'] as num?)?.toInt() ?? 20,
       maxSeconds: (json['max_seconds'] as num?)?.toInt() ?? 300,
       dailyMinutesLimit: (json['daily_minutes_limit'] as num?)?.toInt() ?? 30,
@@ -318,6 +321,7 @@ class VoiceAssistantConfig {
     String? preset,
     String? language,
     String? voice,
+    String? customPrompt,
     int? idleSeconds,
     int? maxSeconds,
     bool? gatewayEnabled,
@@ -329,6 +333,7 @@ class VoiceAssistantConfig {
         preset: preset ?? this.preset,
         language: language ?? this.language,
         voice: voice ?? this.voice,
+        customPrompt: customPrompt ?? this.customPrompt,
         idleSeconds: idleSeconds ?? this.idleSeconds,
         maxSeconds: maxSeconds ?? this.maxSeconds,
         dailyMinutesLimit: dailyMinutesLimit,

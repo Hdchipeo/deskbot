@@ -246,20 +246,21 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
     final activeTheme = NemoTheme.eyeThemeByKey(_selectedEye);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
+        // 1. Đôi mắt
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Màu sắc đôi mắt',
-                    style: const TextStyle(
-                        fontSize: 18,
+                const Text('Đôi mắt',
+                    style: TextStyle(
+                        fontSize: 17,
                         fontWeight: FontWeight.w700,
                         color: NemoTheme.ink)),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 Center(
                   child: DeskbotAmoledPreview(
                     theme: activeTheme,
@@ -272,7 +273,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     subtitleBgOpacity: _subBgOpacity.round(),
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 14),
                 GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
@@ -307,13 +308,15 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                                 if (reply['ok'] != true ||
                                     data is! Map ||
                                     data['theme'] != spec.key ||
-                                    data['persisted'] != true)
+                                    data['persisted'] != true) {
                                   throw StateError('Unconfirmed');
-                                if (mounted)
+                                }
+                                if (mounted) {
                                   messenger.showSnackBar(SnackBar(
                                       content:
                                           Text('Đã đổi màu mắt: ${spec.label}'),
                                       duration: const Duration(seconds: 2)));
+                                }
                               } catch (_) {
                                 if (mounted) {
                                   setState(() => _selectedEye = previous);
@@ -358,7 +361,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 5),
                             Text(
                               spec.label,
                               maxLines: 1,
@@ -384,6 +387,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
           ),
         ),
         const SizedBox(height: 12),
+
+        // 2. Trợ lý giọng nói Nemo
         if (device.activeDeviceId != null &&
             device.activeDeviceId!.isNotEmpty) ...[
           VoiceAssistantCard(
@@ -394,230 +399,345 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        CalibrationCard(
-          key: ValueKey(device.activeDeviceId),
-          connected: wsConnected,
-          send: (params) => ref
-              .read(deviceControllerProvider.notifier)
-              .sendRpc('auto_calibration', params: params),
-        ),
-        const SizedBox(height: 12),
+
+        // 3. Hiển thị (Dynamic Island + Phụ đề + Lời bài hát)
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Dynamic Island',
-                    style: const TextStyle(
-                        fontSize: 18,
+                const Text('Hiển thị trên màn hình',
+                    style: TextStyle(
+                        fontSize: 17,
                         fontWeight: FontWeight.w700,
                         color: NemoTheme.ink)),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: Colors.black,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xFF27272A)),
-                  ),
-                  child: Center(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutBack,
-                      width: _islandSize == 'compact'
-                          ? 190
-                          : (_islandSize == 'large' ? 248 : 218),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: _islandSize == 'compact' ? 10 : 12,
-                        vertical: _islandSize == 'compact' ? 8 : 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _islandStyle == 'white'
-                            ? const Color(0xFFF2F4F8)
-                            : (_islandStyle == 'gray'
-                                ? const Color(0xFF363B46)
-                                : const Color(0xFF14171F)),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: Colors.white.withValues(
-                            alpha: _islandStyle == 'white' ? 0.5 : 0.25,
-                          ),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: _islandSize == 'compact' ? 26 : 30,
-                            height: _islandSize == 'compact' ? 26 : 30,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF0084FF),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              CupertinoIcons.chat_bubble_fill,
-                              size: 14,
-                              color: Colors.white,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Có người vừa bình luận bài viết ...',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                height: 1.25,
-                                color: _islandStyle == 'white'
-                                    ? const Color(0xFF111318)
-                                    : Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Dynamic Island',
+                            style: TextStyle(fontWeight: FontWeight.w600)),
+                        value: _islandEnabled,
+                        onChanged: (v) {
+                          setState(() => _islandEnabled = v);
+                          _saveIslandConfig(v
+                              ? 'Đã bật Dynamic Island'
+                              : 'Đã tắt Dynamic Island');
+                        },
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Bật Dynamic Island thông báo',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  value: _islandEnabled,
-                  onChanged: (v) {
-                    setState(() => _islandEnabled = v);
-                    _saveIslandConfig(
-                        v ? 'Đã bật Dynamic Island' : 'Đã tắt Dynamic Island');
-                  },
-                ),
-                const SizedBox(height: 8),
-                const Text('Màu sắc Dynamic Island',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'white', label: Text('Trắng')),
-                      ButtonSegment(value: 'gray', label: Text('Xám')),
-                      ButtonSegment(value: 'dark', label: Text('Đen')),
-                    ],
-                    selected: {_islandStyle},
-                    onSelectionChanged: (s) {
-                      setState(() => _islandStyle = s.first);
-                      _saveIslandConfig(
-                          'Đã đổi màu Dynamic Island: ${s.first}');
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text('Kích thước viên thuốc',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'compact', label: Text('Gọn')),
-                      ButtonSegment(value: 'normal', label: Text('Chuẩn')),
-                      ButtonSegment(value: 'large', label: Text('Rộng')),
-                    ],
-                    selected: {_islandSize},
-                    onSelectionChanged: (s) {
-                      setState(() => _islandSize = s.first);
-                      _saveIslandConfig(
-                          'Đã đổi kích thước Dynamic Island: ${s.first}');
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Thu nhỏ trình phát',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  value: _islandMusicEnabled,
-                  onChanged: (v) {
-                    setState(() => _islandMusicEnabled = v);
-                    _saveIslandConfig(v
-                        ? 'Đã bật Dynamic Island Music'
-                        : 'Đã tắt Dynamic Island Music');
-                  },
-                ),
-                if (wsConnected &&
-                    ref.watch(deviceControllerProvider).activeDeviceId != null)
-                  LyricsPanel(
-                    key: ValueKey(
-                        ref.watch(deviceControllerProvider).activeDeviceId),
-                    deviceId:
-                        ref.watch(deviceControllerProvider).activeDeviceId!,
-                  ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Thời gian tự ẩn',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    Text(
-                      '${_islandDurationSec.round()} giây',
-                      style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
+                    TextButton(
+                      onPressed: wsConnected
+                          ? () => _send(
+                                'island_config',
+                                {
+                                  'action': 'preview',
+                                  'app': 'messenger',
+                                  'text': 'Xin chào từ Dynamic Island!',
+                                },
+                                'Đã gửi xem thử lên Deskbot',
+                              )
+                          : null,
+                      child: const Text('Thử'),
                     ),
                   ],
                 ),
-                Slider(
-                  value: _islandDurationSec,
-                  min: 3,
-                  max: 10,
-                  divisions: 7,
-                  onChanged: (v) => setState(() => _islandDurationSec = v),
-                  onChangeEnd: (_) => _saveIslandConfig(
-                      'Đã lưu thời gian hiển thị ${_islandDurationSec.round()}s'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Phụ đề hội thoại',
+                            style: TextStyle(fontWeight: FontWeight.w600)),
+                        value: _subtitlesEnabled,
+                        onChanged: (v) {
+                          setState(() => _subtitlesEnabled = v);
+                          _saveSubtitleConfig(
+                              v ? 'Đã bật phụ đề' : 'Đã tắt phụ đề');
+                        },
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: wsConnected
+                          ? () => _send(
+                                'subtitle_config',
+                                {
+                                  'action': 'preview',
+                                  'text': _translateToVi
+                                      ? 'Xin chào! Mình là Nemo đây'
+                                      : 'Hello! I am Deskbot Nemo',
+                                  'duration_ms':
+                                      (_subAutoHideSec * 1000).round(),
+                                },
+                                'Đã gửi xem thử phụ đề',
+                              )
+                          : null,
+                      child: const Text('Thử'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: wsConnected
-                        ? () => _send(
-                              'island_config',
-                              {
-                                'action': 'preview',
-                                'app': 'messenger',
-                                'text':
-                                    'Tin nhắn thử nghiệm trên Dynamic Island!',
-                              },
-                              'Đã gửi xem thử lên Deskbot',
-                            )
-                        : null,
-                    icon: const Icon(CupertinoIcons.sparkles, size: 18),
-                    label: const Text('Xem thử trên Deskbot'),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 12),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: const Text(
+                    'Tùy chỉnh chi tiết',
+                    style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: NemoTheme.accentDeep),
                   ),
+                  children: [
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Dynamic Island',
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: NemoTheme.inkMuted)),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'white', label: Text('Trắng')),
+                          ButtonSegment(value: 'gray', label: Text('Xám')),
+                          ButtonSegment(value: 'dark', label: Text('Đen')),
+                        ],
+                        selected: {_islandStyle},
+                        onSelectionChanged: (s) {
+                          setState(() => _islandStyle = s.first);
+                          _saveIslandConfig('Đã đổi màu Dynamic Island');
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'compact', label: Text('Gọn')),
+                          ButtonSegment(value: 'normal', label: Text('Chuẩn')),
+                          ButtonSegment(value: 'large', label: Text('Rộng')),
+                        ],
+                        selected: {_islandSize},
+                        onSelectionChanged: (s) {
+                          setState(() => _islandSize = s.first);
+                          _saveIslandConfig('Đã đổi cỡ Dynamic Island');
+                        },
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Thu nhỏ trình phát nhạc',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      value: _islandMusicEnabled,
+                      onChanged: (v) {
+                        setState(() => _islandMusicEnabled = v);
+                        _saveIslandConfig(v
+                            ? 'Đã bật Dynamic Island Music'
+                            : 'Đã tắt Dynamic Island Music');
+                      },
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Tự ẩn thông báo'),
+                        Text('${_islandDurationSec.round()}s',
+                            style: NemoTheme.monoStyle(
+                                color: NemoTheme.accentDeep)),
+                      ],
+                    ),
+                    Slider(
+                      value: _islandDurationSec,
+                      min: 3,
+                      max: 10,
+                      divisions: 7,
+                      onChanged: (v) => setState(() => _islandDurationSec = v),
+                      onChangeEnd: (_) => _saveIslandConfig(
+                          'Đã lưu ${_islandDurationSec.round()}s'),
+                    ),
+                    const Divider(height: 20),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Phụ đề hội thoại',
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: NemoTheme.inkMuted)),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Dịch sang tiếng Việt',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      value: _translateToVi,
+                      onChanged: (v) {
+                        setState(() => _translateToVi = v);
+                        _saveSubtitleConfig('Đã cập nhật ngôn ngữ phụ đề');
+                      },
+                    ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<int>(
+                        segments: const [
+                          ButtonSegment(value: 16, label: Text('Nhỏ')),
+                          ButtonSegment(value: 20, label: Text('Vừa')),
+                          ButtonSegment(value: 24, label: Text('Lớn')),
+                          ButtonSegment(value: 30, label: Text('Rất lớn')),
+                        ],
+                        selected: {_subFontSize},
+                        onSelectionChanged: (s) {
+                          setState(() => _subFontSize = s.first);
+                          _saveSubtitleConfig('Đã đổi cỡ chữ phụ đề');
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: _subModes.map((m) {
+                        return ChoiceChip(
+                          label: Text(m.value),
+                          visualDensity: VisualDensity.compact,
+                          selected: _subDisplayMode == m.key,
+                          onSelected: (v) {
+                            if (!v) return;
+                            setState(() => _subDisplayMode = m.key);
+                            _saveSubtitleConfig('Đã đổi kiểu phụ đề');
+                          },
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: _subColors.map((entry) {
+                        final selected = _subTextColorHex == entry.key;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () {
+                              setState(() => _subTextColorHex = entry.key);
+                              _saveSubtitleConfig('Đã đổi màu chữ');
+                            },
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: entry.value,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: selected
+                                      ? NemoTheme.accent
+                                      : const Color(0xFFD4D4D8),
+                                  width: selected ? 2.5 : 1.2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Độ đậm nền'),
+                        Text('${((_subBgOpacity / 255) * 100).round()}%',
+                            style: NemoTheme.monoStyle(
+                                color: NemoTheme.accentDeep)),
+                      ],
+                    ),
+                    Slider(
+                      value: _subBgOpacity,
+                      min: 0,
+                      max: 255,
+                      divisions: 10,
+                      onChanged: (v) => setState(() => _subBgOpacity = v),
+                      onChangeEnd: (_) =>
+                          _saveSubtitleConfig('Đã lưu độ đậm nền'),
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Tự ẩn phụ đề'),
+                        Text('${_subAutoHideSec.round()}s',
+                            style: NemoTheme.monoStyle(
+                                color: NemoTheme.accentDeep)),
+                      ],
+                    ),
+                    Slider(
+                      value: _subAutoHideSec,
+                      min: 2,
+                      max: 10,
+                      divisions: 8,
+                      onChanged: (v) => setState(() => _subAutoHideSec = v),
+                      onChangeEnd: (_) =>
+                          _saveSubtitleConfig('Đã lưu thời gian tự ẩn'),
+                    ),
+                    if (wsConnected && device.activeDeviceId != null) ...[
+                      const Divider(height: 20),
+                      LyricsPanel(
+                        key: ValueKey(device.activeDeviceId),
+                        deviceId: device.activeDeviceId!,
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ),
           ),
         ),
         const SizedBox(height: 12),
+
+        // 4. Âm thanh & Chuyển động
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Âm thanh',
-                    style: const TextStyle(
-                        fontSize: 18,
+                const Text('Âm thanh & Chuyển động',
+                    style: TextStyle(
+                        fontSize: 17,
                         fontWeight: FontWeight.w700,
                         color: NemoTheme.ink)),
                 const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Âm lượng loa',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    Text('${_volumePct.round()}%',
+                        style:
+                            NemoTheme.monoStyle(color: NemoTheme.accentDeep)),
+                  ],
+                ),
+                Slider(
+                  value: _volumePct,
+                  min: 0,
+                  max: 100,
+                  divisions: 20,
+                  onChanged: (v) => setState(() => _volumePct = v),
+                  onChangeEnd: (v) => _send(
+                    'set_audio_config',
+                    {'volume_pct': v.round()},
+                    'Đã đặt âm lượng ${v.round()}%',
+                  ),
+                ),
+                const SizedBox(height: 4),
                 DropdownButtonFormField<String>(
                   key: ValueKey((selectedPack, _changingPack)),
                   initialValue: selectedPack,
                   decoration: const InputDecoration(
                     labelText: 'Hiệu ứng âm thanh',
+                    isDense: true,
                     prefixIcon: Icon(CupertinoIcons.speaker_2, size: 19),
                   ),
                   items: _soundPacks
@@ -641,16 +761,18 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                               throw StateError(
                                   'Gói âm thanh chưa được xác nhận');
                             }
-                            if (mounted)
+                            if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                                   content: Text(
-                                      'Đã đổi hiệu ứng âm thanh: ${_soundPacks.firstWhere((p) => p.key == v).value}')));
+                                      'Đã đổi hiệu ứng: ${_soundPacks.firstWhere((p) => p.key == v).value}')));
+                            }
                           } catch (_) {
-                            if (mounted)
+                            if (mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
                                       content: Text(
                                           'Không xác nhận được thay đổi')));
+                            }
                           } finally {
                             if (mounted &&
                                 ref
@@ -663,49 +785,10 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                           }
                         },
                 ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Âm lượng loa',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    Text(
-                      '${_volumePct.round()}%',
-                      style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: _volumePct,
-                  min: 0,
-                  max: 100,
-                  divisions: 20,
-                  onChanged: (v) => setState(() => _volumePct = v),
-                  onChangeEnd: (v) => _send(
-                    'set_audio_config',
-                    {'volume_pct': v.round()},
-                    'Đã đặt âm lượng ${v.round()}%',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Nhảy theo nhạc',
-                    style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: NemoTheme.ink)),
+                const Divider(height: 22),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Tự động nhảy',
+                  title: const Text('Nhảy theo nhạc',
                       style: TextStyle(fontWeight: FontWeight.w600)),
                   value: _danceEnabled,
                   onChanged: (v) {
@@ -721,242 +804,90 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     );
                   },
                 ),
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedDance,
-                  decoration: const InputDecoration(
-                    labelText: 'Điệu nhảy',
-                    prefixIcon: Icon(CupertinoIcons.music_note_2, size: 19),
+                if (_danceEnabled) ...[
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedDance,
+                    decoration: const InputDecoration(
+                      labelText: 'Điệu nhảy',
+                      isDense: true,
+                      prefixIcon: Icon(CupertinoIcons.music_note_2, size: 19),
+                    ),
+                    items: _danceStyles
+                        .map((s) => DropdownMenuItem(
+                            value: s.key, child: Text(s.value)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      final label =
+                          _danceStyles.firstWhere((e) => e.key == v).value;
+                      setState(() => _selectedDance = v);
+                      _send(
+                        'set_dance_mode',
+                        {
+                          'enabled': _danceEnabled,
+                          'style': v,
+                          'dance_intensity_pct': _danceIntensity.round(),
+                        },
+                        'Đã đổi điệu nhảy: $label',
+                      );
+                    },
                   ),
-                  items: _danceStyles
-                      .map((s) =>
-                          DropdownMenuItem(value: s.key, child: Text(s.value)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v == null) return;
-                    final label =
-                        _danceStyles.firstWhere((e) => e.key == v).value;
-                    setState(() => _selectedDance = v);
-                    _send(
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Độ sôi động'),
+                      Text('${_danceIntensity.round()}%',
+                          style: NemoTheme.monoStyle(
+                              color: NemoTheme.accentDeep)),
+                    ],
+                  ),
+                  Slider(
+                    value: _danceIntensity,
+                    min: 0,
+                    max: 100,
+                    divisions: 10,
+                    onChanged: (v) => setState(() => _danceIntensity = v),
+                    onChangeEnd: (v) => _send(
                       'set_dance_mode',
                       {
                         'enabled': _danceEnabled,
-                        'style': v,
-                        'dance_intensity_pct': _danceIntensity.round(),
+                        'style': _selectedDance,
+                        'dance_intensity_pct': v.round(),
                       },
-                      'Đã đổi điệu nhảy: $label',
-                    );
-                  },
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Độ sôi động',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    Text(
-                      '${_danceIntensity.round()}%',
-                      style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
+                      'Đã lưu độ sôi động ${v.round()}%',
                     ),
-                  ],
-                ),
-                Slider(
-                  value: _danceIntensity,
-                  min: 0,
-                  max: 100,
-                  divisions: 10,
-                  onChanged: (v) => setState(() => _danceIntensity = v),
-                  onChangeEnd: (v) => _send(
-                    'set_dance_mode',
-                    {
-                      'enabled': _danceEnabled,
-                      'style': _selectedDance,
-                      'dance_intensity_pct': v.round(),
-                    },
-                    'Đã lưu độ sôi động ${v.round()}%',
                   ),
-                ),
+                ],
               ],
             ),
           ),
         ),
         const SizedBox(height: 12),
+
+        // 5. Bảo trì & Hiệu chuẩn (thu gọn mặc định)
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Phụ đề hội thoại',
-                    style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: NemoTheme.ink)),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Hiện phụ đề',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  value: _subtitlesEnabled,
-                  onChanged: (v) {
-                    setState(() => _subtitlesEnabled = v);
-                    _saveSubtitleConfig(v ? 'Đã bật phụ đề' : 'Đã tắt phụ đề');
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Dịch sang tiếng Việt',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  value: _translateToVi,
-                  onChanged: (v) {
-                    setState(() => _translateToVi = v);
-                    _saveSubtitleConfig('Đã cập nhật ngôn ngữ phụ đề');
-                  },
-                ),
-                const SizedBox(height: 8),
-                const Text('Cỡ chữ phụ đề',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<int>(
-                    segments: const [
-                      ButtonSegment(value: 16, label: Text('Nhỏ')),
-                      ButtonSegment(value: 20, label: Text('Vừa')),
-                      ButtonSegment(value: 24, label: Text('Lớn')),
-                      ButtonSegment(value: 30, label: Text('Rất lớn')),
-                    ],
-                    selected: {_subFontSize},
-                    onSelectionChanged: (s) {
-                      setState(() => _subFontSize = s.first);
-                      _saveSubtitleConfig('Đã đổi cỡ chữ phụ đề');
-                    },
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text('Kiểu hiển thị',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: _subModes.map((m) {
-                    final selected = _subDisplayMode == m.key;
-                    return ChoiceChip(
-                      label: Text(m.value),
-                      selected: selected,
-                      onSelected: (v) {
-                        if (!v) return;
-                        setState(() => _subDisplayMode = m.key);
-                        _saveSubtitleConfig('Đã đổi kiểu hiển thị phụ đề');
-                      },
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 12),
-                const Text('Màu chữ',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                Row(
-                  children: _subColors.map((entry) {
-                    final selected = _subTextColorHex == entry.key;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(999),
-                        onTap: () {
-                          setState(() => _subTextColorHex = entry.key);
-                          _saveSubtitleConfig('Đã đổi màu chữ phụ đề');
-                        },
-                        child: Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: entry.value,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: selected
-                                  ? NemoTheme.accent
-                                  : const Color(0xFFD4D4D8),
-                              width: selected ? 2.6 : 1.2,
-                            ),
-                            boxShadow: selected
-                                ? [
-                                    BoxShadow(
-                                      color: NemoTheme.accent
-                                          .withValues(alpha: 0.3),
-                                      blurRadius: 8,
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Độ đậm nền',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    Text(
-                      '${((_subBgOpacity / 255) * 100).round()}%',
-                      style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: _subBgOpacity,
-                  min: 0,
-                  max: 255,
-                  divisions: 10,
-                  onChanged: (v) => setState(() => _subBgOpacity = v),
-                  onChangeEnd: (_) =>
-                      _saveSubtitleConfig('Đã lưu độ đậm nền phụ đề'),
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Thời gian tự ẩn',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    Text(
-                      '${_subAutoHideSec.round()} giây',
-                      style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: _subAutoHideSec,
-                  min: 2,
-                  max: 10,
-                  divisions: 8,
-                  onChanged: (v) => setState(() => _subAutoHideSec = v),
-                  onChangeEnd: (_) =>
-                      _saveSubtitleConfig('Đã lưu thời gian tự ẩn phụ đề'),
-                ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: wsConnected
-                        ? () => _send(
-                              'subtitle_config',
-                              {
-                                'action': 'preview',
-                                'text': _translateToVi
-                                    ? 'Xin chào! Mình là Nemo đây'
-                                    : 'Hello! I am Deskbot Nemo',
-                                'duration_ms': (_subAutoHideSec * 1000).round(),
-                              },
-                              'Đã gửi xem thử phụ đề lên Deskbot',
-                            )
-                        : null,
-                    icon: const Icon(CupertinoIcons.text_bubble, size: 18),
-                    label: const Text('Xem thử phụ đề trên Deskbot'),
-                  ),
-                ),
-              ],
-            ),
+          child: ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+            childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            leading:
+                const Icon(CupertinoIcons.wrench, color: NemoTheme.inkMuted),
+            title: const Text('Bảo trì & Hiệu chuẩn',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            subtitle: const Text('Hiệu chuẩn IMU và kiểm tra servo',
+                style: TextStyle(fontSize: 12, color: NemoTheme.inkMuted)),
+            children: [
+              CalibrationCard(
+                key: ValueKey(device.activeDeviceId),
+                connected: wsConnected,
+                send: (params) => ref
+                    .read(deviceControllerProvider.notifier)
+                    .sendRpc('auto_calibration', params: params),
+              ),
+            ],
           ),
         ),
       ],
@@ -1016,7 +947,7 @@ class _DeskbotAmoledPreviewState extends State<DeskbotAmoledPreview>
 
   @override
   Widget build(BuildContext context) {
-    const double diameter = 224.0;
+    const double diameter = 176.0;
     return Container(
       width: diameter,
       height: diameter,

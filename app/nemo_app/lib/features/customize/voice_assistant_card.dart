@@ -1,8 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/models/nemo_models.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/nemo_theme.dart';
+import 'voice_preview_player.dart';
 
 typedef VoiceConfigLoader = Future<VoiceAssistantConfig> Function(
     String deviceId);
@@ -10,6 +12,10 @@ typedef VoiceConfigSaver
     = Future<({VoiceAssistantConfig config, bool pushed})> Function(
   String deviceId,
   Map<String, dynamic> payload,
+);
+typedef VoicePreviewHandler = Future<VoicePreviewResult> Function(
+  String voice,
+  String language,
 );
 
 /// Friendly per-device Voice Assistant settings card.
@@ -22,6 +28,7 @@ class VoiceAssistantCard extends StatefulWidget {
     this.api,
     this.loadConfig,
     this.saveConfig,
+    this.previewVoice,
   });
 
   final String deviceId;
@@ -29,6 +36,7 @@ class VoiceAssistantCard extends StatefulWidget {
   final NemoApiClient? api;
   final VoiceConfigLoader? loadConfig;
   final VoiceConfigSaver? saveConfig;
+  final VoicePreviewHandler? previewVoice;
 
   @override
   State<VoiceAssistantCard> createState() => _VoiceAssistantCardState();
@@ -44,9 +52,31 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
     'Fenrir',
   ];
 
+  static const List<MapEntry<String, String>> _rolePresets = [
+    MapEntry(
+      'Thân thiện',
+      'Xưng hô thân mật, giọng ấm áp, trả lời ngắn gọn và tự nhiên.',
+    ),
+    MapEntry(
+      'Gia sư Anh ngữ',
+      'Giúp luyện giao tiếp tiếng Anh, nhẹ nhàng sửa lỗi ngữ pháp khi cần.',
+    ),
+    MapEntry(
+      'Hài hước',
+      'Vui tính, dí dỏm, hay đùa nhẹ nhàng để người dùng thư giãn.',
+    ),
+    MapEntry(
+      'Trợ lý công việc',
+      'Chuyên nghiệp, súc tích, đi thẳng vào trọng tâm vấn đề.',
+    ),
+  ];
+
+  final TextEditingController _promptCtrl = TextEditingController();
+  final VoicePreviewPlayer _previewPlayer = VoicePreviewPlayer();
   int _reqSeq = 0;
   bool _loading = true;
   bool _saving = false;
+  bool _previewing = false;
   String? _error;
   VoiceAssistantConfig? _config;
 
@@ -63,9 +93,17 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
   }
 
   @override
+  void dispose() {
+    _previewPlayer.stop();
+    _promptCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant VoiceAssistantCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.deviceId != widget.deviceId) {
+      _previewPlayer.stop();
       _load();
     }
   }
@@ -78,6 +116,42 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
     _language = cfg.language == 'en-US' ? 'en-US' : 'vi-VN';
     _voice = _voices.contains(cfg.voice) ? cfg.voice : '';
     _idleSeconds = cfg.idleSeconds.clamp(10, 60).toDouble();
+    _promptCtrl.text = cfg.customPrompt;
+  }
+
+  Future<void> _togglePreview() async {
+    if (_previewing) {
+      await _previewPlayer.stop();
+      if (mounted) setState(() => _previewing = false);
+      return;
+    }
+    setState(() => _previewing = true);
+    try {
+      final result = widget.previewVoice != null
+          ? await widget.previewVoice!(_voice, _language)
+          : await _previewPlayer.play(
+              api: widget.api,
+              voice: _voice,
+              language: _language,
+            );
+      if (!mounted) return;
+      if (!result.ok && result.message != null) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(content: Text(result.message!)));
+      } else if (result.usedFallback && result.message != null) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(result.message!),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+      }
+    } finally {
+      if (mounted) setState(() => _previewing = false);
+    }
   }
 
   Future<VoiceAssistantConfig> _defaultLoad(String deviceId) async {
@@ -142,6 +216,7 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
       'preset': _preset,
       'language': _language,
       'voice': _voice,
+      'custom_prompt': _promptCtrl.text.trim(),
       'idle_seconds': _idleSeconds.round(),
     };
     setState(() {
@@ -323,11 +398,33 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                const Text(
-                  'Giọng đọc',
-                  style: TextStyle(fontWeight: FontWeight.w600),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Giọng đọc',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _togglePreview,
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                      ),
+                      icon: _previewing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(CupertinoIcons.speaker_2_fill, size: 16),
+                      label: Text(_previewing ? 'Dừng' : 'Nghe thử'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
@@ -344,6 +441,53 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                   }).toList(),
                 ),
                 const SizedBox(height: 14),
+                const Text(
+                  'Vai trò & phong cách (tùy chọn)',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: _rolePresets.map((entry) {
+                    final selected = _promptCtrl.text.trim() == entry.value;
+                    return ChoiceChip(
+                      label: Text(entry.key),
+                      selected: selected,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (v) {
+                        setState(() {
+                          _promptCtrl.text = v ? entry.value : '';
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _promptCtrl,
+                  minLines: 2,
+                  maxLines: 3,
+                  maxLength: 500,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'VD: Xưng hô thân mật, trả lời ngắn gọn, vui vẻ...',
+                    isDense: true,
+                    suffixIcon: _promptCtrl.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Xóa',
+                            onPressed: () =>
+                                setState(() => _promptCtrl.clear()),
+                            icon: const Icon(
+                              CupertinoIcons.clear_circled_solid,
+                              size: 18,
+                              color: NemoTheme.inkMuted,
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [

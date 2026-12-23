@@ -132,9 +132,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Tự tìm lời và ảnh bìa'),
-          subtitle: const Text(
-              'Deskbot Cloud tra cứu tên bài, nghệ sĩ và album qua LRCLIB, iTunes và Deezer. '
-              'Chỉ tìm lời khi bật hiển thị lời. Áp dụng riêng cho bo này.'),
+          subtitle: const Text('Tự tìm qua Cloud khi bật hiển thị lời'),
           value: search!,
           onChanged: available
               ? (v) => _call({'action': 'search', 'enabled': v})
@@ -152,10 +150,6 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             onPressed: load ? () => _import(false) : null,
             child: const Text('Ảnh bìa')),
       ]),
-      if (load)
-        const Text(
-            'Tệp chỉ dùng cho bài hiện tại và được gửi qua Cloud đến Deskbot đã chọn.',
-            style: TextStyle(fontSize: 12))
     ]);
   }
 }
