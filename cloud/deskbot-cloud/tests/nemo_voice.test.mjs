@@ -87,6 +87,7 @@ test("owner config update pushes RPC without leaking token, authorizes, and rota
   assert.equal(putBody.pushed, true);
   assert.equal(lastRpc.cmd, "voice_gateway_config");
   assert.equal(lastRpc.params.url, "wss://voice.chotdiy.store/voice");
+  assert.equal(lastRpc.params.hello_timeout_ms, 6000);
   assert.ok(lastRpc.params.token.startsWith("nv1.deskbot-01.1."));
   // HTTP response must NEVER expose the token.
   assert.ok(!JSON.stringify(putBody).includes(lastRpc.params.token));

@@ -363,7 +363,7 @@ export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc
             token,
             protocol_version: 2,
             fallback_to_xiaozhi: true,
-            hello_timeout_ms: 3000,
+            hello_timeout_ms: policy.public_ws_url.startsWith("wss://") ? 6000 : 3000,
             cooldown_sec: 30,
           };
         }
