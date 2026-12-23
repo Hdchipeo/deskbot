@@ -415,13 +415,18 @@ class GeminiAdapterTest(unittest.IsolatedAsyncioTestCase):
                 yield json.dumps({'serverContent': {'interrupted': True}})
 
         ws = Fake()
+        captured = {}
 
-        async def fake_connect(*a, **kw):
+        async def fake_connect(uri, *a, **kw):
+            captured['uri'] = uri
+            captured['headers'] = kw.get('additional_headers')
             return ws
 
         with patch('nemo_gateway.providers.connect', fake_connect):
             p = GeminiProvider('not-a-real-key', voice='Aoede')
             await p.start()
+            self.assertNotIn('key=', captured['uri'])
+            self.assertEqual(captured['headers'], {'x-goog-api-key': 'not-a-real-key'})
             await p.audio(b'\0\0')
             await p.end()
             self.assertEqual(ws.sent[0]['setup']['model'], 'models/gemini-live-1')

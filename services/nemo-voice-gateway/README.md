@@ -12,8 +12,35 @@ Mặc định chạy **mock** (tạo tone tổng hợp 440 Hz, không gọi Inte
 - **Pre-roll bất đồng bộ** (`NEMO_PREROLL_MAX_FRAMES=10`): khởi động handshake upstream ở background khi `listen.start`, không block vòng nhận `ws.recv()`.
 - **Phụ đề streaming** (`tts.sentence_start` phát dần khi đang nói thay vì chờ đến `turnComplete`).
 - **Allowlist thiết bị** (`NEMO_DEVICE_ALLOWLIST=DB-001`) kiểm tra `X-Nemo-Device-Id` / `Device-Id`.
+- **Xác thực Gemini qua header** `x-goog-api-key` (không đặt API key lên query string URL).
 
-## macOS Apple Silicon — chạy thử Mock (không mất credit)
+## macOS Apple Silicon (Mac mini M4) — 3 bước turnkey
+
+```bash
+git fetch origin && git checkout feat/nemo-voice-gateway
+cd services/nemo-voice-gateway
+
+# 1) P0: Cài libopus + .venv + unit test + tạo ~/.config/nemo-voice-gateway/env + mock smoke test
+./scripts/mac_setup.sh
+
+# 2) P1: Thử 1 lượt Gemini Live thật bằng giọng tổng hợp macOS (nhập key ẩn, tự dọn key/file tạm)
+./scripts/mac_p1_gemini_trial.sh
+
+# 3) P2: Chạy LAN bench cho DB-001 (thử mock trước, sau đó đổi --provider gemini)
+./scripts/mac_p2_lan_bench.sh --provider mock --device-id DB-001
+# ./scripts/mac_p2_lan_bench.sh --provider gemini --device-id DB-001
+```
+
+Tùy chọn chạy nền sau khi P1 & P2 PASS (plist **không** chứa token/API key; bí mật nằm riêng trong `~/.config/nemo-voice-gateway/env` `chmod 600`):
+
+```bash
+./scripts/mac_launchd.sh install
+./scripts/mac_launchd.sh status
+./scripts/mac_launchd.sh logs
+# Gỡ: ./scripts/mac_launchd.sh uninstall
+```
+
+## Chạy thủ công từng bước (tham khảo)
 
 ```bash
 cd services/nemo-voice-gateway

@@ -69,48 +69,17 @@ Không ghi đè NVS `"mqtt"` hay `"websocket"` của XiaoZhi. Không thêm MCP t
 > **Trung thực trạng thái kiểm thử:** Phiên triển khai này chạy trên **Linux Cloud VM** không có USB nối với `DB-001`, không có mạng LAN của Mac mini M4, không có `~/esp/esp-idf-v6.0.2`, và không có `GEMINI_API_KEY`. Các kết quả test cục bộ trên VM **không** thay thế cho kiểm thử Mac ARM, API Gemini thật, hay phần cứng `DB-001`.
 
 ### Bước A — Chạy Mock & Live 1 lượt trên Mac mini M4 (P0 → P1)
+Xác thực Gemini Live đã chuyển sang header `x-goog-api-key` (không còn `?key=` trong URL). Trên Mac mini M4 chỉ cần chạy:
+
 ```bash
-git fetch origin
-git checkout feat/nemo-voice-gateway
+git fetch origin && git checkout feat/nemo-voice-gateway
 cd services/nemo-voice-gateway
-brew install opus   # chỉ khi chưa cài
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python -m unittest discover -s tests -v
 
-# Tạo token ngẫu nhiên (không commit)
-umask 077
-printf 'export NEMO_TOKEN=%s\n' "$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" > .env
-chmod 600 .env
-source .env
+# P0: cài libopus + .venv + unit test + tạo ~/.config/nemo-voice-gateway/env (chmod 600) + smoke test
+./scripts/mac_setup.sh
 
-# Mock test (v1/v2/v3, auto mode, barge-in)
-export NEMO_PROVIDER=mock
-python -m nemo_gateway.server
-```
-Terminal 2:
-```bash
-source .venv/bin/activate && source .env
-curl -fsS http://127.0.0.1:8080/healthz
-python pilot_client.py --version 1 --output mock.wav
-python pilot_client.py --version 2 --mode auto
-python pilot_client.py --version 3 --test-barge-in
-afplay mock.wav
-```
-
-Khi Mock PASS và muốn thử Gemini thật (1 phiên, key nhập ẩn):
-```bash
-source .venv/bin/activate && source .env
-printf 'Gemini API key: '; read -rs GEMINI_API_KEY; printf '\n'
-export GEMINI_API_KEY NEMO_PROVIDER=gemini NEMO_LIVE_CONFIRM=YES NEMO_LANGUAGE=vi-VN
-python -m nemo_gateway.server
-```
-```bash
-say -o pilot.aiff 'Hello Nemo. What can a friendly robot do?'
-afconvert -f WAVE -d LEI16@16000 -c 1 pilot.aiff pilot.wav
-python pilot_client.py --input pilot.wav --output reply.wav
-afplay reply.wav
-# Xong: Ctrl+C server, `unset GEMINI_API_KEY NEMO_LIVE_CONFIRM`, xóa pilot.* / reply.wav
+# P1: thử 1 lượt Gemini Live thật bằng giọng tổng hợp macOS (nhập key ẩn, tự dọn key & file tạm)
+./scripts/mac_p1_gemini_trial.sh
 ```
 
 ### Bước B — Build & nạp firmware nhánh `feat/nemo-voice-gateway` lên DB-001 (P2)
@@ -124,14 +93,14 @@ cd /path/to/deskbot
 ```
 
 ### Bước C — Thử nghiệm LAN trên DB-001
-1. Trên Mac mini M4:
+1. Trên Mac mini M4 (script tự nhận IP LAN và in sẵn payload RPC `set` / `reset`, mặc định che token):
    ```bash
-   cd services/nemo-voice-gateway && source .venv/bin/activate && source .env
-   export NEMO_HOST=0.0.0.0 NEMO_DEVICE_ALLOWLIST=DB-001
-   export NEMO_PROVIDER=mock   # xác nhận đường âm thanh & phụ đề trước khi bật gemini
-   python -m nemo_gateway.server
+   cd services/nemo-voice-gateway
+   ./scripts/mac_p2_lan_bench.sh --provider mock --device-id DB-001
+   # Sau khi Mock PASS trên DB-001:
+   ./scripts/mac_p2_lan_bench.sh --provider gemini --device-id DB-001
    ```
-   Lấy IP LAN: `ipconfig getifaddr en0`.
+   (Chỉ cài LaunchAgent chạy nền bằng `./scripts/mac_launchd.sh install` **sau khi** toàn bộ checklist P1 & P2 đạt; plist không nhúng token/API key.)
 2. Gửi Cloud RPC `voice_gateway_config` (`action: "set"`, `mode: "nemo_pilot"`, `url: "ws://<IP>:8080/voice"`, `token: "$NEMO_TOKEN"`, `protocol_version: 2`, `fallback_to_xiaozhi: true`, `hello_timeout_ms: 3000`).
 3. Kiểm tra checklist P2 bắt buộc:
    - [ ] `voice_gateway_config` `get` báo `mode: "nemo_pilot"`, `has_token: true` (không lộ chuỗi token).

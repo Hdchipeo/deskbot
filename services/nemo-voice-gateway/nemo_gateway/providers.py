@@ -4,7 +4,6 @@ import base64
 import json
 import math
 import struct
-from urllib.parse import quote
 from websockets.asyncio.client import connect
 
 
@@ -116,12 +115,18 @@ class GeminiProvider:
         await self.ws.send(json.dumps(payload))
 
     async def start(self):
-        # The key stays server-side; never include the URI or provider exception in logs.
+        # Keep the API key strictly in the server-side header (never in the URL or logs).
         uri = (
             'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.'
-            'v1beta.GenerativeService.BidiGenerateContent?key=' + quote(self.key, safe='')
+            'v1beta.GenerativeService.BidiGenerateContent'
         )
-        self.ws = await connect(uri, open_timeout=8, max_size=2**20, max_queue=16)
+        self.ws = await connect(
+            uri,
+            additional_headers={'x-goog-api-key': self.key},
+            open_timeout=8,
+            max_size=2**20,
+            max_queue=16,
+        )
         gen_cfg = {'responseModalities': ['AUDIO']}
         if self.voice:
             gen_cfg['speechConfig'] = {
