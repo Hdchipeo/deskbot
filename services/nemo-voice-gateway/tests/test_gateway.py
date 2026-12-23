@@ -1180,6 +1180,69 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_preview_voice_auth_wav_and_cache(self):
+        import urllib.request
+        import urllib.error
+        import os
+        import tempfile
+        from nemo_gateway.providers import wrap_pcm16_wav
+
+        secret = 'test-preview-secret-padding-123456'
+        cache_dir = os.path.join(tempfile.gettempdir(), 'nemo_voice_preview_cache')
+        cache_file = os.path.join(cache_dir, 'Kore_en-US.wav')
+        if os.path.exists(cache_file):
+            os.remove(cache_file)
+
+        calls = []
+
+        async def fake_synth(voice, language):
+            calls.append((voice, language))
+            return wrap_pcm16_wav(b'\x00\x00' * 240, 24000, 1)
+
+        cfg = Config(token='dummy-token', port=0, provider='mock', control_url='https://example.invalid', control_secret=secret)
+        gw = Gateway(cfg, preview_synth=fake_synth)
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'http://127.0.0.1:{port}/internal/preview-voice?voice=Kore&language=en-US'
+        try:
+            def fetch(headers):
+                req = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    return resp.status, resp.headers.get('Content-Type'), resp.read()
+
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                await asyncio.to_thread(fetch, {})
+            self.assertEqual(ctx.exception.code, 401)
+
+            st1, ct1, data1 = await asyncio.to_thread(fetch, {'X-Voice-Gateway-Secret': secret})
+            self.assertEqual(st1, 200)
+            self.assertEqual(ct1, 'audio/wav')
+            self.assertTrue(data1.startswith(b'RIFF'))
+            self.assertEqual(len(calls), 1)
+
+            st2, _, data2 = await asyncio.to_thread(fetch, {'X-Voice-Gateway-Secret': secret})
+            self.assertEqual(st2, 200)
+            self.assertEqual(data2, data1)
+            self.assertEqual(len(calls), 1)
+        finally:
+            if os.path.exists(cache_file):
+                os.remove(cache_file)
+            srv.close()
+            await srv.wait_closed()
+
+    def test_default_factory_forwards_custom_prompt(self):
+        cfg = Config(token='dummy-token', provider='gemini', key='dummy-key', control_secret='s' * 32)
+        gw = Gateway(cfg)
+        prov = gw._default_factory(
+            model='gemini-live-1',
+            language='vi-VN',
+            voice='Puck',
+            preset='vi_general',
+            custom_prompt='Hãy nói chuyện hài hước và thân thiện.',
+        )
+        self.assertEqual(prov.voice, 'Puck')
+        self.assertEqual(prov.custom_prompt, 'Hãy nói chuyện hài hước và thân thiện.')
+
 
 if __name__ == '__main__':
     unittest.main()

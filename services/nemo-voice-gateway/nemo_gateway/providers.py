@@ -121,17 +121,123 @@ class MockProvider:
         await self.cancel_turn()
 
 
+def wrap_pcm16_wav(pcm: bytes, sample_rate: int = 24000, channels: int = 1) -> bytes:
+    """Wrap raw signed 16-bit little-endian PCM in a minimal RIFF/WAVE header."""
+    byte_rate = sample_rate * channels * 2
+    block_align = channels * 2
+    data_size = len(pcm)
+    header = struct.pack(
+        '<4sI4s4sIHHIIHH4sI',
+        b'RIFF',
+        36 + data_size,
+        b'WAVE',
+        b'fmt ',
+        16,
+        1,
+        channels,
+        sample_rate,
+        byte_rate,
+        block_align,
+        16,
+        b'data',
+        data_size,
+    )
+    return header + pcm
+
+
+async def synthesize_voice_preview(api_key: str, model: str, voice: str = '', language: str = 'vi-VN') -> bytes:
+    """Synthesize a short one-sentence Gemini voice preview sample as 24kHz mono WAV."""
+    uri = (
+        'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.'
+        'v1beta.GenerativeService.BidiGenerateContent'
+    )
+    prompt = (
+        'Hello! I am Nemo, your friendly desk robot. Nice to talk with you today.'
+        if language == 'en-US'
+        else 'Xin chào! Mình là Nemo, trợ lý robot để bàn của bạn. Rất vui được trò chuyện cùng bạn.'
+    )
+    gen_cfg = {'responseModalities': ['AUDIO']}
+    if voice:
+        gen_cfg['speechConfig'] = {
+            'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': voice}}
+        }
+    pcm = bytearray()
+    max_bytes = 24000 * 2 * 8
+    try:
+        async with connect(
+            uri,
+            additional_headers={'x-goog-api-key': api_key},
+            open_timeout=8,
+            max_size=2**20,
+            max_queue=16,
+        ) as ws:
+            await ws.send(json.dumps({
+                'setup': {
+                    'model': f'models/{model}',
+                    'generationConfig': gen_cfg,
+                    'systemInstruction': {
+                        'parts': [{
+                            'text': 'Read the exact user text aloud naturally in one short sentence. Do not add extra words.'
+                        }]
+                    },
+                }
+            }))
+            setup_msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=8))
+            if 'setupComplete' not in setup_msg:
+                raise ProviderError('provider_setup_failed')
+            await ws.send(json.dumps({
+                'clientContent': {
+                    'turns': [{
+                        'role': 'user',
+                        'parts': [{'text': prompt}],
+                    }],
+                    'turnComplete': True,
+                }
+            }))
+            deadline = asyncio.get_running_loop().time() + 10.0
+            while len(pcm) < max_bytes:
+                rem = deadline - asyncio.get_running_loop().time()
+                if rem <= 0:
+                    break
+                raw = await asyncio.wait_for(ws.recv(), timeout=rem)
+                msg = json.loads(raw)
+                content = msg.get('serverContent', {})
+                for part in content.get('modelTurn', {}).get('parts', []):
+                    data = part.get('inlineData', {})
+                    if data.get('data'):
+                        pcm.extend(base64.b64decode(data['data'], validate=True))
+                if content.get('turnComplete'):
+                    break
+    except InvalidStatus as exc:
+        status = getattr(getattr(exc, 'response', None), 'status_code', 0) or 0
+        raise ProviderError(_classify_http_status(status)) from None
+    except ConnectionClosed as exc:
+        rcvd = getattr(exc, 'rcvd', None)
+        code = getattr(rcvd, 'code', None)
+        reason = getattr(rcvd, 'reason', '') or str(exc)
+        raise ProviderError(_classify_gemini_close(code, reason)) from None
+    except TimeoutError:
+        if not pcm:
+            raise ProviderError('provider_timeout') from None
+    if not pcm:
+        raise ProviderError('preview_empty_audio')
+    if len(pcm) % 2:
+        pcm.append(0)
+    return wrap_pcm16_wav(bytes(pcm[:max_bytes]), sample_rate=24000, channels=1)
+
+
 class GeminiProvider:
     """Gemini Live BidiGenerateContent WebSocket adapter (server-side API key only)."""
 
     recreate_on_cancel = True
 
-    def __init__(self, key, model='gemini-live-1', language='vi-VN', voice='', preset='vi_general'):
+    def __init__(self, key, model='gemini-live-1', language='vi-VN', voice='', preset='vi_general', custom_prompt=''):
         self.key = key
         self.model = model
         self.language = language
         self.voice = voice
         self.preset = preset
+        self.custom_prompt = (custom_prompt or '').strip()[:500]
         self.ws = None
 
     def set_listen_mode(self, mode):
@@ -174,6 +280,8 @@ class GeminiProvider:
                     'Keep answers brief. '
                     'You cannot control hardware in this pilot; do not claim to perform actions.'
                 )
+            if self.custom_prompt:
+                instruction = f'{instruction}\n\nUser-defined role and style:\n{self.custom_prompt}'
             await self._send({
                 'setup': {
                     'model': f'models/{self.model}',

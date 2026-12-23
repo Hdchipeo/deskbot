@@ -5,9 +5,12 @@ import hmac
 import http.client
 import json
 import logging
+import math
 import os
 import re
 import ssl
+import struct
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -16,15 +19,26 @@ from collections import deque
 from dataclasses import dataclass
 from http import HTTPStatus
 from websockets.asyncio.server import serve
+from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed, ConnectionClosedError, ConnectionClosedOK
+from websockets.http11 import Response
 from .codec import Codec, pack_frame, unpack_frame
-from .providers import MockProvider, GeminiProvider, ProviderError
+from .providers import (
+    MockProvider,
+    GeminiProvider,
+    ProviderError,
+    synthesize_voice_preview,
+    wrap_pcm16_wav,
+)
 
 log = logging.getLogger('nemo')
 
 _LOOPBACK_HOSTS = {'127.0.0.1', '::1', 'localhost'}
 _SENTENCE_BREAKS = frozenset('.?!。？！\n')
 _NEGOTIATED_DURATIONS = (20, 40, 60)
+_PREVIEW_VOICES = frozenset({'', 'Puck', 'Aoede', 'Kore', 'Charon', 'Fenrir'})
+_PREVIEW_LANGS = frozenset({'vi-VN', 'en-US'})
+_PREVIEW_CACHE_DIR = os.path.join(tempfile.gettempdir(), 'nemo_voice_preview_cache')
 _TOKEN_RE = re.compile(r'^nv1\.([a-z0-9][a-z0-9-]{2,22})\.([1-9][0-9]{0,8})\.([a-f0-9]{32})$')
 
 
@@ -186,11 +200,12 @@ def _extract_ready_sentences(tx_fragments, force=False):
 
 
 class Gateway:
-    def __init__(self, cfg, provider_factory=None, control_client=None):
+    def __init__(self, cfg, provider_factory=None, control_client=None, preview_synth=None):
         self.cfg = cfg
         self._active_sessions = set()
         self.factory = provider_factory
         self._control_client = control_client
+        self._preview_synth = preview_synth
         self._auth_cache = {}
         self._control_lock = threading.Lock()
         self._control_conn = None
@@ -201,7 +216,7 @@ class Gateway:
     def active(self):
         return bool(self._active_sessions)
 
-    def _default_factory(self, model=None, language=None, voice=None, preset='vi_general'):
+    def _default_factory(self, model=None, language=None, voice=None, preset='vi_general', custom_prompt=''):
         if self.cfg.provider == 'gemini':
             return GeminiProvider(
                 self.cfg.key,
@@ -209,6 +224,7 @@ class Gateway:
                 language=language or self.cfg.language,
                 voice=voice if voice is not None else self.cfg.voice,
                 preset=preset or 'vi_general',
+                custom_prompt=custom_prompt or '',
             )
         return MockProvider(auto_trigger_frames=self.cfg.mock_auto_trigger_frames)
 
@@ -220,6 +236,7 @@ class Gateway:
             language=overrides.get('language'),
             voice=overrides.get('voice'),
             preset=overrides.get('preset', 'vi_general'),
+            custom_prompt=overrides.get('custom_prompt', ''),
         )
 
     def _get_cached_auth(self, device_id, token_version):
@@ -326,10 +343,83 @@ class Gateway:
             return await self._control_client(path, payload, timeout)
         return await asyncio.to_thread(self._sync_control_post, path, payload, timeout)
 
-    def check_request(self, conn, request):
+    def _binary_response(self, status_code, reason_phrase, content_type, body: bytes, cache_control='no-store'):
+        return Response(
+            status_code,
+            reason_phrase,
+            Headers([
+                ('Content-Type', content_type),
+                ('Content-Length', str(len(body))),
+                ('Cache-Control', cache_control),
+            ]),
+            body,
+        )
+
+    async def _handle_preview_request(self, request):
+        secret = self.cfg.control_secret
+        if not secret or len(secret) < 24:
+            return self._binary_response(503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_unavailable"}')
+        provided = request.headers.get('X-Voice-Gateway-Secret', '')
+        if not hmac.compare_digest(provided, secret):
+            return self._binary_response(401, 'Unauthorized', 'application/json', b'{"ok":false,"error":"unauthorized"}')
+
+        parsed = urllib.parse.urlsplit(request.path)
+        qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+        voice = (qs.get('voice', [''])[0] or '').strip()
+        language = (qs.get('language', ['vi-VN'])[0] or 'vi-VN').strip()
+        if voice not in _PREVIEW_VOICES or language not in _PREVIEW_LANGS:
+            return self._binary_response(400, 'Bad Request', 'application/json', b'{"ok":false,"error":"invalid_params"}')
+
+        os.makedirs(_PREVIEW_CACHE_DIR, exist_ok=True)
+        cache_path = os.path.join(_PREVIEW_CACHE_DIR, f"{voice or 'default'}_{language}.wav")
+        if os.path.isfile(cache_path):
+            try:
+                with open(cache_path, 'rb') as f:
+                    cached = f.read()
+                if len(cached) >= 44 and cached[:4] == b'RIFF':
+                    return self._binary_response(200, 'OK', 'audio/wav', cached, 'public, max-age=86400')
+            except OSError:
+                pass
+
+        try:
+            if self._preview_synth is not None:
+                wav = await self._preview_synth(voice, language)
+            elif self.cfg.provider == 'mock':
+                freq = 520.0 if voice in ('Aoede', 'Kore') else 440.0
+                sample_count = 24000 * 350 // 1000
+                pcm = b''.join(
+                    struct.pack('<h', int(4000 * math.sin(2 * math.pi * freq * i / 24000)))
+                    for i in range(sample_count)
+                )
+                wav = wrap_pcm16_wav(pcm, sample_rate=24000, channels=1)
+            else:
+                wav = await synthesize_voice_preview(self.cfg.key, self.cfg.model, voice, language)
+        except ProviderError as exc:
+            err_body = json.dumps({'ok': False, 'error': exc.code}).encode('utf-8')
+            return self._binary_response(503, 'Service Unavailable', 'application/json', err_body)
+        except Exception:
+            return self._binary_response(503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_unavailable"}')
+
+        if len(wav) < 44 or wav[:4] != b'RIFF':
+            return self._binary_response(503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_invalid_audio"}')
+
+        if self.cfg.provider != 'mock' or self._preview_synth is not None:
+            try:
+                tmp_path = f'{cache_path}.{os.getpid()}.tmp'
+                with open(tmp_path, 'wb') as f:
+                    f.write(wav)
+                os.replace(tmp_path, cache_path)
+            except OSError:
+                pass
+
+        return self._binary_response(200, 'OK', 'audio/wav', wav, 'public, max-age=86400')
+
+    async def check_request(self, conn, request):
         path = request.path.split('?', 1)[0]
         if path == '/healthz':
             return conn.respond(HTTPStatus.OK, 'ok\n')
+        if path == '/internal/preview-voice':
+            return await self._handle_preview_request(request)
         if path != '/voice':
             return conn.respond(HTTPStatus.NOT_FOUND, 'not found\n')
         auth_header = request.headers.get('Authorization', '')
@@ -363,6 +453,7 @@ class Gateway:
             'language': self.cfg.language,
             'voice': self.cfg.voice,
             'preset': 'vi_general',
+            'custom_prompt': '',
         }
         eff_idle_seconds = self.cfg.idle_seconds
         eff_max_seconds = self.cfg.max_seconds
@@ -533,6 +624,7 @@ class Gateway:
                 'language': str(remote_cfg.get('language') or self.cfg.language),
                 'voice': str(remote_cfg.get('voice') if remote_cfg.get('voice') is not None else self.cfg.voice),
                 'preset': str(remote_cfg.get('preset') or 'vi_general'),
+                'custom_prompt': str(remote_cfg.get('custom_prompt') or '').strip()[:500],
             }
             if isinstance(remote_cfg.get('idle_seconds'), int):
                 eff_idle_seconds = max(5, min(60, remote_cfg['idle_seconds']))
