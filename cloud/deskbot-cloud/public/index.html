@@ -450,6 +450,7 @@
             <button class="tab-btn" data-tab="rtc" onclick="navigate('rtc')"><span class="nav-index">05</span>Báo thức</button>
             <button class="tab-btn" data-tab="mic" onclick="navigate('mic')"><span class="nav-index">06</span>Âm thanh</button>
             <button class="tab-btn" data-tab="pair" onclick="navigate('pair')"><span class="nav-index">07</span>Kết nối</button>
+            <button class="tab-btn" data-tab="voice" onclick="navigate('voice')"><span class="nav-index">08</span>Giọng nói</button>
           </div></nav>
         </div>
         <div class="device-bar"><div class="site-width device-switch"><span class="device-label mono">NGƯỜI BẠN ĐỂ BÀN</span><span class="device-presence"><span id="devDot" class="dot"></span><span id="devState" role="status">Chưa kết nối</span></span><label class="connect-label" for="deviceId">Thiết bị</label><input id="deviceId" value="" aria-label="Mã thiết bị" maxlength="23" /><button id="connectButton" onclick="connectWs()">Kết nối</button><button class="device-refresh" onclick="refreshStatus()" title="Đọc lại trạng thái từ Deskbot" aria-label="Làm mới trạng thái"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"/></svg></button><span id="authBadge" class="pill">Chưa xác thực</span><button id="logoutBtn" class="hidden" onclick="doLogout()">Đăng xuất</button></div></div>
@@ -835,6 +836,161 @@
           <div class="card log-card"><div class="list-heading"><div><div class="eyebrow">NHẬT KÝ HOẠT ĐỘNG</div><h2>Nhật ký thiết bị</h2></div><button onclick="clearLog()">Xóa hiển thị</button></div><p class="stat-sub">50 phản hồi gần nhất trong phiên này.</p><div class="log-toolbar"><label for="logFilter" class="visually-hidden">Lọc nhật ký</label><select id="logFilter" onchange="renderStudioLogs()"><option value="all">Tất cả</option><option value="error">Lỗi</option><option value="command">Lệnh</option></select><button id="logAutoScroll" aria-pressed="true" onclick="toggleLogScroll(this)">Tự cuộn: Bật</button><button onclick="exportStudioLog()">Xuất log .txt</button></div><div id="logBox" class="list mono" aria-label="Nhật ký RPC"></div></div></div>
       </section>
 
+      <!-- TAB 7: VOICE GATEWAY ADMIN -->
+      <section id="tab-voice" class="panel" aria-labelledby="voiceTitle">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">08 / TRỢ LÝ GIỌNG NÓI</div>
+            <h1 id="voiceTitle">Nemo Voice Gateway</h1>
+            <p>Quản lý hạn mức, Kill Switch, cấu hình từng robot và theo dõi phiên hội thoại.</p>
+          </div>
+          <button id="vgRefreshBtn" onclick="loadVoiceGatewayPanel()">Làm mới <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"/></svg></button>
+        </div>
+
+        <div class="grid">
+          <div class="card">
+            <div class="list-heading">
+              <div>
+                <div class="eyebrow">CHÍNH SÁCH HỆ THỐNG</div>
+                <h2 class="tool-title">Kill Switch &amp; hạn mức toàn đội</h2>
+              </div>
+              <span id="vgPolicyBadge" class="pill">Đang tải…</span>
+            </div>
+            <div class="vg-usage-block">
+              <div class="row" style="justify-content:space-between">
+                <span class="field-label">Sử dụng toàn hệ thống hôm nay (UTC+7)</span>
+                <span id="vgFleetUsageText" class="mono stat-sub">-- / -- phút</span>
+              </div>
+              <div class="meter-track"><div id="vgFleetBar" class="meter-fill" role="meter" aria-label="Hạn mức toàn hệ thống" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+              <p id="vgFleetStats" class="mono stat-sub">Phiên: -- · Thiết bị hoạt động: -- · Tokens: --/-- · Barge-in: --</p>
+            </div>
+            <div class="field vg-toggle-row">
+              <label class="check-option" for="vgPolicyEnabled">
+                <input id="vgPolicyEnabled" type="checkbox" checked />
+                <span>Bật Nemo Voice Gateway toàn hệ thống</span>
+              </label>
+            </div>
+            <div class="field">
+              <label for="vgPolicyWsUrl">WSS Gateway URL</label>
+              <input id="vgPolicyWsUrl" type="url" placeholder="wss://voice.chotdiy.store/voice" spellcheck="false" />
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="vgPolicyDevMin">Hạn mức mặc định mỗi robot (phút/ngày)</label>
+                <input id="vgPolicyDevMin" type="number" min="1" max="1440" value="30" inputmode="numeric" />
+              </div>
+              <div class="field">
+                <label for="vgPolicyFleetMin">Tổng hạn mức toàn hệ thống (phút/ngày)</label>
+                <input id="vgPolicyFleetMin" type="number" min="1" max="14400" value="120" inputmode="numeric" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="vgPolicyMaxConc">Số phiên đồng thời tối đa</label>
+              <input id="vgPolicyMaxConc" type="number" min="1" max="100" value="5" inputmode="numeric" />
+            </div>
+            <div class="form-actions">
+              <button id="vgSavePolicyBtn" class="pri" onclick="saveVoicePolicy()">Lưu chính sách</button>
+            </div>
+            <p id="vgPolicyStatus" class="stat-sub" role="status" aria-live="polite">Không hiển thị hoặc lưu API key phía trình duyệt.</p>
+          </div>
+
+          <div class="card">
+            <div class="list-heading">
+              <div>
+                <div class="eyebrow">CẤU HÌNH THIẾT BỊ</div>
+                <h2 id="vgDeviceHeading" class="tool-title">Chọn thiết bị ở thanh kết nối</h2>
+              </div>
+              <span id="vgRuntimeBadge" class="pill">Chưa đọc</span>
+            </div>
+            <div id="vgDeviceBanner" class="banner-warn hidden" role="status"></div>
+            <div class="vg-usage-block">
+              <div class="row" style="justify-content:space-between">
+                <span class="field-label">Sử dụng của robot hôm nay</span>
+                <span id="vgDevUsageText" class="mono stat-sub">-- / -- phút</span>
+              </div>
+              <div class="meter-track"><div id="vgDevBar" class="meter-fill" role="meter" aria-label="Hạn mức thiết bị" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="vgDevMode">Chế độ trợ lý</label>
+                <select id="vgDevMode">
+                  <option value="nemo_pilot">Nemo Voice Gateway</option>
+                  <option value="xiaozhi">XiaoZhi trực tiếp (fallback)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="vgDevPreset">Phong cách hội thoại</label>
+                <select id="vgDevPreset">
+                  <option value="vi_general">Trợ lý tiếng Việt</option>
+                  <option value="english_practice">Luyện tiếng Anh</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="vgDevLang">Ngôn ngữ mặc định</label>
+                <select id="vgDevLang">
+                  <option value="vi-VN">Tiếng Việt (vi-VN)</option>
+                  <option value="en-US">English (en-US)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="vgDevVoice">Giọng đọc Gemini</label>
+                <select id="vgDevVoice">
+                  <option value="">Mặc định</option>
+                  <option value="Puck">Puck</option>
+                  <option value="Charon">Charon</option>
+                  <option value="Kore">Kore</option>
+                  <option value="Fenrir">Fenrir</option>
+                  <option value="Aoede">Aoede</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="vgDevIdleSec">Tự đóng khi im lặng (giây)</label>
+                <input id="vgDevIdleSec" type="number" min="5" max="60" value="20" inputmode="numeric" />
+              </div>
+              <div class="field">
+                <label for="vgDevMaxSec">Giới hạn mỗi phiên (giây)</label>
+                <input id="vgDevMaxSec" type="number" min="30" max="300" value="300" inputmode="numeric" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="vgDevQuotaOverride">Hạn mức riêng cho robot (phút/ngày, để trống = mặc định)</label>
+              <input id="vgDevQuotaOverride" type="number" min="1" max="1440" placeholder="Theo mặc định hệ thống" inputmode="numeric" />
+            </div>
+            <div class="row vg-actions">
+              <button id="vgSaveDevBtn" class="pri" onclick="saveDeviceVoiceConfig(false)">Lưu &amp; Đồng bộ robot</button>
+              <button id="vgRotateTokenBtn" onclick="saveDeviceVoiceConfig(true)">Xoay token</button>
+              <button id="vgProbeRuntimeBtn" data-device-action onclick="probeDeviceVoiceRuntime()">Đọc từ robot</button>
+            </div>
+            <p id="vgDeviceStatus" class="stat-sub" role="status" aria-live="polite">Token thiết bị được đồng bộ trực tiếp qua kênh quản trị, không lộ trên giao diện.</p>
+          </div>
+        </div>
+
+        <div class="grid vg-lists-grid">
+          <div class="card">
+            <div class="list-heading">
+              <div>
+                <div class="eyebrow">ĐỘI ROBOT</div>
+                <h2 class="tool-title">Trạng thái theo thiết bị</h2>
+              </div>
+            </div>
+            <div id="vgDeviceList" class="list" aria-live="polite"></div>
+          </div>
+          <div class="card">
+            <div class="list-heading">
+              <div>
+                <div class="eyebrow">GIÁM SÁT</div>
+                <h2 class="tool-title">20 phiên gần đây</h2>
+              </div>
+            </div>
+            <div id="vgSessionList" class="list mono" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
       </main>
     </div>
   </div>
@@ -922,7 +1078,7 @@
     let playingFamily = "";
     let playTimer = null;
     let searchTimer = null;
-    const pageNames = {home:"Tổng quan",ctrl:"Kịch bản & Biểu cảm",sd:"Thư viện tài nguyên",music:"Âm nhạc",rtc:"Lịch & Báo thức",mic:"Chẩn đoán âm thanh",pair:"Kết nối & Nhật ký"};
+    const pageNames = {home:"Tổng quan",ctrl:"Kịch bản & Biểu cảm",sd:"Thư viện tài nguyên",music:"Âm nhạc",rtc:"Lịch & Báo thức",mic:"Chẩn đoán âm thanh",pair:"Kết nối & Nhật ký",voice:"Trợ lý giọng nói"};
     const categoryNames = {idle_play:"Vui chơi",music:"Âm nhạc",relax:"Thư giãn",food:"Ăn uống",holiday:"Lễ hội",work_search:"Làm việc",weather:"Thời tiết",utility:"Tiện ích"};
     const scenarioNames = {greet_hello:"Xin chào bạn!",lofi_cafe_chill:"Một chút Lo-fi",curious_ask:"Chuyện gì thế nhỉ?",celebrate_win:"Ăn mừng một chút",think_deep:"Để mình nghĩ xem",rainy_day_mood:"Ngày mưa dịu dàng",kawaii_cafe_chill:"Góc cà phê nhỏ",neon_music_party:"Bữa tiệc neon",pixel_pet_parade:"Những người bạn pixel",disco_retro_fever:"Vũ điệu retro",christmas_magic:"Giáng sinh kỳ diệu",tell_joke:"Kể chuyện vui",mind_blown_wow:"Ồ, bất ngờ thật!",comfort_empathy:"Mình ở đây mà",listen_attentive:"Mình đang lắng nghe",morning_wakeup:"Chào buổi sáng",game_dice_roll:"Thử vận may",relax_breathe:"Hít thở một chút"};
 
@@ -988,6 +1144,7 @@
       }
       toggleMenu(false);
       if (id === "mic") enterMicTab(); else leaveMicTab();
+      if (id === "voice") loadVoiceGatewayPanel();
       if (id === "ctrl" && deviceOnline && transportConnected) loadSubtitleConfig();
       if ((id === "ctrl" || id === "home") && scenarioFamilies === null && !catalogLoading && deviceOnline && transportConnected) loadScenarios();
       document.getElementById("mainContent").focus({preventScroll:true});
@@ -1116,6 +1273,7 @@
       resetDeviceView();
       document.getElementById("overviewDevice").textContent = dev;
       renderConnection();
+      if (document.body.dataset.page === "voice") loadVoiceGatewayPanel();
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       const socket = new WebSocket(`${proto}//${location.host}/ws/client?device=${encodeURIComponent(dev)}`);
       ws = socket;

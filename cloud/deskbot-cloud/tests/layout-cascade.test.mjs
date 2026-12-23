@@ -49,7 +49,7 @@ test('desktop cascade hides mobile-only header controls across both header theme
 test('all seven mobile panels retain reachable controls and readable form text',t=>{
   for(const [width,height] of [[320,568],[360,800],[390,844],[430,932],[480,900],[667,375],[844,390]]) {
     const {d,style}=atWidth(t,width,height);
-    for(const page of ['home','ctrl','sd','music','rtc','mic','pair']) {
+    for(const page of ['home','ctrl','sd','music','rtc','mic','pair','voice']) {
       d.body.dataset.page=page;
       const panel=d.getElementById('tab-'+page);
       panel.classList.add('active');

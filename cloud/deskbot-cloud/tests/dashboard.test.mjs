@@ -698,3 +698,64 @@ test('scenario playback keeps authored duration and never invents a 12-second co
   timers.length=0;w.sendRpc=async()=>({ok:true,data:{ok:true}});
   await w.playScenario({family:'act_magic'});assert.equal(timers.includes(12000),false);
 });
+
+test('voice gateway admin tab renders overview safely without XSS, saves policy and device config',async t=>{
+  const w=await boot(t);const d=w.document;
+  const calls=[];
+  w.fetch=async(url,opts={})=>{
+    calls.push({url:String(url),method:opts.method||'GET',body:opts.body?JSON.parse(opts.body):null});
+    if(String(url).includes('/api/admin/voice-gateway/overview')) {
+      return {ok:true,status:200,json:async()=>({
+        ok:true,day:'2026-12-23',
+        policy:{enabled:true,public_ws_url:'wss://voice.chotdiy.store/voice',default_device_daily_minutes:30,fleet_daily_minutes:120,max_concurrent_sessions:5},
+        fleet_today:{sessions:3,duration_sec:180,input_tokens:500,output_tokens:200,barge_in_count:1,active_devices_today:1,fleet_used_sec:180,fleet_limit_sec:7200},
+        devices:[{device_id:'deskbot-01',mode:'nemo_pilot',preset:'vi_general',language:'vi-VN',usage_today:{used_sec:180,limit_sec:1800,sessions:3}}],
+        recent_sessions:[{session_id:'s1',device_id:'deskbot-01',duration_sec:3,input_tokens:0,output_tokens:0,barge_in_count:0,underruns:0,close_reason:'<img src=x onerror=alert(1)>',created_at:1798005317}],
+      })};
+    }
+    if(String(url).includes('/api/device/deskbot-01/voice-config') && (opts.method||'GET')==='GET') {
+      return {ok:true,status:200,json:async()=>({
+        ok:true,
+        config:{device_id:'deskbot-01',mode:'nemo_pilot',preset:'vi_general',language:'vi-VN',voice:'Aoede',idle_seconds:20,max_seconds:300,daily_minutes_override:null,config_version:3,gateway_enabled:true,usage_today:{used_sec:180,limit_sec:1800,sessions:3}},
+      })};
+    }
+    if(String(url).includes('/api/admin/voice-gateway/policy') && opts.method==='PUT') {
+      return {ok:true,status:200,json:async()=>({ok:true})};
+    }
+    if(String(url).includes('/api/device/deskbot-01/voice-config') && opts.method==='PUT') {
+      return {ok:true,status:200,json:async()=>({
+        ok:true,pushed:true,
+        config:{device_id:'deskbot-01',mode:'nemo_pilot',preset:'english_practice',language:'en-US',voice:'Puck',idle_seconds:25,max_seconds:240,daily_minutes_override:15,config_version:4,gateway_enabled:true,usage_today:{used_sec:180,limit_sec:900,sessions:3}},
+      })};
+    }
+    return {ok:false,status:404,json:async()=>({ok:false,error:'Not found'})};
+  };
+
+  w.navigate('voice');
+  assert.equal(d.querySelector('.panel.active').id,'tab-voice');
+  await w.loadVoiceGatewayPanel();
+  assert.equal(d.getElementById('vgPolicyBadge').textContent,'Đang bật');
+  assert.equal(d.getElementById('vgSessionList').querySelectorAll('img').length,0);
+  assert.match(d.getElementById('vgSessionList').textContent,/<img src=x onerror=alert\(1\)>/);
+  assert.equal(d.getElementById('vgDevVoice').value,'Aoede');
+
+  // Toggle Kill Switch & save policy
+  d.getElementById('vgPolicyEnabled').checked=false;
+  await w.saveVoicePolicy();
+  const polCall=calls.find(c=>c.method==='PUT'&&c.url.includes('/api/admin/voice-gateway/policy'));
+  assert.ok(polCall);
+  assert.equal(polCall.body.enabled,false);
+
+  // Update per-device config
+  d.getElementById('vgDevPreset').value='english_practice';
+  d.getElementById('vgDevLang').value='en-US';
+  d.getElementById('vgDevVoice').value='Puck';
+  d.getElementById('vgDevIdleSec').value='25';
+  d.getElementById('vgDevMaxSec').value='240';
+  d.getElementById('vgDevQuotaOverride').value='15';
+  await w.saveDeviceVoiceConfig(false);
+  const devCall=calls.find(c=>c.method==='PUT'&&c.url.includes('/api/device/deskbot-01/voice-config'));
+  assert.ok(devCall);
+  assert.deepEqual(devCall.body,{mode:'nemo_pilot',preset:'english_practice',language:'en-US',voice:'Puck',idle_seconds:25,max_seconds:240,daily_minutes_override:15});
+  assert.match(d.getElementById('vgDeviceStatus').textContent,/đồng bộ trực tiếp/);
+});

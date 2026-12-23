@@ -12,6 +12,7 @@ const studioState = {
   timerDeadline:0,timerTotal:0,timerConfirmed:0,recordStarted:0,recordLimit:0,recordConfirmed:0,
   volumeTimer:null,lastScenario:'',logs:[],logAuto:true,mediaSequence:0,mediaOpener:null,
   uploadJobs:[],uploadSelected:null,uploadBusy:false,uploadSequence:0,uploadAcks:new Map(),
+  voiceLoadSeq:0,voiceOverview:null,voiceBusy:false,
 };
 function studioIcon(name) {
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -515,4 +516,315 @@ async function runStudioUploadQueue() {
       }
     }
   } finally {studioState.uploadBusy=false;delete button.dataset.busy;for(const id of ['filePick','convPreset','dstPath'])document.getElementById(id).disabled=false;renderStudioQueue();renderConnection();}
+}
+
+function vgFormatMinutes(sec) {
+  const m = Math.max(0, Number(sec) || 0) / 60;
+  return m.toLocaleString('vi-VN', { minimumFractionDigits: m > 0 && m < 10 ? 1 : 0, maximumFractionDigits: 1 });
+}
+
+function vgSetMeter(barId, usedSec, limitSec) {
+  const bar = document.getElementById(barId);
+  if (!bar) return;
+  const pct = limitSec > 0 ? Math.min(100, Math.max(0, Math.round((Number(usedSec) || 0) / limitSec * 100))) : 0;
+  bar.style.width = pct + '%';
+  bar.setAttribute('aria-valuenow', String(pct));
+  bar.classList.toggle('warn', pct >= 75 && pct < 95);
+  bar.classList.toggle('clip', pct >= 95);
+}
+
+function vgFormatTime(unixSec) {
+  const n = Number(unixSec);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  try {
+    return new Date(n * 1000).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', day: '2-digit', month: '2-digit' });
+  } catch { return String(unixSec); }
+}
+
+function vgIsErrorReason(reason) {
+  const r = String(reason || '').toLowerCase();
+  return r.startsWith('provider_') || r === 'ping_timeout' || r.startsWith('ws_err_') || r.includes('error') || r.includes('quota') || r.includes('invalid') || r.includes('disabled') || r.includes('revoked');
+}
+
+function vgReasonLabel(reason) {
+  const r = String(reason || 'client_close');
+  if (r === 'provider_billing_depleted') return 'Hết credit / vấn đề thanh toán Gemini';
+  if (r === 'provider_auth_failed') return 'Lỗi xác thực Gemini API';
+  if (r === 'provider_quota_exceeded') return 'Vượt hạn mức Gemini (429)';
+  if (r === 'idle_timeout') return 'Tự đóng do im lặng';
+  if (r === 'ping_timeout') return 'Mất phản hồi ping';
+  if (r === 'client_close') return 'Thiết bị đóng';
+  if (r === 'max_duration') return 'Hết thời lượng tối đa phiên';
+  return r;
+}
+
+function renderVoiceOverview(data) {
+  studioState.voiceOverview = data;
+  const policy = data?.policy || {};
+  const fleet = data?.fleet_today || {};
+  const enabled = Boolean(policy.enabled);
+  const badge = document.getElementById('vgPolicyBadge');
+  badge.textContent = enabled ? 'Đang bật' : 'Đã tắt (Kill Switch)';
+  badge.style.background = enabled ? '#e1f3ee' : '#fff0ef';
+  badge.style.color = enabled ? '#1b6659' : '#a12630';
+
+  const usedSec = Number(fleet.fleet_used_sec ?? fleet.duration_sec ?? 0);
+  const limitSec = Number(fleet.fleet_limit_sec ?? (Number(policy.fleet_daily_minutes || 120) * 60));
+  document.getElementById('vgFleetUsageText').textContent = `${vgFormatMinutes(usedSec)} / ${vgFormatMinutes(limitSec)} phút`;
+  vgSetMeter('vgFleetBar', usedSec, limitSec);
+  document.getElementById('vgFleetStats').textContent = `Phiên: ${Number(fleet.sessions || 0)} · Robot hoạt động: ${Number(fleet.active_devices_today || 0)} · Tokens: ${Number(fleet.input_tokens || 0)}/${Number(fleet.output_tokens || 0)} · Barge-in: ${Number(fleet.barge_in_count || 0)}`;
+
+  document.getElementById('vgPolicyEnabled').checked = enabled;
+  document.getElementById('vgPolicyWsUrl').value = String(policy.public_ws_url || '');
+  document.getElementById('vgPolicyDevMin').value = String(policy.default_device_daily_minutes ?? 30);
+  document.getElementById('vgPolicyFleetMin').value = String(policy.fleet_daily_minutes ?? 120);
+  document.getElementById('vgPolicyMaxConc').value = String(policy.max_concurrent_sessions ?? 5);
+
+  const devBox = document.getElementById('vgDeviceList');
+  const devices = Array.isArray(data?.devices) ? data.devices : [];
+  if (!devices.length) {
+    listState('vgDeviceList', 'Chưa có thiết bị nào', 'Lưu cấu hình cho một robot để bắt đầu theo dõi.');
+  } else {
+    const nodes = devices.map(dev => {
+      const item = document.createElement('div');
+      item.className = 'item';
+      const top = document.createElement('div');
+      top.className = 'row';
+      top.style.justifyContent = 'space-between';
+      top.style.width = '100%';
+      const title = document.createElement('strong');
+      title.textContent = String(dev.device_id || '');
+      const pill = document.createElement('span');
+      pill.className = 'pill';
+      pill.textContent = dev.mode === 'nemo_pilot' ? 'Nemo Voice' : 'XiaoZhi';
+      top.append(title, pill);
+      const u = dev.usage_today || {};
+      const meta = document.createElement('div');
+      meta.className = 'stat-sub mono';
+      meta.textContent = `${dev.preset || 'vi_general'} · ${dev.language || 'vi-VN'} · ${vgFormatMinutes(u.used_sec)}/${vgFormatMinutes(u.limit_sec)} phút · ${Number(u.sessions || 0)} phiên`;
+      item.append(top, meta);
+      return item;
+    });
+    devBox.replaceChildren(...nodes);
+  }
+
+  const sessBox = document.getElementById('vgSessionList');
+  const sessions = Array.isArray(data?.recent_sessions) ? data.recent_sessions : [];
+  if (!sessions.length) {
+    listState('vgSessionList', 'Chưa có phiên hội thoại nào', 'Dữ liệu chỉ lưu metadata (không lưu audio hay transcript).');
+  } else {
+    const nodes = sessions.map(s => {
+      const item = document.createElement('div');
+      const isErr = vgIsErrorReason(s.close_reason);
+      item.className = 'item ' + (isErr ? 'is-error' : 'is-ok');
+      const top = document.createElement('div');
+      top.className = 'row';
+      top.style.justifyContent = 'space-between';
+      top.style.width = '100%';
+      const left = document.createElement('strong');
+      left.textContent = `${String(s.device_id || '-')} · ${Number(s.duration_sec || 0)}s`;
+      const reason = document.createElement('span');
+      reason.className = 'pill';
+      reason.textContent = vgReasonLabel(s.close_reason);
+      top.append(left, reason);
+      const meta = document.createElement('div');
+      meta.className = 'stat-sub';
+      meta.textContent = `${vgFormatTime(s.created_at)} · tokens ${Number(s.input_tokens || 0)}/${Number(s.output_tokens || 0)} · barge-in ${Number(s.barge_in_count || 0)} · underrun ${Number(s.underruns || 0)}`;
+      item.append(top, meta);
+      return item;
+    });
+    sessBox.replaceChildren(...nodes);
+  }
+}
+
+function renderDeviceVoiceConfig(cfg) {
+  if (!cfg) return;
+  document.getElementById('vgDeviceHeading').textContent = `Thiết bị: ${cfg.device_id || activeDevice}`;
+  document.getElementById('vgDevMode').value = cfg.mode === 'nemo_pilot' ? 'nemo_pilot' : 'xiaozhi';
+  document.getElementById('vgDevPreset').value = cfg.preset === 'english_practice' ? 'english_practice' : 'vi_general';
+  document.getElementById('vgDevLang').value = cfg.language === 'en-US' ? 'en-US' : 'vi-VN';
+  document.getElementById('vgDevVoice').value = String(cfg.voice || '');
+  document.getElementById('vgDevIdleSec').value = String(cfg.idle_seconds ?? 20);
+  document.getElementById('vgDevMaxSec').value = String(cfg.max_seconds ?? 300);
+  document.getElementById('vgDevQuotaOverride').value = cfg.daily_minutes_override != null ? String(cfg.daily_minutes_override) : '';
+  const u = cfg.usage_today || {};
+  document.getElementById('vgDevUsageText').textContent = `${vgFormatMinutes(u.used_sec)} / ${vgFormatMinutes(u.limit_sec)} phút`;
+  vgSetMeter('vgDevBar', u.used_sec, u.limit_sec);
+
+  const banner = document.getElementById('vgDeviceBanner');
+  if (cfg.gateway_enabled === false) {
+    banner.textContent = 'Gateway đang tắt toàn hệ thống (Kill Switch). Robot sẽ tự dùng XiaoZhi trực tiếp.';
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
+async function loadVoiceGatewayPanel(options = {}) {
+  const preserveStatus = Boolean(options && options.preserveStatus);
+  const seq = ++studioState.voiceLoadSeq;
+  const target = activeDevice;
+  document.getElementById('vgDeviceHeading').textContent = target ? `Thiết bị: ${target}` : 'Chọn thiết bị ở thanh kết nối';
+  if (window.__previewFixtureActive) {
+    if (!preserveStatus) document.getElementById('vgPolicyStatus').textContent = 'Bản xem trước không gọi API quản trị thật.';
+    return;
+  }
+  try {
+    const ovResp = await fetch('/api/admin/voice-gateway/overview', { credentials: 'include' });
+    if (seq !== studioState.voiceLoadSeq) return;
+    if (!ovResp.ok) throw Error(`HTTP ${ovResp.status}`);
+    const ovData = await ovResp.json();
+    if (seq !== studioState.voiceLoadSeq) return;
+    renderVoiceOverview(ovData);
+    if (!preserveStatus) {
+      document.getElementById('vgPolicyStatus').textContent = `Cập nhật ngày ${ovData.day || '—'} · Không hiển thị API key hoặc token.`;
+    }
+  } catch (err) {
+    if (seq !== studioState.voiceLoadSeq) return;
+    document.getElementById('vgPolicyBadge').textContent = 'Lỗi tải';
+    document.getElementById('vgPolicyStatus').textContent = 'Không tải được chính sách Voice Gateway: ' + (err?.message || 'lỗi mạng');
+  }
+  if (!target) {
+    if (!preserveStatus) document.getElementById('vgDeviceStatus').textContent = 'Nhập mã thiết bị ở thanh kết nối để cấu hình riêng.';
+    return;
+  }
+  try {
+    const devResp = await fetch(`/api/device/${encodeURIComponent(target)}/voice-config`, { credentials: 'include' });
+    if (seq !== studioState.voiceLoadSeq || target !== activeDevice) return;
+    if (!devResp.ok) throw Error(`HTTP ${devResp.status}`);
+    const devData = await devResp.json();
+    if (seq !== studioState.voiceLoadSeq || target !== activeDevice) return;
+    renderDeviceVoiceConfig(devData.config);
+    if (!preserveStatus) {
+      document.getElementById('vgDeviceStatus').textContent = `Phiên bản cấu hình v${devData.config?.config_version ?? 1} · Token không bao giờ lộ ra trình duyệt.`;
+    }
+  } catch (err) {
+    if (seq !== studioState.voiceLoadSeq || target !== activeDevice) return;
+    document.getElementById('vgDeviceStatus').textContent = 'Không tải được cấu hình thiết bị: ' + (err?.message || 'lỗi mạng');
+  }
+}
+
+async function saveVoicePolicy() {
+  if (studioState.voiceBusy) return;
+  const payload = {
+    enabled: Boolean(document.getElementById('vgPolicyEnabled').checked),
+    public_ws_url: document.getElementById('vgPolicyWsUrl').value.trim(),
+    default_device_daily_minutes: Number(document.getElementById('vgPolicyDevMin').value),
+    fleet_daily_minutes: Number(document.getElementById('vgPolicyFleetMin').value),
+    max_concurrent_sessions: Number(document.getElementById('vgPolicyMaxConc').value),
+  };
+  if (!payload.public_ws_url) {
+    document.getElementById('vgPolicyStatus').textContent = 'WSS Gateway URL không được để trống.';
+    return;
+  }
+  if (!Number.isInteger(payload.default_device_daily_minutes) || payload.default_device_daily_minutes < 1 || payload.default_device_daily_minutes > 1440) {
+    document.getElementById('vgPolicyStatus').textContent = 'Hạn mức mỗi robot phải là số nguyên 1..1440 phút/ngày.';
+    return;
+  }
+  if (!Number.isInteger(payload.fleet_daily_minutes) || payload.fleet_daily_minutes < 1 || payload.fleet_daily_minutes > 14400) {
+    document.getElementById('vgPolicyStatus').textContent = 'Tổng hạn mức hệ thống phải là số nguyên 1..14400 phút/ngày.';
+    return;
+  }
+  if (!Number.isInteger(payload.max_concurrent_sessions) || payload.max_concurrent_sessions < 1 || payload.max_concurrent_sessions > 100) {
+    document.getElementById('vgPolicyStatus').textContent = 'Số phiên đồng thời phải là số nguyên 1..100.';
+    return;
+  }
+  studioState.voiceBusy = true;
+  document.getElementById('vgSavePolicyBtn').disabled = true;
+  try {
+    const resp = await fetch('/api/admin/voice-gateway/policy', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw Error(data.error || `HTTP ${resp.status}`);
+    document.getElementById('vgPolicyStatus').textContent = payload.enabled ? 'Đã lưu chính sách Voice Gateway.' : 'Đã kích hoạt Kill Switch — mọi phiên mới sẽ bị chặn.';
+    toast(payload.enabled ? 'Đã lưu chính sách Voice Gateway' : 'Đã tắt Voice Gateway toàn hệ thống');
+    await loadVoiceGatewayPanel({ preserveStatus: true });
+  } catch (err) {
+    document.getElementById('vgPolicyStatus').textContent = 'Lưu chính sách thất bại: ' + (err?.message || 'lỗi mạng');
+  } finally {
+    studioState.voiceBusy = false;
+    document.getElementById('vgSavePolicyBtn').disabled = false;
+  }
+}
+
+async function saveDeviceVoiceConfig(rotateToken = false) {
+  if (studioState.voiceBusy) return;
+  const target = activeDevice || document.getElementById('deviceId').value.trim();
+  if (!/^[a-z0-9][a-z0-9-]{2,22}$/.test(target)) {
+    document.getElementById('vgDeviceStatus').textContent = 'Hãy chọn mã thiết bị hợp lệ trước khi lưu.';
+    return;
+  }
+  const overrideRaw = document.getElementById('vgDevQuotaOverride').value.trim();
+  let quotaOverride = null;
+  if (overrideRaw !== '') {
+    quotaOverride = Number(overrideRaw);
+    if (!Number.isInteger(quotaOverride) || quotaOverride < 1 || quotaOverride > 1440) {
+      document.getElementById('vgDeviceStatus').textContent = 'Hạn mức riêng phải để trống hoặc là số nguyên 1..1440.';
+      return;
+    }
+  }
+  const idleSec = Number(document.getElementById('vgDevIdleSec').value);
+  const maxSec = Number(document.getElementById('vgDevMaxSec').value);
+  if (!Number.isInteger(idleSec) || idleSec < 5 || idleSec > 60) {
+    document.getElementById('vgDeviceStatus').textContent = 'Thời gian tự đóng phải là số nguyên 5..60 giây.';
+    return;
+  }
+  if (!Number.isInteger(maxSec) || maxSec < 30 || maxSec > 300) {
+    document.getElementById('vgDeviceStatus').textContent = 'Giới hạn mỗi phiên phải là số nguyên 30..300 giây.';
+    return;
+  }
+  const payload = {
+    mode: document.getElementById('vgDevMode').value,
+    preset: document.getElementById('vgDevPreset').value,
+    language: document.getElementById('vgDevLang').value,
+    voice: document.getElementById('vgDevVoice').value,
+    idle_seconds: idleSec,
+    max_seconds: maxSec,
+    daily_minutes_override: quotaOverride,
+    ...(rotateToken ? { rotate_token: true } : {}),
+  };
+  studioState.voiceBusy = true;
+  document.getElementById('vgSaveDevBtn').disabled = true;
+  document.getElementById('vgRotateTokenBtn').disabled = true;
+  try {
+    const resp = await fetch(`/api/device/${encodeURIComponent(target)}/voice-config`, {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw Error(data.error || `HTTP ${resp.status}`);
+    if (target === activeDevice) renderDeviceVoiceConfig(data.config);
+    const syncMsg = data.pushed
+      ? (rotateToken ? 'Đã xoay token và đồng bộ trực tiếp xuống robot.' : 'Đã lưu và đồng bộ trực tiếp xuống robot.')
+      : (rotateToken ? 'Đã xoay token trong D1; sẽ đồng bộ khi robot kết nối lại.' : 'Đã lưu vào D1; sẽ đồng bộ khi robot kết nối lại.');
+    document.getElementById('vgDeviceStatus').textContent = syncMsg;
+    toast(syncMsg);
+    await loadVoiceGatewayPanel({ preserveStatus: true });
+  } catch (err) {
+    document.getElementById('vgDeviceStatus').textContent = 'Lưu cấu hình thất bại: ' + (err?.message || 'lỗi mạng');
+  } finally {
+    studioState.voiceBusy = false;
+    document.getElementById('vgSaveDevBtn').disabled = false;
+    document.getElementById('vgRotateTokenBtn').disabled = false;
+  }
+}
+
+async function probeDeviceVoiceRuntime() {
+  const badge = document.getElementById('vgRuntimeBadge');
+  badge.textContent = 'Đang đọc…';
+  const reply = await sendRpc('voice_gateway_config', { action: 'get' }, 8000);
+  if (!reply.ok || !reply.data) {
+    badge.textContent = 'Không phản hồi';
+    document.getElementById('vgDeviceStatus').textContent = 'Không đọc được runtime từ robot: ' + (reply.error || 'timeout');
+    return;
+  }
+  const r = reply.data;
+  badge.textContent = `${r.active_transport || 'idle'} · timeout ${r.hello_timeout_ms || 0}ms`;
+  document.getElementById('vgDeviceStatus').textContent = `Runtime robot: mode=${r.mode} · fallback=${Number(r.fallback_count || 0)} · fail_streak=${Number(r.primary_fail_streak || 0)} · cooldown=${r.in_cooldown ? 'có' : 'không'} · has_token=${r.has_token ? 'có' : 'không'}`;
 }
