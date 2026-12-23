@@ -63,7 +63,8 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(memoryControllerProvider.notifier).load());
+    Future.microtask(
+        () => ref.read(memoryControllerProvider.notifier).ensureLoaded());
   }
 
   Future<void> _openMemorySheet({
@@ -205,7 +206,6 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
   @override
   Widget build(BuildContext context) {
     final st = ref.watch(memoryControllerProvider);
-    final linked = st.mcpDeviceId != null;
     final filteredItems = _filterCategory == null
         ? st.items
         : st.items.where((m) => m.category == _filterCategory).toList();
@@ -213,73 +213,6 @@ class _MemoryScreenState extends ConsumerState<MemoryScreen> {
     return Scaffold(
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: InkWell(
-
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: linked ? NemoTheme.obsidian : NemoTheme.warnBg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: linked ? NemoTheme.obsidianBorder : NemoTheme.warnBorder,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor:
-                          linked ? const Color(0x28148449) : const Color(0x22754714),
-                      child: Icon(
-                        linked ? CupertinoIcons.checkmark_shield_fill : CupertinoIcons.link,
-                        size: 20,
-                        color: linked ? const Color(0xFF4ADE80) : NemoTheme.warnInk,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'BỘ NHỚ THÔNG MINH',
-                            style: NemoTheme.eyebrowStyle(
-                              dark: linked,
-                              color: linked ? NemoTheme.accentHover : NemoTheme.warnInk,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            linked
-                                ? 'Đã bật tự động đồng bộ với Deskbot'
-                                : 'Đang chờ xác minh liên kết MCP',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                              color: linked ? Colors.white : NemoTheme.warnInk,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Đồng bộ lại',
-                      onPressed: !linked || st.syncing
-                          ? null
-                          : () => ref.read(memoryControllerProvider.notifier).syncNow(),
-                      icon: Icon(
-                        CupertinoIcons.arrow_2_circlepath,
-                        size: 20,
-                        color: linked ? NemoTheme.accentHover : NemoTheme.warnInk,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
           if (st.loading || st.syncing) const LinearProgressIndicator(color: NemoTheme.accent),
           if (st.error != null)
             Padding(

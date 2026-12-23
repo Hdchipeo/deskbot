@@ -9,6 +9,7 @@ class MemoryState {
   const MemoryState({
     this.items = const [],
     this.mcpDeviceId,
+    this.loaded = false,
     this.loading = false,
     this.syncing = false,
     this.error,
@@ -16,6 +17,7 @@ class MemoryState {
 
   final List<MemoryItem> items;
   final String? mcpDeviceId;
+  final bool loaded;
   final bool loading;
   final bool syncing;
   final String? error;
@@ -23,6 +25,7 @@ class MemoryState {
   MemoryState copyWith({
     List<MemoryItem>? items,
     String? mcpDeviceId,
+    bool? loaded,
     bool? loading,
     bool? syncing,
     String? error,
@@ -30,6 +33,7 @@ class MemoryState {
       MemoryState(
         items: items ?? this.items,
         mcpDeviceId: mcpDeviceId ?? this.mcpDeviceId,
+        loaded: loaded ?? this.loaded,
         loading: loading ?? this.loading,
         syncing: syncing ?? this.syncing,
         error: error,
@@ -53,6 +57,11 @@ class MemoryController extends StateNotifier<MemoryState> {
 
   String? get _deviceId => _current ? _boundId : null;
 
+  Future<void> ensureLoaded() async {
+    if (state.loaded || state.loading) return;
+    await load();
+  }
+
   Future<void> load() async {
     final devId = _deviceId;
     if (devId == null) return;
@@ -69,6 +78,7 @@ class MemoryController extends StateNotifier<MemoryState> {
       state = MemoryState(
         items: items,
         mcpDeviceId: resp.data?['mcp_device_id'] as String?,
+        loaded: true,
         loading: false,
       );
     } on DioException catch (e) {

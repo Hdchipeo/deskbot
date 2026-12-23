@@ -5,6 +5,7 @@ import '../../features/auth/auth_controller.dart';
 import '../../features/memory_mcp/memory_controller.dart';
 import '../../features/pairing/device_controller.dart';
 import '../../features/phone_bridge/phone_bridge_controller.dart';
+import '../../features/scenarios/scenarios_controller.dart';
 import '../../features/scheduler/schedule_controller.dart';
 import '../../features/voice_chat/voice_chat_controller.dart';
 import '../config/app_config.dart';
@@ -86,6 +87,16 @@ final deviceControllerProvider =
     ctrl.loadDevices();
   }
   return ctrl;
+});
+
+final scenariosControllerProvider =
+    StateNotifierProvider<ScenariosController, ScenariosState>((ref) {
+  final deviceId =
+      ref.watch(deviceControllerProvider.select((s) => s.activeDeviceId));
+  return ScenariosController(
+    deviceCtrl: ref.watch(deviceControllerProvider.notifier),
+    boundDeviceId: deviceId,
+  );
 });
 
 final scheduleControllerProvider =

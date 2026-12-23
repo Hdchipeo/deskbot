@@ -354,4 +354,83 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller?.text, 'Tin nhắn lỗi');
   });
+
+  testWidgets('streams partial transcript in place and ignores stale partial after final',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final ws = _FakeWsClient();
+    addTearDown(ws.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wsClientProvider.overrideWithValue(ws),
+          deviceControllerProvider
+              .overrideWith((ref) => _FakeDeviceController(ref)),
+          voiceChatControllerProvider.overrideWith(
+            (ref) => VoiceChatController(
+              deviceId: 'deskbot-01',
+              ws: ws,
+              fetcher: (id, {int limit = 60, int? before}) async =>
+                  (messages: const <VoiceTranscriptMessage>[], hasMore: false),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: VoiceChatScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': 's1_1_assistant',
+        'device_id': 'deskbot-01',
+        'session_id': 's1',
+        'role': 'assistant',
+        'text': 'Xin chào',
+        'partial': true,
+        'created_at': 1000,
+      },
+    });
+    await tester.pump();
+    expect(find.text('Xin chào ▍'), findsOneWidget);
+    expect(find.text('Đang nói…'), findsOneWidget);
+
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': 's1_1_assistant',
+        'device_id': 'deskbot-01',
+        'session_id': 's1',
+        'role': 'assistant',
+        'text': 'Xin chào Minh Tâm!',
+        'partial': false,
+        'created_at': 1000,
+      },
+    });
+    await tester.pump();
+    expect(find.text('Xin chào Minh Tâm!'), findsOneWidget);
+    expect(find.text('Đang nói…'), findsNothing);
+
+    // Late out-of-order partial must not revert finalized text.
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': 's1_1_assistant',
+        'device_id': 'deskbot-01',
+        'session_id': 's1',
+        'role': 'assistant',
+        'text': 'Xin chào',
+        'partial': true,
+        'created_at': 1000,
+      },
+    });
+    await tester.pump();
+    expect(find.text('Xin chào Minh Tâm!'), findsOneWidget);
+    expect(find.text('Đang nói…'), findsNothing);
+  });
 }

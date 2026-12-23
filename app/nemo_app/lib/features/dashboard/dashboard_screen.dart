@@ -24,7 +24,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   int _photo = 0;
   bool _busy = false;
   String? _lastScenario;
-  List<String> _scenarios = [];
 
   @override
   void initState() {
@@ -50,41 +49,31 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Future<void> _run(bool stop) async {
     if (_busy) return;
     final ctrl = ref.read(deviceControllerProvider.notifier);
+    final scenariosCtrl = ref.read(scenariosControllerProvider.notifier);
     final id = ctrl.selectedId;
     setState(() => _busy = true);
     try {
       if (stop) {
-        final reply = await ctrl.sendRpc('stop_scenario');
-        if (reply['ok'] != true) throw StateError('Stop failed');
+        final ok = await scenariosCtrl.stop();
+        if (!ok) throw StateError('Stop failed');
         if (mounted) setState(() => _lastScenario = null);
       } else {
-        if (_scenarios.isEmpty) {
-          final reply =
-              await ctrl.sendRpc('list_scenarios', params: {'category': 'all'});
-          if (reply['ok'] != true) throw StateError('List failed');
-          final data = reply['data'];
-          final raw = data is Map
-              ? (data['sd_families'] ?? data['scenarios'] ?? data['items'])
-              : data;
-          if (raw is List) {
-            _scenarios = raw
-                .map((item) => item is Map
-                    ? (item['name'] ?? item['family'] ?? '').toString()
-                    : item.toString())
-                .where((name) => name.isNotEmpty)
-                .toSet()
-                .toList();
-          }
-        }
+        await scenariosCtrl.ensureLoaded();
         if (!mounted || ctrl.selectedId != id) return;
+        final available = ref
+            .read(scenariosControllerProvider)
+            .items
+            .map((item) => (item['name'] ?? '').toString())
+            .where((name) => name.isNotEmpty)
+            .toSet()
+            .toList();
         final choices =
-            _scenarios.where((name) => name != _lastScenario).toList();
-        final options = choices.isEmpty ? _scenarios : choices;
+            available.where((name) => name != _lastScenario).toList();
+        final options = choices.isEmpty ? available : choices;
         if (options.isEmpty) throw StateError('No scenarios');
         final name = options[Random().nextInt(options.length)];
-        final reply =
-            await ctrl.sendRpc('play_scenario', params: {'name': name});
-        if (reply['ok'] != true) throw StateError('Play failed');
+        final ok = await scenariosCtrl.play(name);
+        if (!ok) throw StateError('Play failed');
         if (mounted) setState(() => _lastScenario = name);
       }
     } catch (_) {

@@ -15,11 +15,7 @@ class ScenariosScreen extends ConsumerStatefulWidget {
 
 class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
   final _searchCtrl = TextEditingController();
-  List<Map<String, dynamic>> _scenarios = const [];
   String _selectedCat = 'all';
-  String? _playingName;
-  bool _loading = false;
-  String? _statusMsg;
 
   static const Map<String, String> _catLabels = {
     'all': 'Tất cả',
@@ -37,7 +33,8 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(_loadScenarios);
+    Future.microtask(
+        () => ref.read(scenariosControllerProvider.notifier).ensureLoaded());
   }
 
   @override
@@ -47,67 +44,15 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
   }
 
   Future<void> _loadScenarios() async {
-    if (!mounted || !ref.read(deviceControllerProvider).ready) return;
-    setState(() {
-      _loading = true;
-      _statusMsg = null;
-    });
-    try {
-      final reply = await ref
-          .read(deviceControllerProvider.notifier)
-          .sendRpc('list_scenarios', params: {'category': 'all'});
-      final data = reply['data'];
-      final rawList = (data is Map)
-          ? ((data['sd_families'] ?? data['scenarios'] ?? data['items'])
-                  as List? ??
-              const [])
-          : (data is List ? data : const []);
-      if (!mounted) return;
-      setState(() {
-        _scenarios = rawList
-            .map<Map<String, dynamic>>((e) {
-              if (e is Map) {
-                final map = Map<String, dynamic>.from(e);
-                final name = (map['name'] ?? map['family'] ?? '').toString();
-                final cat = (map['category'] ?? 'built-in').toString();
-                final serverTitle = map['title']?.toString();
-                return {
-                  ...map,
-                  'name': name,
-                  'category': cat,
-                  'display_title': ScenarioCatalog.displayTitle(
-                    name,
-                    serverTitle: serverTitle,
-                  ),
-                };
-              }
-              final name = e.toString();
-              return <String, dynamic>{
-                'name': name,
-                'category': 'built-in',
-                'display_title': ScenarioCatalog.displayTitle(name),
-              };
-            })
-            .where((m) => (m['name'] as String).isNotEmpty)
-            .toList();
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _statusMsg = 'Thiết bị đang ngoại tuyến hoặc chưa tải được kịch bản.';
-      });
-    }
+    if (!mounted) return;
+    await ref.read(scenariosControllerProvider.notifier).refresh();
   }
 
   Future<void> _play(String name, String title) async {
     try {
-      await ref
-          .read(deviceControllerProvider.notifier)
-          .sendRpc('play_scenario', params: {'name': name});
-      if (mounted) {
-        setState(() => _playingName = name);
+      final ok =
+          await ref.read(scenariosControllerProvider.notifier).play(name);
+      if (mounted && ok) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Đang phát: $title')),
         );
@@ -123,10 +68,7 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
 
   Future<void> _stop() async {
     try {
-      await ref
-          .read(deviceControllerProvider.notifier)
-          .sendRpc('stop_scenario');
-      if (mounted) setState(() => _playingName = null);
+      await ref.read(scenariosControllerProvider.notifier).stop();
     } catch (_) {}
   }
 
@@ -155,18 +97,28 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final wsConnected = ref.watch(deviceControllerProvider).ready;
+    final wsConnected = ref.watch(deviceControllerProvider.select((s) => s.ready));
+    final scState = ref.watch(scenariosControllerProvider);
+    ref.listen<bool>(
+      deviceControllerProvider.select((s) => s.ready),
+      (prev, next) {
+        if (next && !scState.loaded) {
+          ref.read(scenariosControllerProvider.notifier).ensureLoaded();
+        }
+      },
+    );
+    final scenarios = scState.items;
     final rawQ = _searchCtrl.text.trim();
     final foldedQ = ScenarioCatalog.foldDiacritics(rawQ);
 
-    final categoryCounts = <String, int>{'all': _scenarios.length};
-    for (final item in _scenarios) {
+    final categoryCounts = <String, int>{'all': scenarios.length};
+    for (final item in scenarios) {
       final cat = (item['category'] ?? 'built-in').toString();
       categoryCounts[cat] = (categoryCounts[cat] ?? 0) + 1;
     }
     final categories = categoryCounts.keys.toList();
 
-    final filtered = _scenarios.where((item) {
+    final filtered = scenarios.where((item) {
       final rawName = (item['name'] ?? '').toString();
       final title = (item['display_title'] ??
               ScenarioCatalog.displayTitle(rawName))
@@ -248,8 +200,8 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
               }).toList(),
             ),
           ),
-        if (_loading) const LinearProgressIndicator(color: NemoTheme.accent),
-        if (_statusMsg != null)
+        if (scState.loading) const LinearProgressIndicator(color: NemoTheme.accent),
+        if (scState.error != null)
           Padding(
             padding: const EdgeInsets.all(16),
             child: Container(
@@ -260,7 +212,7 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
                 border: Border.all(color: NemoTheme.warnBorder),
               ),
               child: Text(
-                _statusMsg!,
+                scState.error!,
                 style: const TextStyle(color: NemoTheme.warnInk, fontSize: 13),
               ),
             ),
@@ -308,7 +260,9 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
                     ),
                   ),
                 )
-              : ListView.separated(
+              : RefreshIndicator(
+                  onRefresh: _loadScenarios,
+                  child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
                   itemCount: filtered.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
@@ -320,7 +274,7 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
                         .toString();
                     final category = (item['category'] ?? 'built-in').toString();
                     final catLabel = _catLabels[category] ?? category;
-                    final isPlaying = _playingName == rawName;
+                    final isPlaying = scState.playingName == rawName;
                     final (toneBg, toneFg) = _toneColors(category);
 
                     return InkWell(
@@ -437,6 +391,7 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
                     );
                   },
                 ),
+              ),
         ),
       ],
     );

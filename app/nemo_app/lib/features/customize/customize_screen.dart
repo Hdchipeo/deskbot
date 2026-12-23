@@ -72,6 +72,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   String _islandSize = 'normal';
   bool _islandMusicEnabled = true;
   double _islandDurationSec = 5.0;
+  bool _remoteLoaded = false;
 
   @override
   void initState() {
@@ -87,9 +88,11 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
     });
   }
 
-  Future<void> _loadRemoteConfigs() async {
+  Future<void> _loadRemoteConfigs({bool force = false}) async {
     if (!mounted) return;
+    if (_remoteLoaded && !force) return;
     if (!ref.read(deviceControllerProvider).ready) return;
+    _remoteLoaded = true;
     try {
       final reply = await ref
           .read(deviceControllerProvider.notifier)
@@ -226,6 +229,14 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   @override
   Widget build(BuildContext context) {
     final device = ref.watch(deviceControllerProvider);
+    ref.listen<bool>(
+      deviceControllerProvider.select((s) => s.ready),
+      (prev, next) {
+        if (next && !_remoteLoaded) {
+          _loadRemoteConfigs();
+        }
+      },
+    );
     final wsConnected = device.ready;
     final reportedPack =
         device.telemetry['pack'] ?? device.telemetry['sd_pack'];

@@ -187,7 +187,7 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
     final gatewayEnabled = cfg?.gatewayEnabled ?? true;
     final statusLabel = !gatewayEnabled
         ? 'Tạm dừng'
-        : (_mode == 'nemo_pilot' ? 'Nemo Voice' : 'XiaoZhi');
+        : (_mode == 'nemo_pilot' ? 'Nemo Voice' : 'DeepSeek');
     final statusColor = !gatewayEnabled
         ? NemoTheme.warnInk
         : (_mode == 'nemo_pilot' ? NemoTheme.good : NemoTheme.inkMuted);
@@ -265,7 +265,7 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                     border: Border.all(color: NemoTheme.warnBorder),
                   ),
                   child: const Text(
-                    'Nemo Voice đang tạm bảo trì — robot tự dùng XiaoZhi.',
+                    'Nemo Voice đang tạm bảo trì — robot tự dùng DeepSeek.',
                     style: TextStyle(
                       fontSize: 13,
                       color: NemoTheme.warnInk,
@@ -281,7 +281,7 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                   ),
                   ButtonSegment(
                     value: 'xiaozhi',
-                    label: Text('XiaoZhi'),
+                    label: Text('DeepSeek'),
                   ),
                 ],
                 selected: {_mode},

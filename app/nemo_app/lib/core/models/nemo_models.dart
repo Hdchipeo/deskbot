@@ -346,6 +346,7 @@ class VoiceTranscriptMessage {
     required this.role,
     required this.text,
     this.interrupted = false,
+    this.partial = false,
     required this.createdAtMs,
   });
 
@@ -355,6 +356,7 @@ class VoiceTranscriptMessage {
   final String role;
   final String text;
   final bool interrupted;
+  final bool partial;
   final int createdAtMs;
 
   bool get isUser => role == 'user';
@@ -368,6 +370,7 @@ class VoiceTranscriptMessage {
         role: json['role'] == 'user' ? 'user' : 'assistant',
         text: json['text'] as String? ?? '',
         interrupted: json['interrupted'] == true || json['interrupted'] == 1,
+        partial: json['partial'] == true,
         createdAtMs: (json['created_at'] as num?)?.toInt() ??
             DateTime.now().millisecondsSinceEpoch,
       );

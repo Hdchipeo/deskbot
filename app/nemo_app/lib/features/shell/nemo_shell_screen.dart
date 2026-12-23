@@ -22,7 +22,8 @@ class NemoShellScreen extends ConsumerStatefulWidget {
 
 class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
   int _selectedIndex = 0;
-  bool _visitedScenarios = false;
+  Set<int> _visitedTabs = {0};
+  Object? _scopeKey;
 
   static const List<_AppleTabItem> _tabs = [
     _AppleTabItem(
@@ -61,6 +62,11 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final devState = ref.watch(deviceControllerProvider);
+    final nextScope = (auth.user?.id, devState.activeDeviceId);
+    if (_scopeKey != nextScope) {
+      _scopeKey = nextScope;
+      _visitedTabs = {_selectedIndex};
+    }
     if (devState.activeDeviceId != null) {
       // Keep native phone forwarding active while other tabs are visible.
       ref.watch(phoneBridgeControllerProvider.notifier);
@@ -174,30 +180,24 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
                         .selectDevice(device.deviceId)),
             ])
           : IndexedStack(
-              key: ValueKey((auth.user?.id, devState.activeDeviceId)),
-              index: _selectedIndex == 1 ? 1 : 0,
-              children: [
-                _selectedIndex == 1
-                    ? const SizedBox.shrink()
-                    : KeyedSubtree(
-                        key: ValueKey((
-                          _selectedIndex,
-                          _selectedIndex == 2 && devState.ready
-                        )),
-                        child: pages[_selectedIndex]),
-                if (_visitedScenarios)
-                  TickerMode(
-                      enabled: _selectedIndex == 1,
-                      child: KeyedSubtree(
-                          key: ValueKey(devState.ready), child: pages[1])),
-              ],
+              key: ValueKey(nextScope),
+              index: _selectedIndex,
+              children: List.generate(
+                pages.length,
+                (i) => _visitedTabs.contains(i)
+                    ? TickerMode(
+                        enabled: _selectedIndex == i,
+                        child: pages[i],
+                      )
+                    : const SizedBox.shrink(),
+              ),
             ),
       bottomNavigationBar: _AppleStyleTabBar(
         tabs: _tabs,
         selectedIndex: _selectedIndex,
         onSelected: (idx) => setState(() {
           _selectedIndex = idx;
-          if (idx == 1) _visitedScenarios = true;
+          _visitedTabs.add(idx);
         }),
       ),
     );

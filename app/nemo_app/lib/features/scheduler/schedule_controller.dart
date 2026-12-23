@@ -5,20 +5,104 @@ import '../../core/models/nemo_models.dart';
 import '../../core/network/api_client.dart';
 import '../pairing/device_controller.dart';
 
+class AlarmSoundConfig {
+  const AlarmSoundConfig({
+    this.alarmSound = 'alarms/sunrise_harp.ogg',
+    this.notifySound = 'notify/chime_crystal_01.ogg',
+    this.alarmVolumePct = 85,
+    this.notifyVolumePct = 80,
+  });
+
+  final String alarmSound;
+  final String notifySound;
+  final int alarmVolumePct;
+  final int notifyVolumePct;
+
+  AlarmSoundConfig copyWith({
+    String? alarmSound,
+    String? notifySound,
+    int? alarmVolumePct,
+    int? notifyVolumePct,
+  }) =>
+      AlarmSoundConfig(
+        alarmSound: alarmSound ?? this.alarmSound,
+        notifySound: notifySound ?? this.notifySound,
+        alarmVolumePct: alarmVolumePct ?? this.alarmVolumePct,
+        notifyVolumePct: notifyVolumePct ?? this.notifyVolumePct,
+      );
+
+  factory AlarmSoundConfig.fromJson(Map<String, dynamic> json) =>
+      AlarmSoundConfig(
+        alarmSound: (json['alarm_sound'] as String?)?.isNotEmpty == true
+            ? json['alarm_sound'] as String
+            : 'alarms/sunrise_harp.ogg',
+        notifySound: (json['notify_sound'] as String?)?.isNotEmpty == true
+            ? json['notify_sound'] as String
+            : 'notify/chime_crystal_01.ogg',
+        alarmVolumePct:
+            ((json['alarm_volume_pct'] as num?)?.toInt() ?? 85).clamp(10, 100),
+        notifyVolumePct:
+            ((json['notify_volume_pct'] as num?)?.toInt() ?? 80).clamp(10, 100),
+      );
+
+  static String formatSoundLabel(String path) {
+    switch (path) {
+      case 'synth:ta_da':
+        return 'Chuông mặc định (Vui tươi)';
+      case 'synth:idea_ding':
+        return 'Chuông mặc định (Tinh)';
+      case 'synth:wake_ack':
+        return 'Chuông mặc định (Chào)';
+      case 'synth:boot_greeting':
+        return 'Chuông mặc định (Khởi động)';
+    }
+    final file = path.split('/').last;
+    final stem = file.replaceAll(RegExp(r'\.(ogg|wav|mp3)$', caseSensitive: false), '');
+    final parts = stem.split(RegExp(r'[_-]+')).where((s) => s.isNotEmpty);
+    return parts
+        .map((w) => w[0].toUpperCase() + (w.length > 1 ? w.substring(1) : ''))
+        .join(' ');
+  }
+}
+
 class ScheduleState {
   const ScheduleState({
     this.items = const [],
     this.filterKind,
+    this.loaded = false,
     this.loading = false,
     this.syncing = false,
     this.error,
+    this.soundConfig = const AlarmSoundConfig(),
+    this.alarmSounds = const [
+      'alarms/sunrise_harp.ogg',
+      'synth:ta_da',
+      'synth:idea_ding',
+      'synth:wake_ack',
+      'synth:boot_greeting',
+    ],
+    this.notifySounds = const [
+      'notify/chime_crystal_01.ogg',
+      'synth:idea_ding',
+      'synth:ta_da',
+      'synth:wake_ack',
+      'synth:boot_greeting',
+    ],
+    this.soundLoaded = false,
+    this.savingSound = false,
   });
 
   final List<ScheduleItem> items;
   final ScheduleKind? filterKind;
+  final bool loaded;
   final bool loading;
   final bool syncing;
   final String? error;
+  final AlarmSoundConfig soundConfig;
+  final List<String> alarmSounds;
+  final List<String> notifySounds;
+  final bool soundLoaded;
+  final bool savingSound;
 
   List<ScheduleItem> get visibleItems {
     if (filterKind == null) return items;
@@ -29,16 +113,28 @@ class ScheduleState {
     List<ScheduleItem>? items,
     ScheduleKind? filterKind,
     bool clearFilter = false,
+    bool? loaded,
     bool? loading,
     bool? syncing,
     String? error,
+    AlarmSoundConfig? soundConfig,
+    List<String>? alarmSounds,
+    List<String>? notifySounds,
+    bool? soundLoaded,
+    bool? savingSound,
   }) =>
       ScheduleState(
         items: items ?? this.items,
         filterKind: clearFilter ? null : (filterKind ?? this.filterKind),
+        loaded: loaded ?? this.loaded,
         loading: loading ?? this.loading,
         syncing: syncing ?? this.syncing,
         error: error,
+        soundConfig: soundConfig ?? this.soundConfig,
+        alarmSounds: alarmSounds ?? this.alarmSounds,
+        notifySounds: notifySounds ?? this.notifySounds,
+        soundLoaded: soundLoaded ?? this.soundLoaded,
+        savingSound: savingSound ?? this.savingSound,
       );
 }
 
@@ -63,6 +159,11 @@ class ScheduleController extends StateNotifier<ScheduleState> {
     state = state.copyWith(filterKind: kind, clearFilter: kind == null);
   }
 
+  Future<void> ensureLoaded() async {
+    if (state.loaded || state.loading) return;
+    await load();
+  }
+
   Future<void> load() async {
     final devId = _deviceId;
     if (devId == null) return;
@@ -76,12 +177,101 @@ class ScheduleController extends StateNotifier<ScheduleState> {
           .map(ScheduleItem.fromJson)
           .toList();
       if (!_current) return;
-      state = state.copyWith(items: items, loading: false);
+      state = state.copyWith(items: items, loaded: true, loading: false);
     } on DioException catch (e) {
       if (!_current) return;
       state = state.copyWith(
           loading: false, error: _err(e, 'Không tải được lịch trình'));
     }
+  }
+
+  Future<void> ensureSoundsLoaded() async {
+    if (state.soundLoaded || !_deviceCtrl.state.ready) return;
+    await loadSounds();
+  }
+
+  Future<void> loadSounds() async {
+    if (!_current || !_deviceCtrl.state.ready) return;
+    try {
+      final reply =
+          await _deviceCtrl.sendRpc('alarm', params: {'action': 'get_sounds'});
+      if (!_current || reply['ok'] != true || reply['data'] is! Map) return;
+      final data = Map<String, dynamic>.from(reply['data'] as Map);
+      final builtin = ((data['builtin'] as List?) ?? const [])
+          .whereType<String>()
+          .toList();
+      final alarmsRaw = ((data['alarms'] as List?) ?? const [])
+          .whereType<String>()
+          .toList();
+      final notifyRaw = ((data['notify'] as List?) ?? const [])
+          .whereType<String>()
+          .toList();
+      final cfgRaw = data['config'] is Map
+          ? Map<String, dynamic>.from(data['config'] as Map)
+          : const <String, dynamic>{};
+      final nextCfg = AlarmSoundConfig.fromJson(cfgRaw);
+
+      final alarmOptions = <String>{
+        ...alarmsRaw,
+        ...builtin,
+        nextCfg.alarmSound,
+      }.toList();
+      final notifyOptions = <String>{
+        ...notifyRaw,
+        ...builtin,
+        nextCfg.notifySound,
+      }.toList();
+
+      state = state.copyWith(
+        soundConfig: nextCfg,
+        alarmSounds: alarmOptions.isEmpty ? state.alarmSounds : alarmOptions,
+        notifySounds:
+            notifyOptions.isEmpty ? state.notifySounds : notifyOptions,
+        soundLoaded: true,
+      );
+    } catch (_) {
+      // Keep local defaults on older firmware without get_sounds.
+    }
+  }
+
+  Future<bool> saveSoundConfig(AlarmSoundConfig next) async {
+    if (!_current || !_deviceCtrl.state.ready) return false;
+    final prev = state.soundConfig;
+    state = state.copyWith(soundConfig: next, savingSound: true);
+    try {
+      final reply = await _deviceCtrl.sendRpc('alarm', params: {
+        'action': 'set_sound_config',
+        'alarm_sound': next.alarmSound,
+        'notify_sound': next.notifySound,
+        'alarm_volume_pct': next.alarmVolumePct,
+        'notify_volume_pct': next.notifyVolumePct,
+      });
+      if (!_current) return false;
+      final data = reply['data'];
+      if (reply['ok'] != true ||
+          (data is Map && data['persisted'] == false)) {
+        state = state.copyWith(soundConfig: prev, savingSound: false);
+        return false;
+      }
+      state = state.copyWith(soundLoaded: true, savingSound: false);
+      return true;
+    } catch (_) {
+      if (_current) {
+        state = state.copyWith(soundConfig: prev, savingSound: false);
+      }
+      return false;
+    }
+  }
+
+  Future<void> previewSound(String sound, int volumePct) async {
+    if (!_current || !_deviceCtrl.state.ready) return;
+    try {
+      await _deviceCtrl.sendRpc('alarm', params: {
+        'action': 'preview_sound',
+        'sound': sound,
+        'volume_pct': volumePct.clamp(10, 100),
+      });
+    } catch (_) {}
   }
 
   Future<bool> create({

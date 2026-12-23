@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/nemo_models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
+import 'schedule_controller.dart';
 
 class ScheduleScreen extends ConsumerStatefulWidget {
   const ScheduleScreen({super.key});
@@ -134,8 +135,12 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(
-        () => ref.read(scheduleControllerProvider.notifier).load());
+    Future.microtask(() {
+      if (!mounted) return;
+      final ctrl = ref.read(scheduleControllerProvider.notifier);
+      ctrl.ensureLoaded();
+      ctrl.ensureSoundsLoaded();
+    });
   }
 
   Future<void> _startQuickTimer(int minutes) async {
@@ -148,6 +153,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   }
 
   Future<void> _openCreateDialog() async {
+    final st0 = ref.read(scheduleControllerProvider);
     ScheduleKind kind = ScheduleKind.alarm;
     final titleCtrl = TextEditingController();
     final minCtrl = TextEditingController(text: '25');
@@ -155,6 +161,8 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
         text: DateFormat('yyyy-MM-dd').format(DateTime.now()));
     TimeOfDay time = const TimeOfDay(hour: 7, minute: 0);
     int weekday = 1;
+    String selectedSound = st0.soundConfig.alarmSound;
+    double selectedVol = st0.soundConfig.alarmVolumePct.toDouble();
 
     final created = await showDialog<bool>(
       context: context,
@@ -173,7 +181,19 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                           DropdownMenuItem(value: e.key, child: Text(e.value)))
                       .toList(),
                   onChanged: (v) {
-                    if (v != null) setDlgState(() => kind = v);
+                    if (v != null) {
+                      setDlgState(() {
+                        kind = v;
+                        final isAlarm = v == ScheduleKind.alarm;
+                        selectedSound = isAlarm
+                            ? st0.soundConfig.alarmSound
+                            : st0.soundConfig.notifySound;
+                        selectedVol = (isAlarm
+                                ? st0.soundConfig.alarmVolumePct
+                                : st0.soundConfig.notifyVolumePct)
+                            .toDouble();
+                      });
+                    }
                   },
                 ),
                 const SizedBox(height: 12),
@@ -235,6 +255,55 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                     ),
                   ],
                 ],
+                if (kind == ScheduleKind.alarm ||
+                    kind == ScheduleKind.reminder ||
+                    kind == ScheduleKind.timer) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: (kind == ScheduleKind.alarm
+                                ? st0.alarmSounds
+                                : st0.notifySounds)
+                            .contains(selectedSound)
+                        ? selectedSound
+                        : (kind == ScheduleKind.alarm
+                            ? st0.alarmSounds.first
+                            : st0.notifySounds.first),
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Nhạc chuông'),
+                    items: (kind == ScheduleKind.alarm
+                            ? st0.alarmSounds
+                            : st0.notifySounds)
+                        .map((s) => DropdownMenuItem(
+                              value: s,
+                              child: Text(
+                                AlarmSoundConfig.formatSoundLabel(s),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setDlgState(() => selectedSound = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Âm lượng',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                      Text('${selectedVol.round()}%',
+                          style:
+                              NemoTheme.monoStyle(color: NemoTheme.accentDeep)),
+                    ],
+                  ),
+                  Slider(
+                    value: selectedVol,
+                    min: 10,
+                    max: 100,
+                    divisions: 18,
+                    onChanged: (v) => setDlgState(() => selectedVol = v),
+                  ),
+                ],
               ],
             ),
           ),
@@ -255,10 +324,16 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
       final payload = <String, dynamic>{};
       if (kind == ScheduleKind.timer) {
         payload['timer_min'] = int.tryParse(minCtrl.text.trim()) ?? 15;
+        payload['sound'] = selectedSound;
+        payload['volume_pct'] = selectedVol.round();
       } else {
         payload['hour'] = time.hour;
         payload['minute'] = time.minute;
         payload['days_mask'] = 127;
+        if (kind == ScheduleKind.alarm || kind == ScheduleKind.reminder) {
+          payload['sound'] = selectedSound;
+          payload['volume_pct'] = selectedVol.round();
+        }
         if (kind == ScheduleKind.timetable) payload['weekday'] = weekday;
         if (kind == ScheduleKind.event) payload['date'] = dateCtrl.text.trim();
       }
@@ -276,7 +351,16 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
   @override
   Widget build(BuildContext context) {
     final st = ref.watch(scheduleControllerProvider);
-    final wsConnected = ref.watch(deviceControllerProvider).ready;
+    final wsConnected =
+        ref.watch(deviceControllerProvider.select((s) => s.ready));
+    ref.listen<bool>(
+      deviceControllerProvider.select((s) => s.ready),
+      (prev, next) {
+        if (next && !st.soundLoaded) {
+          ref.read(scheduleControllerProvider.notifier).ensureSoundsLoaded();
+        }
+      },
+    );
     final items = st.visibleItems;
 
     return Scaffold(
@@ -401,6 +485,83 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Card(
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                leading: const Icon(CupertinoIcons.music_note_2,
+                    color: NemoTheme.accent, size: 20),
+                title: const Text(
+                  'Nhạc chuông & Âm lượng',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                ),
+                subtitle: Text(
+                  'Báo thức ${st.soundConfig.alarmVolumePct}% · Thông báo ${st.soundConfig.notifyVolumePct}%',
+                  style: const TextStyle(
+                      fontSize: 12, color: NemoTheme.inkMuted),
+                ),
+                children: [
+                  _SoundSettingRow(
+                    label: 'Chuông báo thức',
+                    value: st.soundConfig.alarmSound,
+                    options: st.alarmSounds,
+                    volumePct: st.soundConfig.alarmVolumePct,
+                    enabled: wsConnected && !st.savingSound,
+                    onChanged: (v) async {
+                      final ok = await ref
+                          .read(scheduleControllerProvider.notifier)
+                          .saveSoundConfig(
+                              st.soundConfig.copyWith(alarmSound: v));
+                      if (mounted && !ok) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('Chưa lưu được chuông báo thức')),
+                        );
+                      }
+                    },
+                    onVolumeChanged: (vol) => ref
+                        .read(scheduleControllerProvider.notifier)
+                        .saveSoundConfig(
+                            st.soundConfig.copyWith(alarmVolumePct: vol)),
+                    onPreview: () => ref
+                        .read(scheduleControllerProvider.notifier)
+                        .previewSound(st.soundConfig.alarmSound,
+                            st.soundConfig.alarmVolumePct),
+                  ),
+                  const SizedBox(height: 12),
+                  _SoundSettingRow(
+                    label: 'Chuông thông báo & nhắc nhở',
+                    value: st.soundConfig.notifySound,
+                    options: st.notifySounds,
+                    volumePct: st.soundConfig.notifyVolumePct,
+                    enabled: wsConnected && !st.savingSound,
+                    onChanged: (v) async {
+                      final ok = await ref
+                          .read(scheduleControllerProvider.notifier)
+                          .saveSoundConfig(
+                              st.soundConfig.copyWith(notifySound: v));
+                      if (mounted && !ok) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('Chưa lưu được chuông thông báo')),
+                        );
+                      }
+                    },
+                    onVolumeChanged: (vol) => ref
+                        .read(scheduleControllerProvider.notifier)
+                        .saveSoundConfig(
+                            st.soundConfig.copyWith(notifyVolumePct: vol)),
+                    onPreview: () => ref
+                        .read(scheduleControllerProvider.notifier)
+                        .previewSound(st.soundConfig.notifySound,
+                            st.soundConfig.notifyVolumePct),
+                  ),
+                ],
+              ),
+            ),
+          ),
           if (!kIsWeb &&
               (defaultTargetPlatform == TargetPlatform.iOS ||
                   defaultTargetPlatform == TargetPlatform.android))
@@ -470,18 +631,30 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                   style: const TextStyle(color: NemoTheme.danger)),
             ),
           Expanded(
-            child: items.isEmpty
-                ? const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Chưa có lịch nào. Nhấn + để tạo báo thức, nhắc nhở hoặc thời khóa biểu.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: NemoTheme.inkMuted),
-                      ),
-                    ),
-                  )
-                : ListView.separated(
+            child: RefreshIndicator(
+              onRefresh: () async {
+                final ctrl = ref.read(scheduleControllerProvider.notifier);
+                await ctrl.load();
+                await ctrl.loadSounds();
+              },
+              child: items.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(height: 90),
+                        Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Text(
+                              'Chưa có lịch nào. Nhấn + để tạo báo thức, nhắc nhở hoặc thời khóa biểu.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: NemoTheme.inkMuted),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 84),
                     itemCount: items.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
@@ -558,6 +731,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                       );
                     },
                   ),
+            ),
           ),
         ],
       ),
@@ -611,6 +785,114 @@ class _KindTabPill extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SoundSettingRow extends StatefulWidget {
+  const _SoundSettingRow({
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.volumePct,
+    required this.enabled,
+    required this.onChanged,
+    required this.onVolumeChanged,
+    required this.onPreview,
+  });
+
+  final String label;
+  final String value;
+  final List<String> options;
+  final int volumePct;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<int> onVolumeChanged;
+  final VoidCallback onPreview;
+
+  @override
+  State<_SoundSettingRow> createState() => _SoundSettingRowState();
+}
+
+class _SoundSettingRowState extends State<_SoundSettingRow> {
+  double? _draftVolume;
+
+  @override
+  Widget build(BuildContext context) {
+    final vol = (_draftVolume ?? widget.volumePct.toDouble()).clamp(10.0, 100.0);
+    final selected =
+        widget.options.contains(widget.value) ? widget.value : widget.options.first;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                key: ValueKey((selected, widget.options.length)),
+                initialValue: selected,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: widget.label,
+                  isDense: true,
+                ),
+                items: widget.options
+                    .map((s) => DropdownMenuItem(
+                          value: s,
+                          child: Text(
+                            AlarmSoundConfig.formatSoundLabel(s),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ))
+                    .toList(),
+                onChanged: !widget.enabled
+                    ? null
+                    : (v) {
+                        if (v != null) widget.onChanged(v);
+                      },
+              ),
+            ),
+            const SizedBox(width: 6),
+            IconButton.outlined(
+              tooltip: 'Nghe thử',
+              onPressed: widget.enabled ? widget.onPreview : null,
+              icon: const Icon(CupertinoIcons.play_fill, size: 16),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            const Text('Âm lượng',
+                style: TextStyle(fontSize: 12.5, color: NemoTheme.inkMuted)),
+            Expanded(
+              child: Slider(
+                value: vol,
+                min: 10,
+                max: 100,
+                divisions: 18,
+                onChanged: !widget.enabled
+                    ? null
+                    : (v) => setState(() => _draftVolume = v),
+                onChangeEnd: !widget.enabled
+                    ? null
+                    : (v) {
+                        setState(() => _draftVolume = null);
+                        widget.onVolumeChanged(v.round());
+                      },
+              ),
+            ),
+            SizedBox(
+              width: 40,
+              child: Text(
+                '${vol.round()}%',
+                textAlign: TextAlign.right,
+                style: NemoTheme.monoStyle(size: 12, color: NemoTheme.accentDeep),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

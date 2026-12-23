@@ -10,6 +10,7 @@ class VoiceChatState {
   const VoiceChatState({
     required this.deviceId,
     this.messages = const [],
+    this.loaded = false,
     this.loading = false,
     this.loadingMore = false,
     this.sending = false,
@@ -21,6 +22,7 @@ class VoiceChatState {
 
   final String deviceId;
   final List<VoiceTranscriptMessage> messages;
+  final bool loaded;
   final bool loading;
   final bool loadingMore;
   final bool sending;
@@ -31,6 +33,7 @@ class VoiceChatState {
 
   VoiceChatState copyWith({
     List<VoiceTranscriptMessage>? messages,
+    bool? loaded,
     bool? loading,
     bool? loadingMore,
     bool? sending,
@@ -43,6 +46,7 @@ class VoiceChatState {
       VoiceChatState(
         deviceId: deviceId,
         messages: messages ?? this.messages,
+        loaded: loaded ?? this.loaded,
         loading: loading ?? this.loading,
         loadingMore: loadingMore ?? this.loadingMore,
         sending: sending ?? this.sending,
@@ -122,7 +126,23 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
     };
     for (final m in incoming) {
       if (m.id.isEmpty || m.deviceId != deviceId) continue;
-      map[m.id] = m;
+      final existing = map[m.id];
+      if (existing != null) {
+        // Ignore stale partial packet arriving after a finalized message.
+        if (!existing.partial && m.partial) continue;
+        map[m.id] = VoiceTranscriptMessage(
+          id: m.id,
+          deviceId: m.deviceId,
+          sessionId: m.sessionId,
+          role: m.role,
+          text: m.text,
+          interrupted: m.interrupted,
+          partial: m.partial,
+          createdAtMs: existing.createdAtMs,
+        );
+      } else {
+        map[m.id] = m;
+      }
     }
     final sorted = map.values.toList()
       ..sort((a, b) {
@@ -211,6 +231,11 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
     );
   }
 
+  Future<void> ensureLoaded() async {
+    if (state.loaded || state.loading) return;
+    await loadInitial();
+  }
+
   Future<void> loadInitial() async {
     if (deviceId.isEmpty) return;
     final seq = ++_reqSeq;
@@ -219,6 +244,7 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
       final result = await _fetch(deviceId, limit: 60);
       if (!mounted || seq != _reqSeq) return;
       state = state.copyWith(
+        loaded: true,
         loading: false,
         hasMore: result.hasMore,
         messages: result.messages,

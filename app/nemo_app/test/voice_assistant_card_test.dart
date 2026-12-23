@@ -176,9 +176,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Nemo Voice đang tạm bảo trì — robot tự dùng XiaoZhi.'),
+      find.text('Nemo Voice đang tạm bảo trì — robot tự dùng DeepSeek.'),
       findsOneWidget,
     );
+    expect(find.text('DeepSeek'), findsOneWidget);
+    expect(find.text('XiaoZhi'), findsNothing);
     expect(find.text('Tạm dừng'), findsOneWidget);
   });
 }

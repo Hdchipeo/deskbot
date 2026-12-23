@@ -23,6 +23,7 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
   final FocusNode _inputFocus = FocusNode();
   String? _loadedDeviceId;
   int _lastMsgCount = 0;
+  String _lastTailSignature = '';
   bool _lastSending = false;
   bool _hasDraft = false;
 
@@ -51,7 +52,7 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
     final activeId = ref.read(deviceControllerProvider).activeDeviceId;
     if (activeId != null && activeId.isNotEmpty && activeId != _loadedDeviceId) {
       _loadedDeviceId = activeId;
-      ref.read(voiceChatControllerProvider.notifier).loadInitial();
+      ref.read(voiceChatControllerProvider.notifier).ensureLoaded();
     }
   }
 
@@ -173,14 +174,24 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLoaded());
     }
 
+    final tailSig = chatState.messages.isEmpty
+        ? ''
+        : '${chatState.messages.last.id}:${chatState.messages.last.text.length}';
+    final nearBottom = !_scrollController.hasClients ||
+        (_scrollController.position.maxScrollExtent -
+                _scrollController.position.pixels) <
+            140;
     if (chatState.messages.length > _lastMsgCount ||
+        (tailSig != _lastTailSignature && nearBottom) ||
         (chatState.sending && !_lastSending)) {
       final firstFill = _lastMsgCount == 0 && !chatState.sending;
       _lastMsgCount = chatState.messages.length;
+      _lastTailSignature = tailSig;
       _lastSending = chatState.sending;
       _scrollToBottom(animated: !firstFill);
     } else {
       _lastMsgCount = chatState.messages.length;
+      _lastTailSignature = tailSig;
       _lastSending = chatState.sending;
     }
 
@@ -622,7 +633,7 @@ class _MessageBubbleRow extends StatelessWidget {
           borderRadius: radius,
         ),
         child: Text(
-          message.text,
+          message.partial ? '${message.text} ▍' : message.text,
           style: TextStyle(
             fontSize: 15.5,
             height: 1.32,
@@ -637,7 +648,19 @@ class _MessageBubbleRow extends StatelessWidget {
           isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         bubble,
-        if (message.interrupted)
+        if (message.partial)
+          const Padding(
+            padding: EdgeInsets.only(top: 3, left: 6, right: 6),
+            child: Text(
+              'Đang nói…',
+              style: TextStyle(
+                fontSize: 11,
+                fontStyle: FontStyle.italic,
+                color: NemoTheme.accent,
+              ),
+            ),
+          )
+        else if (message.interrupted)
           const Padding(
             padding: EdgeInsets.only(top: 3, left: 6, right: 6),
             child: Text(
