@@ -214,4 +214,144 @@ void main() {
     expect(find.text('Câu cần xóa'), findsNothing);
     expect(find.text('Chưa có cuộc trò chuyện nào'), findsOneWidget);
   });
+
+  testWidgets(
+      'sends text message with optimistic bubble, typing indicator, and deduplicates WS reply',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final ws = _FakeWsClient();
+    addTearDown(ws.dispose);
+    final sendCompleter = Completer<
+        ({
+          VoiceTranscriptMessage userMessage,
+          VoiceTranscriptMessage assistantMessage,
+          bool shownOnRobot,
+        })>();
+    String? sentText;
+    bool? sentShowOnRobot;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wsClientProvider.overrideWithValue(ws),
+          deviceControllerProvider
+              .overrideWith((ref) => _FakeDeviceController(ref)),
+          voiceChatControllerProvider.overrideWith(
+            (ref) => VoiceChatController(
+              deviceId: 'deskbot-01',
+              ws: ws,
+              fetcher: (id, {int limit = 60, int? before}) async =>
+                  (messages: const <VoiceTranscriptMessage>[], hasMore: false),
+              sender: (id, text,
+                  {required String clientMsgId, required bool showOnRobot}) {
+                sentText = text;
+                sentShowOnRobot = showOnRobot;
+                return sendCompleter.future;
+              },
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: VoiceChatScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Hiện câu trả lời trên màn hình Nemo'));
+    await tester.enterText(find.byType(TextField), 'Chào Nemo nhé');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Gửi tin nhắn'));
+    await tester.pump();
+
+    expect(sentText, 'Chào Nemo nhé');
+    expect(sentShowOnRobot, isTrue);
+    expect(find.text('Chào Nemo nhé'), findsOneWidget);
+    expect(find.byKey(const Key('nemo_typing_indicator')), findsOneWidget);
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final reply = VoiceTranscriptMessage(
+      id: 'chat_reply_1',
+      deviceId: 'deskbot-01',
+      sessionId: 'chat_2026-12-23',
+      role: 'assistant',
+      text: 'Chào bạn! Hôm nay mình có thể giúp gì?',
+      createdAtMs: nowMs + 50,
+    );
+    // Simulate simultaneous live WS push before HTTP resolves.
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': reply.id,
+        'device_id': reply.deviceId,
+        'session_id': reply.sessionId,
+        'role': reply.role,
+        'text': reply.text,
+        'created_at': reply.createdAtMs,
+      },
+    });
+    sendCompleter.complete((
+      userMessage: VoiceTranscriptMessage(
+        id: 'chat_user_1',
+        deviceId: 'deskbot-01',
+        sessionId: 'chat_2026-12-23',
+        role: 'user',
+        text: 'Chào Nemo nhé',
+        createdAtMs: nowMs,
+      ),
+      assistantMessage: reply,
+      shownOnRobot: true,
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('nemo_typing_indicator')), findsNothing);
+    expect(find.text('Chào bạn! Hôm nay mình có thể giúp gì?'), findsOneWidget);
+  });
+
+  testWidgets('restores draft text and removes optimistic bubble when send fails',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final ws = _FakeWsClient();
+    addTearDown(ws.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wsClientProvider.overrideWithValue(ws),
+          deviceControllerProvider
+              .overrideWith((ref) => _FakeDeviceController(ref)),
+          voiceChatControllerProvider.overrideWith(
+            (ref) => VoiceChatController(
+              deviceId: 'deskbot-01',
+              ws: ws,
+              fetcher: (id, {int limit = 60, int? before}) async =>
+                  (messages: const <VoiceTranscriptMessage>[], hasMore: false),
+              sender: (id, text,
+                  {required String clientMsgId, required bool showOnRobot}) async {
+                throw StateError('network down');
+              },
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: VoiceChatScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'Tin nhắn lỗi');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('Gửi tin nhắn'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching:
+            find.text('Chưa gửi được tin nhắn tới Nemo. Vui lòng thử lại.'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Chưa có cuộc trò chuyện nào'), findsOneWidget);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller?.text, 'Tin nhắn lỗi');
+  });
 }

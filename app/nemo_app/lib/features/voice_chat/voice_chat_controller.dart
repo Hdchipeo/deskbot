@@ -12,8 +12,10 @@ class VoiceChatState {
     this.messages = const [],
     this.loading = false,
     this.loadingMore = false,
+    this.sending = false,
     this.clearing = false,
     this.hasMore = false,
+    this.showOnRobot = false,
     this.error,
   });
 
@@ -21,16 +23,20 @@ class VoiceChatState {
   final List<VoiceTranscriptMessage> messages;
   final bool loading;
   final bool loadingMore;
+  final bool sending;
   final bool clearing;
   final bool hasMore;
+  final bool showOnRobot;
   final String? error;
 
   VoiceChatState copyWith({
     List<VoiceTranscriptMessage>? messages,
     bool? loading,
     bool? loadingMore,
+    bool? sending,
     bool? clearing,
     bool? hasMore,
+    bool? showOnRobot,
     String? error,
     bool clearError = false,
   }) =>
@@ -39,8 +45,10 @@ class VoiceChatState {
         messages: messages ?? this.messages,
         loading: loading ?? this.loading,
         loadingMore: loadingMore ?? this.loadingMore,
+        sending: sending ?? this.sending,
         clearing: clearing ?? this.clearing,
         hasMore: hasMore ?? this.hasMore,
+        showOnRobot: showOnRobot ?? this.showOnRobot,
         error: clearError ? null : (error ?? this.error),
       );
 }
@@ -52,6 +60,17 @@ typedef TranscriptFetcher
   int? before,
 });
 typedef TranscriptClearer = Future<void> Function(String deviceId);
+typedef ChatSender = Future<
+    ({
+      VoiceTranscriptMessage userMessage,
+      VoiceTranscriptMessage assistantMessage,
+      bool shownOnRobot,
+    })> Function(
+  String deviceId,
+  String text, {
+  required String clientMsgId,
+  required bool showOnRobot,
+});
 
 class VoiceChatController extends StateNotifier<VoiceChatState> {
   VoiceChatController({
@@ -60,9 +79,11 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
     NemoWsClient? ws,
     TranscriptFetcher? fetcher,
     TranscriptClearer? clearer,
+    ChatSender? sender,
   })  : _api = api,
         _fetcher = fetcher,
         _clearer = clearer,
+        _sender = sender,
         super(VoiceChatState(deviceId: deviceId)) {
     if (ws != null) {
       _wsSub = ws.events.listen(_onWsEvent);
@@ -73,6 +94,7 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
   final NemoApiClient? _api;
   final TranscriptFetcher? _fetcher;
   final TranscriptClearer? _clearer;
+  final ChatSender? _sender;
   StreamSubscription<Map<String, dynamic>>? _wsSub;
   int _reqSeq = 0;
 
@@ -110,6 +132,11 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
     state = state.copyWith(messages: sorted);
   }
 
+  void toggleShowOnRobot() {
+    if (!mounted) return;
+    state = state.copyWith(showOnRobot: !state.showOnRobot);
+  }
+
   Future<({List<VoiceTranscriptMessage> messages, bool hasMore})> _fetch(
     String targetId, {
     int limit = 60,
@@ -137,6 +164,51 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
         .where((m) => m.id.isNotEmpty && m.deviceId == targetId)
         .toList();
     return (messages: list, hasMore: resp.data?['has_more'] == true);
+  }
+
+  Future<
+      ({
+        VoiceTranscriptMessage userMessage,
+        VoiceTranscriptMessage assistantMessage,
+        bool shownOnRobot,
+      })> _send(
+    String targetId,
+    String text, {
+    required String clientMsgId,
+    required bool showOnRobot,
+  }) async {
+    if (_sender != null) {
+      return _sender(
+        targetId,
+        text,
+        clientMsgId: clientMsgId,
+        showOnRobot: showOnRobot,
+      );
+    }
+    final api = _api;
+    if (api == null) {
+      throw StateError('Chưa sẵn sàng kết nối tới máy chủ');
+    }
+    final resp = await api.raw.post<Map<String, dynamic>>(
+      '/api/v1/devices/${Uri.encodeComponent(targetId)}/voice-chat',
+      data: {
+        'text': text,
+        'client_msg_id': clientMsgId,
+        'show_on_robot': showOnRobot,
+      },
+    );
+    final rawUser = resp.data?['user_message'];
+    final rawAssistant = resp.data?['assistant_message'];
+    if (rawUser is! Map || rawAssistant is! Map) {
+      throw StateError('Phản hồi trò chuyện không hợp lệ');
+    }
+    return (
+      userMessage:
+          VoiceTranscriptMessage.fromJson(Map<String, dynamic>.from(rawUser)),
+      assistantMessage: VoiceTranscriptMessage.fromJson(
+          Map<String, dynamic>.from(rawAssistant)),
+      shownOnRobot: resp.data?['shown_on_robot'] == true,
+    );
   }
 
   Future<void> loadInitial() async {
@@ -179,6 +251,51 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
     } catch (_) {
       if (!mounted || seq != _reqSeq) return;
       state = state.copyWith(loadingMore: false);
+    }
+  }
+
+  Future<bool> sendMessage(String rawText) async {
+    final text = rawText.trim();
+    if (text.isEmpty ||
+        text.length > 1000 ||
+        deviceId.isEmpty ||
+        state.sending) {
+      return false;
+    }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final clientMsgId = 'chat_${nowMs}_u';
+    final optimistic = VoiceTranscriptMessage(
+      id: clientMsgId,
+      deviceId: deviceId,
+      sessionId: 'chat_pending',
+      role: 'user',
+      text: text,
+      createdAtMs: nowMs,
+    );
+    _mergeMessages([optimistic]);
+    state = state.copyWith(sending: true, clearError: true);
+
+    try {
+      final result = await _send(
+        deviceId,
+        text,
+        clientMsgId: clientMsgId,
+        showOnRobot: state.showOnRobot,
+      );
+      if (!mounted) return true;
+      _mergeMessages([result.userMessage, result.assistantMessage]);
+      state = state.copyWith(sending: false, clearError: true);
+      return true;
+    } catch (_) {
+      if (!mounted) return false;
+      final remaining =
+          state.messages.where((m) => m.id != clientMsgId).toList();
+      state = state.copyWith(
+        messages: remaining,
+        sending: false,
+        error: 'Chưa gửi được tin nhắn tới Nemo. Vui lòng thử lại.',
+      );
+      return false;
     }
   }
 

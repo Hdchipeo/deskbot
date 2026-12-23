@@ -8,7 +8,8 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
 
 /// iMessage / Apple Messages style view displaying live voice transcripts
-/// synced between the active Deskbot Nemo robot and its owner.
+/// synced between the active Deskbot Nemo robot and its owner, plus interactive
+/// text chat with Nemo powered by Workers AI.
 class VoiceChatScreen extends ConsumerStatefulWidget {
   const VoiceChatScreen({super.key});
 
@@ -18,18 +19,30 @@ class VoiceChatScreen extends ConsumerStatefulWidget {
 
 class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
   final ScrollController _scrollController = ScrollController();
+  final TextEditingController _inputController = TextEditingController();
+  final FocusNode _inputFocus = FocusNode();
   String? _loadedDeviceId;
   int _lastMsgCount = 0;
+  bool _lastSending = false;
+  bool _hasDraft = false;
 
   @override
   void initState() {
     super.initState();
+    _inputController.addListener(() {
+      final next = _inputController.text.trim().isNotEmpty;
+      if (next != _hasDraft && mounted) {
+        setState(() => _hasDraft = next);
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLoaded());
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
+    _inputController.dispose();
+    _inputFocus.dispose();
     super.dispose();
   }
 
@@ -56,6 +69,29 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
         _scrollController.jumpTo(target);
       }
     });
+  }
+
+  Future<void> _handleSend() async {
+    final text = _inputController.text.trim();
+    if (text.isEmpty) return;
+    final chatState = ref.read(voiceChatControllerProvider);
+    if (chatState.sending) return;
+    _inputController.clear();
+    final ok =
+        await ref.read(voiceChatControllerProvider.notifier).sendMessage(text);
+    if (!mounted) return;
+    if (!ok) {
+      if (_inputController.text.isEmpty) {
+        _inputController.text = text;
+        _inputController.selection =
+            TextSelection.collapsed(offset: text.length);
+      }
+      final err = ref.read(voiceChatControllerProvider).error ??
+          'Chưa gửi được tin nhắn tới Nemo.';
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(err)));
+    }
   }
 
   Future<void> _confirmClear() async {
@@ -137,12 +173,15 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLoaded());
     }
 
-    if (chatState.messages.length > _lastMsgCount) {
-      final firstFill = _lastMsgCount == 0;
+    if (chatState.messages.length > _lastMsgCount ||
+        (chatState.sending && !_lastSending)) {
+      final firstFill = _lastMsgCount == 0 && !chatState.sending;
       _lastMsgCount = chatState.messages.length;
+      _lastSending = chatState.sending;
       _scrollToBottom(animated: !firstFill);
-    } else if (chatState.messages.length != _lastMsgCount) {
+    } else {
       _lastMsgCount = chatState.messages.length;
+      _lastSending = chatState.sending;
     }
 
     final deviceName = devState.activeDevice?.name ?? 'Nemo';
@@ -155,7 +194,10 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
         ? 'Đang đồng bộ trực tiếp'
         : (devState.wsState.name == 'connected'
             ? 'Đồng bộ đám mây'
-            : 'Ngoại tuyến — chỉ xem lịch sử');
+            : 'Ngoại tuyến — vẫn chat được với Nemo');
+
+    final canCompose = activeId != null && activeId.isNotEmpty;
+    final canSend = canCompose && _hasDraft && !chatState.sending;
 
     return Column(
       children: [
@@ -164,7 +206,8 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: const BoxDecoration(
             color: Color(0xF8FFFFFF),
-            border: Border(bottom: BorderSide(color: NemoTheme.border, width: 0.7)),
+            border:
+                Border(bottom: BorderSide(color: NemoTheme.border, width: 0.7)),
           ),
           child: Row(
             children: [
@@ -223,10 +266,9 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
               ),
               IconButton(
                 tooltip: 'Xóa lịch sử thoại',
-                onPressed:
-                    chatState.messages.isEmpty || chatState.clearing
-                        ? null
-                        : _confirmClear,
+                onPressed: chatState.messages.isEmpty || chatState.clearing
+                    ? null
+                    : _confirmClear,
                 icon: const Icon(
                   CupertinoIcons.trash,
                   size: 20,
@@ -241,14 +283,15 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
         Expanded(
           child: Container(
             color: Colors.white,
-            child: activeId == null || activeId.isEmpty
+            child: !canCompose
                 ? const _EmptyChatState(
                     title: 'Chưa chọn robot Deskbot',
-                    subtitle: 'Hãy ghép nối hoặc chọn một thiết bị để xem hội thoại thoại trực tiếp.',
+                    subtitle:
+                        'Hãy ghép nối hoặc chọn một thiết bị để trò chuyện trực tiếp với Nemo.',
                   )
                 : chatState.loading && chatState.messages.isEmpty
                     ? const Center(child: CircularProgressIndicator())
-                    : chatState.messages.isEmpty
+                    : chatState.messages.isEmpty && !chatState.sending
                         ? RefreshIndicator(
                             onRefresh: () => ref
                                 .read(voiceChatControllerProvider.notifier)
@@ -270,7 +313,7 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
                                 const _EmptyChatState(
                                   title: 'Chưa có cuộc trò chuyện nào',
                                   subtitle:
-                                      'Gọi "Nemo" trên robot và trò chuyện — văn bản thoại của bạn và Nemo sẽ xuất hiện trực tiếp tại đây.',
+                                      'Gọi "Nemo" trên robot hoặc gõ tin nhắn ngay bên dưới để trò chuyện trực tiếp.',
                                 ),
                               ],
                             ),
@@ -284,7 +327,8 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
                               physics: const AlwaysScrollableScrollPhysics(),
                               padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
                               itemCount: chatState.messages.length +
-                                  (chatState.hasMore ? 1 : 0),
+                                  (chatState.hasMore ? 1 : 0) +
+                                  (chatState.sending ? 1 : 0),
                               itemBuilder: (context, rawIndex) {
                                 if (chatState.hasMore && rawIndex == 0) {
                                   return Padding(
@@ -309,6 +353,13 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
                                 }
                                 final index =
                                     rawIndex - (chatState.hasMore ? 1 : 0);
+                                if (chatState.sending &&
+                                    index == chatState.messages.length) {
+                                  return const Padding(
+                                    padding: EdgeInsets.only(top: 4, bottom: 6),
+                                    child: _TypingIndicatorBubble(),
+                                  );
+                                }
                                 final msg = chatState.messages[index];
                                 final isFirstInGroup = index == 0 ||
                                     chatState.messages[index - 1].role !=
@@ -360,8 +411,7 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
                                               const SnackBar(
                                                 content: Text(
                                                     'Đã sao chép văn bản'),
-                                                duration:
-                                                    Duration(seconds: 2),
+                                                duration: Duration(seconds: 2),
                                               ),
                                             );
                                         },
@@ -375,32 +425,160 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
           ),
         ),
 
-        // Read-only live sync footer bar
+        // Interactive iMessage composer bar
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           decoration: const BoxDecoration(
             color: Color(0xFFF7F7FA),
-            border: Border(top: BorderSide(color: NemoTheme.border, width: 0.7)),
+            border:
+                Border(top: BorderSide(color: NemoTheme.border, width: 0.7)),
           ),
-          child: const Row(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Icon(
-                CupertinoIcons.mic_fill,
-                size: 16,
-                color: NemoTheme.accent,
-              ),
-              SizedBox(width: 8),
+              if (devState.ready)
+                IconButton(
+                  tooltip: 'Hiện câu trả lời trên màn hình Nemo',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => ref
+                      .read(voiceChatControllerProvider.notifier)
+                      .toggleShowOnRobot(),
+                  icon: Icon(
+                    chatState.showOnRobot
+                        ? CupertinoIcons.tv_fill
+                        : CupertinoIcons.tv,
+                    size: 21,
+                    color: chatState.showOnRobot
+                        ? NemoTheme.accent
+                        : const Color(0xFF8E8E93),
+                  ),
+                ),
               Expanded(
-                child: Text(
-                  'Văn bản hội thoại với Nemo tự động đồng bộ trực tiếp tại đây.',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: NemoTheme.inkMuted,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: NemoTheme.border, width: 0.9),
+                  ),
+                  child: TextField(
+                    controller: _inputController,
+                    focusNode: _inputFocus,
+                    enabled: canCompose,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 1000,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _handleSend(),
+                    decoration: const InputDecoration(
+                      hintText: 'Nhắn tin với Nemo…',
+                      hintStyle: TextStyle(color: Color(0xFF8E8E93)),
+                      counterText: '',
+                      isDense: true,
+                      border: InputBorder.none,
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    ),
+                    style: const TextStyle(fontSize: 15, color: NemoTheme.ink),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Semantics(
+                  button: true,
+                  enabled: canSend,
+                  label: 'Gửi tin nhắn',
+                  child: InkWell(
+                    onTap: canSend ? _handleSend : null,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: canSend
+                            ? const Color(0xFF007AFF)
+                            : const Color(0xFFD1D1D6),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        CupertinoIcons.arrow_up,
+                        size: 18,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TypingIndicatorBubble extends StatefulWidget {
+  const _TypingIndicatorBubble();
+
+  @override
+  State<_TypingIndicatorBubble> createState() => _TypingIndicatorBubbleState();
+}
+
+class _TypingIndicatorBubbleState extends State<_TypingIndicatorBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        const SizedBox(width: 28, child: _NemoAvatar(size: 26)),
+        const SizedBox(width: 6),
+        Container(
+          key: const Key('nemo_typing_indicator'),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: const BoxDecoration(
+            color: Color(0xFFE9E9EB),
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(4),
+              bottomRight: Radius.circular(18),
+            ),
+          ),
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (_, __) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(3, (i) {
+                  final phase = (_controller.value + i * 0.22) % 1.0;
+                  final opacity = 0.35 + 0.65 * (phase < 0.5 ? phase * 2 : (1 - phase) * 2);
+                  return Container(
+                    width: 7,
+                    height: 7,
+                    margin: EdgeInsets.only(right: i < 2 ? 4 : 0),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF8E8E93).withValues(alpha: opacity),
+                      shape: BoxShape.circle,
+                    ),
+                  );
+                }),
+              );
+            },
           ),
         ),
       ],
