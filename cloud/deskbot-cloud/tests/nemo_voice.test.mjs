@@ -11,6 +11,8 @@ import {
   handleAdminVoiceOverview,
   handleInternalGatewayAuthorize,
   handleInternalGatewayUsage,
+  handleInternalGatewayTranscript,
+  handleOwnerVoiceTranscripts,
 } from "../src/nemo_voice_api.mjs";
 
 const SECRET = "test-voice-gateway-shared-secret-32chars!";
@@ -18,6 +20,7 @@ const SECRET = "test-voice-gateway-shared-secret-32chars!";
 function makeEnv() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync(new URL("../migrations/0006_nemo_voice_gateway.sql", import.meta.url), "utf8"));
+  sqlite.exec(readFileSync(new URL("../migrations/0007_voice_transcripts.sql", import.meta.url), "utf8"));
   const db = {
     prepare(sql) {
       const stmt = sqlite.prepare(sql);
@@ -214,4 +217,78 @@ test("kill switch, per-device quota, fleet quota, and idempotent usage ingestion
   assert.equal(overview.fleet_today.fleet_used_sec, 180);
   assert.equal(overview.devices.length, 2);
   assert.equal(overview.recent_sessions.length, 2);
+});
+
+test("voice transcripts ingestion, dedup, live broadcast, pagination, isolation and clear", async () => {
+  const { env } = makeEnv();
+  const events = [];
+  const broadcast = async (ev) => events.push(ev);
+
+  // Missing secret -> 401
+  const unauth = await handleInternalGatewayTranscript(
+    mkReq("POST", { id: "sess1_1_user", session_id: "sess_0001", device_id: "deskbot-01", role: "user", text: "Chào Nemo" }),
+    env,
+    broadcast,
+  );
+  assert.equal(unauth.status, 401);
+
+  const m1 = { id: "sess1_1_user", session_id: "sess_0001", device_id: "deskbot-01", role: "user", text: "Chào Nemo", created_at: 1000 };
+  const m2 = { id: "sess1_2_assistant", session_id: "sess_0001", device_id: "deskbot-01", role: "assistant", text: "Xin chào bạn!", interrupted: true, created_at: 2000 };
+  const m3 = { id: "sess2_1_user", session_id: "sess_0002", device_id: "deskbot-02", role: "user", text: "Tin nhắn thiết bị khác", created_at: 3000 };
+
+  const r1 = await (await handleInternalGatewayTranscript(mkReq("POST", m1, { "X-Voice-Gateway-Secret": SECRET }), env, broadcast)).json();
+  const r1Dup = await (await handleInternalGatewayTranscript(mkReq("POST", m1, { "X-Voice-Gateway-Secret": SECRET }), env, broadcast)).json();
+  await handleInternalGatewayTranscript(mkReq("POST", m2, { "X-Voice-Gateway-Secret": SECRET }), env, broadcast);
+  await handleInternalGatewayTranscript(mkReq("POST", m3, { "X-Voice-Gateway-Secret": SECRET }), env, broadcast);
+
+  assert.equal(r1.recorded, true);
+  assert.equal(r1Dup.recorded, false);
+  assert.equal(events.length, 3);
+  assert.equal(events[0].type, "voice_transcript");
+  assert.equal(events[1].message.interrupted, true);
+
+  // Chronological GET isolated per device
+  const get1 = await (await handleOwnerVoiceTranscripts(
+    new Request("https://local/api/v1/devices/deskbot-01/voice-transcripts?limit=10", { method: "GET" }),
+    env,
+    { device_id: "deskbot-01" },
+  )).json();
+  assert.equal(get1.messages.length, 2);
+  assert.equal(get1.messages[0].role, "user");
+  assert.equal(get1.messages[1].role, "assistant");
+  assert.equal(get1.messages[1].interrupted, true);
+  assert.equal(get1.has_more, false);
+
+  // Pagination before=2000 returns only m1
+  const page = await (await handleOwnerVoiceTranscripts(
+    new Request("https://local/api/v1/devices/deskbot-01/voice-transcripts?limit=10&before=2000", { method: "GET" }),
+    env,
+    { device_id: "deskbot-01" },
+  )).json();
+  assert.equal(page.messages.length, 1);
+  assert.equal(page.messages[0].id, "sess1_1_user");
+
+  // DELETE deskbot-01 clears only deskbot-01 and emits cleared event
+  const del = await (await handleOwnerVoiceTranscripts(
+    new Request("https://local/api/v1/devices/deskbot-01/voice-transcripts", { method: "DELETE" }),
+    env,
+    { device_id: "deskbot-01" },
+    broadcast,
+  )).json();
+  assert.equal(del.cleared, true);
+  assert.equal(events.at(-1).type, "voice_transcripts_cleared");
+  assert.equal(events.at(-1).device_id, "deskbot-01");
+
+  const after1 = await (await handleOwnerVoiceTranscripts(
+    new Request("https://local/api/v1/devices/deskbot-01/voice-transcripts", { method: "GET" }),
+    env,
+    { device_id: "deskbot-01" },
+  )).json();
+  const after2 = await (await handleOwnerVoiceTranscripts(
+    new Request("https://local/api/v1/devices/deskbot-02/voice-transcripts", { method: "GET" }),
+    env,
+    { device_id: "deskbot-02" },
+  )).json();
+  assert.equal(after1.messages.length, 0);
+  assert.equal(after2.messages.length, 1);
 });

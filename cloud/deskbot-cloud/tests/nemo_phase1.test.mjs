@@ -180,6 +180,9 @@ class MockD1Database {
       }
       return null;
     }
+    if (sql.startsWith("DELETE FROM voice_transcripts WHERE device_id=")) {
+      return null;
+    }
     throw new Error(`Unhandled SQL in MockD1Database: ${sql}`);
   }
 }

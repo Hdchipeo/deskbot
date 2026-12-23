@@ -13,7 +13,12 @@ import {
 } from "./nemo_auth.mjs";
 import { DEFAULT_MCP_HUB_BASE_URL, memoryToolIdForDevice } from "./mcp_hub_client.mjs";
 import { handleOwnerOta } from "./nemo_ota_api.mjs";
-import { handleOwnerVoiceConfig, handleOwnerVoiceUsage } from "./nemo_voice_api.mjs";
+import {
+  handleOwnerVoiceConfig,
+  handleOwnerVoiceUsage,
+  handleOwnerVoiceTranscripts,
+  clearDeviceVoiceTranscripts,
+} from "./nemo_voice_api.mjs";
 import { handleNemoPhase2Request } from "./nemo_phase2_api.mjs";
 
 const ACCESS_TTL_SEC = 900;
@@ -428,7 +433,10 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
         sql("UPDATE released_devices SET prior_owner='reset-required' WHERE prior_owner=?"),
         sql("DELETE FROM users WHERE id=?")
       ]);
-      await Promise.allSettled(devices.map(async d=>env.DESKBOT_DO?.getByName(d.device_id).disconnectClients()));
+      await Promise.allSettled(devices.map(async (d) => {
+        await clearDeviceVoiceTranscripts(db, d.device_id);
+        await env.DESKBOT_DO?.getByName(d.device_id).disconnectClients();
+      }));
       return jsonResp({ok:true});
     }
     return remove(0);
@@ -540,6 +548,16 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
       : jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
   }
 
+  const voiceTxMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-transcripts$/);
+  if (voiceTxMatch) {
+    const owned = await requireOwnedDevice(env, auth.userId, voiceTxMatch[1]);
+    if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    const broadcast = env.DESKBOT_DO
+      ? (ev) => env.DESKBOT_DO.getByName(owned.device_id).broadcastClientEvent(ev)
+      : null;
+    return handleOwnerVoiceTranscripts(request, env, owned, broadcast);
+  }
+
   const devSubMatch = path.match(
     /^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})(\/(?:schedules|memories).*)$/,
   );
@@ -592,6 +610,7 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
         await env.NEMO_DB.prepare(
           "UPDATE devices SET owner_user_id = NULL, claimed_at = NULL, mcp_device_id=NULL, mcp_endpoint_url=NULL WHERE device_id = ? AND owner_user_id = ? AND ownership_version=?"
         ).bind(deviceId,auth.userId,owned.ownership_version).run();
+        await clearDeviceVoiceTranscripts(env.NEMO_DB, deviceId);
         await env.DESKBOT_DO?.getByName(deviceId).disconnectClients();
         return jsonResp({ok:true});
       });

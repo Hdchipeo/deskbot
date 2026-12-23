@@ -15,6 +15,8 @@ import {
   handleAdminVoiceOverview,
   handleInternalGatewayAuthorize,
   handleInternalGatewayUsage,
+  handleInternalGatewayTranscript,
+  handleOwnerVoiceTranscripts,
 } from "./nemo_voice_api.mjs";
 
 const MAX_STAGE_BYTES = 8 * 1024 * 1024;
@@ -359,6 +361,11 @@ export class DeskbotSessionDO extends DurableObject {
 
   async disconnectClients() {
     for (const socket of this._clientSockets()) socket.close(1008, "Ownership changed");
+  }
+
+  async broadcastClientEvent(event) {
+    this._broadcastClients(event);
+    return { ok: true };
   }
 
   async pushDeviceRpc(cmd, params) {
@@ -1020,6 +1027,11 @@ export default {
     if (path === "/api/internal/voice-gateway/usage") {
       return handleInternalGatewayUsage(request, env);
     }
+    if (path === "/api/internal/voice-gateway/transcript") {
+      return handleInternalGatewayTranscript(request, env, (ev) =>
+        env.DESKBOT_DO?.getByName(ev.device_id).broadcastClientEvent(ev),
+      );
+    }
 
     // ---------------- App Nemo v1 API & Pairing Code ----------------
     if (path === "/device/pairing-code" || path.startsWith("/api/v1/")) {
@@ -1161,6 +1173,15 @@ export default {
       const voiceUsageMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/voice-usage$/);
       if (voiceUsageMatch) {
         return handleOwnerVoiceUsage(request, env, { device_id: voiceUsageMatch[1] });
+      }
+
+      const voiceTxMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/voice-transcripts$/);
+      if (voiceTxMatch) {
+        const deviceId = voiceTxMatch[1];
+        const stub = env.DESKBOT_DO.getByName(deviceId);
+        return handleOwnerVoiceTranscripts(request, env, { device_id: deviceId }, (ev) =>
+          stub.broadcastClientEvent(ev),
+        );
       }
 
       const stageMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/stage$/);

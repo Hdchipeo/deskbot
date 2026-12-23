@@ -214,6 +214,9 @@ class MockPhase2D1 {
       }
       return this.user_memories.find((m) => m.id === args[0]) || null;
     }
+    if (sql.startsWith("DELETE FROM voice_transcripts WHERE device_id=")) {
+      return null;
+    }
     throw new Error(`Unhandled SQL in MockPhase2D1: ${sql}`);
   }
 }

@@ -7,6 +7,8 @@ const VOICE_RE = /^[A-Za-z0-9_-]{0,32}$/;
 const MODEL_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const TOKEN_RE = /^nv1\.([a-z0-9][a-z0-9-]{2,22})\.([1-9][0-9]{0,8})\.([a-f0-9]{32})$/;
 const SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+const TRANSCRIPT_ID_RE = /^[a-zA-Z0-9_.:-]{8,96}$/;
+const MAX_TRANSCRIPTS_PER_DEVICE = 200;
 const PRESETS = new Set(["vi_general", "english_practice"]);
 const MODES = new Set(["xiaozhi", "nemo_pilot"]);
 const PROVIDERS = new Set(["gemini"]);
@@ -713,4 +715,166 @@ export async function handleInternalGatewayUsage(request, env) {
   }
 
   return json({ ok: true, recorded, day });
+}
+
+export async function clearDeviceVoiceTranscripts(db, deviceId) {
+  if (!db || !DEVICE_ID_RE.test(deviceId)) return;
+  try {
+    await db.prepare("DELETE FROM voice_transcripts WHERE device_id=?").bind(deviceId).run();
+  } catch (err) {
+    // Legacy tests/environments may not have applied migration 0007 yet.
+    if (!String(err?.message || "").includes("no such table")) {
+      throw err;
+    }
+  }
+}
+
+export async function handleInternalGatewayTranscript(request, env, broadcastEvent = null) {
+  if (request.method !== "POST") return errResp("Method not allowed", 405);
+  const authErr = verifyInternalSecret(request, env);
+  if (authErr) return authErr;
+  const db = env.NEMO_DB;
+  if (!db) return errResp("D1 database not configured", 503);
+
+  const body = await readJson(request);
+  if (!body || typeof body.id !== "string" || !TRANSCRIPT_ID_RE.test(body.id)) {
+    return errResp("Invalid transcript id", 400);
+  }
+  if (typeof body.device_id !== "string" || !DEVICE_ID_RE.test(body.device_id)) {
+    return errResp("Invalid device_id", 400);
+  }
+  if (typeof body.session_id !== "string" || !SESSION_ID_RE.test(body.session_id)) {
+    return errResp("Invalid session_id", 400);
+  }
+  if (body.role !== "user" && body.role !== "assistant") {
+    return errResp("role must be user or assistant", 400);
+  }
+  if (typeof body.text !== "string") {
+    return errResp("text must be string", 400);
+  }
+  const text = body.text.trim().slice(0, 2000);
+  if (!text) return errResp("text cannot be empty", 400);
+
+  const interrupted = body.interrupted === true ? 1 : 0;
+  const rawCreated = Number(body.created_at);
+  const createdAt = Number.isInteger(rawCreated) && rawCreated > 0 ? rawCreated : Date.now();
+
+  const ins = await db
+    .prepare(
+      `INSERT OR IGNORE INTO voice_transcripts
+         (id,device_id,session_id,role,text,interrupted,created_at)
+       VALUES (?,?,?,?,?,?,?)`,
+    )
+    .bind(body.id, body.device_id, body.session_id, body.role, text, interrupted, createdAt)
+    .run();
+
+  const recorded = Number(ins?.meta?.changes || 0) > 0;
+  const message = {
+    id: body.id,
+    device_id: body.device_id,
+    session_id: body.session_id,
+    role: body.role,
+    text,
+    interrupted: Boolean(interrupted),
+    created_at: createdAt,
+  };
+
+  if (recorded) {
+    await db
+      .prepare(
+        `DELETE FROM voice_transcripts
+         WHERE device_id=? AND id NOT IN (
+           SELECT id FROM voice_transcripts
+           WHERE device_id=?
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?
+         )`,
+      )
+      .bind(body.device_id, body.device_id, MAX_TRANSCRIPTS_PER_DEVICE)
+      .run();
+
+    if (typeof broadcastEvent === "function") {
+      try {
+        await broadcastEvent({
+          type: "voice_transcript",
+          device_id: body.device_id,
+          message,
+        });
+      } catch {
+        // Live push failure must not fail transcript persistence.
+      }
+    }
+  }
+
+  return json({ ok: true, recorded, message });
+}
+
+export async function handleOwnerVoiceTranscripts(request, env, device, broadcastEvent = null) {
+  const db = env.NEMO_DB;
+  if (!db) return errResp("D1 database not configured", 503);
+  const deviceId = device.device_id;
+  if (!DEVICE_ID_RE.test(deviceId)) return errResp("Invalid device_id", 400);
+
+  if (request.method === "GET") {
+    const url = new URL(request.url);
+    const rawLimit = Number(url.searchParams.get("limit") || "60");
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 60;
+    const beforeParam = url.searchParams.get("before");
+    const beforeMs = beforeParam !== null && beforeParam !== "" ? Number(beforeParam) : null;
+
+    let rows;
+    if (beforeMs !== null && Number.isFinite(beforeMs) && beforeMs > 0) {
+      rows = await db
+        .prepare(
+          `SELECT id,device_id,session_id,role,text,interrupted,created_at
+           FROM voice_transcripts
+           WHERE device_id=? AND created_at < ?
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?`,
+        )
+        .bind(deviceId, Math.floor(beforeMs), limit + 1)
+        .all();
+    } else {
+      rows = await db
+        .prepare(
+          `SELECT id,device_id,session_id,role,text,interrupted,created_at
+           FROM voice_transcripts
+           WHERE device_id=?
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?`,
+        )
+        .bind(deviceId, limit + 1)
+        .all();
+    }
+
+    const list = rows.results || [];
+    const hasMore = list.length > limit;
+    const page = list.slice(0, limit).reverse().map((r) => ({
+      id: r.id,
+      device_id: r.device_id,
+      session_id: r.session_id,
+      role: r.role,
+      text: r.text,
+      interrupted: Boolean(r.interrupted),
+      created_at: Number(r.created_at),
+    }));
+    return json({ ok: true, device_id: deviceId, messages: page, has_more: hasMore });
+  }
+
+  if (request.method === "DELETE") {
+    await clearDeviceVoiceTranscripts(db, deviceId);
+    if (typeof broadcastEvent === "function") {
+      try {
+        await broadcastEvent({
+          type: "voice_transcripts_cleared",
+          device_id: deviceId,
+        });
+      } catch {
+        // Ignore broadcast errors after D1 delete succeeded.
+      }
+    }
+    return json({ ok: true, cleared: true });
+  }
+
+  return errResp("Method not allowed", 405);
 }
