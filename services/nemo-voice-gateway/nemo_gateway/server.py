@@ -389,8 +389,64 @@ class Gateway:
         upstream_task = None
         downlink_task = None
         revalidate_task = None
+        transcript_task = None
+        transcript_queue = asyncio.Queue(maxsize=32) if self.cfg.control_url else None
+        user_turn_fragments = []
+        assistant_turn_fragments = []
+        turn_seq = 0
         provider_ready = asyncio.Event()
         provider_error = None
+
+        def flush_transcript(role, interrupted=False):
+            nonlocal turn_seq
+            frags = user_turn_fragments if role == 'user' else assistant_turn_fragments
+            if not frags:
+                return
+            combined = ' '.join(''.join(frags).split())
+            frags.clear()
+            if not combined:
+                return
+            if (
+                transcript_queue is None
+                or not self.cfg.control_url
+                or not control_authorized
+                or not authorized_device_id
+            ):
+                return
+            turn_seq += 1
+            item = {
+                'id': f'{session_id}_{turn_seq}_{role}',
+                'session_id': session_id,
+                'device_id': authorized_device_id,
+                'role': role,
+                'text': combined[:2000],
+                'interrupted': bool(interrupted),
+                'created_at': int(time.time() * 1000),
+            }
+            if transcript_queue.full():
+                try:
+                    transcript_queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                transcript_queue.put_nowait(item)
+            except asyncio.QueueFull:
+                pass
+
+        async def transcript_sender():
+            while True:
+                item = await transcript_queue.get()
+                if item is None:
+                    break
+                try:
+                    await self._control_post(
+                        '/api/internal/voice-gateway/transcript',
+                        item,
+                        timeout=3.0,
+                    )
+                except Exception:
+                    # Never log transcript contents.
+                    log.warning('transcript sync failed session=%s', session_id)
 
         def fold_provider_usage():
             nonlocal session_input_tokens, session_output_tokens, cur_prov_in, cur_prov_out
@@ -489,6 +545,8 @@ class Gateway:
                     )
 
             async with asyncio.timeout(eff_max_seconds):
+                if transcript_queue is not None and transcript_task is None:
+                    transcript_task = asyncio.create_task(transcript_sender())
                 hello = json.loads(await asyncio.wait_for(ws.recv(), 5))
                 version = hello.get('version')
                 ap = hello.get('audio_params', {})
@@ -618,6 +676,8 @@ class Gateway:
                             continue
                         last_activity = time.monotonic()
                         if kind == 'audio':
+                            if user_turn_fragments:
+                                flush_transcript('user')
                             pcm_buffer.extend(value)
                             while len(pcm_buffer) >= frame_bytes:
                                 chunk = bytes(pcm_buffer[:frame_bytes])
@@ -625,18 +685,34 @@ class Gateway:
                                 pkt = encoder.encode(chunk)
                                 enqueue_downlink((turn_gen, 'audio', pkt))
                         elif kind == 'text':
-                            tx_fragments.append(value[:1024])
+                            if user_turn_fragments:
+                                flush_transcript('user')
+                            chunk_txt = value[:1024]
+                            assistant_turn_fragments.append(chunk_txt)
+                            if sum(map(len, assistant_turn_fragments)) > 4096:
+                                merged = ''.join(assistant_turn_fragments)[-4096:]
+                                assistant_turn_fragments[:] = [merged]
+                            tx_fragments.append(chunk_txt)
                             if sum(map(len, tx_fragments)) > 8192:
                                 tx_fragments.clear()
                             for sentence in _extract_ready_sentences(tx_fragments, force=False):
                                 enqueue_downlink((turn_gen, 'sentence', sentence))
                         elif kind == 'stt':
-                            await send_json('stt', text=value[:1024])
+                            chunk_stt = value[:1024]
+                            user_turn_fragments.append(chunk_stt)
+                            if sum(map(len, user_turn_fragments)) > 4096:
+                                merged = ''.join(user_turn_fragments)[-4096:]
+                                user_turn_fragments[:] = [merged]
+                            await send_json('stt', text=chunk_stt)
                         elif kind == 'interrupted':
+                            flush_transcript('user')
+                            flush_transcript('assistant', interrupted=True)
                             counters['barge_in_count'] += 1
                             await clear_turn_output(emit_stop=True, interrupted=True)
                             turn_gen = active_generation
                         elif kind == 'done':
+                            flush_transcript('user')
+                            flush_transcript('assistant', interrupted=False)
                             if pcm_buffer:
                                 if len(pcm_buffer) % 2:
                                     raise ValueError('odd final PCM sample')
@@ -848,6 +924,8 @@ class Gateway:
                                     if upstream_queue.empty():
                                         upstream_queue.put_nowait(('ensure', None))
                             elif typ == 'abort':
+                                flush_transcript('user')
+                                flush_transcript('assistant', interrupted=True)
                                 counters['barge_in_count'] += 1
                                 if self.cfg.abort_closes_session:
                                     await clear_turn_output(emit_stop=True, interrupted=True)
@@ -903,12 +981,29 @@ class Gateway:
             log.warning('session %s failed: %s', session_id, type(exc).__name__)
             await ws.close(1011, 'gateway error')
         finally:
+            flush_transcript('user')
+            flush_transcript('assistant', interrupted=False)
             for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task):
                 if t is not None:
                     t.cancel()
             bg_tasks = [t for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task) if t is not None]
             if bg_tasks:
                 await asyncio.gather(*bg_tasks, return_exceptions=True)
+            if transcript_task is not None:
+                if transcript_queue.full():
+                    try:
+                        transcript_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        pass
+                try:
+                    transcript_queue.put_nowait(None)
+                except asyncio.QueueFull:
+                    pass
+                try:
+                    await asyncio.wait_for(transcript_task, timeout=2.0)
+                except Exception:
+                    transcript_task.cancel()
+                    await asyncio.gather(transcript_task, return_exceptions=True)
             if provider is not None:
                 try:
                     await asyncio.wait_for(provider.close(), 3)

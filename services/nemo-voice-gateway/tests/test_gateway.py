@@ -1072,6 +1072,105 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_control_plane_syncs_user_and_assistant_transcripts(self):
+        transcripts = []
+
+        async def fake_control(path, payload, timeout):
+            if path.endswith('/authorize'):
+                return 200, {
+                    'ok': True,
+                    'allowed': True,
+                    'device_id': 'deskbot-01',
+                    'config': {'model': 'gemini-live-1', 'language': 'vi-VN', 'preset': 'vi_general'},
+                    'remaining_device_sec': 600,
+                    'remaining_fleet_sec': 1200,
+                }
+            if path.endswith('/transcript'):
+                transcripts.append(payload)
+                return 200, {'ok': True, 'recorded': True}
+            return 200, {'ok': True, 'recorded': True}
+
+        class TranscriptProvider:
+            def __init__(self):
+                self.q = asyncio.Queue()
+
+            async def start(self):
+                pass
+
+            def set_listen_mode(self, mode):
+                _ = mode
+
+            async def audio(self, pcm):
+                _ = pcm
+
+            async def end(self):
+                frame = bytes(24000 * 60 // 1000 * 2)
+                await self.q.put(('stt', 'Chào '))
+                await self.q.put(('stt', 'Nemo'))
+                await self.q.put(('text', 'Xin chào bạn! '))
+                await self.q.put(('audio', frame))
+                await self.q.put(('interrupted', None))
+                await self.q.put(('stt', 'Kể chuyện'))
+                await self.q.put(('text', 'Ngày xửa ngày xưa.'))
+                await self.q.put(('done', None))
+
+            async def cancel_turn(self):
+                pass
+
+            async def events(self):
+                while True:
+                    yield await self.q.get()
+
+            async def close(self):
+                pass
+
+        cfg = Config(
+            token='',
+            port=0,
+            control_url='https://control.invalid',
+            control_secret='test-shared-control-secret-32chars!',
+        )
+        gw = Gateway(cfg, provider_factory=TranscriptProvider, control_client=fake_control)
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        tok = derive_device_token(cfg.control_secret, 'deskbot-01', 1)
+        try:
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello',
+                    'version': 2,
+                    'transport': 'websocket',
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({'type': 'listen', 'state': 'start', 'mode': 'manual', 'session_id': session}))
+                await ws.send(json.dumps({'type': 'listen', 'state': 'stop', 'session_id': session}))
+                await asyncio.sleep(0.3)
+            deadline = time.monotonic() + 2
+            while gw.active and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
+
+            self.assertEqual(len(transcripts), 4)
+            self.assertEqual(transcripts[0]['role'], 'user')
+            self.assertEqual(transcripts[0]['text'], 'Chào Nemo')
+            self.assertEqual(transcripts[0]['interrupted'], False)
+            self.assertEqual(transcripts[1]['role'], 'assistant')
+            self.assertEqual(transcripts[1]['text'], 'Xin chào bạn!')
+            self.assertEqual(transcripts[1]['interrupted'], True)
+            self.assertEqual(transcripts[2]['role'], 'user')
+            self.assertEqual(transcripts[2]['text'], 'Kể chuyện')
+            self.assertEqual(transcripts[3]['role'], 'assistant')
+            self.assertEqual(transcripts[3]['text'], 'Ngày xửa ngày xưa.')
+            self.assertEqual(transcripts[3]['interrupted'], False)
+            self.assertEqual(len({t['id'] for t in transcripts}), 4)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
 
 if __name__ == '__main__':
     unittest.main()
