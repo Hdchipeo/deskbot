@@ -711,5 +711,140 @@ class PacingRecoveryTest(unittest.IsolatedAsyncioTestCase):
             await srv.wait_closed()
 
 
+class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
+    async def test_multi_session_capacity_limit(self):
+        gw = Gateway(Config(TOKEN, port=0, idle_seconds=5, max_seconds=10, max_concurrent_sessions=2))
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        headers = {'Authorization': f'Bearer {TOKEN}'}
+        try:
+            async with connect(url, additional_headers=headers) as ws1:
+                async with connect(url, additional_headers=headers) as ws2:
+                    self.assertEqual(len(gw._active_sessions), 2)
+                    with self.assertRaises(InvalidStatus) as exc:
+                        async with connect(url, additional_headers=headers):
+                            pass
+                    self.assertEqual(exc.exception.response.status_code, 503)
+                    await ws1.ping()
+                    await ws2.ping()
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_control_plane_authorize_usage_dedup_and_quota_deny(self):
+        calls = []
+
+        async def fake_control(path, payload, timeout):
+            calls.append((path, payload))
+            if path.endswith('/authorize'):
+                if payload['token'] == 'nv1.deskbot-02.1.' + ('b' * 32):
+                    return 429, {'ok': False, 'allowed': False, 'reason': 'device_quota_exceeded'}
+                return 200, {
+                    'ok': True,
+                    'allowed': True,
+                    'device_id': 'deskbot-01',
+                    'config': {
+                        'model': 'gemini-live-1',
+                        'language': 'en-US',
+                        'voice': 'Aoede',
+                        'preset': 'english_practice',
+                        'idle_seconds': 20,
+                        'max_seconds': 120,
+                    },
+                    'remaining_device_sec': 600,
+                    'remaining_fleet_sec': 1200,
+                }
+            return 200, {'ok': True, 'recorded': True}
+
+        class UsageProvider:
+            def __init__(self):
+                self.q = asyncio.Queue()
+
+            async def start(self):
+                pass
+
+            def set_listen_mode(self, mode):
+                _ = mode
+
+            async def audio(self, pcm):
+                _ = pcm
+
+            async def end(self):
+                frame = bytes(24000 * 60 // 1000 * 2)
+                # Cumulative usage reports on same provider instance must use max, not sum.
+                await self.q.put(('usage', {'promptTokenCount': 100, 'responseTokenCount': 40}))
+                await self.q.put(('audio', frame))
+                await self.q.put(('usage', {'promptTokenCount': 250, 'responseTokenCount': 90}))
+                await self.q.put(('done', None))
+
+            async def cancel_turn(self):
+                pass
+
+            async def events(self):
+                while True:
+                    yield await self.q.get()
+
+            async def close(self):
+                pass
+
+        cfg = Config(
+            token='',
+            port=0,
+            idle_seconds=20,
+            max_seconds=300,
+            max_concurrent_sessions=5,
+            control_url='https://control.invalid',
+            control_secret='test-shared-control-secret-32chars!',
+        )
+        gw = Gateway(cfg, provider_factory=UsageProvider, control_client=fake_control)
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        tok_ok = 'nv1.deskbot-01.1.' + ('a' * 32)
+        tok_deny = 'nv1.deskbot-02.1.' + ('b' * 32)
+        try:
+            # Denied quota closes with 1013 and never posts usage.
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok_deny}', 'X-Nemo-Device-Id': 'deskbot-02'},
+            ) as ws_denied:
+                await asyncio.wait_for(ws_denied.wait_closed(), 2)
+                self.assertEqual(ws_denied.close_code, 1013)
+
+            # Allowed session runs turn and reports max cumulative tokens once.
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok_ok}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello',
+                    'version': 2,
+                    'transport': 'websocket',
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await ws.recv())['session_id']
+                await ws.send(json.dumps({'type': 'listen', 'state': 'start', 'mode': 'manual', 'session_id': session}))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(2, enc.encode(bytes(1920))))
+                await ws.send(json.dumps({'type': 'listen', 'state': 'stop', 'session_id': session}))
+                while True:
+                    m = await asyncio.wait_for(ws.recv(), 4)
+                    if isinstance(m, str) and json.loads(m).get('state') == 'stop':
+                        break
+            deadline = time.monotonic() + 2
+            while gw.active and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
+
+            usage_calls = [p for path, p in calls if path.endswith('/usage')]
+            self.assertEqual(len(usage_calls), 1)
+            self.assertEqual(usage_calls[0]['device_id'], 'deskbot-01')
+            self.assertEqual(usage_calls[0]['input_tokens'], 250)
+            self.assertEqual(usage_calls[0]['output_tokens'], 90)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+
 if __name__ == '__main__':
     unittest.main()

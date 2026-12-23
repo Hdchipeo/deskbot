@@ -100,11 +100,12 @@ class GeminiProvider:
 
     recreate_on_cancel = True
 
-    def __init__(self, key, model='gemini-live-1', language='vi-VN', voice=''):
+    def __init__(self, key, model='gemini-live-1', language='vi-VN', voice='', preset='vi_general'):
         self.key = key
         self.model = model
         self.language = language
         self.voice = voice
+        self.preset = preset
         self.ws = None
 
     def set_listen_mode(self, mode):
@@ -132,18 +133,27 @@ class GeminiProvider:
             gen_cfg['speechConfig'] = {
                 'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': self.voice}}
             }
+        if self.preset == 'english_practice':
+            instruction = (
+                'You are Nemo, a friendly English conversation practice partner on a desk robot. '
+                'Speak naturally in clear, concise English. Keep replies short (1-3 sentences). '
+                'Only correct grammar or pronunciation gently if the user asks. '
+                'You cannot control hardware in this pilot; do not claim to perform actions.'
+            )
+        else:
+            instruction = (
+                'You are Nemo, a helpful desk robot. '
+                f'Use {self.language} by default, switch language when requested. '
+                'Keep answers brief. '
+                'You cannot control hardware in this pilot; do not claim to perform actions.'
+            )
         await self._send({
             'setup': {
                 'model': f'models/{self.model}',
                 'generationConfig': gen_cfg,
                 'systemInstruction': {
                     'parts': [{
-                        'text': (
-                            'You are Nemo, a helpful desk robot. '
-                            f'Use {self.language} by default, switch language when requested. '
-                            'Keep answers brief. '
-                            'You cannot control hardware in this pilot; do not claim to perform actions.'
-                        )
+                        'text': instruction
                     }]
                 },
                 'inputAudioTranscription': {},
