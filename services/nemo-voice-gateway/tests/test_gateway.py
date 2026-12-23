@@ -1,0 +1,451 @@
+import asyncio
+import json
+import time
+import unittest
+from unittest.mock import patch
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+from nemo_gateway.codec import Codec, pack_frame, unpack_frame
+from nemo_gateway.providers import GeminiProvider, MockProvider
+from nemo_gateway.server import Gateway, Config
+
+TOKEN = 'test-only-token-at-least-24-characters'
+
+
+class CodecTest(unittest.TestCase):
+    def test_roundtrip(self):
+        for rate in (16000, 24000):
+            with Codec(rate, True) as enc, Codec(rate, False) as dec:
+                frame = bytes(rate * 60 // 1000 * 2)
+                packet = enc.encode(frame)
+                self.assertEqual(len(dec.decode(packet)), len(frame))
+                for ver in (1, 2, 3):
+                    self.assertEqual(unpack_frame(ver, pack_frame(ver, packet, 123)), packet)
+
+    def test_bad_header(self):
+        for ver in (2, 3):
+            with self.assertRaises(ValueError):
+                unpack_frame(ver, b'x')
+        with self.assertRaises(ValueError):
+            unpack_frame(2, pack_frame(2, b'xyz') + b'z')
+
+
+class IntegrationTest(unittest.IsolatedAsyncioTestCase):
+    async def _start_gateway(self, cfg, factory=None):
+        gw = Gateway(cfg, provider_factory=factory)
+        srv = await gw.serve().__aenter__()
+        url = f'ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}/voice'
+        return gw, srv, url
+
+    async def _stop_gateway(self, srv):
+        srv.close()
+        await srv.wait_closed()
+
+    async def asyncSetUp(self):
+        self.gateway, self.server, self.url = await self._start_gateway(
+            Config(TOKEN, port=0, idle_seconds=2, max_seconds=15, tts_start_lead_ms=40)
+        )
+
+    async def asyncTearDown(self):
+        await self._stop_gateway(self.server)
+
+    def connect(self, token=TOKEN, url=None, extra_headers=None):
+        headers = {'Authorization': 'Bearer ' + token}
+        if extra_headers:
+            headers.update(extra_headers)
+        return connect(url or self.url, additional_headers=headers)
+
+    async def hello(self, ws, version=1, frame_duration=60):
+        await ws.send(json.dumps({
+            'type': 'hello',
+            'transport': 'websocket',
+            'version': version,
+            'audio_params': {
+                'format': 'opus',
+                'sample_rate': 16000,
+                'channels': 1,
+                'frame_duration': frame_duration,
+            },
+        }))
+        ret = json.loads(await ws.recv())
+        self.assertEqual(ret['audio_params']['sample_rate'], 24000)
+        self.assertEqual(ret['version'], version)
+        return ret['session_id']
+
+    async def _wait_idle_slot(self, gw):
+        deadline = time.monotonic() + 2
+        while gw.active and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        self.assertFalse(gw.active)
+
+    async def test_auth(self):
+        with self.assertRaises(InvalidStatus) as exc:
+            async with self.connect('invalid'):
+                pass
+        self.assertEqual(exc.exception.response.status_code, 401)
+
+    async def test_device_allowlist(self):
+        gw, srv, url = await self._start_gateway(
+            Config(TOKEN, port=0, idle_seconds=2, max_seconds=10, device_allowlist=('DB-001',))
+        )
+        try:
+            with self.assertRaises(InvalidStatus) as exc:
+                async with self.connect(url=url, extra_headers={'Device-Id': 'OTHER'}):
+                    pass
+            self.assertEqual(exc.exception.response.status_code, 403)
+
+            async with self.connect(url=url, extra_headers={'X-Nemo-Device-Id': 'DB-001'}) as ws:
+                await self.hello(ws)
+            await self._wait_idle_slot(gw)
+
+            async with self.connect(url=url, extra_headers={'Device-Id': 'DB-001'}) as ws:
+                await self.hello(ws)
+        finally:
+            await self._stop_gateway(srv)
+
+    async def test_roundtrip_each_version(self):
+        for version in (1, 2, 3):
+            async with self.connect() as ws:
+                session = await self.hello(ws, version)
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'manual', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    for _ in range(3):
+                        await ws.send(pack_frame(version, enc.encode(bytes(1920))))
+                await ws.send(json.dumps({'type': 'listen', 'state': 'stop', 'session_id': session}))
+                events = []
+                samples = 0
+                tts_start_at = None
+                first_bin_at = None
+                with Codec(24000, False) as dec:
+                    while True:
+                        m = await asyncio.wait_for(ws.recv(), 3)
+                        if isinstance(m, bytes):
+                            if first_bin_at is None:
+                                first_bin_at = time.monotonic()
+                            self.assertIn(('tts', 'start'), events)
+                            self.assertNotIn(('tts', 'stop'), events)
+                            samples += len(dec.decode(unpack_frame(version, m)))
+                        else:
+                            d = json.loads(m)
+                            ev = (d['type'], d.get('state'))
+                            if ev == ('tts', 'start'):
+                                tts_start_at = time.monotonic()
+                            events.append(ev)
+                            if ev == ('tts', 'stop'):
+                                break
+                self.assertEqual(samples, 8640)
+                self.assertIn(('stt', None), events)
+                self.assertIn(('tts', 'sentence_start'), events)
+                self.assertLess(events.index(('tts', 'sentence_start')), events.index(('tts', 'stop')))
+                self.assertIsNotNone(tts_start_at)
+                self.assertIsNotNone(first_bin_at)
+                self.assertGreaterEqual((first_bin_at - tts_start_at) * 1000, 28)
+            await self._wait_idle_slot(self.gateway)
+
+    async def test_abort_in_session_keeps_ws_and_blocks_stale_audio(self):
+        gw, srv, url = await self._start_gateway(
+            Config(TOKEN, port=0, idle_seconds=5, max_seconds=15, pacing_enabled=True, pacing_burst_frames=1, tts_start_lead_ms=10),
+            factory=lambda: MockProvider(tone_ms=1500, text='First long turn. Second sentence.'),
+        )
+        try:
+            async with self.connect(url=url) as ws:
+                session = await self.hello(ws, 2)
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'manual', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(2, enc.encode(bytes(1920))))
+                await ws.send(json.dumps({'type': 'listen', 'state': 'stop', 'session_id': session}))
+
+                # Receive tts.start and 2 audio frames, then barge in with abort.
+                got_bin = 0
+                while got_bin < 2:
+                    m = await asyncio.wait_for(ws.recv(), 2)
+                    if isinstance(m, bytes):
+                        got_bin += 1
+                await ws.send(json.dumps({
+                    'type': 'abort', 'reason': 'wake_word_detected', 'session_id': session
+                }))
+                while True:
+                    m = await asyncio.wait_for(ws.recv(), 1)
+                    if isinstance(m, str):
+                        d = json.loads(m)
+                        if d.get('type') == 'tts' and d.get('state') == 'stop':
+                            break
+                    else:
+                        # At most 1 in-flight packet may already have been written before abort was processed.
+                        got_bin += 1
+                self.assertLessEqual(got_bin, 4)
+
+                # Ensure no stale frames arrive after tts.stop.
+                with self.assertRaises(TimeoutError):
+                    await asyncio.wait_for(ws.recv(), 0.25)
+
+                # Same WebSocket remains usable for a second turn (DB-001 barge-in contract).
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'manual', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(2, enc.encode(bytes(1920))))
+                await ws.send(json.dumps({'type': 'listen', 'state': 'stop', 'session_id': session}))
+                saw_start = False
+                saw_bin = 0
+                saw_stop = False
+                while not saw_stop:
+                    m = await asyncio.wait_for(ws.recv(), 4)
+                    if isinstance(m, bytes):
+                        saw_bin += 1
+                    else:
+                        d = json.loads(m)
+                        if d.get('type') == 'tts' and d.get('state') == 'start':
+                            saw_start = True
+                        elif d.get('type') == 'tts' and d.get('state') == 'stop':
+                            saw_stop = True
+                self.assertTrue(saw_start)
+                self.assertGreater(saw_bin, 5)
+            await self._wait_idle_slot(gw)
+        finally:
+            await self._stop_gateway(srv)
+
+    async def test_abort_legacy_close_releases_slot(self):
+        gw, srv, url = await self._start_gateway(
+            Config(TOKEN, port=0, idle_seconds=2, max_seconds=10, abort_closes_session=True)
+        )
+        try:
+            async with self.connect(url=url) as ws:
+                session = await self.hello(ws)
+                await ws.send(json.dumps({'type': 'abort', 'session_id': session}))
+                await asyncio.wait_for(ws.wait_closed(), 2)
+            await self._wait_idle_slot(gw)
+            async with self.connect(url=url) as ws:
+                await self.hello(ws)
+        finally:
+            await self._stop_gateway(srv)
+
+    async def test_downlink_pacing_long_turn(self):
+        gw, srv, url = await self._start_gateway(
+            Config(TOKEN, port=0, idle_seconds=5, max_seconds=15, pacing_enabled=True, pacing_burst_frames=3, tts_start_lead_ms=10),
+            factory=lambda: MockProvider(tone_ms=900, text='Paced test sentence.'),
+        )
+        try:
+            async with self.connect(url=url) as ws:
+                session = await self.hello(ws)
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'manual', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(1, enc.encode(bytes(1920))))
+                await ws.send(json.dumps({'type': 'listen', 'state': 'stop', 'session_id': session}))
+                times = []
+                stop_at = None
+                while True:
+                    m = await asyncio.wait_for(ws.recv(), 4)
+                    if isinstance(m, bytes):
+                        times.append(time.monotonic())
+                    else:
+                        d = json.loads(m)
+                        if d.get('type') == 'tts' and d.get('state') == 'stop':
+                            stop_at = time.monotonic()
+                            break
+                # 900ms / 60ms = 15 frames; burst=3 -> >=11 paced intervals * 60ms ~= 660ms
+                self.assertEqual(len(times), 15)
+                span_ms = (times[-1] - times[0]) * 1000
+                self.assertGreaterEqual(span_ms, 550)
+                self.assertGreaterEqual(stop_at, times[-1])
+        finally:
+            await self._stop_gateway(srv)
+
+    async def test_auto_mode_without_listen_stop(self):
+        gw, srv, url = await self._start_gateway(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10, mock_auto_trigger_frames=4, tts_start_lead_ms=10)
+        )
+        try:
+            async with self.connect(url=url) as ws:
+                session = await self.hello(ws)
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'auto', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    for _ in range(5):
+                        await ws.send(pack_frame(1, enc.encode(bytes(1920))))
+                events = []
+                bins = 0
+                while True:
+                    m = await asyncio.wait_for(ws.recv(), 3)
+                    if isinstance(m, bytes):
+                        bins += 1
+                    else:
+                        d = json.loads(m)
+                        events.append((d['type'], d.get('state')))
+                        if events[-1] == ('tts', 'stop'):
+                            break
+                self.assertEqual(bins, 3)
+                self.assertIn(('tts', 'sentence_start'), events)
+        finally:
+            await self._stop_gateway(srv)
+
+    async def test_slow_upstream_handshake_preroll_nonblocking(self):
+        received_frames = []
+
+        class SlowProvider(MockProvider):
+            async def start(self):
+                await asyncio.sleep(0.25)
+
+            async def audio(self, pcm):
+                received_frames.append(pcm[:2])
+                await super().audio(pcm)
+
+        gw, srv, url = await self._start_gateway(
+            Config(TOKEN, port=0, idle_seconds=4, max_seconds=10, preroll_max_frames=10, tts_start_lead_ms=10),
+            factory=SlowProvider,
+        )
+        try:
+            async with self.connect(url=url) as ws:
+                session = await self.hello(ws)
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'manual', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    for idx in range(5):
+                        # Encode distinct non-zero 16kHz frames (amplitude differentiates order).
+                        amp = (idx + 1) * 500
+                        pcm = amp.to_bytes(2, 'little', signed=True) * 960
+                        await ws.send(pack_frame(1, enc.encode(pcm)))
+                await ws.send(json.dumps({'type': 'listen', 'state': 'stop', 'session_id': session}))
+                while True:
+                    m = await asyncio.wait_for(ws.recv(), 4)
+                    if isinstance(m, str) and json.loads(m).get('state') == 'stop':
+                        break
+                self.assertEqual(len(received_frames), 5)
+        finally:
+            await self._stop_gateway(srv)
+
+    async def test_streaming_subtitle_before_tts_stop(self):
+        class StreamingTextProvider(MockProvider):
+            async def _emit_mock_turn(self):
+                tone = bytes(24000 * 180 // 1000 * 2)
+                await self.queue.put(('text', 'Xin chào! '))
+                await self.queue.put(('audio', tone[:4320]))
+                await self.queue.put(('text', 'Mình là Deskbot Nemo.'))
+                await self.queue.put(('audio', tone[4320:]))
+                await self.queue.put(('done', None))
+
+        gw, srv, url = await self._start_gateway(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10, tts_start_lead_ms=10),
+            factory=StreamingTextProvider,
+        )
+        try:
+            async with self.connect(url=url) as ws:
+                session = await self.hello(ws)
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'manual', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(1, enc.encode(bytes(1920))))
+                await ws.send(json.dumps({'type': 'listen', 'state': 'stop', 'session_id': session}))
+                order = []
+                while True:
+                    m = await asyncio.wait_for(ws.recv(), 3)
+                    if isinstance(m, bytes):
+                        order.append('bin')
+                    else:
+                        d = json.loads(m)
+                        order.append((d.get('type'), d.get('state'), d.get('text')))
+                        if d.get('type') == 'tts' and d.get('state') == 'stop':
+                            break
+                subtitles = [x[2] for x in order if isinstance(x, tuple) and x[1] == 'sentence_start']
+                self.assertEqual(subtitles, ['Xin chào!', 'Mình là Deskbot Nemo.'])
+                self.assertEqual(order[0][:2], ('tts', 'start'))
+                self.assertEqual(order[-1][:2], ('tts', 'stop'))
+        finally:
+            await self._stop_gateway(srv)
+
+    async def test_capacity(self):
+        async with self.connect() as ws:
+            await self.hello(ws)
+            with self.assertRaises(InvalidStatus) as exc:
+                async with self.connect():
+                    pass
+            self.assertEqual(exc.exception.response.status_code, 503)
+
+    async def test_idle(self):
+        async with self.connect() as ws:
+            await self.hello(ws)
+            await asyncio.wait_for(ws.wait_closed(), 4)
+            self.assertEqual(ws.close_code, 1000)
+
+    async def test_invalid_input(self):
+        async with self.connect() as ws:
+            await self.hello(ws, 2)
+            await ws.send(b'x')
+            await asyncio.wait_for(ws.wait_closed(), 2)
+            self.assertEqual(ws.close_code, 1011)
+
+
+class GeminiAdapterTest(unittest.IsolatedAsyncioTestCase):
+    async def test_wire_shape(self):
+        class Fake:
+            def __init__(self):
+                self.sent = []
+                self.closed = False
+
+            async def send(self, x):
+                self.sent.append(json.loads(x))
+
+            async def recv(self):
+                return '{"setupComplete":{}}'
+
+            async def close(self, **kw):
+                self.closed = True
+
+            async def __aiter__(self):
+                yield json.dumps({
+                    'usageMetadata': {'promptTokenCount': 12, 'responseTokenCount': 34},
+                    'serverContent': {
+                        'inputTranscription': {'text': 'hi'},
+                        'outputTranscription': {'text': 'hello'},
+                        'modelTurn': {
+                            'parts': [{'inlineData': {'mimeType': 'audio/pcm;rate=24000', 'data': 'AAA='}}]
+                        },
+                        'turnComplete': True,
+                    },
+                })
+                yield json.dumps({'serverContent': {'interrupted': True}})
+
+        ws = Fake()
+
+        async def fake_connect(*a, **kw):
+            return ws
+
+        with patch('nemo_gateway.providers.connect', fake_connect):
+            p = GeminiProvider('not-a-real-key', voice='Aoede')
+            await p.start()
+            await p.audio(b'\0\0')
+            await p.end()
+            self.assertEqual(ws.sent[0]['setup']['model'], 'models/gemini-live-1')
+            self.assertEqual(
+                ws.sent[0]['setup']['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName'],
+                'Aoede',
+            )
+            self.assertEqual(ws.sent[1]['realtimeInput']['audio']['mimeType'], 'audio/pcm;rate=16000')
+            self.assertTrue(ws.sent[2]['realtimeInput']['audioStreamEnd'])
+            events = [e async for e in p.events()]
+            self.assertEqual(
+                events,
+                [
+                    ('usage', {'promptTokenCount': 12, 'responseTokenCount': 34}),
+                    ('stt', 'hi'),
+                    ('text', 'hello'),
+                    ('audio', b'\0\0'),
+                    ('done', None),
+                    ('interrupted', None),
+                ],
+            )
+            await p.cancel_turn()
+            self.assertTrue(ws.closed)
+
+
+if __name__ == '__main__':
+    unittest.main()

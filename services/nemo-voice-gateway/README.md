@@ -1,0 +1,82 @@
+# Nemo Voice Gateway — pilot v0.2
+
+Phiên bản đã review và cứng hóa từ bản pilot v0.1 để sẵn sàng thử nghiệm trên **Mac mini M4** và robot **DB-001** (nhánh `feat/nemo-voice-gateway`, tách từ `feat/codex/nemo-015-ios` / `1269d4d258`).
+
+Mặc định chạy **mock** (tạo tone tổng hợp 440 Hz, không gọi Internet, không mất credit) và chỉ lắng nghe loopback `127.0.0.1:8080`. Xem tài liệu review + bench runbook đầy đủ tại [`../../docs/nemo-voice-gateway-plan.md`](../../docs/nemo-voice-gateway-plan.md).
+
+## Những điểm đã cứng hóa so với bản zip v0.1
+- **Paced downlink** (`NEMO_PACING=1`, burst 3 frame = 180 ms, sau đó giãn theo `frame_duration`) tránh tràn hàng đợi decode 1.2 s (`MAX_DECODE_PACKETS_IN_QUEUE=20`) trên ESP32-S3.
+- **TTS start lead** (`NEMO_TTS_START_LEAD_MS=40`) tránh race khi firmware nhận binary frame trước khi `SetDeviceState(kDeviceStateSpeaking)` chạy xong.
+- **In-session barge-in** khi nhận `abort` (mặc định giữ WebSocket mở, tăng generation, xóa queue phát, phát `tts.stop`, reset lượt upstream) để tương thích lệnh gọi `"Nemo"` khi đang nói trên DB-001.
+- **Hỗ trợ `listen.start` mode `auto`** trong `MockProvider` (tự phản hồi sau `NEMO_MOCK_AUTO_TRIGGER_FRAMES=15` frame = 900 ms) vì DB-001 mặc định dùng `kListeningModeAutoStop` và không gửi `listen.stop`.
+- **Pre-roll bất đồng bộ** (`NEMO_PREROLL_MAX_FRAMES=10`): khởi động handshake upstream ở background khi `listen.start`, không block vòng nhận `ws.recv()`.
+- **Phụ đề streaming** (`tts.sentence_start` phát dần khi đang nói thay vì chờ đến `turnComplete`).
+- **Allowlist thiết bị** (`NEMO_DEVICE_ALLOWLIST=DB-001`) kiểm tra `X-Nemo-Device-Id` / `Device-Id`.
+
+## macOS Apple Silicon — chạy thử Mock (không mất credit)
+
+```bash
+cd services/nemo-voice-gateway
+brew install opus  # chỉ nếu chưa cài
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m unittest discover -s tests -v
+
+umask 077
+printf 'export NEMO_TOKEN=%s\n' "$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" > .env
+chmod 600 .env
+source .env
+export NEMO_PROVIDER=mock
+python -m nemo_gateway.server
+```
+
+Terminal thứ hai:
+
+```bash
+source .venv/bin/activate
+source .env
+curl -fsS http://127.0.0.1:8080/healthz
+python pilot_client.py --version 1 --output mock.wav
+python pilot_client.py --version 2 --mode auto
+python pilot_client.py --version 3 --test-barge-in
+afplay mock.wav
+```
+
+## Gemini Live thật (1 phiên thử nghiệm, key chỉ trên server)
+
+```bash
+source .venv/bin/activate
+source .env
+printf 'Gemini API key: '
+read -rs GEMINI_API_KEY; printf '\n'
+export GEMINI_API_KEY
+export NEMO_PROVIDER=gemini NEMO_LIVE_CONFIRM=YES NEMO_LANGUAGE=vi-VN
+python -m nemo_gateway.server
+```
+
+Tạo WAV tổng hợp 16 kHz và thử 1 lượt:
+
+```bash
+source .venv/bin/activate
+source .env
+say -o pilot.aiff 'Hello Nemo. What can a friendly robot do?'
+afconvert -f WAVE -d LEI16@16000 -c 1 pilot.aiff pilot.wav
+python pilot_client.py --input pilot.wav --output reply.wav
+afplay reply.wav
+```
+
+Kết thúc: Ctrl+C server, `unset GEMINI_API_KEY NEMO_LIVE_CONFIRM`, xóa các file WAV tạm.
+
+## Thử nghiệm LAN với DB-001 (tạm thời, không expose Internet)
+
+```bash
+source .venv/bin/activate
+source .env
+export NEMO_HOST=0.0.0.0
+export NEMO_DEVICE_ALLOWLIST=DB-001
+export NEMO_PROVIDER=mock   # kiểm tra Mock trước, sau đó mới đổi sang gemini
+python -m nemo_gateway.server
+```
+
+Lấy IP LAN của Mac mini (`ipconfig getifaddr en0`), cấu hình DB-001 qua Cloud RPC `voice_gateway_config` (xem [`../../docs/nemo-voice-gateway-plan.md`](../../docs/nemo-voice-gateway-plan.md)).

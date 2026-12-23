@@ -1,0 +1,196 @@
+"""Provider boundary. Mock never makes external requests. Gemini is opt-in."""
+import asyncio
+import base64
+import json
+import math
+import struct
+from urllib.parse import quote
+from websockets.asyncio.client import connect
+
+
+class MockProvider:
+    """Deterministic local tone provider supporting manual and DB-001 auto listen modes."""
+
+    def __init__(self, tone_ms=180, auto_trigger_frames=15, text='MOCK: đường âm thanh hoạt động.'):
+        self.tone_ms = int(tone_ms)
+        self.auto_trigger_frames = int(auto_trigger_frames)
+        self.text = text
+        self.queue = asyncio.Queue(maxsize=32)
+        self.received = 0
+        self.frame_count = 0
+        self.listen_mode = 'manual'
+        self._auto_triggered = False
+
+    async def start(self):
+        pass
+
+    def set_listen_mode(self, mode):
+        if mode in ('manual', 'auto', 'realtime'):
+            self.listen_mode = mode
+        else:
+            self.listen_mode = 'auto'
+        self._auto_triggered = False
+        self.frame_count = 0
+        self.received = 0
+
+    async def _emit_mock_turn(self):
+        sample_count = 24000 * self.tone_ms // 1000
+        # Synthetic, low-volume 440Hz tone; validates transport without personal audio.
+        tone = b''.join(
+            struct.pack('<h', int(1000 * math.sin(2 * math.pi * 440 * i / 24000)))
+            for i in range(sample_count)
+        )
+        # Split unaligned to exercise odd-byte PCM reassembly in the gateway.
+        split = max(1, (len(tone) // 2) | 1)
+        items = [
+            ('stt', 'MOCK: received microphone packets'),
+            ('text', self.text),
+            ('audio', tone[:split]),
+            ('audio', tone[split:]),
+            ('done', None),
+        ]
+        for event in items:
+            await self.queue.put(event)
+
+    async def audio(self, pcm):
+        self.received += len(pcm)
+        self.frame_count += 1
+        if (
+            self.listen_mode in ('auto', 'realtime')
+            and self.auto_trigger_frames > 0
+            and not self._auto_triggered
+            and self.frame_count >= self.auto_trigger_frames
+        ):
+            self._auto_triggered = True
+            self.received = 0
+            self.frame_count = 0
+            await self._emit_mock_turn()
+
+    async def end(self):
+        if self._auto_triggered:
+            self._auto_triggered = False
+            self.received = 0
+            self.frame_count = 0
+            return
+        if not self.received:
+            return
+        self.received = 0
+        self.frame_count = 0
+        await self._emit_mock_turn()
+
+    async def cancel_turn(self):
+        self.received = 0
+        self.frame_count = 0
+        self._auto_triggered = False
+        while not self.queue.empty():
+            try:
+                self.queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+
+    async def events(self):
+        while True:
+            yield await self.queue.get()
+
+    async def close(self):
+        await self.cancel_turn()
+
+
+class GeminiProvider:
+    """Gemini Live BidiGenerateContent WebSocket adapter (server-side API key only)."""
+
+    recreate_on_cancel = True
+
+    def __init__(self, key, model='gemini-live-1', language='vi-VN', voice=''):
+        self.key = key
+        self.model = model
+        self.language = language
+        self.voice = voice
+        self.ws = None
+
+    def set_listen_mode(self, mode):
+        # Gemini Live uses server VAD by default; listen.stop also emits audioStreamEnd.
+        _ = mode
+
+    async def _send(self, payload):
+        await self.ws.send(json.dumps(payload))
+
+    async def start(self):
+        # The key stays server-side; never include the URI or provider exception in logs.
+        uri = (
+            'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.'
+            'v1beta.GenerativeService.BidiGenerateContent?key=' + quote(self.key, safe='')
+        )
+        self.ws = await connect(uri, open_timeout=8, max_size=2**20, max_queue=16)
+        gen_cfg = {'responseModalities': ['AUDIO']}
+        if self.voice:
+            gen_cfg['speechConfig'] = {
+                'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': self.voice}}
+            }
+        await self._send({
+            'setup': {
+                'model': f'models/{self.model}',
+                'generationConfig': gen_cfg,
+                'systemInstruction': {
+                    'parts': [{
+                        'text': (
+                            'You are Nemo, a helpful desk robot. '
+                            f'Use {self.language} by default, switch language when requested. '
+                            'Keep answers brief. '
+                            'You cannot control hardware in this pilot; do not claim to perform actions.'
+                        )
+                    }]
+                },
+                'inputAudioTranscription': {},
+                'outputAudioTranscription': {},
+            }
+        })
+        msg = json.loads(await asyncio.wait_for(self.ws.recv(), timeout=8))
+        if 'setupComplete' not in msg:
+            raise RuntimeError('Gemini setup not confirmed')
+
+    async def audio(self, pcm):
+        await self._send({
+            'realtimeInput': {
+                'audio': {
+                    'mimeType': 'audio/pcm;rate=16000',
+                    'data': base64.b64encode(pcm).decode('ascii'),
+                }
+            }
+        })
+
+    async def end(self):
+        await self._send({'realtimeInput': {'audioStreamEnd': True}})
+
+    async def cancel_turn(self):
+        await self.close()
+
+    async def events(self):
+        async for raw in self.ws:
+            message = json.loads(raw)
+            if 'goAway' in message:
+                raise RuntimeError('provider requests reconnection')
+            if 'usageMetadata' in message:
+                yield 'usage', message['usageMetadata']
+            content = message.get('serverContent', {})
+            if content.get('interrupted'):
+                yield 'interrupted', None
+                continue
+            for key, event in [('inputTranscription', 'stt'), ('outputTranscription', 'text')]:
+                tx = content.get(key, {}).get('text')
+                if tx:
+                    yield event, tx
+            for part in content.get('modelTurn', {}).get('parts', []):
+                data = part.get('inlineData', {})
+                if data.get('data'):
+                    mime = data.get('mimeType', '')
+                    if not mime.startswith('audio/pcm') or ('rate=' in mime and 'rate=24000' not in mime):
+                        raise ValueError('unexpected provider audio format')
+                    yield 'audio', base64.b64decode(data['data'], validate=True)
+            if content.get('turnComplete'):
+                yield 'done', None
+
+    async def close(self):
+        if self.ws:
+            ws, self.ws = self.ws, None
+            await ws.close(code=1000)
