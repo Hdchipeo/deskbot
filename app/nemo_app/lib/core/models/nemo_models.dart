@@ -337,3 +337,38 @@ class VoiceAssistantConfig {
         usageToday: usageToday ?? this.usageToday,
       );
 }
+
+class VoiceTranscriptMessage {
+  const VoiceTranscriptMessage({
+    required this.id,
+    required this.deviceId,
+    required this.sessionId,
+    required this.role,
+    required this.text,
+    this.interrupted = false,
+    required this.createdAtMs,
+  });
+
+  final String id;
+  final String deviceId;
+  final String sessionId;
+  final String role;
+  final String text;
+  final bool interrupted;
+  final int createdAtMs;
+
+  bool get isUser => role == 'user';
+  DateTime get createdAt => DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+
+  factory VoiceTranscriptMessage.fromJson(Map<String, dynamic> json) =>
+      VoiceTranscriptMessage(
+        id: json['id'] as String? ?? '',
+        deviceId: json['device_id'] as String? ?? '',
+        sessionId: json['session_id'] as String? ?? '',
+        role: json['role'] == 'user' ? 'user' : 'assistant',
+        text: json['text'] as String? ?? '',
+        interrupted: json['interrupted'] == true || json['interrupted'] == 1,
+        createdAtMs: (json['created_at'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
+      );
+}

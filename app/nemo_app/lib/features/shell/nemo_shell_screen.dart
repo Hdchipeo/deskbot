@@ -11,6 +11,7 @@ import '../dashboard/dashboard_screen.dart';
 import '../memory_mcp/memory_screen.dart';
 import '../scenarios/scenarios_screen.dart';
 import '../scheduler/schedule_screen.dart';
+import '../voice_chat/voice_chat_screen.dart';
 
 class NemoShellScreen extends ConsumerStatefulWidget {
   const NemoShellScreen({super.key});
@@ -49,6 +50,11 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
       icon: CupertinoIcons.lightbulb,
       activeIcon: CupertinoIcons.lightbulb_fill,
     ),
+    _AppleTabItem(
+      label: 'Hội thoại',
+      icon: CupertinoIcons.chat_bubble_2,
+      activeIcon: CupertinoIcons.chat_bubble_2_fill,
+    ),
   ];
 
   @override
@@ -76,6 +82,7 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
       CustomizeScreen(),
       ScheduleScreen(),
       MemoryScreen(),
+      VoiceChatScreen(),
     ];
 
     return Scaffold(
@@ -256,7 +263,7 @@ class _AppleStyleTabBar extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 10.0,
                           fontWeight:
                               selected ? FontWeight.w600 : FontWeight.w500,
                           letterSpacing: -0.1,

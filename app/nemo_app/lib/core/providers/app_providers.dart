@@ -6,6 +6,7 @@ import '../../features/memory_mcp/memory_controller.dart';
 import '../../features/pairing/device_controller.dart';
 import '../../features/phone_bridge/phone_bridge_controller.dart';
 import '../../features/scheduler/schedule_controller.dart';
+import '../../features/voice_chat/voice_chat_controller.dart';
 import '../config/app_config.dart';
 import '../network/api_client.dart';
 import '../network/ws_client.dart';
@@ -112,5 +113,16 @@ final phoneBridgeControllerProvider =
     storage: ref.watch(tokenStorageProvider),
     ws: ref.watch(wsClientProvider),
     deviceCtrl: ref.watch(deviceControllerProvider.notifier),
+  );
+});
+
+final voiceChatControllerProvider =
+    StateNotifierProvider<VoiceChatController, VoiceChatState>((ref) {
+  final deviceId =
+      ref.watch(deviceControllerProvider.select((s) => s.activeDeviceId)) ?? '';
+  return VoiceChatController(
+    deviceId: deviceId,
+    api: ref.watch(apiClientProvider),
+    ws: ref.watch(wsClientProvider),
   );
 });
