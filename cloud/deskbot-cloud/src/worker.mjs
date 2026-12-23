@@ -8,6 +8,14 @@ import { serveStaticAsset } from "./static_assets.mjs";
 import { liveDeviceSockets, DEVICE_HEARTBEAT_TTL_MS } from "./session_health.mjs";
 import { handleDeviceOta, reportOtaProgress } from "./nemo_ota_api.mjs";
 import { handleNemoApiRequest, verifyNemoWsAuth } from "./nemo_api.mjs";
+import {
+  handleOwnerVoiceConfig,
+  handleOwnerVoiceUsage,
+  handleAdminVoicePolicy,
+  handleAdminVoiceOverview,
+  handleInternalGatewayAuthorize,
+  handleInternalGatewayUsage,
+} from "./nemo_voice_api.mjs";
 
 const MAX_STAGE_BYTES = 8 * 1024 * 1024;
 const MAX_STAGE_BYTES_R2 = 32 * 1024 * 1024;
@@ -351,6 +359,32 @@ export class DeskbotSessionDO extends DurableObject {
 
   async disconnectClients() {
     for (const socket of this._clientSockets()) socket.close(1008, "Ownership changed");
+  }
+
+  async pushDeviceRpc(cmd, params) {
+    const sockets = this._activeDeviceSockets();
+    if (!sockets.length) {
+      return { pushed: false };
+    }
+    const payload = JSON.stringify({
+      type: "rpc",
+      cmd,
+      params,
+      device_id: this._getMeta("device_id"),
+      req_id: crypto.randomUUID(),
+    });
+    let sent = 0;
+    for (const ws of sockets) {
+      try {
+        if (await this._authorizedSocket(ws)) {
+          ws.send(payload);
+          sent++;
+        }
+      } catch {
+        // Ignore dead socket; close handler will clean up.
+      }
+    }
+    return { pushed: sent > 0 };
   }
 
   _clientSockets() {
@@ -979,6 +1013,14 @@ export default {
       });
     }
 
+    // ---------------- Internal Nemo Voice Gateway Control Plane ----------------
+    if (path === "/api/internal/voice-gateway/authorize") {
+      return handleInternalGatewayAuthorize(request, env);
+    }
+    if (path === "/api/internal/voice-gateway/usage") {
+      return handleInternalGatewayUsage(request, env);
+    }
+
     // ---------------- App Nemo v1 API & Pairing Code ----------------
     if (path === "/device/pairing-code" || path.startsWith("/api/v1/")) {
       const nemoResp = await handleNemoApiRequest(request, env, {
@@ -1075,10 +1117,17 @@ export default {
       }
     }
 
-    if (path === "/ws/client" || path.startsWith("/api/device/")) {
+    if (path === "/ws/client" || path.startsWith("/api/device/") || path.startsWith("/api/admin/voice-gateway/")) {
       const auth = await verifyDashboardAuth(request, env);
       if (!auth.ok) {
         return jsonResp({ ok: false, error: "Authentication required" }, 401);
+      }
+
+      if (path === "/api/admin/voice-gateway/policy") {
+        return handleAdminVoicePolicy(request, env);
+      }
+      if (path === "/api/admin/voice-gateway/overview") {
+        return handleAdminVoiceOverview(request, env);
       }
 
       if (path === "/ws/client") {
@@ -1098,6 +1147,20 @@ export default {
       if (statusMatch && request.method === "GET") {
         const stub = env.DESKBOT_DO.getByName(statusMatch[1]);
         return jsonResp(await stub.getStatus());
+      }
+
+      const voiceCfgMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);
+      if (voiceCfgMatch) {
+        const deviceId = voiceCfgMatch[1];
+        const stub = env.DESKBOT_DO.getByName(deviceId);
+        return handleOwnerVoiceConfig(request, env, { device_id: deviceId }, (cmd, params) =>
+          stub.pushDeviceRpc(cmd, params),
+        );
+      }
+
+      const voiceUsageMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/voice-usage$/);
+      if (voiceUsageMatch) {
+        return handleOwnerVoiceUsage(request, env, { device_id: voiceUsageMatch[1] });
       }
 
       const stageMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/stage$/);

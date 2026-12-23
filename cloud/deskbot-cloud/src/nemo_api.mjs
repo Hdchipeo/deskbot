@@ -13,6 +13,7 @@ import {
 } from "./nemo_auth.mjs";
 import { DEFAULT_MCP_HUB_BASE_URL, memoryToolIdForDevice } from "./mcp_hub_client.mjs";
 import { handleOwnerOta } from "./nemo_ota_api.mjs";
+import { handleOwnerVoiceConfig, handleOwnerVoiceUsage } from "./nemo_voice_api.mjs";
 import { handleNemoPhase2Request } from "./nemo_phase2_api.mjs";
 
 const ACCESS_TTL_SEC = 900;
@@ -519,6 +520,24 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   if (otaMatch) {
     const owned = await requireOwnedDevice(env, auth.userId, otaMatch[1]);
     return owned ? handleOwnerOta(request,env,owned) : jsonResp({ok:false,error:"Device not found or forbidden"},403);
+  }
+
+  const voiceCfgMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);
+  if (voiceCfgMatch) {
+    const owned = await requireOwnedDevice(env, auth.userId, voiceCfgMatch[1]);
+    if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    const pushRpc = env.DESKBOT_DO
+      ? (cmd, params) => env.DESKBOT_DO.getByName(owned.device_id).pushDeviceRpc(cmd, params)
+      : null;
+    return handleOwnerVoiceConfig(request, env, owned, pushRpc);
+  }
+
+  const voiceUsageMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-usage$/);
+  if (voiceUsageMatch) {
+    const owned = await requireOwnedDevice(env, auth.userId, voiceUsageMatch[1]);
+    return owned
+      ? handleOwnerVoiceUsage(request, env, owned)
+      : jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
   }
 
   const devSubMatch = path.match(

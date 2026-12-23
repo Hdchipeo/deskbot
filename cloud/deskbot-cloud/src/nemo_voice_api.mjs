@@ -1,0 +1,716 @@
+// Nemo Voice Gateway Control Plane (D1-backed config, HMAC device tokens, dev quotas, metadata usage).
+// Never returns provider API keys or device tokens in HTTP responses.
+
+const DEVICE_ID_RE = /^[a-z0-9][a-z0-9-]{2,22}$/;
+const LANG_RE = /^[a-z]{2,3}-[A-Z]{2}$/;
+const VOICE_RE = /^[A-Za-z0-9_-]{0,32}$/;
+const MODEL_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const TOKEN_RE = /^nv1\.([a-z0-9][a-z0-9-]{2,22})\.([1-9][0-9]{0,8})\.([a-f0-9]{32})$/;
+const SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+const PRESETS = new Set(["vi_general", "english_practice"]);
+const MODES = new Set(["xiaozhi", "nemo_pilot"]);
+const PROVIDERS = new Set(["gemini"]);
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+
+const errResp = (message, status, extra = {}) =>
+  json({ ok: false, error: message, ...extra }, status);
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+// Use Asia/Ho_Chi_Minh (UTC+7) day boundary so daily quotas match user/developer expectations.
+export function currentDayKey(nowMs = Date.now()) {
+  return new Date(nowMs + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function timingSafeEqualStr(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function bytesToHex(buf) {
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function deriveDeviceVoiceToken(secret, deviceId, tokenVersion) {
+  if (!secret || secret.length < 24) throw new Error("VOICE_GATEWAY_SHARED_SECRET missing");
+  if (!DEVICE_ID_RE.test(deviceId)) throw new Error("Invalid device_id");
+  const ver = Number(tokenVersion);
+  if (!Number.isInteger(ver) || ver < 1) throw new Error("Invalid token_version");
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(`nv1:${deviceId}:${ver}`));
+  const hex32 = bytesToHex(sig).slice(0, 32);
+  return `nv1.${deviceId}.${ver}.${hex32}`;
+}
+
+export async function verifyDeviceVoiceToken(secret, token) {
+  if (typeof token !== "string") return null;
+  const match = TOKEN_RE.exec(token);
+  if (!match) return null;
+  const deviceId = match[1];
+  const tokenVersion = Number(match[2]);
+  const expected = await deriveDeviceVoiceToken(secret, deviceId, tokenVersion);
+  if (!timingSafeEqualStr(token, expected)) return null;
+  return { deviceId, tokenVersion };
+}
+
+function isAllowedWsUrl(raw) {
+  if (typeof raw !== "string" || raw.length > 120) return false;
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.username || u.password) return false;
+  if (u.protocol === "wss:") return Boolean(u.hostname);
+  if (u.protocol === "ws:") {
+    const h = u.hostname.toLowerCase();
+    return (
+      h === "localhost" ||
+      h === "127.0.0.1" ||
+      h.endsWith(".local") ||
+      /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) ||
+      /^192\.168\.\d{1,3}\.\d{1,3}$/.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(h)
+    );
+  }
+  return false;
+}
+
+function verifyInternalSecret(request, env) {
+  const configured = env.VOICE_GATEWAY_SHARED_SECRET || "";
+  if (configured.length < 24) {
+    return errResp("VOICE_GATEWAY_SHARED_SECRET is not configured", 503);
+  }
+  const provided = request.headers.get("X-Voice-Gateway-Secret") || "";
+  if (!timingSafeEqualStr(provided, configured)) {
+    return errResp("Unauthorized gateway", 401);
+  }
+  return null;
+}
+
+async function readJson(request) {
+  try {
+    const body = await request.json();
+    return body && typeof body === "object" && !Array.isArray(body) ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadPolicy(db) {
+  const row = await db.prepare("SELECT * FROM voice_gateway_policy WHERE id=1").first();
+  if (row) return row;
+  return {
+    id: 1,
+    enabled: 1,
+    public_ws_url: "wss://voice.chotdiy.store/voice",
+    default_device_daily_minutes: 30,
+    fleet_daily_minutes: 120,
+    max_concurrent_sessions: 5,
+    updated_at: nowSec(),
+  };
+}
+
+function defaultDeviceConfig(deviceId) {
+  return {
+    device_id: deviceId,
+    mode: "xiaozhi",
+    provider: "gemini",
+    model: "gemini-live-1",
+    language: "vi-VN",
+    voice: "",
+    preset: "vi_general",
+    idle_seconds: 20,
+    max_seconds: 300,
+    daily_minutes_override: null,
+    token_version: 1,
+    config_version: 1,
+    updated_at: nowSec(),
+  };
+}
+
+async function loadDeviceConfig(db, deviceId) {
+  const row = await db
+    .prepare("SELECT * FROM device_voice_configs WHERE device_id=?")
+    .bind(deviceId)
+    .first();
+  return row || defaultDeviceConfig(deviceId);
+}
+
+async function loadTodayUsage(db, day, deviceId) {
+  const row = await db
+    .prepare(
+      "SELECT sessions,duration_sec,input_tokens,output_tokens,barge_in_count FROM voice_usage_daily WHERE day=? AND device_id=?",
+    )
+    .bind(day, deviceId)
+    .first();
+  return (
+    row || {
+      sessions: 0,
+      duration_sec: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      barge_in_count: 0,
+    }
+  );
+}
+
+async function loadFleetTodayUsage(db, day) {
+  const row = await db
+    .prepare(
+      "SELECT COALESCE(SUM(sessions),0) AS sessions, COALESCE(SUM(duration_sec),0) AS duration_sec, COALESCE(SUM(input_tokens),0) AS input_tokens, COALESCE(SUM(output_tokens),0) AS output_tokens, COALESCE(SUM(barge_in_count),0) AS barge_in_count, COUNT(*) AS active_devices_today FROM voice_usage_daily WHERE day=?",
+    )
+    .bind(day)
+    .first();
+  return (
+    row || {
+      sessions: 0,
+      duration_sec: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      barge_in_count: 0,
+      active_devices_today: 0,
+    }
+  );
+}
+
+function sanitizeConfig(cfg, policy, usage) {
+  const limitMin = cfg.daily_minutes_override ?? policy.default_device_daily_minutes;
+  const limitSec = limitMin * 60;
+  const usedSec = Number(usage.duration_sec || 0);
+  return {
+    device_id: cfg.device_id,
+    mode: cfg.mode,
+    provider: cfg.provider,
+    model: cfg.model,
+    language: cfg.language,
+    voice: cfg.voice,
+    preset: cfg.preset,
+    idle_seconds: cfg.idle_seconds,
+    max_seconds: cfg.max_seconds,
+    daily_minutes_limit: limitMin,
+    daily_minutes_override: cfg.daily_minutes_override,
+    config_version: cfg.config_version,
+    gateway_enabled: Boolean(policy.enabled),
+    ws_url: policy.public_ws_url,
+    updated_at: cfg.updated_at,
+    usage_today: {
+      sessions: Number(usage.sessions || 0),
+      used_sec: usedSec,
+      limit_sec: limitSec,
+      remaining_sec: Math.max(0, limitSec - usedSec),
+      input_tokens: Number(usage.input_tokens || 0),
+      output_tokens: Number(usage.output_tokens || 0),
+      barge_in_count: Number(usage.barge_in_count || 0),
+    },
+  };
+}
+
+function validateIntRange(value, min, max) {
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
+export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc = null) {
+  const db = env.NEMO_DB;
+  if (!db) return errResp("D1 database not configured", 503);
+  const deviceId = device.device_id;
+  if (!DEVICE_ID_RE.test(deviceId)) return errResp("Invalid device_id", 400);
+
+  const day = currentDayKey();
+  const policy = await loadPolicy(db);
+  const current = await loadDeviceConfig(db, deviceId);
+
+  if (request.method === "GET") {
+    const usage = await loadTodayUsage(db, day, deviceId);
+    return json({ ok: true, day, config: sanitizeConfig(current, policy, usage) });
+  }
+
+  if (request.method !== "PUT") {
+    return errResp("Method not allowed", 405);
+  }
+
+  const body = await readJson(request);
+  if (!body) return errResp("Invalid JSON body", 400);
+
+  const next = { ...current };
+  if (body.mode !== undefined) {
+    if (!MODES.has(body.mode)) return errResp("mode must be xiaozhi or nemo_pilot", 400);
+    next.mode = body.mode;
+  }
+  if (body.provider !== undefined) {
+    if (!PROVIDERS.has(body.provider)) return errResp("Unsupported provider", 400);
+    next.provider = body.provider;
+  }
+  if (body.model !== undefined) {
+    if (typeof body.model !== "string" || !MODEL_RE.test(body.model)) {
+      return errResp("Invalid model", 400);
+    }
+    next.model = body.model;
+  }
+  if (body.language !== undefined) {
+    if (typeof body.language !== "string" || !LANG_RE.test(body.language)) {
+      return errResp("Invalid language tag", 400);
+    }
+    next.language = body.language;
+  }
+  if (body.voice !== undefined) {
+    if (typeof body.voice !== "string" || !VOICE_RE.test(body.voice)) {
+      return errResp("Invalid voice", 400);
+    }
+    next.voice = body.voice;
+  }
+  if (body.preset !== undefined) {
+    if (!PRESETS.has(body.preset)) return errResp("Invalid preset", 400);
+    next.preset = body.preset;
+  }
+  if (body.idle_seconds !== undefined) {
+    if (!validateIntRange(body.idle_seconds, 5, 60)) {
+      return errResp("idle_seconds must be integer 5..60", 400);
+    }
+    next.idle_seconds = body.idle_seconds;
+  }
+  if (body.max_seconds !== undefined) {
+    if (!validateIntRange(body.max_seconds, 30, 300)) {
+      return errResp("max_seconds must be integer 30..300", 400);
+    }
+    next.max_seconds = body.max_seconds;
+  }
+  if (body.daily_minutes_override !== undefined) {
+    if (
+      body.daily_minutes_override !== null &&
+      !validateIntRange(body.daily_minutes_override, 1, 1440)
+    ) {
+      return errResp("daily_minutes_override must be null or integer 1..1440", 400);
+    }
+    next.daily_minutes_override = body.daily_minutes_override;
+  }
+
+  const rotateToken = body.rotate_token === true;
+  next.token_version = current.token_version + (rotateToken ? 1 : 0);
+  next.config_version = current.config_version + 1;
+  next.updated_at = nowSec();
+
+  await db
+    .prepare(
+      `INSERT INTO device_voice_configs
+         (device_id,mode,provider,model,language,voice,preset,idle_seconds,max_seconds,daily_minutes_override,token_version,config_version,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(device_id) DO UPDATE SET
+         mode=excluded.mode,
+         provider=excluded.provider,
+         model=excluded.model,
+         language=excluded.language,
+         voice=excluded.voice,
+         preset=excluded.preset,
+         idle_seconds=excluded.idle_seconds,
+         max_seconds=excluded.max_seconds,
+         daily_minutes_override=excluded.daily_minutes_override,
+         token_version=excluded.token_version,
+         config_version=excluded.config_version,
+         updated_at=excluded.updated_at`,
+    )
+    .bind(
+      deviceId,
+      next.mode,
+      next.provider,
+      next.model,
+      next.language,
+      next.voice,
+      next.preset,
+      next.idle_seconds,
+      next.max_seconds,
+      next.daily_minutes_override,
+      next.token_version,
+      next.config_version,
+      next.updated_at,
+    )
+    .run();
+
+  let pushed = false;
+  let pushError = "";
+  if (typeof pushDeviceRpc === "function") {
+    try {
+      let rpcParams;
+      if (next.mode === "nemo_pilot") {
+        if (!env.VOICE_GATEWAY_SHARED_SECRET || env.VOICE_GATEWAY_SHARED_SECRET.length < 24) {
+          pushError = "VOICE_GATEWAY_SHARED_SECRET not configured";
+        } else {
+          const token = await deriveDeviceVoiceToken(
+            env.VOICE_GATEWAY_SHARED_SECRET,
+            deviceId,
+            next.token_version,
+          );
+          rpcParams = {
+            action: "set",
+            mode: "nemo_pilot",
+            url: policy.public_ws_url,
+            token,
+            protocol_version: 2,
+            fallback_to_xiaozhi: true,
+            hello_timeout_ms: 3000,
+            cooldown_sec: 30,
+          };
+        }
+      } else {
+        rpcParams = { action: "set", mode: "xiaozhi" };
+      }
+      if (rpcParams) {
+        const res = await pushDeviceRpc("voice_gateway_config", rpcParams);
+        pushed = Boolean(res?.pushed);
+      }
+    } catch (err) {
+      pushError = String(err?.message || "rpc_push_failed");
+    }
+  }
+
+  const usage = await loadTodayUsage(db, day, deviceId);
+  return json({
+    ok: true,
+    day,
+    pushed,
+    ...(pushError ? { push_error: pushError } : {}),
+    config: sanitizeConfig(next, policy, usage),
+  });
+}
+
+export async function handleOwnerVoiceUsage(request, env, device) {
+  if (request.method !== "GET") return errResp("Method not allowed", 405);
+  const db = env.NEMO_DB;
+  if (!db) return errResp("D1 database not configured", 503);
+  const day = currentDayKey();
+  const policy = await loadPolicy(db);
+  const cfg = await loadDeviceConfig(db, device.device_id);
+  const today = await loadTodayUsage(db, day, device.device_id);
+  const history = await db
+    .prepare(
+      `SELECT day,sessions,duration_sec,input_tokens,output_tokens,barge_in_count
+       FROM voice_usage_daily WHERE device_id=? ORDER BY day DESC LIMIT 7`,
+    )
+    .bind(device.device_id)
+    .all();
+  const limitSec = (cfg.daily_minutes_override ?? policy.default_device_daily_minutes) * 60;
+  return json({
+    ok: true,
+    day,
+    today: {
+      ...today,
+      limit_sec: limitSec,
+      remaining_sec: Math.max(0, limitSec - Number(today.duration_sec || 0)),
+    },
+    history: history.results || [],
+  });
+}
+
+export async function handleAdminVoicePolicy(request, env) {
+  const db = env.NEMO_DB;
+  if (!db) return errResp("D1 database not configured", 503);
+  const day = currentDayKey();
+
+  if (request.method === "GET") {
+    const policy = await loadPolicy(db);
+    const fleet = await loadFleetTodayUsage(db, day);
+    const fleetLimitSec = Number(policy.fleet_daily_minutes) * 60;
+    const fleetUsedSec = Number(fleet.duration_sec || 0);
+    return json({
+      ok: true,
+      day,
+      policy: {
+        ...policy,
+        enabled: Boolean(policy.enabled),
+      },
+      fleet_today: {
+        ...fleet,
+        fleet_used_sec: fleetUsedSec,
+        fleet_limit_sec: fleetLimitSec,
+        fleet_remaining_sec: Math.max(0, fleetLimitSec - fleetUsedSec),
+      },
+    });
+  }
+
+  if (request.method !== "PUT") return errResp("Method not allowed", 405);
+  const body = await readJson(request);
+  if (!body) return errResp("Invalid JSON body", 400);
+  const cur = await loadPolicy(db);
+  const next = { ...cur };
+
+  if (body.enabled !== undefined) {
+    if (typeof body.enabled !== "boolean") return errResp("enabled must be boolean", 400);
+    next.enabled = body.enabled ? 1 : 0;
+  }
+  if (body.public_ws_url !== undefined) {
+    if (!isAllowedWsUrl(body.public_ws_url)) {
+      return errResp("public_ws_url must be wss:// or local RFC1918 ws://", 400);
+    }
+    next.public_ws_url = body.public_ws_url;
+  }
+  if (body.default_device_daily_minutes !== undefined) {
+    if (!validateIntRange(body.default_device_daily_minutes, 1, 1440)) {
+      return errResp("default_device_daily_minutes must be 1..1440", 400);
+    }
+    next.default_device_daily_minutes = body.default_device_daily_minutes;
+  }
+  if (body.fleet_daily_minutes !== undefined) {
+    if (!validateIntRange(body.fleet_daily_minutes, 1, 14400)) {
+      return errResp("fleet_daily_minutes must be 1..14400", 400);
+    }
+    next.fleet_daily_minutes = body.fleet_daily_minutes;
+  }
+  if (body.max_concurrent_sessions !== undefined) {
+    if (!validateIntRange(body.max_concurrent_sessions, 1, 100)) {
+      return errResp("max_concurrent_sessions must be 1..100", 400);
+    }
+    next.max_concurrent_sessions = body.max_concurrent_sessions;
+  }
+  next.updated_at = nowSec();
+
+  await db
+    .prepare(
+      `INSERT INTO voice_gateway_policy
+         (id,enabled,public_ws_url,default_device_daily_minutes,fleet_daily_minutes,max_concurrent_sessions,updated_at)
+       VALUES (1,?,?,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET
+         enabled=excluded.enabled,
+         public_ws_url=excluded.public_ws_url,
+         default_device_daily_minutes=excluded.default_device_daily_minutes,
+         fleet_daily_minutes=excluded.fleet_daily_minutes,
+         max_concurrent_sessions=excluded.max_concurrent_sessions,
+         updated_at=excluded.updated_at`,
+    )
+    .bind(
+      next.enabled,
+      next.public_ws_url,
+      next.default_device_daily_minutes,
+      next.fleet_daily_minutes,
+      next.max_concurrent_sessions,
+      next.updated_at,
+    )
+    .run();
+
+  const fleet = await loadFleetTodayUsage(db, day);
+  const fleetLimitSec = Number(next.fleet_daily_minutes) * 60;
+  return json({
+    ok: true,
+    day,
+    policy: { ...next, enabled: Boolean(next.enabled) },
+    fleet_today: {
+      ...fleet,
+      fleet_used_sec: Number(fleet.duration_sec || 0),
+      fleet_limit_sec: fleetLimitSec,
+      fleet_remaining_sec: Math.max(0, fleetLimitSec - Number(fleet.duration_sec || 0)),
+    },
+  });
+}
+
+export async function handleAdminVoiceOverview(request, env) {
+  if (request.method !== "GET") return errResp("Method not allowed", 405);
+  const db = env.NEMO_DB;
+  if (!db) return errResp("D1 database not configured", 503);
+  const day = currentDayKey();
+  const policy = await loadPolicy(db);
+  const fleet = await loadFleetTodayUsage(db, day);
+  const configsRes = await db
+    .prepare(
+      `SELECT c.*, COALESCE(u.sessions,0) AS sessions, COALESCE(u.duration_sec,0) AS duration_sec,
+              COALESCE(u.input_tokens,0) AS input_tokens, COALESCE(u.output_tokens,0) AS output_tokens,
+              COALESCE(u.barge_in_count,0) AS barge_in_count
+       FROM device_voice_configs c
+       LEFT JOIN voice_usage_daily u ON u.device_id=c.device_id AND u.day=?
+       ORDER BY c.device_id ASC`,
+    )
+    .bind(day)
+    .all();
+  const recentRes = await db
+    .prepare(
+      `SELECT session_id,day,device_id,provider,model,duration_sec,input_tokens,output_tokens,barge_in_count,underruns,close_reason,created_at
+       FROM voice_sessions_log ORDER BY created_at DESC LIMIT 20`,
+    )
+    .all();
+  const fleetLimitSec = Number(policy.fleet_daily_minutes) * 60;
+  return json({
+    ok: true,
+    day,
+    policy: { ...policy, enabled: Boolean(policy.enabled) },
+    fleet_today: {
+      ...fleet,
+      fleet_used_sec: Number(fleet.duration_sec || 0),
+      fleet_limit_sec: fleetLimitSec,
+      fleet_remaining_sec: Math.max(0, fleetLimitSec - Number(fleet.duration_sec || 0)),
+    },
+    devices: (configsRes.results || []).map((row) =>
+      sanitizeConfig(row, policy, row),
+    ),
+    recent_sessions: recentRes.results || [],
+  });
+}
+
+export async function handleInternalGatewayAuthorize(request, env) {
+  if (request.method !== "POST") return errResp("Method not allowed", 405);
+  const authErr = verifyInternalSecret(request, env);
+  if (authErr) return authErr;
+  const db = env.NEMO_DB;
+  if (!db) return errResp("D1 database not configured", 503);
+
+  const body = await readJson(request);
+  if (!body || typeof body.token !== "string") {
+    return errResp("Missing token", 400, { allowed: false, reason: "missing_token" });
+  }
+  const verified = await verifyDeviceVoiceToken(env.VOICE_GATEWAY_SHARED_SECRET, body.token);
+  if (!verified) {
+    return errResp("Invalid token", 401, { allowed: false, reason: "invalid_token" });
+  }
+  const headerDeviceId = typeof body.device_id === "string" ? body.device_id.trim() : "";
+  if (headerDeviceId && headerDeviceId !== verified.deviceId) {
+    return errResp("Device ID mismatch", 403, { allowed: false, reason: "device_mismatch" });
+  }
+
+  const policy = await loadPolicy(db);
+  if (!policy.enabled) {
+    return errResp("Voice gateway disabled", 503, {
+      allowed: false,
+      reason: "gateway_disabled",
+    });
+  }
+
+  const cfg = await db
+    .prepare("SELECT * FROM device_voice_configs WHERE device_id=?")
+    .bind(verified.deviceId)
+    .first();
+  if (!cfg || cfg.mode !== "nemo_pilot") {
+    return errResp("Device not enabled for Nemo Voice", 403, {
+      allowed: false,
+      reason: "device_mode_disabled",
+    });
+  }
+  if (cfg.token_version !== verified.tokenVersion) {
+    return errResp("Token revoked", 401, { allowed: false, reason: "token_revoked" });
+  }
+
+  const day = currentDayKey();
+  const deviceUsage = await loadTodayUsage(db, day, verified.deviceId);
+  const fleetUsage = await loadFleetTodayUsage(db, day);
+  const deviceLimitSec = (cfg.daily_minutes_override ?? policy.default_device_daily_minutes) * 60;
+  const fleetLimitSec = Number(policy.fleet_daily_minutes) * 60;
+  const remainingDeviceSec = Math.max(0, deviceLimitSec - Number(deviceUsage.duration_sec || 0));
+  const remainingFleetSec = Math.max(0, fleetLimitSec - Number(fleetUsage.duration_sec || 0));
+
+  if (remainingDeviceSec <= 0) {
+    return errResp("Device daily quota exceeded", 429, {
+      allowed: false,
+      reason: "device_quota_exceeded",
+    });
+  }
+  if (remainingFleetSec <= 0) {
+    return errResp("Fleet daily quota exceeded", 429, {
+      allowed: false,
+      reason: "fleet_quota_exceeded",
+    });
+  }
+
+  return json({
+    ok: true,
+    allowed: true,
+    day,
+    device_id: verified.deviceId,
+    config: {
+      provider: cfg.provider,
+      model: cfg.model,
+      language: cfg.language,
+      voice: cfg.voice,
+      preset: cfg.preset,
+      idle_seconds: cfg.idle_seconds,
+      max_seconds: cfg.max_seconds,
+    },
+    remaining_device_sec: remainingDeviceSec,
+    remaining_fleet_sec: remainingFleetSec,
+  });
+}
+
+const clampNonNegInt = (v) => {
+  const n = Math.floor(Number(v) || 0);
+  return n < 0 ? 0 : Math.min(n, 1000000000);
+};
+
+export async function handleInternalGatewayUsage(request, env) {
+  if (request.method !== "POST") return errResp("Method not allowed", 405);
+  const authErr = verifyInternalSecret(request, env);
+  if (authErr) return authErr;
+  const db = env.NEMO_DB;
+  if (!db) return errResp("D1 database not configured", 503);
+
+  const body = await readJson(request);
+  if (!body || typeof body.session_id !== "string" || !SESSION_ID_RE.test(body.session_id)) {
+    return errResp("Invalid session_id", 400);
+  }
+  if (typeof body.device_id !== "string" || !DEVICE_ID_RE.test(body.device_id)) {
+    return errResp("Invalid device_id", 400);
+  }
+  const day = currentDayKey();
+  const provider = PROVIDERS.has(body.provider) ? body.provider : "gemini";
+  const model = typeof body.model === "string" && MODEL_RE.test(body.model) ? body.model : "gemini-live-1";
+  const durationSec = Math.min(3600, clampNonNegInt(body.duration_sec));
+  const inputTokens = clampNonNegInt(body.input_tokens);
+  const outputTokens = clampNonNegInt(body.output_tokens);
+  const bargeInCount = clampNonNegInt(body.barge_in_count);
+  const underruns = clampNonNegInt(body.underruns);
+  const closeReason = typeof body.close_reason === "string" ? body.close_reason.slice(0, 64) : "";
+  const ts = nowSec();
+
+  const ins = await db
+    .prepare(
+      `INSERT OR IGNORE INTO voice_sessions_log
+         (session_id,day,device_id,provider,model,duration_sec,input_tokens,output_tokens,barge_in_count,underruns,close_reason,created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    )
+    .bind(
+      body.session_id,
+      day,
+      body.device_id,
+      provider,
+      model,
+      durationSec,
+      inputTokens,
+      outputTokens,
+      bargeInCount,
+      underruns,
+      closeReason,
+      ts,
+    )
+    .run();
+
+  const recorded = Number(ins?.meta?.changes || 0) > 0;
+  if (recorded) {
+    await db
+      .prepare(
+        `INSERT INTO voice_usage_daily
+           (day,device_id,sessions,duration_sec,input_tokens,output_tokens,barge_in_count,updated_at)
+         VALUES (?,?,1,?,?,?,?,?)
+         ON CONFLICT(day,device_id) DO UPDATE SET
+           sessions=sessions+1,
+           duration_sec=duration_sec+excluded.duration_sec,
+           input_tokens=input_tokens+excluded.input_tokens,
+           output_tokens=output_tokens+excluded.output_tokens,
+           barge_in_count=barge_in_count+excluded.barge_in_count,
+           updated_at=excluded.updated_at`,
+      )
+      .bind(day, body.device_id, durationSec, inputTokens, outputTokens, bargeInCount, ts)
+      .run();
+  }
+
+  return json({ ok: true, recorded, day });
+}
