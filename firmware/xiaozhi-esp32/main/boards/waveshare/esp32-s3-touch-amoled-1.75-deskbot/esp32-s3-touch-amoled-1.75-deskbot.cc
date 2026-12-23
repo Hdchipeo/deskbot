@@ -28,6 +28,7 @@
 #include "deskbot_sd_scenarios.h"
 #include "deskbot_sd_storage.h"
 #include "deskbot_servo_hal.h"
+#include "deskbot_voice_gateway.h"
 #include "deskbot_wifi_config_service.h"
 #include "wifi_board.h"
 
@@ -2412,7 +2413,141 @@ private:
             out_data = std::string(out);
             return true;
         }
+        if (std::strcmp(cmd, "voice_gateway_config") == 0) {
+            return HandleVoiceGatewayRpc(params, out_data, out_err);
+        }
         out_err = "Unknown RPC";
+        return false;
+    }
+
+    __attribute__((noinline)) bool HandleVoiceGatewayRpc(const cJSON* params,
+                                                         std::string& out_data,
+                                                         std::string& out_err) {
+        const cJSON* act = cJSON_GetObjectItemCaseSensitive(params, "action");
+        const char* action = cJSON_IsString(act) ? act->valuestring : "get";
+
+        auto append_status = [&out_data](const deskbot_fw::VoiceGatewayConfigNvs& cfg) {
+            const auto stats = deskbot_fw::GetVoiceGatewayRuntimeStats();
+            const char* mode_name =
+                cfg.mode == static_cast<uint8_t>(deskbot_fw::VoiceTransportMode::kNemoPilot)
+                    ? "nemo_pilot"
+                    : "xiaozhi";
+            cJSON* obj = cJSON_CreateObject();
+            if (obj == nullptr) {
+                return false;
+            }
+            cJSON_AddBoolToObject(obj, "ok", true);
+            cJSON_AddStringToObject(obj, "mode", mode_name);
+            cJSON_AddStringToObject(obj, "url", cfg.ws_url);
+            cJSON_AddNumberToObject(obj, "protocol_version", cfg.protocol_version);
+            cJSON_AddBoolToObject(obj, "fallback_to_xiaozhi", cfg.fallback_to_xiaozhi != 0U);
+            cJSON_AddNumberToObject(obj, "hello_timeout_ms", cfg.hello_timeout_ms);
+            cJSON_AddNumberToObject(obj, "cooldown_sec", cfg.cooldown_sec);
+            // Never expose token contents via RPC or telemetry.
+            cJSON_AddBoolToObject(obj, "has_token", cfg.token[0] != '\0');
+            cJSON_AddStringToObject(obj, "active_transport", stats.active_transport);
+            cJSON_AddNumberToObject(obj, "fallback_count", stats.fallback_count);
+            cJSON_AddNumberToObject(obj, "primary_fail_streak", stats.primary_fail_streak);
+            cJSON_AddBoolToObject(obj, "in_cooldown", stats.in_cooldown);
+            char* body = cJSON_PrintUnformatted(obj);
+            cJSON_Delete(obj);
+            if (body == nullptr) {
+                return false;
+            }
+            out_data = body;
+            cJSON_free(body);
+            return true;
+        };
+
+        if (std::strcmp(action, "get") == 0) {
+            const auto cfg = deskbot_fw::LoadVoiceGatewayConfig();
+            if (!append_status(cfg)) {
+                out_err = "OOM";
+                return false;
+            }
+            return true;
+        }
+        if (std::strcmp(action, "reset") == 0) {
+            if (!deskbot_fw::ResetVoiceGatewayConfig()) {
+                out_err = "Failed to erase nemo_voice NVS";
+                return false;
+            }
+            Application::GetInstance().ReloadProtocol();
+            const auto cfg = deskbot_fw::MakeDefaultVoiceGatewayConfig();
+            if (!append_status(cfg)) {
+                out_err = "OOM";
+                return false;
+            }
+            return true;
+        }
+        if (std::strcmp(action, "set") == 0) {
+            deskbot_fw::VoiceGatewayConfigNvs cfg = deskbot_fw::LoadVoiceGatewayConfig();
+            const cJSON* mode_j = cJSON_GetObjectItemCaseSensitive(params, "mode");
+            if (cJSON_IsString(mode_j)) {
+                if (std::strcmp(mode_j->valuestring, "xiaozhi") == 0) {
+                    cfg.mode = static_cast<uint8_t>(deskbot_fw::VoiceTransportMode::kXiaozhi);
+                } else if (std::strcmp(mode_j->valuestring, "nemo_pilot") == 0) {
+                    cfg.mode = static_cast<uint8_t>(deskbot_fw::VoiceTransportMode::kNemoPilot);
+                } else {
+                    out_err = "mode must be xiaozhi or nemo_pilot";
+                    return false;
+                }
+            }
+            const cJSON* url_j = cJSON_GetObjectItemCaseSensitive(params, "url");
+            if (cJSON_IsString(url_j)) {
+                if (std::strlen(url_j->valuestring) >= sizeof(cfg.ws_url)) {
+                    out_err = "url too long";
+                    return false;
+                }
+                std::snprintf(cfg.ws_url, sizeof(cfg.ws_url), "%s", url_j->valuestring);
+            }
+            const cJSON* tok_j = cJSON_GetObjectItemCaseSensitive(params, "token");
+            if (cJSON_IsString(tok_j)) {
+                if (std::strlen(tok_j->valuestring) >= sizeof(cfg.token)) {
+                    out_err = "token too long";
+                    return false;
+                }
+                std::snprintf(cfg.token, sizeof(cfg.token), "%s", tok_j->valuestring);
+            }
+            const cJSON* ver_j = cJSON_GetObjectItemCaseSensitive(params, "protocol_version");
+            if (cJSON_IsNumber(ver_j)) {
+                cfg.protocol_version = static_cast<uint8_t>(ver_j->valueint);
+            }
+            const cJSON* fb_j = cJSON_GetObjectItemCaseSensitive(params, "fallback_to_xiaozhi");
+            if (cJSON_IsBool(fb_j)) {
+                cfg.fallback_to_xiaozhi = cJSON_IsTrue(fb_j) ? 1U : 0U;
+            }
+            const cJSON* to_j = cJSON_GetObjectItemCaseSensitive(params, "hello_timeout_ms");
+            if (cJSON_IsNumber(to_j)) {
+                if (to_j->valueint < static_cast<int>(deskbot_fw::kVoiceGatewayMinTimeoutMs) ||
+                    to_j->valueint > static_cast<int>(deskbot_fw::kVoiceGatewayMaxTimeoutMs)) {
+                    out_err = "hello_timeout_ms must be 1000..10000";
+                    return false;
+                }
+                cfg.hello_timeout_ms = static_cast<uint16_t>(to_j->valueint);
+            }
+            const cJSON* cd_j = cJSON_GetObjectItemCaseSensitive(params, "cooldown_sec");
+            if (cJSON_IsNumber(cd_j)) {
+                if (cd_j->valueint < static_cast<int>(deskbot_fw::kVoiceGatewayMinCooldownSec) ||
+                    cd_j->valueint > static_cast<int>(deskbot_fw::kVoiceGatewayMaxCooldownSec)) {
+                    out_err = "cooldown_sec must be 5..300";
+                    return false;
+                }
+                cfg.cooldown_sec = static_cast<uint16_t>(cd_j->valueint);
+            }
+            const char* val_err = nullptr;
+            if (!deskbot_fw::SaveVoiceGatewayConfig(cfg, &val_err)) {
+                out_err = val_err ? val_err : "Invalid voice gateway config";
+                return false;
+            }
+            Application::GetInstance().ReloadProtocol();
+            if (!append_status(cfg)) {
+                out_err = "OOM";
+                return false;
+            }
+            return true;
+        }
+        out_err = "Invalid action (expected get, set, or reset)";
         return false;
     }
 
@@ -2508,6 +2643,7 @@ private:
                     audio_mgr_.SetSoundPack(audio_mgr_.GetSoundPackName(), false);
                 }
             });
+        deskbot_fw::SetDeskbotLogicalDeviceId(cloud_bridge_.GetConfig().device_id);
         // Keep the normal startup UI during PENDING_VERIFY. OTA progress belongs to
         // the running firmware; the new image displays success only after health checks.
         esp_ota_img_states_t boot_state{};

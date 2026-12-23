@@ -128,6 +128,7 @@ public:
      * This includes closing audio channel, resetting protocol and ota objects
      */
     void ResetProtocol();
+    void ReloadProtocol();
 
 private:
     Application();
@@ -161,6 +162,8 @@ private:
     bool pending_listening_start_ = false;  // Waiting for playback to drain before starting listening (auto mode)
     bool pending_tts_stop_ = false;
     bool tts_stop_grace_elapsed_ = false;
+    bool ota_has_mqtt_config_ = false;
+    bool ota_has_websocket_config_ = false;
     int clock_ticks_ = 0;
     TaskHandle_t activation_task_handle_ = nullptr;
 
@@ -194,6 +197,7 @@ private:
     void CheckAssetsVersion();
     void CheckNewVersion();
     void InitializeProtocol();
+    void ConfigureProtocolCallbacks();
     void ShowActivationCode(const std::string& code, const std::string& message);
     void SetListeningMode(ListeningMode mode);
     ListeningMode GetDefaultListeningMode() const;

@@ -1,0 +1,378 @@
+#include "deskbot_voice_gateway.h"
+
+#include "deskbot_nvs.h"
+#include "mqtt_protocol.h"
+#include "websocket_protocol.h"
+
+#include <esp_log.h>
+#include <esp_timer.h>
+#include <nvs.h>
+
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+
+namespace deskbot_fw {
+
+namespace {
+
+constexpr const char* kTag = "VoiceGw";
+constexpr const char* kNvsNs = "nemo_voice";
+constexpr const char* kNvsKey = "cfg_v1";
+
+std::mutex g_state_mutex;
+char g_logical_device_id[24]{};
+VoiceGatewayRuntimeStats g_runtime_stats{};
+
+void UpdateRuntimeStats(const VoiceFallbackPolicy& policy, int64_t now_us) {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    g_runtime_stats.fallback_count = policy.fallback_count();
+    g_runtime_stats.primary_fail_streak = policy.primary_fail_streak();
+    g_runtime_stats.in_cooldown = policy.IsInCooldown(now_us);
+    g_runtime_stats.active_transport = VoiceFallbackPolicy::TransportName(policy.active());
+}
+
+void ResetRuntimeStats(const char* active_name) {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    g_runtime_stats.primary_fail_streak = 0U;
+    g_runtime_stats.in_cooldown = false;
+    g_runtime_stats.active_transport = active_name;
+}
+
+std::unique_ptr<Protocol> CreateXiaozhiProtocol(bool ota_has_mqtt, bool ota_has_websocket) {
+    if (ota_has_mqtt) {
+        return std::make_unique<MqttProtocol>();
+    }
+    if (ota_has_websocket) {
+        return std::make_unique<WebsocketProtocol>();
+    }
+    ESP_LOGW(kTag, "No protocol in OTA config; using MQTT fallback");
+    return std::make_unique<MqttProtocol>();
+}
+
+class FallbackVoiceProtocol : public Protocol {
+public:
+    FallbackVoiceProtocol(std::unique_ptr<Protocol> primary,
+                          std::unique_ptr<Protocol> fallback,
+                          VoiceGatewayConfigNvs cfg)
+        : primary_(std::move(primary)),
+          fallback_(std::move(fallback)),
+          cfg_(cfg) {
+        WireChildCallbacks(primary_.get(), true);
+        if (fallback_ != nullptr) {
+            WireChildCallbacks(fallback_.get(), false);
+        }
+        UpdateRuntimeStats(policy_, esp_timer_get_time());
+    }
+
+    ~FallbackVoiceProtocol() override {
+        ResetRuntimeStats("idle");
+    }
+
+    bool Start() override {
+        // Keep XiaoZhi fallback lazy while Nemo pilot is healthy to preserve internal DMA SRAM.
+        return primary_ ? primary_->Start() : false;
+    }
+
+    bool OpenAudioChannel() override {
+        const int64_t now_us = esp_timer_get_time();
+        error_occurred_ = false;
+
+        if (primary_ != nullptr && policy_.ShouldAttemptPrimary(now_us)) {
+            opening_primary_.store(true, std::memory_order_release);
+            pending_primary_error_.clear();
+            const bool opened = primary_->OpenAudioChannel();
+            opening_primary_.store(false, std::memory_order_release);
+            if (opened) {
+                {
+                    std::lock_guard<std::mutex> lock(channel_mutex_);
+                    active_ = primary_.get();
+                    SyncMetadataFromLocked(active_);
+                }
+                policy_.OnPrimarySuccess();
+                UpdateRuntimeStats(policy_, esp_timer_get_time());
+                ESP_LOGI(kTag, "Opened Nemo Voice Gateway channel");
+                return true;
+            }
+            policy_.OnPrimaryFailure(esp_timer_get_time(), cfg_.cooldown_sec);
+            UpdateRuntimeStats(policy_, esp_timer_get_time());
+            ESP_LOGW(kTag, "Nemo Voice Gateway unavailable (streak=%lu, fallback=%d)",
+                     static_cast<unsigned long>(policy_.primary_fail_streak()),
+                     cfg_.fallback_to_xiaozhi ? 1 : 0);
+            if (!cfg_.fallback_to_xiaozhi || fallback_ == nullptr) {
+                if (!pending_primary_error_.empty()) {
+                    SetError(pending_primary_error_);
+                }
+                return false;
+            }
+        } else if (!cfg_.fallback_to_xiaozhi || fallback_ == nullptr) {
+            return false;
+        }
+
+        if (fallback_ == nullptr) {
+            return false;
+        }
+        ESP_LOGI(kTag, "Opening direct XiaoZhi fallback channel");
+        const bool opened = fallback_->OpenAudioChannel();
+        if (opened) {
+            {
+                std::lock_guard<std::mutex> lock(channel_mutex_);
+                active_ = fallback_.get();
+                SyncMetadataFromLocked(active_);
+            }
+            policy_.OnFallbackSuccess();
+            UpdateRuntimeStats(policy_, esp_timer_get_time());
+            return true;
+        }
+        UpdateRuntimeStats(policy_, esp_timer_get_time());
+        return false;
+    }
+
+    void CloseAudioChannel(bool send_goodbye = true) override {
+        Protocol* target = ActivePtr();
+        if (target != nullptr) {
+            target->CloseAudioChannel(send_goodbye);
+        }
+        {
+            std::lock_guard<std::mutex> lock(channel_mutex_);
+            active_ = nullptr;
+        }
+        policy_.OnChannelClosed();
+        UpdateRuntimeStats(policy_, esp_timer_get_time());
+    }
+
+    bool IsAudioChannelOpened() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->IsAudioChannelOpened();
+    }
+
+    bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->SendAudio(std::move(packet));
+    }
+
+    void ProcessPending() override {
+        Protocol* target = ActivePtr();
+        if (target != nullptr) {
+            target->ProcessPending();
+        }
+    }
+
+    void SendWakeWordDetected(const std::string& wake_word) override {
+        Protocol* target = ActivePtr();
+        if (target != nullptr) {
+            target->SendWakeWordDetected(wake_word);
+        }
+    }
+
+    void SendStartListening(ListeningMode mode) override {
+        Protocol* target = ActivePtr();
+        if (target != nullptr) {
+            target->SendStartListening(mode);
+        }
+    }
+
+    void SendStopListening() override {
+        Protocol* target = ActivePtr();
+        if (target != nullptr) {
+            target->SendStopListening();
+        }
+    }
+
+    void SendAbortSpeaking(AbortReason reason) override {
+        Protocol* target = ActivePtr();
+        if (target != nullptr) {
+            target->SendAbortSpeaking(reason);
+        }
+    }
+
+    void SendMcpMessage(const std::string& message) override {
+        Protocol* target = ActivePtr();
+        if (target != nullptr) {
+            target->SendMcpMessage(message);
+        }
+    }
+
+protected:
+    bool SendText(const std::string& text) override {
+        (void)text;
+        return false;
+    }
+
+private:
+    Protocol* ActivePtr() const {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        return active_;
+    }
+
+    void SyncMetadataFromLocked(Protocol* child) {
+        if (child == nullptr) {
+            return;
+        }
+        // Protocol getters are non-virtual inline accessors; keep base fields in sync.
+        server_sample_rate_ = child->server_sample_rate();
+        server_frame_duration_ = child->server_frame_duration();
+        session_id_ = child->session_id();
+    }
+
+    void WireChildCallbacks(Protocol* child, bool is_primary) {
+        child->OnConnected([this, is_primary]() {
+            if (is_primary || ActivePtr() != primary_.get()) {
+                if (on_connected_) on_connected_();
+            }
+        });
+        child->OnDisconnected([this, child]() {
+            if (ActivePtr() == child && on_disconnected_) {
+                on_disconnected_();
+            }
+        });
+        child->OnNetworkError([this, is_primary](const std::string& message) {
+            if (is_primary && opening_primary_.load(std::memory_order_acquire) &&
+                cfg_.fallback_to_xiaozhi != 0U && fallback_ != nullptr) {
+                pending_primary_error_ = message;
+                return;
+            }
+            SetError(message);
+        });
+        child->OnIncomingAudio([this, child](std::unique_ptr<AudioStreamPacket> packet) {
+            if (ActivePtr() == child && on_incoming_audio_) {
+                on_incoming_audio_(std::move(packet));
+            }
+        });
+        child->OnIncomingJson([this, child](const cJSON* root) {
+            if (ActivePtr() == child && on_incoming_json_) {
+                on_incoming_json_(root);
+            }
+        });
+        child->OnAudioChannelOpened([this, child]() {
+            {
+                std::lock_guard<std::mutex> lock(channel_mutex_);
+                active_ = child;
+                SyncMetadataFromLocked(child);
+            }
+            if (on_audio_channel_opened_) {
+                on_audio_channel_opened_();
+            }
+        });
+        child->OnAudioChannelClosed([this, child]() {
+            bool matched = false;
+            {
+                std::lock_guard<std::mutex> lock(channel_mutex_);
+                if (active_ == child) {
+                    active_ = nullptr;
+                    matched = true;
+                }
+            }
+            if (matched) {
+                policy_.OnChannelClosed();
+                UpdateRuntimeStats(policy_, esp_timer_get_time());
+                if (on_audio_channel_closed_) {
+                    on_audio_channel_closed_();
+                }
+            }
+        });
+    }
+
+    std::unique_ptr<Protocol> primary_;
+    std::unique_ptr<Protocol> fallback_;
+    VoiceGatewayConfigNvs cfg_{};
+    VoiceFallbackPolicy policy_{};
+    mutable std::mutex channel_mutex_;
+    Protocol* active_ = nullptr;
+    std::atomic<bool> opening_primary_{false};
+    std::string pending_primary_error_;
+};
+
+}  // namespace
+
+VoiceGatewayConfigNvs LoadVoiceGatewayConfig() {
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNs, NVS_READONLY, &handle) != ESP_OK) {
+        return MakeDefaultVoiceGatewayConfig();
+    }
+    VoiceGatewayConfigNvs stored{};
+    size_t len = sizeof(stored);
+    const esp_err_t err = nvs_get_blob(handle, kNvsKey, &stored, &len);
+    nvs_close(handle);
+    if (err != ESP_OK || len != sizeof(stored) || !ValidateVoiceGatewayConfig(stored)) {
+        ESP_LOGW(kTag, "Invalid or absent nemo_voice config; using XiaoZhi default");
+        return MakeDefaultVoiceGatewayConfig();
+    }
+    return stored;
+}
+
+bool SaveVoiceGatewayConfig(VoiceGatewayConfigNvs cfg, const char** out_err) {
+    FinalizeVoiceGatewayConfig(cfg);
+    if (!ValidateVoiceGatewayConfig(cfg, out_err)) {
+        return false;
+    }
+    if (!SaveVerifiedNvsBlob(kNvsNs, kNvsKey, cfg)) {
+        if (out_err != nullptr) {
+            *out_err = "NVS write/verify failed";
+        }
+        return false;
+    }
+    return true;
+}
+
+bool ResetVoiceGatewayConfig() {
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNs, NVS_READWRITE, &handle) != ESP_OK) {
+        return true;
+    }
+    const esp_err_t err = nvs_erase_key(handle, kNvsKey);
+    if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) {
+        const esp_err_t commit_err = nvs_commit(handle);
+        nvs_close(handle);
+        return commit_err == ESP_OK;
+    }
+    nvs_close(handle);
+    return false;
+}
+
+void SetDeskbotLogicalDeviceId(const char* device_id) {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    if (device_id == nullptr) {
+        g_logical_device_id[0] = '\0';
+        return;
+    }
+    std::snprintf(g_logical_device_id, sizeof(g_logical_device_id), "%s", device_id);
+}
+
+std::string GetDeskbotLogicalDeviceId() {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    return std::string(g_logical_device_id);
+}
+
+VoiceGatewayRuntimeStats GetVoiceGatewayRuntimeStats() {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    return g_runtime_stats;
+}
+
+std::unique_ptr<Protocol> CreateDeskbotVoiceProtocol(bool ota_has_mqtt, bool ota_has_websocket) {
+    const auto cfg = LoadVoiceGatewayConfig();
+    if (cfg.mode != static_cast<uint8_t>(VoiceTransportMode::kNemoPilot) ||
+        !ValidateVoiceGatewayConfig(cfg)) {
+        ResetRuntimeStats("xiaozhi");
+        return CreateXiaozhiProtocol(ota_has_mqtt, ota_has_websocket);
+    }
+
+    WebsocketOverrideConfig override_cfg{};
+    override_cfg.enabled = true;
+    override_cfg.url = cfg.ws_url;
+    override_cfg.token = cfg.token;
+    override_cfg.version = cfg.protocol_version;
+    override_cfg.hello_timeout_ms = cfg.hello_timeout_ms;
+    override_cfg.extra_device_id = GetDeskbotLogicalDeviceId();
+
+    ESP_LOGI(kTag, "Voice transport: Nemo pilot (v%u, timeout=%ums, fallback=%u)",
+             static_cast<unsigned>(cfg.protocol_version),
+             static_cast<unsigned>(cfg.hello_timeout_ms),
+             static_cast<unsigned>(cfg.fallback_to_xiaozhi));
+    auto primary = std::make_unique<WebsocketProtocol>(std::move(override_cfg));
+    auto fallback = CreateXiaozhiProtocol(ota_has_mqtt, ota_has_websocket);
+    return std::make_unique<FallbackVoiceProtocol>(std::move(primary), std::move(fallback), cfg);
+}
+
+}  // namespace deskbot_fw

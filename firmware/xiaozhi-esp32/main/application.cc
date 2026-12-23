@@ -11,6 +11,9 @@
 #include "system_info.h"
 #include "text_glyph_payload.h"
 #include "websocket_protocol.h"
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+#include "boards/waveshare/esp32-s3-touch-amoled-1.75-deskbot/deskbot_voice_gateway.h"
+#endif
 
 #include <driver/gpio.h>
 #include <esp_log.h>
@@ -615,18 +618,34 @@ void Application::CheckNewVersion() {
 void Application::InitializeProtocol() {
     auto& board = Board::GetInstance();
     auto display = board.GetDisplay();
-    auto codec = board.GetAudioCodec();
 
     display->SetStatus(Lang::Strings::LOADING_PROTOCOL);
 
-    if (ota_->HasMqttConfig()) {
+    ota_has_mqtt_config_ = ota_ != nullptr && ota_->HasMqttConfig();
+    ota_has_websocket_config_ = ota_ != nullptr && ota_->HasWebsocketConfig();
+
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    protocol_ = deskbot_fw::CreateDeskbotVoiceProtocol(ota_has_mqtt_config_,
+                                                       ota_has_websocket_config_);
+#else
+    if (ota_has_mqtt_config_) {
         protocol_ = std::make_unique<MqttProtocol>();
-    } else if (ota_->HasWebsocketConfig()) {
+    } else if (ota_has_websocket_config_) {
         protocol_ = std::make_unique<WebsocketProtocol>();
     } else {
         ESP_LOGW(TAG, "No protocol specified in the OTA config, using MQTT");
         protocol_ = std::make_unique<MqttProtocol>();
     }
+#endif
+
+    ConfigureProtocolCallbacks();
+    protocol_->Start();
+}
+
+void Application::ConfigureProtocolCallbacks() {
+    auto& board = Board::GetInstance();
+    auto display = board.GetDisplay();
+    auto codec = board.GetAudioCodec();
 
     protocol_->OnConnected([this]() { DismissAlert(); });
 
@@ -1622,5 +1641,41 @@ void Application::ResetProtocol() {
         }
         // Reset protocol
         protocol_.reset();
+    });
+}
+
+void Application::ReloadProtocol() {
+    Schedule([this]() {
+        if (!startup_completed_) {
+            // Boot activation has not finished; InitializeProtocol() will read latest NVS.
+            return;
+        }
+        if (GetDeviceState() == kDeviceStateNotifying) {
+            StopNotification();
+        }
+        if (protocol_ && protocol_->IsAudioChannelOpened()) {
+            protocol_->CloseAudioChannel();
+        }
+        protocol_.reset();
+        while (audio_service_.PopPacketFromSendQueue()) {
+        }
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+        protocol_ = deskbot_fw::CreateDeskbotVoiceProtocol(ota_has_mqtt_config_,
+                                                           ota_has_websocket_config_);
+#else
+        if (ota_has_mqtt_config_) {
+            protocol_ = std::make_unique<MqttProtocol>();
+        } else if (ota_has_websocket_config_) {
+            protocol_ = std::make_unique<WebsocketProtocol>();
+        } else {
+            ESP_LOGW(TAG, "No protocol specified in cached OTA config, using MQTT");
+            protocol_ = std::make_unique<MqttProtocol>();
+        }
+#endif
+        ConfigureProtocolCallbacks();
+        protocol_->Start();
+        if (GetDeviceState() != kDeviceStateIdle) {
+            SetDeviceState(kDeviceStateIdle);
+        }
     });
 }
