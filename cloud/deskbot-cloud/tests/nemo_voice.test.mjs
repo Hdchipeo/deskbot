@@ -13,6 +13,7 @@ import {
   handleInternalGatewayUsage,
   handleInternalGatewayTranscript,
   handleOwnerVoiceTranscripts,
+  handleOwnerVoiceChat,
 } from "../src/nemo_voice_api.mjs";
 
 const SECRET = "test-voice-gateway-shared-secret-32chars!";
@@ -291,4 +292,108 @@ test("voice transcripts ingestion, dedup, live broadcast, pagination, isolation 
   )).json();
   assert.equal(after1.messages.length, 0);
   assert.equal(after2.messages.length, 1);
+});
+
+test("voice chat persists turns, includes prior context, falls back model, broadcasts, and pushes subtitle preview", async () => {
+  const { env } = makeEnv();
+  const events = [];
+  const rpcs = [];
+  const aiCalls = [];
+  const broadcast = async (ev) => events.push(ev);
+  const pushRpc = async (cmd, params) => {
+    rpcs.push({ cmd, params });
+    return { pushed: true };
+  };
+
+  // Seed a prior voice transcript turn so chat shares context.
+  await handleInternalGatewayTranscript(
+    mkReq(
+      "POST",
+      {
+        id: "voice_prior_1",
+        session_id: "voice_sess_1",
+        device_id: "deskbot-01",
+        role: "user",
+        text: "Mình tên là Minh",
+        created_at: Date.now() - 5000,
+      },
+      { "X-Voice-Gateway-Secret": SECRET },
+    ),
+    env,
+    broadcast,
+  );
+  events.length = 0;
+
+  // Missing AI binding -> 503
+  const noAi = await handleOwnerVoiceChat(
+    mkReq("POST", { text: "Chào" }),
+    env,
+    { device_id: "deskbot-01", name: "Nemo Bàn" },
+    broadcast,
+    pushRpc,
+  );
+  assert.equal(noAi.status, 503);
+
+  // Primary model fails -> falls back to secondary model cleanly.
+  env.AI = {
+    async run(model, opts) {
+      aiCalls.push({ model, opts });
+      if (aiCalls.length === 1) throw new Error("primary unavailable");
+      return { response: "Chào Minh! Mình là Nemo đây." };
+    },
+  };
+
+  // Empty text -> 400
+  const emptyRes = await handleOwnerVoiceChat(
+    mkReq("POST", { text: "   " }),
+    env,
+    { device_id: "deskbot-01", name: "Nemo Bàn" },
+    broadcast,
+    pushRpc,
+  );
+  assert.equal(emptyRes.status, 400);
+
+  const chatRes = await handleOwnerVoiceChat(
+    mkReq("POST", {
+      text: "Mình tên gì nhỉ?",
+      client_msg_id: "chat_client_001",
+      show_on_robot: true,
+    }),
+    env,
+    { device_id: "deskbot-01", name: "Nemo Bàn" },
+    broadcast,
+    pushRpc,
+  );
+  assert.equal(chatRes.status, 200);
+  const body = await chatRes.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.model, "@cf/meta/llama-3.1-8b-instruct");
+  assert.equal(body.user_message.id, "chat_client_001");
+  assert.equal(body.assistant_message.text, "Chào Minh! Mình là Nemo đây.");
+  assert.equal(body.shown_on_robot, true);
+
+  // Context includes prior voice transcript before new user message.
+  const sentMsgs = aiCalls[0].opts.messages;
+  assert.ok(sentMsgs.some((m) => m.role === "user" && m.content === "Mình tên là Minh"));
+  assert.equal(sentMsgs.at(-1).content, "Mình tên gì nhỉ?");
+
+  // Both user + assistant broadcast live and persisted in D1.
+  assert.equal(events.length, 2);
+  assert.equal(events[0].message.role, "user");
+  assert.equal(events[1].message.role, "assistant");
+  assert.equal(rpcs.length, 1);
+  assert.equal(rpcs[0].cmd, "subtitle_config");
+  assert.equal(rpcs[0].params.action, "preview");
+
+  const hist = await (
+    await handleOwnerVoiceTranscripts(
+      new Request("https://local/api/v1/devices/deskbot-01/voice-transcripts", { method: "GET" }),
+      env,
+      { device_id: "deskbot-01" },
+    )
+  ).json();
+  assert.equal(hist.messages.length, 3);
+  assert.equal(hist.messages[0].id, "voice_prior_1");
+  assert.equal(hist.messages[1].id, "chat_client_001");
+  assert.equal(hist.messages[2].text, "Chào Minh! Mình là Nemo đây.");
 });

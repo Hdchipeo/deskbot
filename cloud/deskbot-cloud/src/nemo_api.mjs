@@ -17,6 +17,7 @@ import {
   handleOwnerVoiceConfig,
   handleOwnerVoiceUsage,
   handleOwnerVoiceTranscripts,
+  handleOwnerVoiceChat,
   clearDeviceVoiceTranscripts,
 } from "./nemo_voice_api.mjs";
 import { handleNemoPhase2Request } from "./nemo_phase2_api.mjs";
@@ -556,6 +557,19 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
       ? (ev) => env.DESKBOT_DO.getByName(owned.device_id).broadcastClientEvent(ev)
       : null;
     return handleOwnerVoiceTranscripts(request, env, owned, broadcast);
+  }
+
+  const voiceChatMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-chat$/);
+  if (voiceChatMatch) {
+    const owned = await requireOwnedDevice(env, auth.userId, voiceChatMatch[1]);
+    if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    const broadcast = env.DESKBOT_DO
+      ? (ev) => env.DESKBOT_DO.getByName(owned.device_id).broadcastClientEvent(ev)
+      : null;
+    const pushRpc = env.DESKBOT_DO
+      ? (cmd, params) => env.DESKBOT_DO.getByName(owned.device_id).pushDeviceRpc(cmd, params)
+      : null;
+    return handleOwnerVoiceChat(request, env, owned, broadcast, pushRpc);
   }
 
   const devSubMatch = path.match(

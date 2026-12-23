@@ -9,6 +9,12 @@ const TOKEN_RE = /^nv1\.([a-z0-9][a-z0-9-]{2,22})\.([1-9][0-9]{0,8})\.([a-f0-9]{
 const SESSION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 const TRANSCRIPT_ID_RE = /^[a-zA-Z0-9_.:-]{8,96}$/;
 const MAX_TRANSCRIPTS_PER_DEVICE = 200;
+const MAX_CHAT_INPUT_CHARS = 1000;
+const MAX_CHAT_DAILY_MESSAGES = 100;
+const CHAT_AI_MODELS = [
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  "@cf/meta/llama-3.1-8b-instruct",
+];
 const PRESETS = new Set(["vi_general", "english_practice"]);
 const MODES = new Set(["xiaozhi", "nemo_pilot"]);
 const PROVIDERS = new Set(["gemini"]);
@@ -877,4 +883,236 @@ export async function handleOwnerVoiceTranscripts(request, env, device, broadcas
   }
 
   return errResp("Method not allowed", 405);
+}
+
+function currentDayStartMs(nowMs = Date.now()) {
+  const dayKey = currentDayKey(nowMs);
+  return Date.parse(`${dayKey}T00:00:00+07:00`);
+}
+
+function extractAiReply(result) {
+  if (!result) return "";
+  if (typeof result.response === "string") return result.response.trim();
+  const choiceContent = result.choices?.[0]?.message?.content;
+  if (typeof choiceContent === "string") return choiceContent.trim();
+  return "";
+}
+
+async function loadDeviceMemoriesForPrompt(db, deviceId) {
+  if (!db) return [];
+  try {
+    const rows = await db
+      .prepare(
+        "SELECT category,content FROM user_memories WHERE device_id=? AND enabled=1 ORDER BY updated_at DESC LIMIT 12",
+      )
+      .bind(deviceId)
+      .all();
+    return rows.results || [];
+  } catch (err) {
+    if (String(err?.message || "").includes("no such table")) return [];
+    return [];
+  }
+}
+
+function buildNemoChatSystemPrompt(cfg, deviceName, memories) {
+  const name = (typeof deviceName === "string" && deviceName.trim()) ? deviceName.trim().slice(0, 48) : "Nemo";
+  const base = cfg.preset === "english_practice"
+    ? `You are ${name}, a friendly desk robot helping the user practice English over chat. Reply naturally in clear, concise English (1-4 short sentences). Gently correct grammar only if asked. You cannot directly execute physical hardware actions from text chat, so do not claim you turned something on or moved.`
+    : `Bạn là ${name}, một chú robot để bàn thân thiện và thông minh. Hãy trò chuyện tự nhiên, ấm áp bằng tiếng Việt (hoặc đổi ngôn ngữ nếu người dùng yêu cầu), trả lời ngắn gọn 1-4 câu như nhắn tin. Bạn không trực tiếp điều khiển phần cứng qua khung chat này nên đừng tự nhận đã bật/tắt thiết bị vật lý.`;
+
+  if (!memories.length) return base;
+  const lines = memories
+    .map((m) => `- [${String(m.category || "note")}] ${String(m.content || "").trim().slice(0, 200)}`)
+    .filter((l) => l.length > 6);
+  if (!lines.length) return base;
+  return `${base}\n\nGhi nhớ người dùng (chỉ dùng để cá nhân hóa câu trả lời):\n${lines.join("\n")}`;
+}
+
+async function insertAndPruneTranscript(db, msg) {
+  const ins = await db
+    .prepare(
+      `INSERT OR IGNORE INTO voice_transcripts
+         (id,device_id,session_id,role,text,interrupted,created_at)
+       VALUES (?,?,?,?,?,?,?)`,
+    )
+    .bind(
+      msg.id,
+      msg.device_id,
+      msg.session_id,
+      msg.role,
+      msg.text,
+      msg.interrupted ? 1 : 0,
+      msg.created_at,
+    )
+    .run();
+  const recorded = Number(ins?.meta?.changes || 0) > 0;
+  if (recorded) {
+    await db
+      .prepare(
+        `DELETE FROM voice_transcripts
+         WHERE device_id=? AND id NOT IN (
+           SELECT id FROM voice_transcripts
+           WHERE device_id=?
+           ORDER BY created_at DESC, id DESC
+           LIMIT ?
+         )`,
+      )
+      .bind(msg.device_id, msg.device_id, MAX_TRANSCRIPTS_PER_DEVICE)
+      .run();
+  }
+  return recorded;
+}
+
+export async function handleOwnerVoiceChat(
+  request,
+  env,
+  device,
+  broadcastEvent = null,
+  pushDeviceRpc = null,
+) {
+  if (request.method !== "POST") return errResp("Method not allowed", 405);
+  const db = env.NEMO_DB;
+  if (!db) return errResp("D1 database not configured", 503);
+  if (!env.AI || typeof env.AI.run !== "function") {
+    return errResp("Workers AI binding unavailable", 503);
+  }
+  const deviceId = device.device_id;
+  if (!DEVICE_ID_RE.test(deviceId)) return errResp("Invalid device_id", 400);
+
+  const body = await readJson(request);
+  if (!body || typeof body.text !== "string") {
+    return errResp("text must be string", 400);
+  }
+  const text = body.text.trim();
+  if (!text) return errResp("Tin nhắn không được để trống", 400);
+  if (text.length > MAX_CHAT_INPUT_CHARS) {
+    return errResp(`Tin nhắn tối đa ${MAX_CHAT_INPUT_CHARS} ký tự`, 400);
+  }
+
+  const showOnRobot = body.show_on_robot === true;
+  const rawClientId = typeof body.client_msg_id === "string" ? body.client_msg_id.trim() : "";
+  const uidShort = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+  const userMsgId = TRANSCRIPT_ID_RE.test(rawClientId) ? rawClientId : `chat_${uidShort}_u`;
+  const sessionId = `chat_${currentDayKey()}`;
+  const dayStart = currentDayStartMs();
+
+  const countRow = await db
+    .prepare(
+      `SELECT COUNT(*) AS cnt FROM voice_transcripts
+       WHERE device_id=? AND role='user' AND session_id LIKE 'chat_%' AND created_at >= ?`,
+    )
+    .bind(deviceId, dayStart)
+    .first();
+  if (Number(countRow?.cnt || 0) >= MAX_CHAT_DAILY_MESSAGES) {
+    return errResp(`Đã đạt giới hạn ${MAX_CHAT_DAILY_MESSAGES} tin nhắn hôm nay cho robot này`, 429);
+  }
+
+  const [cfg, historyRes, memories] = await Promise.all([
+    loadDeviceConfig(db, deviceId),
+    db
+      .prepare(
+        `SELECT role,text FROM voice_transcripts
+         WHERE device_id=?
+         ORDER BY created_at DESC, id DESC
+         LIMIT 16`,
+      )
+      .bind(deviceId)
+      .all(),
+    loadDeviceMemoriesForPrompt(db, deviceId),
+  ]);
+
+  const userTs = Date.now();
+  const userMessage = {
+    id: userMsgId,
+    device_id: deviceId,
+    session_id: sessionId,
+    role: "user",
+    text,
+    interrupted: false,
+    created_at: userTs,
+  };
+
+  const userRecorded = await insertAndPruneTranscript(db, userMessage);
+  if (userRecorded && typeof broadcastEvent === "function") {
+    try {
+      await broadcastEvent({ type: "voice_transcript", device_id: deviceId, message: userMessage });
+    } catch {
+      // Non-fatal: message is already persisted in D1.
+    }
+  }
+
+  const priorRows = (historyRes.results || []).slice().reverse();
+  const messages = [
+    { role: "system", content: buildNemoChatSystemPrompt(cfg, device.name, memories) },
+    ...priorRows.map((r) => ({
+      role: r.role === "user" ? "user" : "assistant",
+      content: String(r.text || "").slice(0, 1200),
+    })),
+    { role: "user", content: text },
+  ];
+
+  let reply = "";
+  let usedModel = "";
+  for (const model of CHAT_AI_MODELS) {
+    try {
+      const res = await env.AI.run(model, {
+        messages,
+        max_tokens: 320,
+        temperature: 0.7,
+      });
+      const extracted = extractAiReply(res).slice(0, 2000);
+      if (extracted) {
+        reply = extracted;
+        usedModel = model;
+        break;
+      }
+    } catch {
+      // Fall through to backup Workers AI model.
+    }
+  }
+
+  if (!reply) {
+    return errResp("Nemo tạm thời chưa trả lời được. Vui lòng thử lại sau.", 502);
+  }
+
+  const assistantMessage = {
+    id: `chat_${uidShort}_a`,
+    device_id: deviceId,
+    session_id: sessionId,
+    role: "assistant",
+    text: reply,
+    interrupted: false,
+    created_at: Math.max(Date.now(), userTs + 1),
+  };
+
+  await insertAndPruneTranscript(db, assistantMessage);
+  if (typeof broadcastEvent === "function") {
+    try {
+      await broadcastEvent({ type: "voice_transcript", device_id: deviceId, message: assistantMessage });
+    } catch {
+      // Non-fatal.
+    }
+  }
+
+  let shownOnRobot = false;
+  if (showOnRobot && typeof pushDeviceRpc === "function") {
+    try {
+      const res = await pushDeviceRpc("subtitle_config", {
+        action: "preview",
+        text: reply.slice(0, 220),
+        duration_ms: 8000,
+      });
+      shownOnRobot = Boolean(res?.pushed);
+    } catch {
+      shownOnRobot = false;
+    }
+  }
+
+  return json({
+    ok: true,
+    model: usedModel,
+    user_message: userMessage,
+    assistant_message: assistantMessage,
+    shown_on_robot: shownOnRobot,
+  });
 }

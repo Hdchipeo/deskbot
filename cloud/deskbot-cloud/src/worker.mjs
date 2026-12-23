@@ -17,6 +17,7 @@ import {
   handleInternalGatewayUsage,
   handleInternalGatewayTranscript,
   handleOwnerVoiceTranscripts,
+  handleOwnerVoiceChat,
 } from "./nemo_voice_api.mjs";
 
 const MAX_STAGE_BYTES = 8 * 1024 * 1024;
@@ -1181,6 +1182,19 @@ export default {
         const stub = env.DESKBOT_DO.getByName(deviceId);
         return handleOwnerVoiceTranscripts(request, env, { device_id: deviceId }, (ev) =>
           stub.broadcastClientEvent(ev),
+        );
+      }
+
+      const voiceChatMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/voice-chat$/);
+      if (voiceChatMatch) {
+        const deviceId = voiceChatMatch[1];
+        const stub = env.DESKBOT_DO.getByName(deviceId);
+        return handleOwnerVoiceChat(
+          request,
+          env,
+          { device_id: deviceId },
+          (ev) => stub.broadcastClientEvent(ev),
+          (cmd, params) => stub.pushDeviceRpc(cmd, params),
         );
       }
 
