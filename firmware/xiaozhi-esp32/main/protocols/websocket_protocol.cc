@@ -236,6 +236,7 @@ bool WebsocketProtocol::OpenAudioChannel() {
     // Send hello message to describe the client
     auto message = GetHelloMessage();
     if (!SendText(message)) {
+        websocket_.reset();
         return false;
     }
 
@@ -245,6 +246,7 @@ bool WebsocketProtocol::OpenAudioChannel() {
                             pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
     if (!(bits & WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT)) {
         ESP_LOGE(TAG, "Failed to receive server hello");
+        websocket_.reset();
         SetError(Lang::Strings::SERVER_TIMEOUT);
         return false;
     }
