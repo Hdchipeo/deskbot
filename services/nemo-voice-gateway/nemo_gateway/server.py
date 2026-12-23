@@ -18,7 +18,7 @@ from http import HTTPStatus
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed, ConnectionClosedError, ConnectionClosedOK
 from .codec import Codec, pack_frame, unpack_frame
-from .providers import MockProvider, GeminiProvider
+from .providers import MockProvider, GeminiProvider, ProviderError
 
 log = logging.getLogger('nemo')
 
@@ -882,6 +882,10 @@ class Gateway:
         except TimeoutError:
             close_reason = 'max_duration'
             await ws.close(1000, 'pilot time limit')
+        except ProviderError as exc:
+            close_reason = exc.code
+            log.warning('session %s provider error: %s', session_id, exc.code)
+            await ws.close(1011, exc.code[:48])
         except ConnectionClosedOK:
             pass
         except ConnectionClosedError as exc:

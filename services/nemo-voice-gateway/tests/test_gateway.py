@@ -6,7 +6,7 @@ from unittest.mock import patch
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from nemo_gateway.codec import Codec, pack_frame, unpack_frame
-from nemo_gateway.providers import GeminiProvider, MockProvider
+from nemo_gateway.providers import GeminiProvider, MockProvider, ProviderError
 from nemo_gateway.server import Gateway, Config, derive_device_token
 
 TOKEN = 'test-only-token-at-least-24-characters'
@@ -996,6 +996,78 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(ws2.wait_closed(), 2)
                 self.assertEqual(ws2.close_code, 1013)
             self.assertEqual(auth_calls, 2)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_provider_billing_error_classified_and_reported(self):
+        usage_reports = []
+
+        async def fake_control(path, payload, timeout):
+            if path.endswith('/authorize'):
+                return 200, {
+                    'ok': True,
+                    'allowed': True,
+                    'device_id': 'deskbot-01',
+                    'config': {'model': 'gemini-live-1', 'language': 'vi-VN', 'preset': 'vi_general'},
+                    'remaining_device_sec': 600,
+                    'remaining_fleet_sec': 1200,
+                }
+            usage_reports.append(payload)
+            return 200, {'ok': True, 'recorded': True}
+
+        class DepletedProvider:
+            async def start(self):
+                raise ProviderError('provider_billing_depleted')
+
+            def set_listen_mode(self, mode):
+                _ = mode
+
+            async def audio(self, pcm):
+                _ = pcm
+
+            async def end(self):
+                pass
+
+            async def events(self):
+                if False:
+                    yield None, None
+
+            async def close(self):
+                pass
+
+        cfg = Config(
+            token='',
+            port=0,
+            control_url='https://control.invalid',
+            control_secret='test-shared-control-secret-32chars!',
+        )
+        gw = Gateway(cfg, provider_factory=DepletedProvider, control_client=fake_control)
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        tok = derive_device_token(cfg.control_secret, 'deskbot-01', 1)
+        try:
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello',
+                    'version': 2,
+                    'transport': 'websocket',
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session}))
+                await asyncio.wait_for(ws.wait_closed(), 3)
+                self.assertEqual(ws.close_code, 1011)
+                self.assertEqual(ws.close_reason, 'provider_billing_depleted')
+            deadline = time.monotonic() + 2
+            while gw.active and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
+            self.assertEqual(len(usage_reports), 1)
+            self.assertEqual(usage_reports[0]['close_reason'], 'provider_billing_depleted')
         finally:
             srv.close()
             await srv.wait_closed()

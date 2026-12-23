@@ -5,6 +5,32 @@ import json
 import math
 import struct
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+
+class ProviderError(RuntimeError):
+    """Classified upstream provider error with a sanitized ASCII code."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _classify_gemini_close(code, reason: str) -> str:
+    low = (reason or '').lower()
+    if any(tok in low for tok in ('credit', 'prepayment', 'billing', 'quota', 'depleted', 'exhausted')):
+        return 'provider_billing_depleted'
+    if code == 1008 or any(tok in low for tok in ('api key', 'unauthorized', 'permission')):
+        return 'provider_auth_failed'
+    return f'provider_closed_{code or 1006}'
+
+
+def _classify_http_status(status_code: int) -> str:
+    if status_code in (401, 403):
+        return 'provider_auth_failed'
+    if status_code == 429:
+        return 'provider_quota_exceeded'
+    return f'provider_http_{status_code}'
 
 
 class MockProvider:
@@ -121,48 +147,57 @@ class GeminiProvider:
             'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.'
             'v1beta.GenerativeService.BidiGenerateContent'
         )
-        self.ws = await connect(
-            uri,
-            additional_headers={'x-goog-api-key': self.key},
-            open_timeout=8,
-            max_size=2**20,
-            max_queue=16,
-        )
-        gen_cfg = {'responseModalities': ['AUDIO']}
-        if self.voice:
-            gen_cfg['speechConfig'] = {
-                'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': self.voice}}
-            }
-        if self.preset == 'english_practice':
-            instruction = (
-                'You are Nemo, a friendly English conversation practice partner on a desk robot. '
-                'Speak naturally in clear, concise English. Keep replies short (1-3 sentences). '
-                'Only correct grammar or pronunciation gently if the user asks. '
-                'You cannot control hardware in this pilot; do not claim to perform actions.'
+        try:
+            self.ws = await connect(
+                uri,
+                additional_headers={'x-goog-api-key': self.key},
+                open_timeout=8,
+                max_size=2**20,
+                max_queue=16,
             )
-        else:
-            instruction = (
-                'You are Nemo, a helpful desk robot. '
-                f'Use {self.language} by default, switch language when requested. '
-                'Keep answers brief. '
-                'You cannot control hardware in this pilot; do not claim to perform actions.'
-            )
-        await self._send({
-            'setup': {
-                'model': f'models/{self.model}',
-                'generationConfig': gen_cfg,
-                'systemInstruction': {
-                    'parts': [{
-                        'text': instruction
-                    }]
-                },
-                'inputAudioTranscription': {},
-                'outputAudioTranscription': {},
-            }
-        })
-        msg = json.loads(await asyncio.wait_for(self.ws.recv(), timeout=8))
+            gen_cfg = {'responseModalities': ['AUDIO']}
+            if self.voice:
+                gen_cfg['speechConfig'] = {
+                    'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': self.voice}}
+                }
+            if self.preset == 'english_practice':
+                instruction = (
+                    'You are Nemo, a friendly English conversation practice partner on a desk robot. '
+                    'Speak naturally in clear, concise English. Keep replies short (1-3 sentences). '
+                    'Only correct grammar or pronunciation gently if the user asks. '
+                    'You cannot control hardware in this pilot; do not claim to perform actions.'
+                )
+            else:
+                instruction = (
+                    'You are Nemo, a helpful desk robot. '
+                    f'Use {self.language} by default, switch language when requested. '
+                    'Keep answers brief. '
+                    'You cannot control hardware in this pilot; do not claim to perform actions.'
+                )
+            await self._send({
+                'setup': {
+                    'model': f'models/{self.model}',
+                    'generationConfig': gen_cfg,
+                    'systemInstruction': {
+                        'parts': [{
+                            'text': instruction
+                        }]
+                    },
+                    'inputAudioTranscription': {},
+                    'outputAudioTranscription': {},
+                }
+            })
+            msg = json.loads(await asyncio.wait_for(self.ws.recv(), timeout=8))
+        except InvalidStatus as exc:
+            status = getattr(getattr(exc, 'response', None), 'status_code', 0) or 0
+            raise ProviderError(_classify_http_status(status)) from None
+        except ConnectionClosed as exc:
+            rcvd = getattr(exc, 'rcvd', None)
+            code = getattr(rcvd, 'code', None)
+            reason = getattr(rcvd, 'reason', '') or str(exc)
+            raise ProviderError(_classify_gemini_close(code, reason)) from None
         if 'setupComplete' not in msg:
-            raise RuntimeError('Gemini setup not confirmed')
+            raise ProviderError('provider_setup_failed')
 
     async def audio(self, pcm):
         await self._send({
@@ -181,29 +216,35 @@ class GeminiProvider:
         await self.close()
 
     async def events(self):
-        async for raw in self.ws:
-            message = json.loads(raw)
-            if 'goAway' in message:
-                raise RuntimeError('provider requests reconnection')
-            if 'usageMetadata' in message:
-                yield 'usage', message['usageMetadata']
-            content = message.get('serverContent', {})
-            if content.get('interrupted'):
-                yield 'interrupted', None
-                continue
-            for key, event in [('inputTranscription', 'stt'), ('outputTranscription', 'text')]:
-                tx = content.get(key, {}).get('text')
-                if tx:
-                    yield event, tx
-            for part in content.get('modelTurn', {}).get('parts', []):
-                data = part.get('inlineData', {})
-                if data.get('data'):
-                    mime = data.get('mimeType', '')
-                    if not mime.startswith('audio/pcm') or ('rate=' in mime and 'rate=24000' not in mime):
-                        raise ValueError('unexpected provider audio format')
-                    yield 'audio', base64.b64decode(data['data'], validate=True)
-            if content.get('turnComplete'):
-                yield 'done', None
+        try:
+            async for raw in self.ws:
+                message = json.loads(raw)
+                if 'goAway' in message:
+                    raise ProviderError('provider_go_away')
+                if 'usageMetadata' in message:
+                    yield 'usage', message['usageMetadata']
+                content = message.get('serverContent', {})
+                if content.get('interrupted'):
+                    yield 'interrupted', None
+                    continue
+                for key, event in [('inputTranscription', 'stt'), ('outputTranscription', 'text')]:
+                    tx = content.get(key, {}).get('text')
+                    if tx:
+                        yield event, tx
+                for part in content.get('modelTurn', {}).get('parts', []):
+                    data = part.get('inlineData', {})
+                    if data.get('data'):
+                        mime = data.get('mimeType', '')
+                        if not mime.startswith('audio/pcm') or ('rate=' in mime and 'rate=24000' not in mime):
+                            raise ValueError('unexpected provider audio format')
+                        yield 'audio', base64.b64decode(data['data'], validate=True)
+                if content.get('turnComplete'):
+                    yield 'done', None
+        except ConnectionClosed as exc:
+            rcvd = getattr(exc, 'rcvd', None)
+            code = getattr(rcvd, 'code', None)
+            reason = getattr(rcvd, 'reason', '') or str(exc)
+            raise ProviderError(_classify_gemini_close(code, reason)) from None
 
     async def close(self):
         if self.ws:
