@@ -244,3 +244,96 @@ class MediaSyncPayload {
         'accent_rgb': accentRgb,
       };
 }
+
+class VoiceUsageToday {
+  const VoiceUsageToday({
+    this.sessions = 0,
+    this.usedSec = 0,
+    this.limitSec = 1800,
+    this.remainingSec = 1800,
+  });
+
+  final int sessions;
+  final int usedSec;
+  final int limitSec;
+  final int remainingSec;
+
+  factory VoiceUsageToday.fromJson(Map<String, dynamic> json) =>
+      VoiceUsageToday(
+        sessions: (json['sessions'] as num?)?.toInt() ?? 0,
+        usedSec: (json['used_sec'] as num?)?.toInt() ?? 0,
+        limitSec: (json['limit_sec'] as num?)?.toInt() ?? 1800,
+        remainingSec: (json['remaining_sec'] as num?)?.toInt() ?? 1800,
+      );
+}
+
+class VoiceAssistantConfig {
+  const VoiceAssistantConfig({
+    required this.deviceId,
+    this.mode = 'nemo_pilot',
+    this.preset = 'vi_general',
+    this.language = 'vi-VN',
+    this.voice = '',
+    this.idleSeconds = 20,
+    this.maxSeconds = 300,
+    this.dailyMinutesLimit = 30,
+    this.configVersion = 1,
+    this.gatewayEnabled = true,
+    this.usageToday = const VoiceUsageToday(),
+  });
+
+  final String deviceId;
+  final String mode;
+  final String preset;
+  final String language;
+  final String voice;
+  final int idleSeconds;
+  final int maxSeconds;
+  final int dailyMinutesLimit;
+  final int configVersion;
+  final bool gatewayEnabled;
+  final VoiceUsageToday usageToday;
+
+  factory VoiceAssistantConfig.fromJson(Map<String, dynamic> json) {
+    final usageRaw = json['usage_today'];
+    return VoiceAssistantConfig(
+      deviceId: json['device_id'] as String? ?? '',
+      mode: json['mode'] as String? ?? 'xiaozhi',
+      preset: json['preset'] as String? ?? 'vi_general',
+      language: json['language'] as String? ?? 'vi-VN',
+      voice: json['voice'] as String? ?? '',
+      idleSeconds: (json['idle_seconds'] as num?)?.toInt() ?? 20,
+      maxSeconds: (json['max_seconds'] as num?)?.toInt() ?? 300,
+      dailyMinutesLimit: (json['daily_minutes_limit'] as num?)?.toInt() ?? 30,
+      configVersion: (json['config_version'] as num?)?.toInt() ?? 1,
+      gatewayEnabled: json['gateway_enabled'] != false,
+      usageToday: usageRaw is Map
+          ? VoiceUsageToday.fromJson(Map<String, dynamic>.from(usageRaw))
+          : const VoiceUsageToday(),
+    );
+  }
+
+  VoiceAssistantConfig copyWith({
+    String? mode,
+    String? preset,
+    String? language,
+    String? voice,
+    int? idleSeconds,
+    int? maxSeconds,
+    bool? gatewayEnabled,
+    VoiceUsageToday? usageToday,
+  }) =>
+      VoiceAssistantConfig(
+        deviceId: deviceId,
+        mode: mode ?? this.mode,
+        preset: preset ?? this.preset,
+        language: language ?? this.language,
+        voice: voice ?? this.voice,
+        idleSeconds: idleSeconds ?? this.idleSeconds,
+        maxSeconds: maxSeconds ?? this.maxSeconds,
+        dailyMinutesLimit: dailyMinutesLimit,
+        configVersion: configVersion,
+        gatewayEnabled: gatewayEnabled ?? this.gatewayEnabled,
+        usageToday: usageToday ?? this.usageToday,
+      );
+}

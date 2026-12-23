@@ -8,6 +8,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
 import 'calibration_card.dart';
 import 'lyrics_panel.dart';
+import 'voice_assistant_card.dart';
 
 class CustomizeScreen extends ConsumerStatefulWidget {
   const CustomizeScreen({super.key});
@@ -372,6 +373,16 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
           ),
         ),
         const SizedBox(height: 12),
+        if (device.activeDeviceId != null &&
+            device.activeDeviceId!.isNotEmpty) ...[
+          VoiceAssistantCard(
+            key: ValueKey('voice_${device.activeDeviceId}'),
+            deviceId: device.activeDeviceId!,
+            online: wsConnected,
+            api: ref.read(apiClientProvider),
+          ),
+          const SizedBox(height: 12),
+        ],
         CalibrationCard(
           key: ValueKey(device.activeDeviceId),
           connected: wsConnected,
