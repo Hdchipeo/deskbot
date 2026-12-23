@@ -7,6 +7,7 @@ import {
   verifyDeviceVoiceToken,
   handleOwnerVoiceConfig,
   handleOwnerVoiceUsage,
+  handleOwnerVoicePreview,
   handleAdminVoicePolicy,
   handleAdminVoiceOverview,
   handleInternalGatewayAuthorize,
@@ -23,6 +24,7 @@ function makeEnv() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync(new URL("../migrations/0006_nemo_voice_gateway.sql", import.meta.url), "utf8"));
   sqlite.exec(readFileSync(new URL("../migrations/0007_voice_transcripts.sql", import.meta.url), "utf8"));
+  sqlite.exec(readFileSync(new URL("../migrations/0008_voice_custom_prompt.sql", import.meta.url), "utf8"));
   const db = {
     prepare(sql) {
       const stmt = sqlite.prepare(sql);
@@ -418,4 +420,99 @@ test("voice chat persists turns, includes prior context, falls back model, broad
   assert.equal(hist.messages[0].id, "voice_prior_1");
   assert.equal(hist.messages[1].id, "chat_client_001");
   assert.equal(hist.messages[2].text, "Chào Minh! Mình là Nemo đây.");
+});
+
+test("custom_prompt persists, validates length, propagates to authorize and chat", async () => {
+  const { env } = makeEnv();
+  const tooLong = await handleOwnerVoiceConfig(
+    mkReq("PUT", { custom_prompt: "a".repeat(501) }),
+    env,
+    { device_id: "deskbot-01" },
+  );
+  assert.equal(tooLong.status, 400);
+
+  const promptText = "Xưng hô anh em, nói chuyện hài hước và ngắn gọn.";
+  const saved = await (await handleOwnerVoiceConfig(
+    mkReq("PUT", { mode: "nemo_pilot", custom_prompt: promptText }),
+    env,
+    { device_id: "deskbot-01" },
+  )).json();
+  assert.equal(saved.config.custom_prompt, promptText);
+
+  const tok = await deriveDeviceVoiceToken(SECRET, "deskbot-01", 1);
+  const authBody = await (await handleInternalGatewayAuthorize(
+    mkReq("POST", { token: tok, device_id: "deskbot-01" }, { "X-Voice-Gateway-Secret": SECRET }),
+    env,
+  )).json();
+  assert.equal(authBody.config.custom_prompt, promptText);
+
+  let systemPrompt = "";
+  env.AI = {
+    async run(_model, opts) {
+      systemPrompt = opts.messages[0].content;
+      return { response: "Ok anh!" };
+    },
+  };
+  const chat = await handleOwnerVoiceChat(
+    mkReq("POST", { text: "Chào" }),
+    env,
+    { device_id: "deskbot-01", name: "Nemo" },
+  );
+  assert.equal(chat.status, 200);
+  assert.ok(systemPrompt.includes(promptText));
+});
+
+test("voice preview fetches WAV from gateway, caches in R2, and surfaces billing error", async () => {
+  const { env } = makeEnv();
+  const store = new Map();
+  env.SD_STAGING = {
+    async get(key) {
+      if (!store.has(key)) return null;
+      return { body: store.get(key) };
+    },
+    async put(key, value) {
+      store.set(key, value);
+    },
+  };
+
+  const fakeWav = new Uint8Array(48);
+  fakeWav.set([0x52, 0x49, 0x46, 0x46], 0); // "RIFF"
+  let upstreamCalls = 0;
+  const fetchOk = async () => {
+    upstreamCalls += 1;
+    return new Response(fakeWav, { status: 200, headers: { "Content-Type": "audio/wav" } });
+  };
+
+  const r1 = await handleOwnerVoicePreview(
+    new Request("https://local/api/v1/voice/preview?voice=Puck&language=vi-VN"),
+    env,
+    { fetchImpl: fetchOk },
+  );
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("X-Preview-Cache"), "gateway");
+  assert.equal(upstreamCalls, 1);
+
+  const r2 = await handleOwnerVoicePreview(
+    new Request("https://local/api/v1/voice/preview?voice=Puck&language=vi-VN"),
+    env,
+    { fetchImpl: fetchOk },
+  );
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get("X-Preview-Cache"), "r2");
+  assert.equal(upstreamCalls, 1);
+
+  const rErr = await handleOwnerVoicePreview(
+    new Request("https://local/api/v1/voice/preview?voice=Aoede&language=en-US"),
+    env,
+    {
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ ok: false, error: "provider_billing_depleted" }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        }),
+    },
+  );
+  assert.equal(rErr.status, 503);
+  const errBody = await rErr.json();
+  assert.equal(errBody.error, "provider_billing_depleted");
 });

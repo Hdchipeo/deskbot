@@ -11,6 +11,9 @@ const TRANSCRIPT_ID_RE = /^[a-zA-Z0-9_.:-]{8,96}$/;
 const MAX_TRANSCRIPTS_PER_DEVICE = 200;
 const MAX_CHAT_INPUT_CHARS = 1000;
 const MAX_CHAT_DAILY_MESSAGES = 100;
+const MAX_CUSTOM_PROMPT_CHARS = 500;
+const PREVIEW_VOICES = new Set(["", "Puck", "Aoede", "Kore", "Charon", "Fenrir"]);
+const PREVIEW_LANGS = new Set(["vi-VN", "en-US"]);
 const CHAT_AI_MODELS = [
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
   "@cf/meta/llama-3.1-8b-instruct",
@@ -18,6 +21,14 @@ const CHAT_AI_MODELS = [
 const PRESETS = new Set(["vi_general", "english_practice"]);
 const MODES = new Set(["xiaozhi", "nemo_pilot"]);
 const PROVIDERS = new Set(["gemini"]);
+
+function sanitizeCustomPrompt(raw) {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "")
+    .trim()
+    .slice(0, MAX_CUSTOM_PROMPT_CHARS);
+}
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -144,6 +155,7 @@ function defaultDeviceConfig(deviceId) {
     language: "vi-VN",
     voice: "",
     preset: "vi_general",
+    custom_prompt: "",
     idle_seconds: 20,
     max_seconds: 300,
     daily_minutes_override: null,
@@ -210,6 +222,7 @@ function sanitizeConfig(cfg, policy, usage) {
     language: cfg.language,
     voice: cfg.voice,
     preset: cfg.preset,
+    custom_prompt: sanitizeCustomPrompt(cfg.custom_prompt || ""),
     idle_seconds: cfg.idle_seconds,
     max_seconds: cfg.max_seconds,
     daily_minutes_limit: limitMin,
@@ -287,6 +300,15 @@ export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc
     if (!PRESETS.has(body.preset)) return errResp("Invalid preset", 400);
     next.preset = body.preset;
   }
+  if (body.custom_prompt !== undefined) {
+    if (typeof body.custom_prompt !== "string") {
+      return errResp("custom_prompt must be a string", 400);
+    }
+    if (body.custom_prompt.length > MAX_CUSTOM_PROMPT_CHARS) {
+      return errResp(`custom_prompt max ${MAX_CUSTOM_PROMPT_CHARS} chars`, 400);
+    }
+    next.custom_prompt = sanitizeCustomPrompt(body.custom_prompt);
+  }
   if (body.idle_seconds !== undefined) {
     if (!validateIntRange(body.idle_seconds, 5, 60)) {
       return errResp("idle_seconds must be integer 5..60", 400);
@@ -317,8 +339,8 @@ export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc
   await db
     .prepare(
       `INSERT INTO device_voice_configs
-         (device_id,mode,provider,model,language,voice,preset,idle_seconds,max_seconds,daily_minutes_override,token_version,config_version,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+         (device_id,mode,provider,model,language,voice,preset,custom_prompt,idle_seconds,max_seconds,daily_minutes_override,token_version,config_version,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(device_id) DO UPDATE SET
          mode=excluded.mode,
          provider=excluded.provider,
@@ -326,6 +348,7 @@ export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc
          language=excluded.language,
          voice=excluded.voice,
          preset=excluded.preset,
+         custom_prompt=excluded.custom_prompt,
          idle_seconds=excluded.idle_seconds,
          max_seconds=excluded.max_seconds,
          daily_minutes_override=excluded.daily_minutes_override,
@@ -341,6 +364,7 @@ export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc
       next.language,
       next.voice,
       next.preset,
+      sanitizeCustomPrompt(next.custom_prompt || ""),
       next.idle_seconds,
       next.max_seconds,
       next.daily_minutes_override,
@@ -641,6 +665,7 @@ export async function handleInternalGatewayAuthorize(request, env) {
       language: cfg.language,
       voice: cfg.voice,
       preset: cfg.preset,
+      custom_prompt: sanitizeCustomPrompt(cfg.custom_prompt || ""),
       idle_seconds: cfg.idle_seconds,
       max_seconds: cfg.max_seconds,
     },
@@ -1011,9 +1036,14 @@ async function loadDeviceMemoriesForPrompt(db, deviceId) {
 
 function buildNemoChatSystemPrompt(cfg, deviceName, memories) {
   const name = (typeof deviceName === "string" && deviceName.trim()) ? deviceName.trim().slice(0, 48) : "Nemo";
-  const base = cfg.preset === "english_practice"
+  let base = cfg.preset === "english_practice"
     ? `You are ${name}, a friendly desk robot helping the user practice English over chat. Reply naturally in clear, concise English (1-4 short sentences). Gently correct grammar only if asked. You cannot directly execute physical hardware actions from text chat, so do not claim you turned something on or moved.`
     : `Bạn là ${name}, một chú robot để bàn thân thiện và thông minh. Hãy trò chuyện tự nhiên, ấm áp bằng tiếng Việt (hoặc đổi ngôn ngữ nếu người dùng yêu cầu), trả lời ngắn gọn 1-4 câu như nhắn tin. Bạn không trực tiếp điều khiển phần cứng qua khung chat này nên đừng tự nhận đã bật/tắt thiết bị vật lý.`;
+
+  const customPrompt = sanitizeCustomPrompt(cfg?.custom_prompt || "");
+  if (customPrompt) {
+    base = `${base}\n\nVai trò và phong cách do người dùng tùy chỉnh:\n${customPrompt}`;
+  }
 
   if (!memories.length) return base;
   const lines = memories
@@ -1021,6 +1051,120 @@ function buildNemoChatSystemPrompt(cfg, deviceName, memories) {
     .filter((l) => l.length > 6);
   if (!lines.length) return base;
   return `${base}\n\nGhi nhớ người dùng (chỉ dùng để cá nhân hóa câu trả lời):\n${lines.join("\n")}`;
+}
+
+export async function handleOwnerVoicePreview(request, env, deps = {}) {
+  if (request.method !== "GET") return errResp("Method not allowed", 405);
+  const url = new URL(request.url);
+  const voice = (url.searchParams.get("voice") || "").trim();
+  const language = (url.searchParams.get("language") || "vi-VN").trim();
+
+  if (!PREVIEW_VOICES.has(voice)) {
+    return errResp("Unsupported voice", 400);
+  }
+  if (!PREVIEW_LANGS.has(language)) {
+    return errResp("Unsupported language", 400);
+  }
+
+  const r2Key = `voice_previews/v1/${voice || "default"}_${language}.wav`;
+  const r2 = env.SD_STAGING;
+  if (r2 && typeof r2.get === "function") {
+    try {
+      const cached = await r2.get(r2Key);
+      if (cached && cached.body) {
+        return new Response(cached.body, {
+          status: 200,
+          headers: {
+            "Content-Type": "audio/wav",
+            "Cache-Control": "public, max-age=86400",
+            "X-Preview-Cache": "r2",
+          },
+        });
+      }
+    } catch {
+      // Fall through to gateway synthesis.
+    }
+  }
+
+  if (!env.VOICE_GATEWAY_SHARED_SECRET || env.VOICE_GATEWAY_SHARED_SECRET.length < 24) {
+    return errResp("preview_unavailable", 503);
+  }
+
+  let gatewayHttpBase = "https://voice.chotdiy.store";
+  try {
+    const policy = env.NEMO_DB ? await loadPolicy(env.NEMO_DB) : null;
+    if (policy?.public_ws_url) {
+      const u = new URL(policy.public_ws_url);
+      u.protocol = u.protocol === "wss:" ? "https:" : "http:";
+      u.pathname = "/internal/preview-voice";
+      u.search = "";
+      u.searchParams.set("voice", voice);
+      u.searchParams.set("language", language);
+      gatewayHttpBase = u.toString();
+    } else {
+      const u = new URL("/internal/preview-voice", gatewayHttpBase);
+      u.searchParams.set("voice", voice);
+      u.searchParams.set("language", language);
+      gatewayHttpBase = u.toString();
+    }
+  } catch {
+    return errResp("preview_unavailable", 503);
+  }
+
+  const fetchImpl = deps.fetchImpl || fetch;
+  try {
+    const resp = await fetchImpl(gatewayHttpBase, {
+      method: "GET",
+      headers: {
+        "X-Voice-Gateway-Secret": env.VOICE_GATEWAY_SHARED_SECRET,
+        "User-Agent": "DeskbotCloudPreview/1.0",
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+
+    if (resp.status !== 200) {
+      let code = "preview_unavailable";
+      try {
+        const payload = await resp.json();
+        if (typeof payload?.error === "string" && /^[a-z0-9_]{3,48}$/.test(payload.error)) {
+          code = payload.error;
+        }
+      } catch {
+        // Keep generic error code.
+      }
+      return errResp(code, 503);
+    }
+
+    const buf = new Uint8Array(await resp.arrayBuffer());
+    const isWav =
+      buf.byteLength >= 44 &&
+      buf[0] === 0x52 &&
+      buf[1] === 0x49 &&
+      buf[2] === 0x46 &&
+      buf[3] === 0x46;
+    if (!isWav) {
+      return errResp("preview_invalid_audio", 503);
+    }
+
+    if (r2 && typeof r2.put === "function") {
+      try {
+        await r2.put(r2Key, buf, { httpMetadata: { contentType: "audio/wav" } });
+      } catch {
+        // Cache write is best-effort.
+      }
+    }
+
+    return new Response(buf, {
+      status: 200,
+      headers: {
+        "Content-Type": "audio/wav",
+        "Cache-Control": "public, max-age=86400",
+        "X-Preview-Cache": "gateway",
+      },
+    });
+  } catch {
+    return errResp("preview_unavailable", 503);
+  }
 }
 
 async function insertAndPruneTranscript(db, msg) {

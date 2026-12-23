@@ -16,6 +16,7 @@ import { handleOwnerOta } from "./nemo_ota_api.mjs";
 import {
   handleOwnerVoiceConfig,
   handleOwnerVoiceUsage,
+  handleOwnerVoicePreview,
   handleOwnerVoiceTranscripts,
   handleOwnerVoiceChat,
   clearDeviceVoiceTranscripts,
@@ -529,6 +530,10 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   if (otaMatch) {
     const owned = await requireOwnedDevice(env, auth.userId, otaMatch[1]);
     return owned ? handleOwnerOta(request,env,owned) : jsonResp({ok:false,error:"Device not found or forbidden"},403);
+  }
+
+  if (path === "/api/v1/voice/preview") {
+    return handleOwnerVoicePreview(request, env);
   }
 
   const voiceCfgMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);
