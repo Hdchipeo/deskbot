@@ -544,8 +544,13 @@ void DeskbotCloudBridge::SendDeviceEvent(const char* event_name, const char* par
     frame += pjson;
     frame += "}";
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
-        pending_event_.has_pending = true;
-        pending_event_.payload = std::move(frame);
+        if (event_count_ >= kEventQueueCap) {
+            event_head_ = (event_head_ + 1U) % kEventQueueCap;
+            event_count_--;
+        }
+        const size_t tail = (event_head_ + event_count_) % kEventQueueCap;
+        event_queue_[tail] = std::move(frame);
+        event_count_++;
         xSemaphoreGive(mutex_);
         if (task_ != nullptr) {
             xTaskNotifyGive(task_);
@@ -1451,20 +1456,30 @@ void DeskbotCloudBridge::RunTaskLoop() {
             continue;
         }
 
-        // Flush pending subtitle translation request immediately if WS is connected
+        // Flush queued device events (FIFO, up to 4 per cycle) and pending subtitle translation request
         if (ws && ws->IsConnected() && mutex_ != nullptr) {
-            PendingDeviceEvent ev{};
-            if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
-                if (pending_event_.has_pending) {
-                    ev = std::move(pending_event_);
-                    pending_event_.has_pending = false;
+            bool ev_send_failed = false;
+            for (size_t i = 0; i < kEventQueueCap; ++i) {
+                std::string ev_payload;
+                if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
+                    if (event_count_ > 0U) {
+                        ev_payload = std::move(event_queue_[event_head_]);
+                        event_queue_[event_head_].clear();
+                        event_head_ = (event_head_ + 1U) % kEventQueueCap;
+                        event_count_--;
+                    }
+                    xSemaphoreGive(mutex_);
                 }
-                xSemaphoreGive(mutex_);
+                if (ev_payload.empty()) {
+                    break;
+                }
+                if (!send_ws_payload(ev_payload, "Device event")) {
+                    ev_send_failed = true;
+                    break;
+                }
             }
-            if (ev.has_pending && !ev.payload.empty()) {
-                if (!send_ws_payload(ev.payload, "Device event")) {
-                    continue;
-                }
+            if (ev_send_failed) {
+                continue;
             }
             PendingTranslate tr{};
             if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {

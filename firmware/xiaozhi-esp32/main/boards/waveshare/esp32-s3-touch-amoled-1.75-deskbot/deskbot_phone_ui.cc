@@ -16,6 +16,7 @@ constexpr const char* kActPrev = "prev";
 constexpr const char* kActToggle = "toggle";
 constexpr const char* kActNext = "next";
 constexpr const char* kActClose = "close";
+constexpr const char* kActStop = "stop";
 
 constexpr int32_t kPillCompactW = 92;
 constexpr int32_t kPillCompactH = 34;
@@ -372,6 +373,23 @@ void DeskbotPhoneUi::Init(lv_obj_t* parent,
         ui->SetLyricsEnabled(!ui->LyricsEnabled());
         if (ui->lyrics_changed_) ui->lyrics_changed_(ui->LyricsEnabled());
     }, LV_EVENT_SHORT_CLICKED, this);
+
+    media_stop_btn_ = lv_button_create(media_root_);
+    nemo_ui::Button(media_stop_btn_);
+    lv_obj_add_flag(media_stop_btn_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_size(media_stop_btn_, 102, 46);
+    lv_obj_set_style_radius(media_stop_btn_, 23, 0);
+    lv_obj_set_style_bg_color(media_stop_btn_, lv_color_hex(0xFF453A), 0);
+    lv_obj_set_style_bg_color(media_stop_btn_, lv_color_hex(0xFF6961), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(media_stop_btn_, LV_OPA_COVER, 0);
+    lv_obj_align(media_stop_btn_, LV_ALIGN_TOP_MID, 42, 20);
+    auto* stop_caption = lv_label_create(media_stop_btn_);
+    if (font_body != nullptr) lv_obj_set_style_text_font(stop_caption, font_body, 0);
+    lv_obj_set_style_text_color(stop_caption, lv_color_white(), 0);
+    lv_label_set_text(stop_caption, "Dừng nhạc");
+    lv_obj_center(stop_caption);
+    lv_obj_add_event_cb(media_stop_btn_, MediaStopClickCb, LV_EVENT_CLICKED, this);
+
     LayoutPlayer();
 
     // ---------------- 2. Apple Dynamic Island Notification Pill ----------------
@@ -475,6 +493,140 @@ void DeskbotPhoneUi::Init(lv_obj_t* parent,
     lv_obj_set_size(music_island_eq_, 20, 16);
     lv_obj_align(music_island_eq_, LV_ALIGN_RIGHT_MID, -10, 0);
     lv_obj_add_event_cb(music_island_eq_, MusicIslandEqDrawCb, LV_EVENT_DRAW_MAIN, this);
+
+    // ---------------- 2c. Alert Dynamic Island Pill + Detail Card ----------------
+    alert_pill_ = lv_obj_create(parent);
+    lv_obj_remove_style_all(alert_pill_);
+    lv_obj_clear_flag(alert_pill_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(alert_pill_, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(alert_pill_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_size(alert_pill_, 236, 48);
+    lv_obj_align(alert_pill_, LV_ALIGN_TOP_MID, 0, kPillTopY);
+    lv_obj_set_style_bg_color(alert_pill_, lv_color_hex(0x1C1C22), 0);
+    lv_obj_set_style_bg_opa(alert_pill_, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(alert_pill_, 24, 0);
+    lv_obj_set_style_border_width(alert_pill_, 2, 0);
+    lv_obj_set_style_border_color(alert_pill_, lv_color_hex(0xFF9F0A), 0);
+    lv_obj_add_event_cb(alert_pill_, AlertPillClickCb, LV_EVENT_CLICKED, this);
+
+    alert_pill_badge_ = lv_obj_create(alert_pill_);
+    lv_obj_remove_style_all(alert_pill_badge_);
+    lv_obj_clear_flag(alert_pill_badge_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(alert_pill_badge_, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(alert_pill_badge_, 30, 30);
+    lv_obj_align(alert_pill_badge_, LV_ALIGN_LEFT_MID, 9, 0);
+    lv_obj_set_style_radius(alert_pill_badge_, 15, 0);
+    lv_obj_set_style_bg_color(alert_pill_badge_, lv_color_hex(0xFF9F0A), 0);
+    lv_obj_set_style_bg_opa(alert_pill_badge_, LV_OPA_COVER, 0);
+    lv_obj_add_event_cb(alert_pill_badge_, AlertBadgeDrawCb, LV_EVENT_DRAW_MAIN, this);
+
+    alert_pill_lbl_ = lv_label_create(alert_pill_);
+    if (font_body != nullptr) lv_obj_set_style_text_font(alert_pill_lbl_, font_body, 0);
+    lv_obj_set_width(alert_pill_lbl_, 178);
+    lv_label_set_long_mode(alert_pill_lbl_, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_color(alert_pill_lbl_, lv_color_white(), 0);
+    lv_obj_align(alert_pill_lbl_, LV_ALIGN_LEFT_MID, 46, 0);
+    lv_label_set_text(alert_pill_lbl_, "");
+
+    alert_detail_root_ = lv_obj_create(parent);
+    lv_obj_remove_style_all(alert_detail_root_);
+    lv_obj_clear_flag(alert_detail_root_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(alert_detail_root_, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(alert_detail_root_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_size(alert_detail_root_, 466, 466);
+    lv_obj_set_pos(alert_detail_root_, 0, 0);
+    lv_obj_set_style_bg_color(alert_detail_root_, lv_color_hex(nemo_ui::canvas), 0);
+    lv_obj_set_style_bg_opa(alert_detail_root_, LV_OPA_COVER, 0);
+
+    lv_obj_t* alert_close_btn = lv_btn_create(alert_detail_root_);
+    lv_obj_remove_style_all(alert_close_btn);
+    lv_obj_add_flag(alert_close_btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(alert_close_btn, 48, 48);
+    lv_obj_align(alert_close_btn, LV_ALIGN_TOP_MID, 0, 18);
+    lv_obj_set_style_radius(alert_close_btn, 24, 0);
+    lv_obj_set_style_bg_color(alert_close_btn, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(alert_close_btn, LV_OPA_10, 0);
+    lv_obj_set_style_bg_opa(alert_close_btn, LV_OPA_30, LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(alert_close_btn, 1, 0);
+    lv_obj_set_style_border_color(alert_close_btn, lv_color_white(), 0);
+    lv_obj_set_style_border_opa(alert_close_btn, LV_OPA_20, 0);
+    lv_obj_set_user_data(alert_close_btn, const_cast<char*>(kActClose));
+    lv_obj_add_event_cb(alert_close_btn, AlertDetailCloseClickCb, LV_EVENT_CLICKED, this);
+    lv_obj_add_event_cb(alert_close_btn, MediaBtnDrawCb, LV_EVENT_DRAW_MAIN, this);
+
+    alert_detail_badge_ = lv_obj_create(alert_detail_root_);
+    lv_obj_remove_style_all(alert_detail_badge_);
+    lv_obj_clear_flag(alert_detail_badge_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(alert_detail_badge_, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(alert_detail_badge_, 48, 48);
+    lv_obj_align(alert_detail_badge_, LV_ALIGN_TOP_MID, 0, 82);
+    lv_obj_set_style_radius(alert_detail_badge_, 24, 0);
+    lv_obj_set_style_bg_color(alert_detail_badge_, lv_color_hex(0xFF453A), 0);
+    lv_obj_set_style_bg_opa(alert_detail_badge_, LV_OPA_COVER, 0);
+    lv_obj_add_event_cb(alert_detail_badge_, AlertBadgeDrawCb, LV_EVENT_DRAW_MAIN, this);
+
+    alert_detail_cat_lbl_ = lv_label_create(alert_detail_root_);
+    if (font_body != nullptr) lv_obj_set_style_text_font(alert_detail_cat_lbl_, font_body, 0);
+    lv_obj_set_style_text_color(alert_detail_cat_lbl_, lv_color_hex(0xFF9F0A), 0);
+    lv_obj_set_style_text_letter_space(alert_detail_cat_lbl_, 2, 0);
+    lv_label_set_text(alert_detail_cat_lbl_, "THÔNG BÁO");
+    lv_obj_align(alert_detail_cat_lbl_, LV_ALIGN_TOP_MID, 0, 140);
+
+    alert_detail_time_lbl_ = lv_label_create(alert_detail_root_);
+    if (font_title != nullptr) lv_obj_set_style_text_font(alert_detail_time_lbl_, font_title, 0);
+    lv_obj_set_style_text_color(alert_detail_time_lbl_, lv_color_white(), 0);
+    lv_label_set_text(alert_detail_time_lbl_, "");
+    lv_obj_align(alert_detail_time_lbl_, LV_ALIGN_TOP_MID, 0, 170);
+
+    alert_detail_title_lbl_ = lv_label_create(alert_detail_root_);
+    if (font_title != nullptr) lv_obj_set_style_text_font(alert_detail_title_lbl_, font_title, 0);
+    lv_obj_set_width(alert_detail_title_lbl_, 328);
+    lv_obj_set_style_text_align(alert_detail_title_lbl_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(alert_detail_title_lbl_, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_color(alert_detail_title_lbl_, lv_color_white(), 0);
+    lv_label_set_text(alert_detail_title_lbl_, "");
+    lv_obj_align(alert_detail_title_lbl_, LV_ALIGN_TOP_MID, 0, 212);
+
+    alert_detail_body_lbl_ = lv_label_create(alert_detail_root_);
+    if (font_body != nullptr) lv_obj_set_style_text_font(alert_detail_body_lbl_, font_body, 0);
+    lv_obj_set_width(alert_detail_body_lbl_, 316);
+    lv_obj_set_style_text_align(alert_detail_body_lbl_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_long_mode(alert_detail_body_lbl_, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(alert_detail_body_lbl_, 52);
+    lv_obj_set_style_text_color(alert_detail_body_lbl_, lv_color_hex(nemo_ui::muted), 0);
+    lv_label_set_text(alert_detail_body_lbl_, "");
+    lv_obj_align(alert_detail_body_lbl_, LV_ALIGN_TOP_MID, 0, 256);
+
+    alert_dismiss_btn_ = lv_button_create(alert_detail_root_);
+    nemo_ui::Button(alert_dismiss_btn_);
+    lv_obj_set_size(alert_dismiss_btn_, 164, 52);
+    lv_obj_set_style_radius(alert_dismiss_btn_, 26, 0);
+    lv_obj_set_style_bg_color(alert_dismiss_btn_, lv_color_hex(0xFF453A), 0);
+    lv_obj_set_style_bg_color(alert_dismiss_btn_, lv_color_hex(0xFF6961), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(alert_dismiss_btn_, LV_OPA_COVER, 0);
+    lv_obj_align(alert_dismiss_btn_, LV_ALIGN_TOP_MID, 0, 326);
+    alert_dismiss_lbl_ = lv_label_create(alert_dismiss_btn_);
+    if (font_body != nullptr) lv_obj_set_style_text_font(alert_dismiss_lbl_, font_body, 0);
+    lv_obj_set_style_text_color(alert_dismiss_lbl_, lv_color_white(), 0);
+    lv_label_set_text(alert_dismiss_lbl_, "Tắt chuông");
+    lv_obj_center(alert_dismiss_lbl_);
+    lv_obj_add_event_cb(alert_dismiss_btn_, AlertDismissClickCb, LV_EVENT_CLICKED, this);
+
+    alert_snooze_btn_ = lv_button_create(alert_detail_root_);
+    nemo_ui::Button(alert_snooze_btn_);
+    lv_obj_add_flag(alert_snooze_btn_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_size(alert_snooze_btn_, 132, 46);
+    lv_obj_set_style_radius(alert_snooze_btn_, 23, 0);
+    lv_obj_set_style_bg_color(alert_snooze_btn_, lv_color_hex(nemo_ui::control), 0);
+    lv_obj_set_style_border_width(alert_snooze_btn_, 1, 0);
+    lv_obj_set_style_border_color(alert_snooze_btn_, lv_color_hex(nemo_ui::edge), 0);
+    lv_obj_align(alert_snooze_btn_, LV_ALIGN_TOP_MID, 76, 329);
+    auto* snooze_lbl = lv_label_create(alert_snooze_btn_);
+    if (font_body != nullptr) lv_obj_set_style_text_font(snooze_lbl, font_body, 0);
+    lv_obj_set_style_text_color(snooze_lbl, lv_color_white(), 0);
+    lv_label_set_text(snooze_lbl, "Báo lại 5p");
+    lv_obj_center(snooze_lbl);
+    lv_obj_add_event_cb(alert_snooze_btn_, AlertSnoozeClickCb, LV_EVENT_CLICKED, this);
 
     ota_card_ = lv_obj_create(parent);
     lv_obj_remove_style_all(ota_card_);
@@ -902,9 +1054,19 @@ void DeskbotPhoneUi::StartMusicIslandCollapse(bool immediate) {
 
 void DeskbotPhoneUi::SyncIslandVisibility() {
     uint8_t mode = 0U;
-    const bool show_music_pill = (!activation_visible_ && !notify_visible_ && !notify_animating_out_) &&
-                                 media_state_.active && media_state_.playing && !media_fullscreen_ &&
-                                 island_cfg_.enabled && island_cfg_.music_island && !pair_visible_;
+    const bool show_alert_pill = alert_visible_ && !alert_detail_visible_ &&
+                                 !ota_visible_ && !activation_visible_ && !pair_visible_;
+    if (alert_pill_ != nullptr) {
+        lv_obj_set_flag(alert_pill_, LV_OBJ_FLAG_HIDDEN, !show_alert_pill);
+        if (show_alert_pill) {
+            lv_obj_move_foreground(alert_pill_);
+        }
+    }
+    const bool show_music_pill = (!activation_visible_ && !ota_visible_ && !show_alert_pill &&
+                                  !alert_detail_visible_ && !notify_visible_ && !notify_animating_out_) &&
+                                 media_state_.active && (media_state_.playing || media_state_.local_sd) &&
+                                 !media_fullscreen_ && island_cfg_.enabled && island_cfg_.music_island &&
+                                 !pair_visible_;
     if (show_music_pill) {
         if (!music_island_visible_ || music_island_animating_out_) {
             StartMusicIslandExpand();
@@ -912,10 +1074,11 @@ void DeskbotPhoneUi::SyncIslandVisibility() {
             lv_obj_move_foreground(music_island_);
         }
     } else {
-        const bool immediate = (activation_visible_ || notify_visible_ || media_fullscreen_ || pair_visible_);
+        const bool immediate = (activation_visible_ || ota_visible_ || show_alert_pill ||
+                                alert_detail_visible_ || notify_visible_ || media_fullscreen_ || pair_visible_);
         StartMusicIslandCollapse(immediate);
     }
-    if (ota_visible_ || activation_visible_ || notify_visible_) {
+    if (ota_visible_ || activation_visible_ || show_alert_pill || notify_visible_) {
         mode = 2U;
     } else if (show_music_pill) {
         mode = 1U;
@@ -923,7 +1086,7 @@ void DeskbotPhoneUi::SyncIslandVisibility() {
     if (island_state_cb_) {
         island_state_cb_(mode);
     } else if (notify_state_cb_) {
-        notify_state_cb_(notify_visible_);
+        notify_state_cb_(notify_visible_ || show_alert_pill);
     }
 }
 
@@ -1158,6 +1321,12 @@ void DeskbotPhoneUi::UpdateMedia(const PhoneMediaState& state) {
         return;
     }
 
+    if (changed || was_active != state.active || state.local_sd != (media_stop_btn_ && !lv_obj_has_flag(media_stop_btn_, LV_OBJ_FLAG_HIDDEN))) {
+        if (media_state_.local_sd && lyrics_enabled_) {
+            lyrics_enabled_ = false;
+        }
+        LayoutPlayer();
+    }
     if (!was_active || (!was_playing && state.playing && lv_obj_has_flag(media_root_, LV_OBJ_FLAG_HIDDEN))) {
         media_fullscreen_ = !(island_cfg_.enabled && island_cfg_.music_island);
     }
@@ -1316,7 +1485,9 @@ void DeskbotPhoneUi::RefreshMicIndicator() {
     // Follow the visible island, including its expand/collapse animation.
     // Without an active island, use the usual compact pill position.
     lv_obj_t* island = nullptr;
-    if (notify_card_ && !lv_obj_has_flag(notify_card_, LV_OBJ_FLAG_HIDDEN)) {
+    if (alert_pill_ && !lv_obj_has_flag(alert_pill_, LV_OBJ_FLAG_HIDDEN)) {
+        island = alert_pill_;
+    } else if (notify_card_ && !lv_obj_has_flag(notify_card_, LV_OBJ_FLAG_HIDDEN)) {
         island = notify_card_;
     } else if (music_island_ && !lv_obj_has_flag(music_island_, LV_OBJ_FLAG_HIDDEN)) {
         island = music_island_;
@@ -1345,6 +1516,10 @@ void DeskbotPhoneUi::Tick(uint32_t now_ms) {
         } else if (lv_obj_get_index(ota_card_)+1 != lv_obj_get_child_count(lv_obj_get_parent(ota_card_))) {
             lv_obj_move_foreground(ota_card_);
         }
+    }
+    if (alert_visible_ && !alert_state_.persistent && !alert_detail_visible_ &&
+        static_cast<int32_t>(now_ms - alert_hide_at_ms_) >= 0) {
+        ClearAlertIsland();
     }
     if (notify_visible_ && static_cast<int32_t>(now_ms - notify_hide_at_ms_) >= 0) {
         DismissNotification();
@@ -1883,6 +2058,212 @@ void DeskbotPhoneUi::MediaCloseClickCb(lv_event_t* e) {
     }
 }
 
+void DeskbotPhoneUi::MediaStopClickCb(lv_event_t* e) {
+    auto* self = static_cast<DeskbotPhoneUi*>(lv_event_get_user_data(e));
+    if (self == nullptr) return;
+    if (self->media_cb_) {
+        self->media_cb_(kActStop);
+    }
+    self->HideMedia();
+}
+
+uint32_t DeskbotPhoneUi::AlertAccentColor(IslandAlertKind kind) {
+    switch (kind) {
+        case IslandAlertKind::kAlarm:    return 0xFF453AU;
+        case IslandAlertKind::kReminder: return 0xFF9F0AU;
+        case IslandAlertKind::kSchedule: return 0x0A84FFU;
+        case IslandAlertKind::kTimer:    return 0xFF9F0AU;
+        case IslandAlertKind::kRelax:    return 0x30D158U;
+        default:                         return 0x26D9FFU;
+    }
+}
+
+const char* DeskbotPhoneUi::AlertCategoryLabel(IslandAlertKind kind) {
+    switch (kind) {
+        case IslandAlertKind::kAlarm:    return "BÁO THỨC";
+        case IslandAlertKind::kReminder: return "NHẮC NHỞ";
+        case IslandAlertKind::kSchedule: return "LỊCH TRÌNH";
+        case IslandAlertKind::kTimer:    return "HẸN GIỜ";
+        case IslandAlertKind::kRelax:    return "THƯ GIÃN";
+        default:                         return "THÔNG BÁO";
+    }
+}
+
+void DeskbotPhoneUi::RefreshAlertDetailUi() {
+    const uint32_t accent = AlertAccentColor(alert_state_.kind);
+    const char* cat = AlertCategoryLabel(alert_state_.kind);
+    if (alert_pill_ != nullptr) {
+        lv_obj_set_style_border_color(alert_pill_, lv_color_hex(accent), 0);
+    }
+    if (alert_pill_badge_ != nullptr) {
+        lv_obj_set_style_bg_color(alert_pill_badge_, lv_color_hex(accent), 0);
+        lv_obj_invalidate(alert_pill_badge_);
+    }
+    if (alert_detail_badge_ != nullptr) {
+        lv_obj_set_style_bg_color(alert_detail_badge_, lv_color_hex(accent), 0);
+        lv_obj_invalidate(alert_detail_badge_);
+    }
+    if (alert_detail_cat_lbl_ != nullptr) {
+        lv_obj_set_style_text_color(alert_detail_cat_lbl_, lv_color_hex(accent), 0);
+        lv_label_set_text(alert_detail_cat_lbl_, cat);
+    }
+    if (alert_detail_time_lbl_ != nullptr) {
+        lv_label_set_text(alert_detail_time_lbl_, alert_state_.time_text);
+    }
+    if (alert_detail_title_lbl_ != nullptr) {
+        lv_label_set_text(alert_detail_title_lbl_, alert_state_.title[0] ? alert_state_.title : cat);
+    }
+    if (alert_detail_body_lbl_ != nullptr) {
+        lv_label_set_text(alert_detail_body_lbl_, alert_state_.detail);
+    }
+    if (alert_pill_lbl_ != nullptr) {
+        char pill[96]{};
+        if (alert_state_.time_text[0] && alert_state_.title[0]) {
+            std::snprintf(pill, sizeof(pill), "%s · %s", alert_state_.time_text, alert_state_.title);
+        } else if (alert_state_.title[0]) {
+            std::snprintf(pill, sizeof(pill), "%s", alert_state_.title);
+        } else {
+            std::snprintf(pill, sizeof(pill), "%s", cat);
+        }
+        nemo_ui::Text(alert_pill_lbl_, pill);
+    }
+    const bool show_snooze = (alert_state_.kind == IslandAlertKind::kAlarm && alert_state_.ringing);
+    if (alert_dismiss_btn_ != nullptr && alert_dismiss_lbl_ != nullptr) {
+        const char* btn_txt = (alert_state_.kind == IslandAlertKind::kTimer && !alert_state_.ringing)
+                                  ? "Hủy hẹn giờ"
+                                  : (alert_state_.ringing ? "Tắt chuông" : "Đóng");
+        lv_label_set_text(alert_dismiss_lbl_, btn_txt);
+        if (show_snooze) {
+            lv_obj_set_size(alert_dismiss_btn_, 138, 46);
+            lv_obj_align(alert_dismiss_btn_, LV_ALIGN_TOP_MID, -76, 329);
+        } else {
+            lv_obj_set_size(alert_dismiss_btn_, 172, 50);
+            lv_obj_align(alert_dismiss_btn_, LV_ALIGN_TOP_MID, 0, 326);
+        }
+    }
+    if (alert_snooze_btn_ != nullptr) {
+        lv_obj_set_flag(alert_snooze_btn_, LV_OBJ_FLAG_HIDDEN, !show_snooze);
+    }
+}
+
+void DeskbotPhoneUi::ShowAlertIsland(const IslandAlertState& state) {
+    if (!state.active) {
+        ClearAlertIsland();
+        return;
+    }
+    alert_state_ = state;
+    alert_visible_ = true;
+    alert_hide_at_ms_ = lv_tick_get() + std::clamp<uint32_t>(state.duration_ms, 5000U, 60000U);
+    RefreshAlertDetailUi();
+    if (alert_detail_visible_ && alert_detail_root_ != nullptr) {
+        lv_obj_clear_flag(alert_detail_root_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(alert_detail_root_);
+    }
+    SyncIslandVisibility();
+}
+
+void DeskbotPhoneUi::UpdateAlertTimeText(const char* time_text, const char* pill_text) {
+    if (!alert_visible_) return;
+    if (time_text != nullptr) {
+        std::snprintf(alert_state_.time_text, sizeof(alert_state_.time_text), "%.23s", time_text);
+        if (alert_detail_time_lbl_ != nullptr) {
+            nemo_ui::Text(alert_detail_time_lbl_, alert_state_.time_text);
+        }
+    }
+    if (pill_text != nullptr && alert_pill_lbl_ != nullptr) {
+        nemo_ui::Text(alert_pill_lbl_, pill_text);
+    }
+}
+
+void DeskbotPhoneUi::ExpandAlertDetail() {
+    if (!alert_visible_ || alert_detail_root_ == nullptr) return;
+    alert_detail_visible_ = true;
+    RefreshAlertDetailUi();
+    lv_obj_clear_flag(alert_detail_root_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(alert_detail_root_);
+    SyncIslandVisibility();
+    if (pair_visibility_cb_) pair_visibility_cb_();
+}
+
+void DeskbotPhoneUi::MinimizeAlertDetail() {
+    alert_detail_visible_ = false;
+    if (alert_detail_root_ != nullptr) {
+        lv_obj_add_flag(alert_detail_root_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (!alert_state_.persistent) {
+        alert_visible_ = false;
+    }
+    SyncIslandVisibility();
+    if (pair_visibility_cb_) pair_visibility_cb_();
+}
+
+void DeskbotPhoneUi::ClearAlertIsland() {
+    const bool was_detail = alert_detail_visible_;
+    alert_state_ = IslandAlertState{};
+    alert_visible_ = false;
+    alert_detail_visible_ = false;
+    if (alert_pill_ != nullptr) {
+        lv_obj_add_flag(alert_pill_, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (alert_detail_root_ != nullptr) {
+        lv_obj_add_flag(alert_detail_root_, LV_OBJ_FLAG_HIDDEN);
+    }
+    SyncIslandVisibility();
+    if (was_detail && pair_visibility_cb_) pair_visibility_cb_();
+}
+
+void DeskbotPhoneUi::AlertPillClickCb(lv_event_t* e) {
+    auto* self = static_cast<DeskbotPhoneUi*>(lv_event_get_user_data(e));
+    if (self != nullptr) {
+        self->ExpandAlertDetail();
+    }
+}
+
+void DeskbotPhoneUi::AlertBadgeDrawCb(lv_event_t* e) {
+    auto* self = static_cast<DeskbotPhoneUi*>(lv_event_get_user_data(e));
+    auto* badge = static_cast<lv_obj_t*>(lv_event_get_target(e));
+    lv_layer_t* layer = lv_event_get_layer(e);
+    if (self == nullptr || badge == nullptr || layer == nullptr) return;
+    lv_area_t coords{};
+    lv_obj_get_coords(badge, &coords);
+    const int32_t cx = (coords.x1 + coords.x2) / 2;
+    const int32_t cy = (coords.y1 + coords.y2) / 2;
+    const int32_t r = std::min(lv_area_get_width(&coords), lv_area_get_height(&coords)) / 2 - 4;
+    const NotifySvgId icon = (self->alert_state_.kind == IslandAlertKind::kSchedule)
+                                 ? NotifySvgId::kCalendar
+                                 : (self->alert_state_.kind == IslandAlertKind::kRelax
+                                        ? NotifySvgId::kMusic
+                                        : NotifySvgId::kGeneric);
+    DrawNotifySvgIcon(layer, icon, cx, cy, r);
+}
+
+void DeskbotPhoneUi::AlertDetailCloseClickCb(lv_event_t* e) {
+    auto* self = static_cast<DeskbotPhoneUi*>(lv_event_get_user_data(e));
+    if (self == nullptr) return;
+    self->MinimizeAlertDetail();
+}
+
+void DeskbotPhoneUi::AlertDismissClickCb(lv_event_t* e) {
+    auto* self = static_cast<DeskbotPhoneUi*>(lv_event_get_user_data(e));
+    if (self == nullptr) return;
+    const bool is_ringing_or_timer = self->alert_state_.ringing || self->alert_state_.kind == IslandAlertKind::kTimer;
+    auto cb = self->alert_cb_;
+    self->ClearAlertIsland();
+    if (cb) {
+        cb(is_ringing_or_timer ? "dismiss" : "close");
+    }
+}
+
+void DeskbotPhoneUi::AlertSnoozeClickCb(lv_event_t* e) {
+    auto* self = static_cast<DeskbotPhoneUi*>(lv_event_get_user_data(e));
+    if (self == nullptr) return;
+    auto cb = self->alert_cb_;
+    self->ClearAlertIsland();
+    if (cb) {
+        cb("snooze");
+    }
+}
+
 } // namespace deskbot_fw
 
 namespace deskbot_fw {
@@ -1906,9 +2287,16 @@ void DeskbotPhoneUi::SetLyricsEnabled(bool enabled) {
 }
 
 void DeskbotPhoneUi::LayoutPlayer() {
-    const bool on = lyrics_enabled_;
+    const bool local = media_state_.local_sd;
+    const bool on = lyrics_enabled_ && !local;
     cue_ = -2;
     redraw_at_ = 0;
+    if (lyric_toggle_ != nullptr) {
+        lv_obj_set_flag(lyric_toggle_, LV_OBJ_FLAG_HIDDEN, local);
+    }
+    if (media_stop_btn_ != nullptr) {
+        lv_obj_set_flag(media_stop_btn_, LV_OBJ_FLAG_HIDDEN, !local);
+    }
     lv_obj_set_style_bg_color(lyric_toggle_,lv_color_hex(on ? 0xFFFFFF : 0x35363D),0);
     lv_obj_set_style_text_color(lv_obj_get_child(lyric_toggle_,0),lv_color_hex(on ? 0x17171B : 0xFFFFFF),0);
     for (auto* obj : {remaining_,current_line_,next_line_}) lv_obj_set_flag(obj,LV_OBJ_FLAG_HIDDEN,!on);

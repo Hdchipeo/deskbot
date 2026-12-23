@@ -645,8 +645,10 @@ bool DeskbotAudioManager::StartBgm(const char* rel_path,
     if (!initialized_.load(std::memory_order_acquire) || api_mutex_ == nullptr || !sd_audio_ready_) {
         return false;
     }
+    stop_bgm_req_.store(false, std::memory_order_release);
+    stop_all_req_.store(false, std::memory_order_release);
     bool ok = false;
-    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(30)) == pdTRUE) {
+    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
         char resolved[112]{};
         if (sd_audio_.ResolveAssetPath(rel_path, resolved, sizeof(resolved))) {
             ok = sd_audio_.StartBgm(resolved, volume_pct, loop, sleep_timer_ms);
@@ -668,9 +670,11 @@ void DeskbotAudioManager::StopBgm() {
     if (!initialized_.load(std::memory_order_acquire) || api_mutex_ == nullptr) {
         return;
     }
-    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
+    stop_bgm_req_.store(true, std::memory_order_release);
+    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
         sd_audio_.StopBgm();
         bgm_playing_.store(false, std::memory_order_release);
+        stop_bgm_req_.store(false, std::memory_order_release);
         xSemaphoreGive(api_mutex_);
     }
     WakeTask();
@@ -802,7 +806,8 @@ void DeskbotAudioManager::StopAll() {
     if (!initialized_.load(std::memory_order_acquire) || api_mutex_ == nullptr) {
         return;
     }
-    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(15)) == pdTRUE) {
+    stop_all_req_.store(true, std::memory_order_release);
+    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
         CancelSceneVoiceLocked();
         pending_explicit_.kind = PendingExplicitAudio::Kind::kNone;
         explicit_playing_.store(false, std::memory_order_release);
@@ -811,6 +816,8 @@ void DeskbotAudioManager::StopAll() {
         sd_playing_.store(false, std::memory_order_release);
         bgm_playing_.store(false, std::memory_order_release);
         engine_.StopAll();
+        stop_bgm_req_.store(false, std::memory_order_release);
+        stop_all_req_.store(false, std::memory_order_release);
         xSemaphoreGive(api_mutex_);
     }
     WakeTask();
@@ -983,6 +990,21 @@ void DeskbotAudioManager::RunTaskLoop() {
         }
 
         if (api_mutex_ != nullptr && xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(5)) == pdTRUE) {
+            if (stop_all_req_.exchange(false, std::memory_order_acq_rel)) {
+                CancelSceneVoiceLocked();
+                pending_explicit_.kind = PendingExplicitAudio::Kind::kNone;
+                explicit_playing_.store(false, std::memory_order_release);
+                sd_audio_.Stop();
+                sd_audio_.StopBgm();
+                sd_playing_.store(false, std::memory_order_release);
+                bgm_playing_.store(false, std::memory_order_release);
+                engine_.StopAll();
+                stop_bgm_req_.store(false, std::memory_order_release);
+                sd_live_rms_ = 0.0f;
+            } else if (stop_bgm_req_.exchange(false, std::memory_order_acq_rel)) {
+                sd_audio_.StopBgm();
+                bgm_playing_.store(false, std::memory_order_release);
+            }
             ServiceSceneVoiceLocked();
             if (TryDispatchPendingExplicitLocked()) {
                 woken_with_cue = true;

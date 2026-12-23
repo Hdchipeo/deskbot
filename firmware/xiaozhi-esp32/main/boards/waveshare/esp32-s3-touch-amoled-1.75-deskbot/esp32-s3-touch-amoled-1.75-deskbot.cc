@@ -228,6 +228,139 @@ private:
     std::atomic<int> pending_brightness_commit_{-1};
     std::atomic<int> pending_volume_commit_{-1};
     std::atomic<int> pending_subtitle_commit_{-1};
+    std::atomic<bool> active_alert_ringing_{false};
+    std::atomic<bool> local_bgm_active_{false};
+    std::atomic<bool> timer_island_shown_{false};
+    std::atomic<uint32_t> transcript_seq_{0U};
+    char local_bgm_path_[96]{};
+
+    static std::string ExtractBaseName(const char* path) {
+        if (path == nullptr || path[0] == '\0') return "Nhạc thẻ SD";
+        const char* slash = std::strrchr(path, '/');
+        const char* base = (slash != nullptr && slash[1] != '\0') ? (slash + 1) : path;
+        std::string out(base);
+        const auto dot = out.rfind('.');
+        if (dot != std::string::npos && dot > 0) {
+            out.resize(dot);
+        }
+        return out.empty() ? std::string("Nhạc thẻ SD") : out;
+    }
+
+    void PlayAlarmOrNotifyAudio(const char* sound_path, uint8_t vol_pct, bool loop, uint32_t sleep_ms) {
+        const uint8_t vol = static_cast<uint8_t>(std::clamp<int>(vol_pct, 10, 100));
+        if (sound_path != nullptr && std::strncmp(sound_path, "synth:", 6) == 0) {
+            const char* name = sound_path + 6;
+            deskbot::SoundCueId cue = deskbot::SoundCueId::kIdeaDing;
+            if (std::strcmp(name, "wake_ack") == 0) cue = deskbot::SoundCueId::kWakeAck;
+            else if (std::strcmp(name, "ta_da") == 0) cue = deskbot::SoundCueId::kTaDa;
+            else if (std::strcmp(name, "boot_greeting") == 0) cue = deskbot::SoundCueId::kBootGreeting;
+            else if (std::strcmp(name, "idea_ding") == 0) cue = deskbot::SoundCueId::kIdeaDing;
+            audio_mgr_.PlayCue(cue, vol, 0, false, 30U);
+            return;
+        }
+        if (loop) {
+            if (!sound_path || sound_path[0] == '\0' || !audio_mgr_.StartBgm(sound_path, vol, true, sleep_ms)) {
+                audio_mgr_.PlayCue(deskbot::SoundCueId::kTaDa, vol, 0, false, 30U);
+            }
+        } else {
+            if (!sound_path || sound_path[0] == '\0' || !audio_mgr_.PlaySdFile(sound_path, vol, false, 30U)) {
+                audio_mgr_.PlayCue(deskbot::SoundCueId::kIdeaDing, vol, 0, false, 30U);
+            }
+        }
+    }
+
+    void StopActiveAlarmAndReminder(bool cancel_timer = false) {
+        rtc_scheduler_.Dismiss();
+        if (cancel_timer) {
+            rtc_scheduler_.CancelCountdownTimer();
+            timer_island_shown_.store(false, std::memory_order_release);
+        }
+        active_alert_ringing_.store(false, std::memory_order_release);
+        audio_mgr_.StopAll();
+        Application::GetInstance().Schedule([this]() {
+            if (display_ != nullptr) {
+                display_->StopActiveScenarioOrMedia();
+                display_->ClearAlertIsland();
+            }
+        });
+    }
+
+    void StopSdMusic() {
+        jukebox_.Stop();
+        audio_mgr_.StopBgm();
+        local_bgm_active_.store(false, std::memory_order_release);
+        local_bgm_path_[0] = '\0';
+        Application::GetInstance().Schedule([this]() {
+            if (display_ != nullptr) {
+                display_->HideLocalPhoneMedia();
+                display_->StopActiveScenarioOrMedia();
+            }
+        });
+    }
+
+    void SyncLocalMediaIsland(const char* fallback_path = nullptr) {
+        if (fallback_path != nullptr && fallback_path[0] != '\0') {
+            std::snprintf(local_bgm_path_, sizeof(local_bgm_path_), "%.95s", fallback_path);
+        }
+        deskbot_fw::JukeboxTrack tr{};
+        bool jb_playing = false;
+        bool jb_paused = false;
+        const bool jb_active = jukebox_.GetCurrentTrackInfo(tr, jb_playing, jb_paused);
+        if (jb_active) {
+            local_bgm_active_.store(true, std::memory_order_release);
+            deskbot_fw::PhoneMediaState ms{};
+            ms.active = true;
+            ms.local_sd = true;
+            ms.playing = jb_playing;
+            std::snprintf(ms.source, sizeof(ms.source), "sd_music");
+            const std::string title = tr.title[0] ? std::string(tr.title) : ExtractBaseName(tr.path);
+            std::snprintf(ms.title, sizeof(ms.title), "%.79s", title.c_str());
+            std::snprintf(ms.artist, sizeof(ms.artist), "%.63s", tr.genre[0] ? tr.genre : "Thẻ nhớ SD");
+            if (tr.duration_s > 0.0f) {
+                ms.duration_ms = static_cast<uint32_t>(tr.duration_s * 1000.0f);
+            }
+            Application::GetInstance().Schedule([this, ms]() {
+                if (display_ != nullptr) display_->UpdatePhoneMedia(ms);
+            });
+            return;
+        }
+        if (local_bgm_active_.load(std::memory_order_acquire) && audio_mgr_.IsBgmPlaying()) {
+            deskbot_fw::PhoneMediaState ms{};
+            ms.active = true;
+            ms.local_sd = true;
+            ms.playing = true;
+            std::snprintf(ms.source, sizeof(ms.source), "sd_music");
+            const std::string title = ExtractBaseName(local_bgm_path_);
+            std::snprintf(ms.title, sizeof(ms.title), "%.79s", title.c_str());
+            std::snprintf(ms.artist, sizeof(ms.artist), "%s", "Thẻ nhớ SD");
+            Application::GetInstance().Schedule([this, ms]() {
+                if (display_ != nullptr) display_->UpdatePhoneMedia(ms);
+            });
+            return;
+        }
+        local_bgm_active_.store(false, std::memory_order_release);
+        Application::GetInstance().Schedule([this]() {
+            if (display_ != nullptr) display_->HideLocalPhoneMedia();
+        });
+    }
+
+    std::string BuildAlarmSoundsJson() const {
+        const auto scfg = rtc_scheduler_.GetSoundConfig();
+        std::string out = "{\"alarms\":";
+        out += audio_mgr_.ListSdAudioFilesJson("alarms");
+        out += ",\"notify\":";
+        out += audio_mgr_.ListSdAudioFilesJson("notify");
+        out += ",\"builtin\":[\"synth:ta_da\",\"synth:idea_ding\",\"synth:wake_ack\",\"synth:boot_greeting\"],\"config\":{";
+        char cfg_buf[192]{};
+        std::snprintf(cfg_buf, sizeof(cfg_buf),
+                      "\"alarm_sound\":\"%.47s\",\"notify_sound\":\"%.47s\","
+                      "\"alarm_volume_pct\":%u,\"notify_volume_pct\":%u}}",
+                      scfg.alarm_sound, scfg.notify_sound,
+                      static_cast<unsigned>(scfg.alarm_volume_pct),
+                      static_cast<unsigned>(scfg.notify_volume_pct));
+        out += cfg_buf;
+        return out;
+    }
     std::atomic<bool> wifi_cfg_can_cancel_{false};
     std::atomic<int> last_wifi_ps_level_{-1};
     std::atomic<bool> wifi_cfg_protocol_reset_{false};
@@ -594,6 +727,15 @@ private:
 
     void InitializeButtons() {
         boot_button_.OnClick([this]() {
+            if (rtc_scheduler_.IsRinging() || active_alert_ringing_.load(std::memory_order_acquire)) {
+                StopActiveAlarmAndReminder(false);
+                return;
+            }
+            if (jukebox_.IsPlaying() || local_bgm_active_.load(std::memory_order_acquire) ||
+                audio_mgr_.IsBgmPlaying()) {
+                StopSdMusic();
+                return;
+            }
             auto& app = Application::GetInstance();
             if (app.GetDeviceState() == kDeviceStateStarting) {
                 EnterTouchWifiConfigMode(false, false);
@@ -756,14 +898,11 @@ private:
                 audio_mgr_.SetDeviceState(ui_state);
             }
 
-            // Any touch on the AMOLED screen wakes PowerSaveTimer cleanly outside the LVGL lock
+            // Any touch on the AMOLED screen wakes PowerSaveTimer cleanly outside the LVGL lock.
+            // Do NOT auto-dismiss alarms here so tapping the Dynamic Island pill opens its detail view.
             if (display_ != nullptr && display_->ConsumeTouchWakeRequest()) {
                 if (power_save_timer_ != nullptr) {
                     power_save_timer_->WakeUp();
-                }
-                if (rtc_scheduler_.IsRinging()) {
-                    rtc_scheduler_.Dismiss();
-                    audio_mgr_.StopBgm();
                 }
             }
 
@@ -841,11 +980,14 @@ private:
             // 1 Hz Jukebox auto-advance & PCF85063 RTC Alarm/Routine Scheduler
             if ((tick_counter % 50U) == 0U) {
                 char next_fam[24]{};
-                if (jukebox_.Tick(next_fam, sizeof(next_fam)) && next_fam[0] != '\0' &&
-                    MapXiaozhiState(app_state) == deskbot::DeviceUiState::kIdle &&
-                    display_ != nullptr && sd_storage_.IsMounted() && mcp_scenario_buf_) {
-                    if (sd_scenarios_.LoadByNameOrFamily(next_fam, *mcp_scenario_buf_, false)) {
-                        display_->PlayCustomScenario(*mcp_scenario_buf_, 12000U, 20);
+                if (jukebox_.Tick(next_fam, sizeof(next_fam))) {
+                    SyncLocalMediaIsland();
+                    if (next_fam[0] != '\0' &&
+                        MapXiaozhiState(app_state) == deskbot::DeviceUiState::kIdle &&
+                        display_ != nullptr && sd_storage_.IsMounted() && mcp_scenario_buf_) {
+                        if (sd_scenarios_.LoadByNameOrFamily(next_fam, *mcp_scenario_buf_, false)) {
+                            display_->PlayCustomScenario(*mcp_scenario_buf_, 12000U, 20);
+                        }
                     }
                 }
                 deskbot_fw::RtcTriggerEvent rtc_ev{};
@@ -867,22 +1009,98 @@ private:
                     if (power_save_timer_ != nullptr) {
                         power_save_timer_->WakeUp();
                     }
-                    if (rtc_ev.dated && display_) {
-                        Application::GetInstance().Schedule([this, rtc_ev]() {
-                            if (display_) display_->ShowSystemNotice("Lịch trình",rtc_ev.label,5000);
-                        });
-                    }
-                    if (rtc_ev.kind == 1U) {
-                        audio_mgr_.PlaySdFile(rtc_ev.sound_path, rtc_ev.volume_pct, false, 30U);
+                    timer_island_shown_.store(false, std::memory_order_release);
+                    const std::time_t now_local = std::time(nullptr) + rtc_scheduler_.GetTimezoneOffsetMin() * 60;
+                    std::tm ltm{};
+                    gmtime_r(&now_local, &ltm);
+                    deskbot_fw::IslandAlertState al{};
+                    al.active = true;
+                    std::snprintf(al.title, sizeof(al.title), "%.47s", rtc_ev.label[0] ? rtc_ev.label : "Thông báo");
+                    std::snprintf(al.time_text, sizeof(al.time_text), "%02d:%02d",
+                                  std::clamp(ltm.tm_hour, 0, 23), std::clamp(ltm.tm_min, 0, 59));
+                    if (rtc_ev.dated) {
+                        al.kind = deskbot_fw::IslandAlertKind::kSchedule;
+                        al.persistent = false;
+                        al.ringing = false;
+                        al.duration_ms = 20000U;
+                        std::snprintf(al.detail, sizeof(al.detail), "%s", "Sự kiện trong lịch trình");
+                        PlayAlarmOrNotifyAudio(rtc_ev.sound_path, rtc_ev.volume_pct, false, 0U);
+                    } else if (rtc_ev.kind == 1U) {
+                        al.kind = (rtc_ev.id == 0U)
+                                      ? deskbot_fw::IslandAlertKind::kTimer
+                                      : deskbot_fw::IslandAlertKind::kReminder;
+                        al.persistent = false;
+                        al.ringing = true;
+                        al.duration_ms = 20000U;
+                        active_alert_ringing_.store(true, std::memory_order_release);
+                        std::snprintf(al.detail, sizeof(al.detail), "%s",
+                                      (rtc_ev.id == 0U) ? "Đã hết giờ đếm ngược" : "Chạm để xem hoặc tắt");
+                        PlayAlarmOrNotifyAudio(rtc_ev.sound_path, rtc_ev.volume_pct, false, 0U);
                     } else if (rtc_ev.kind == 2U) {
-                        audio_mgr_.StartBgm(rtc_ev.sound_path, rtc_ev.volume_pct, true, 1800000U);
+                        al.kind = deskbot_fw::IslandAlertKind::kRelax;
+                        al.persistent = true;
+                        al.ringing = true;
+                        active_alert_ringing_.store(true, std::memory_order_release);
+                        local_bgm_active_.store(false, std::memory_order_release);
+                        std::snprintf(al.detail, sizeof(al.detail), "%s", "Chế độ thư giãn đang phát");
+                        PlayAlarmOrNotifyAudio(rtc_ev.sound_path, rtc_ev.volume_pct, true, 1800000U);
                     } else {
-                        audio_mgr_.StartBgm(rtc_ev.sound_path, rtc_ev.volume_pct, true, 180000U);
+                        al.kind = deskbot_fw::IslandAlertKind::kAlarm;
+                        al.persistent = true;
+                        al.ringing = true;
+                        active_alert_ringing_.store(true, std::memory_order_release);
+                        local_bgm_active_.store(false, std::memory_order_release);
+                        std::snprintf(al.detail, sizeof(al.detail), "%s", "Chạm Tắt chuông hoặc Báo lại 5p");
+                        PlayAlarmOrNotifyAudio(rtc_ev.sound_path, rtc_ev.volume_pct, true, 180000U);
+                    }
+                    if (display_ != nullptr) {
+                        Application::GetInstance().Schedule([this, al]() {
+                            if (display_ != nullptr) display_->ShowAlertIsland(al);
+                        });
                     }
                     if (rtc_ev.scenario_family[0] != '\0' && display_ != nullptr &&
                         sd_storage_.IsMounted() && mcp_scenario_buf_) {
                         if (sd_scenarios_.LoadByNameOrFamily(rtc_ev.scenario_family, *mcp_scenario_buf_, false)) {
                             display_->PlayCustomScenario(*mcp_scenario_buf_, 0U, 28);
+                        }
+                    }
+                } else {
+                    if (active_alert_ringing_.load(std::memory_order_acquire) &&
+                        !audio_mgr_.IsPlaying() && !rtc_scheduler_.IsRinging()) {
+                        active_alert_ringing_.store(false, std::memory_order_release);
+                    }
+                    if (!rtc_scheduler_.IsRinging() && !active_alert_ringing_.load(std::memory_order_acquire)) {
+                        uint32_t rem_sec = 0U;
+                        char tlabel[24]{};
+                        if (rtc_scheduler_.GetActiveTimerInfo(rem_sec, tlabel, sizeof(tlabel))) {
+                            char tbuf[16]{};
+                            char pbuf[64]{};
+                            std::snprintf(tbuf, sizeof(tbuf), "%02lu:%02lu",
+                                          static_cast<unsigned long>(rem_sec / 60U),
+                                          static_cast<unsigned long>(rem_sec % 60U));
+                            std::snprintf(pbuf, sizeof(pbuf), "%s · %s", tbuf, tlabel);
+                            if (!timer_island_shown_.exchange(true, std::memory_order_acq_rel)) {
+                                deskbot_fw::IslandAlertState tal{};
+                                tal.active = true;
+                                tal.persistent = true;
+                                tal.ringing = false;
+                                tal.kind = deskbot_fw::IslandAlertKind::kTimer;
+                                std::snprintf(tal.time_text, sizeof(tal.time_text), "%s", tbuf);
+                                std::snprintf(tal.title, sizeof(tal.title), "%.23s", tlabel);
+                                std::snprintf(tal.detail, sizeof(tal.detail), "%s", "Đang đếm ngược");
+                                Application::GetInstance().Schedule([this, tal]() {
+                                    if (display_ != nullptr) display_->ShowAlertIsland(tal);
+                                });
+                            } else {
+                                std::string ts(tbuf), ps(pbuf);
+                                Application::GetInstance().Schedule([this, ts, ps]() {
+                                    if (display_ != nullptr) display_->UpdateAlertIslandTime(ts.c_str(), ps.c_str());
+                                });
+                            }
+                        } else if (timer_island_shown_.exchange(false, std::memory_order_acq_rel)) {
+                            Application::GetInstance().Schedule([this]() {
+                                if (display_ != nullptr) display_->ClearAlertIsland();
+                            });
                         }
                     }
                 }
@@ -1223,15 +1441,17 @@ private:
                             return std::string("{\"tracks\":") + jukebox_.ListTracksJson(genre.c_str(), 48U) + "}";
                         }
                         if (action == "stop") {
-                            jukebox_.Stop();
+                            StopSdMusic();
                             return jukebox_.GetStatusJson();
                         }
                         if (action == "pause") {
                             jukebox_.Pause();
+                            SyncLocalMediaIsland();
                             return jukebox_.GetStatusJson();
                         }
                         if (action == "resume") {
                             jukebox_.Resume();
+                            SyncLocalMediaIsland();
                             return jukebox_.GetStatusJson();
                         }
                         if (action == "volume") {
@@ -1253,6 +1473,9 @@ private:
                             ok = jukebox_.Prev(sc_fam, sizeof(sc_fam));
                         } else {
                             return jukebox_.GetStatusJson();
+                        }
+                        if (ok) {
+                            SyncLocalMediaIsland();
                         }
                         if (ok && sc_fam[0] != '\0' && display_ != nullptr && sd_storage_.IsMounted() && mcp_scenario_buf_) {
                             const bool is_speaking =
@@ -1311,10 +1534,13 @@ private:
                             rtc_scheduler_.EnableAlarm(static_cast<uint8_t>(id), false);
                         } else if (action == "snooze") {
                             rtc_scheduler_.Snooze(static_cast<uint8_t>(props["snooze_min"].value<int>()));
-                            audio_mgr_.StopBgm();
+                            active_alert_ringing_.store(false, std::memory_order_release);
+                            audio_mgr_.StopAll();
+                            Application::GetInstance().Schedule([this]() {
+                                if (display_ != nullptr) display_->ClearAlertIsland();
+                            });
                         } else if (action == "dismiss") {
-                            rtc_scheduler_.Dismiss();
-                            audio_mgr_.StopBgm();
+                            StopActiveAlarmAndReminder(false);
                         } else if (action == "timer") {
                             const int tmin = props["timer_min"].value<int>();
                             if (tmin > 0) {
@@ -1659,11 +1885,11 @@ private:
                 out_data = std::string("{\"tracks\":") + jukebox_.ListTracksJson(genre, 48U) + "}";
                 return true;
             }
-            if (std::strcmp(act, "stop") == 0) jukebox_.Stop();
-            else if (std::strcmp(act, "pause") == 0) jukebox_.Pause();
-            else if (std::strcmp(act, "resume") == 0) jukebox_.Resume();
-            else if (std::strcmp(act, "next") == 0) jukebox_.Next();
-            else if (std::strcmp(act, "prev") == 0) jukebox_.Prev();
+            if (std::strcmp(act, "stop") == 0) StopSdMusic();
+            else if (std::strcmp(act, "pause") == 0) { jukebox_.Pause(); SyncLocalMediaIsland(); }
+            else if (std::strcmp(act, "resume") == 0) { jukebox_.Resume(); SyncLocalMediaIsland(); }
+            else if (std::strcmp(act, "next") == 0) { if (jukebox_.Next()) SyncLocalMediaIsland(); }
+            else if (std::strcmp(act, "prev") == 0) { if (jukebox_.Prev()) SyncLocalMediaIsland(); }
             else if (std::strcmp(act, "volume") == 0) {
                 const cJSON* v = cJSON_GetObjectItemCaseSensitive(params, "volume_pct");
                 jukebox_.SetVolume(static_cast<uint8_t>(cJSON_IsNumber(v) ? v->valueint : 72));
@@ -1672,12 +1898,14 @@ private:
                 const cJSON* v = cJSON_GetObjectItemCaseSensitive(params, "volume_pct");
                 const cJSON* sh = cJSON_GetObjectItemCaseSensitive(params, "shuffle");
                 const cJSON* rp = cJSON_GetObjectItemCaseSensitive(params, "repeat_one");
-                jukebox_.Play(cJSON_IsString(q) ? q->valuestring : "",
-                              genre,
-                              static_cast<uint8_t>(cJSON_IsNumber(v) ? v->valueint : 72),
-                              cJSON_IsBool(sh) && cJSON_IsTrue(sh),
-                              cJSON_IsBool(rp) && cJSON_IsTrue(rp),
-                              0U);
+                if (jukebox_.Play(cJSON_IsString(q) ? q->valuestring : "",
+                                  genre,
+                                  static_cast<uint8_t>(cJSON_IsNumber(v) ? v->valueint : 72),
+                                  cJSON_IsBool(sh) && cJSON_IsTrue(sh),
+                                  cJSON_IsBool(rp) && cJSON_IsTrue(rp),
+                                  0U)) {
+                    SyncLocalMediaIsland();
+                }
             }
             out_data = jukebox_.GetStatusJson();
             return true;
@@ -1685,6 +1913,54 @@ private:
         if (std::strcmp(cmd, "alarm") == 0) {
             const cJSON* ac = cJSON_GetObjectItemCaseSensitive(params, "action");
             const char* act = cJSON_IsString(ac) ? ac->valuestring : "list";
+            if (std::strcmp(act, "get_sounds") == 0) {
+                out_data = BuildAlarmSoundsJson();
+                return true;
+            }
+            if (std::strcmp(act, "set_sound_config") == 0) {
+                auto scfg = rtc_scheduler_.GetSoundConfig();
+                const cJSON* as = cJSON_GetObjectItemCaseSensitive(params, "alarm_sound");
+                const cJSON* ns = cJSON_GetObjectItemCaseSensitive(params, "notify_sound");
+                const cJSON* av = cJSON_GetObjectItemCaseSensitive(params, "alarm_volume_pct");
+                const cJSON* nv = cJSON_GetObjectItemCaseSensitive(params, "notify_volume_pct");
+                if (cJSON_IsString(as) && as->valuestring[0] != '\0') {
+                    std::snprintf(scfg.alarm_sound, sizeof(scfg.alarm_sound), "%.47s", as->valuestring);
+                }
+                if (cJSON_IsString(ns) && ns->valuestring[0] != '\0') {
+                    std::snprintf(scfg.notify_sound, sizeof(scfg.notify_sound), "%.47s", ns->valuestring);
+                }
+                if (cJSON_IsNumber(av)) {
+                    scfg.alarm_volume_pct = static_cast<uint8_t>(std::clamp(av->valueint, 10, 100));
+                }
+                if (cJSON_IsNumber(nv)) {
+                    scfg.notify_volume_pct = static_cast<uint8_t>(std::clamp(nv->valueint, 10, 100));
+                }
+                if (!rtc_scheduler_.SetSoundConfig(scfg)) {
+                    out_err = "Failed to persist alarm sound config";
+                    return false;
+                }
+                out_data = BuildAlarmSoundsJson();
+                out_data.insert(1, "\"persisted\":true,\"ok\":true,");
+                return true;
+            }
+            if (std::strcmp(act, "preview_sound") == 0) {
+                const cJSON* sd = cJSON_GetObjectItemCaseSensitive(params, "sound");
+                const cJSON* vp = cJSON_GetObjectItemCaseSensitive(params, "volume_pct");
+                const auto scfg = rtc_scheduler_.GetSoundConfig();
+                const char* sound = (cJSON_IsString(sd) && sd->valuestring[0] != '\0')
+                                        ? sd->valuestring
+                                        : scfg.notify_sound;
+                const uint8_t vol = static_cast<uint8_t>(
+                    std::clamp(cJSON_IsNumber(vp) ? vp->valueint : static_cast<int>(scfg.notify_volume_pct), 10, 100));
+                PlayAlarmOrNotifyAudio(sound, vol, false, 0U);
+                out_data = "{\"ok\":true}";
+                return true;
+            }
+            if (std::strcmp(act, "stop_preview") == 0) {
+                audio_mgr_.StopAll();
+                out_data = "{\"ok\":true}";
+                return true;
+            }
             const cJSON* id_o = cJSON_GetObjectItemCaseSensitive(params, "id");
             const uint8_t id = static_cast<uint8_t>(cJSON_IsNumber(id_o) ? id_o->valueint : 0);
             if (std::strcmp(act, "set") == 0) {
@@ -1697,6 +1973,7 @@ private:
                 const cJSON* lb = cJSON_GetObjectItemCaseSensitive(params, "label");
                 const cJSON* sd = cJSON_GetObjectItemCaseSensitive(params, "sound");
                 const cJSON* sc = cJSON_GetObjectItemCaseSensitive(params, "scenario");
+                const cJSON* vp = cJSON_GetObjectItemCaseSensitive(params, "volume_pct");
                 s.hour = static_cast<uint8_t>(cJSON_IsNumber(hr) ? hr->valueint : 7);
                 s.minute = static_cast<uint8_t>(cJSON_IsNumber(mn) ? mn->valueint : 0);
                 s.days_mask = static_cast<uint8_t>(cJSON_IsNumber(dy) ? dy->valueint : 127);
@@ -1704,19 +1981,33 @@ private:
                     s.kind = (std::strcmp(kd->valuestring, "reminder") == 0) ? 1U
                              : ((std::strcmp(kd->valuestring, "relax") == 0) ? 2U : 0U);
                 }
+                if (cJSON_IsNumber(vp)) {
+                    s.volume_pct = static_cast<uint8_t>(std::clamp(vp->valueint, 10, 100));
+                } else {
+                    s.volume_pct = 0U;
+                }
                 if (cJSON_IsString(lb)) std::snprintf(s.label, sizeof(s.label), "%.23s", lb->valuestring);
                 if (cJSON_IsString(sd)) std::snprintf(s.sound_path, sizeof(s.sound_path), "%.47s", sd->valuestring);
                 if (cJSON_IsString(sc)) std::snprintf(s.scenario_family, sizeof(s.scenario_family), "%.23s", sc->valuestring);
                 rtc_scheduler_.SetAlarm(s);
             } else if (std::strcmp(act, "delete") == 0) rtc_scheduler_.DeleteAlarm(id);
-            else if (std::strcmp(act, "snooze") == 0) { rtc_scheduler_.Snooze(5U); audio_mgr_.StopBgm(); }
-            else if (std::strcmp(act, "dismiss") == 0) { rtc_scheduler_.Dismiss(); audio_mgr_.StopBgm(); }
-            else if (std::strcmp(act, "timer") == 0) {
+            else if (std::strcmp(act, "snooze") == 0) {
+                rtc_scheduler_.Snooze(5U);
+                active_alert_ringing_.store(false, std::memory_order_release);
+                audio_mgr_.StopAll();
+                Application::GetInstance().Schedule([this]() {
+                    if (display_ != nullptr) display_->ClearAlertIsland();
+                });
+            } else if (std::strcmp(act, "dismiss") == 0) {
+                StopActiveAlarmAndReminder(false);
+            } else if (std::strcmp(act, "timer") == 0) {
                 const cJSON* tm = cJSON_GetObjectItemCaseSensitive(params, "timer_min");
                 const cJSON* lb = cJSON_GetObjectItemCaseSensitive(params, "label");
+                const cJSON* sd = cJSON_GetObjectItemCaseSensitive(params, "sound");
                 if (cJSON_IsNumber(tm) && tm->valueint > 0) {
                     rtc_scheduler_.SetCountdownTimer(static_cast<uint32_t>(tm->valueint),
-                                                     cJSON_IsString(lb) ? lb->valuestring : "Timer");
+                                                     cJSON_IsString(lb) ? lb->valuestring : "Timer",
+                                                     cJSON_IsString(sd) ? sd->valuestring : nullptr);
                 }
             } else if (std::strcmp(act, "set_time") == 0) {
                 const cJSON* tz = cJSON_GetObjectItemCaseSensitive(params, "tz_offset_hr");
@@ -2192,8 +2483,11 @@ private:
 
                     if (std::strcmp(kind, "timer") == 0) {
                         const cJSON* tm_o = cJSON_GetObjectItemCaseSensitive(pl_o, "timer_min");
+                        const cJSON* sd_o = cJSON_GetObjectItemCaseSensitive(pl_o, "sound");
                         if (cJSON_IsNumber(tm_o) && tm_o->valueint > 0) {
-                            rtc_scheduler_.SetCountdownTimer(static_cast<uint32_t>(tm_o->valueint), title);
+                            rtc_scheduler_.SetCountdownTimer(static_cast<uint32_t>(tm_o->valueint),
+                                                             title,
+                                                             cJSON_IsString(sd_o) ? sd_o->valuestring : nullptr);
                         }
                     } else if ((std::strcmp(kind, "alarm") == 0 || std::strcmp(kind, "reminder") == 0) &&
                                next_slot <= deskbot_fw::DeskbotRtcScheduler::kMaxAlarms) {
@@ -2204,14 +2498,23 @@ private:
                         const cJSON* hr_o = cJSON_GetObjectItemCaseSensitive(pl_o, "hour");
                         const cJSON* mn_o = cJSON_GetObjectItemCaseSensitive(pl_o, "minute");
                         const cJSON* dy_o = cJSON_GetObjectItemCaseSensitive(pl_o, "days_mask");
+                        const cJSON* sd_o = cJSON_GetObjectItemCaseSensitive(pl_o, "sound");
+                        const cJSON* vp_o = cJSON_GetObjectItemCaseSensitive(pl_o, "volume_pct");
                         s.hour = static_cast<uint8_t>(std::clamp(cJSON_IsNumber(hr_o) ? hr_o->valueint : 7, 0, 23));
                         s.minute = static_cast<uint8_t>(std::clamp(cJSON_IsNumber(mn_o) ? mn_o->valueint : 0, 0, 59));
-                        s.days_mask = static_cast<uint8_t>(cJSON_IsNumber(dy_o) ? dy_o->valueint : 127);
+                        s.days_mask = static_cast<uint8_t>(std::clamp(cJSON_IsNumber(dy_o) ? dy_o->valueint : 127, 0, 127));
+                        s.volume_pct = cJSON_IsNumber(vp_o)
+                                           ? static_cast<uint8_t>(std::clamp(vp_o->valueint, 10, 100))
+                                           : 0U;
+                        if (cJSON_IsString(sd_o) && sd_o->valuestring[0] != '\0') {
+                            std::snprintf(s.sound_path, sizeof(s.sound_path), "%.47s", sd_o->valuestring);
+                        }
                         std::snprintf(s.label, sizeof(s.label), "%.23s", title);
                         rtc_scheduler_.SetAlarm(s);
                     }
                 }
             }
+            rtc_scheduler_.ClearAlarmsFrom(next_slot);
             bool sd_persisted = false;
             if (sd_storage_.IsMounted() && params != nullptr) {
                 char sched_dir[96]{};
@@ -2246,7 +2549,8 @@ private:
             msg.chime = !cJSON_IsBool(chm) || cJSON_IsTrue(chm);
             display_->PushPhoneNotification(msg);
             if (msg.chime) {
-                audio_mgr_.PlayCue(deskbot::SoundCueId::kIdeaDing, 80U, 0, false, 20U);
+                const auto scfg = rtc_scheduler_.GetSoundConfig();
+                PlayAlarmOrNotifyAudio(scfg.notify_sound, scfg.notify_volume_pct, false, 0U);
             }
             out_data = "{\"ok\":true}";
             return true;
@@ -2696,6 +3000,30 @@ private:
         if (display_ != nullptr) {
             display_->SetPhoneMediaControlCallback([this](const char* action) {
                 if (action == nullptr || action[0] == '\0') return;
+                if (display_->IsLocalMediaLocked()) {
+                    if (std::strcmp(action, "stop") == 0 || std::strcmp(action, "close") == 0) {
+                        StopSdMusic();
+                    } else if (std::strcmp(action, "toggle") == 0) {
+                        deskbot_fw::JukeboxTrack tr{};
+                        bool playing = false;
+                        bool paused = false;
+                        if (jukebox_.GetCurrentTrackInfo(tr, playing, paused)) {
+                            if (paused) jukebox_.Resume();
+                            else jukebox_.Pause();
+                        } else if (audio_mgr_.IsBgmPlaying()) {
+                            StopSdMusic();
+                            return;
+                        }
+                        SyncLocalMediaIsland();
+                    } else if (std::strcmp(action, "next") == 0) {
+                        jukebox_.Next();
+                        SyncLocalMediaIsland();
+                    } else if (std::strcmp(action, "prev") == 0) {
+                        jukebox_.Prev();
+                        SyncLocalMediaIsland();
+                    }
+                    return;
+                }
                 if (display_->UsesAmsLocked()) {
                     if (ble_apple_.GetStatus().ams_ready) ble_apple_.SendMediaCommand(action);
                     return;
@@ -2703,6 +3031,52 @@ private:
                 char pbuf[64]{};
                 std::snprintf(pbuf, sizeof(pbuf), "{\"action\":\"%.16s\"}", action);
                 cloud_bridge_.SendDeviceEvent("phone_media_control", pbuf);
+            });
+            display_->SetAlertActionCallback([this](const char* action) {
+                if (action == nullptr || action[0] == '\0') return;
+                if (std::strcmp(action, "dismiss") == 0) {
+                    StopActiveAlarmAndReminder(true);
+                } else if (std::strcmp(action, "snooze") == 0) {
+                    rtc_scheduler_.Snooze(5U);
+                    active_alert_ringing_.store(false, std::memory_order_release);
+                    audio_mgr_.StopAll();
+                    Application::GetInstance().Schedule([this]() {
+                        if (display_ != nullptr) {
+                            display_->StopActiveScenarioOrMedia();
+                            display_->ClearAlertIsland();
+                        }
+                    });
+                }
+            });
+            display_->SetTranscriptCallback([this](const char* role, const char* text) {
+                if (deskbot_fw::IsNemoPilotTransportActive() || !cloud_bridge_.IsConnected()) {
+                    return;
+                }
+                if (role == nullptr || text == nullptr || text[0] == '\0') {
+                    return;
+                }
+                const uint32_t seq = transcript_seq_.fetch_add(1U, std::memory_order_relaxed) + 1U;
+                const int64_t now_s = static_cast<int64_t>(std::time(nullptr));
+                const int64_t created_ms = (now_s >= 1704067200LL) ? (now_s * 1000LL) : 0LL;
+                char id_buf[48]{};
+                std::snprintf(id_buf, sizeof(id_buf), "xz_%lu_%c",
+                              static_cast<unsigned long>(seq),
+                              (role[0] == 'u') ? 'u' : 'a');
+                cJSON* obj = cJSON_CreateObject();
+                if (obj == nullptr) return;
+                cJSON_AddStringToObject(obj, "id", id_buf);
+                cJSON_AddStringToObject(obj, "role", role);
+                cJSON_AddStringToObject(obj, "text", text);
+                cJSON_AddBoolToObject(obj, "final", true);
+                if (created_ms > 0) {
+                    cJSON_AddNumberToObject(obj, "created_at", static_cast<double>(created_ms));
+                }
+                char* printed = cJSON_PrintUnformatted(obj);
+                if (printed != nullptr) {
+                    cloud_bridge_.SendDeviceEvent("voice_transcript", printed);
+                    cJSON_free(printed);
+                }
+                cJSON_Delete(obj);
             });
         }
     }
@@ -3122,7 +3496,7 @@ private:
                         const bool loop = props["loop"].value<bool>();
                         const int sleep_min = props["sleep_min"].value<int>();
                         if (action == "stop") {
-                            audio_mgr_.StopBgm();
+                            StopSdMusic();
                             return std::string("BGM stopped");
                         }
                         if (action == "pause") {
@@ -3144,6 +3518,10 @@ private:
                             const uint32_t sleep_ms = static_cast<uint32_t>(std::max(0, sleep_min)) * 60000U;
                             const bool ok = audio_mgr_.StartBgm(
                                 path.c_str(), static_cast<uint8_t>(vol), loop, sleep_ms);
+                            if (ok) {
+                                local_bgm_active_.store(true, std::memory_order_release);
+                                SyncLocalMediaIsland(path.c_str());
+                            }
                             return ok ? audio_mgr_.GetBgmStatusJson()
                                       : (std::string("Failed to start BGM: ") + path);
                         }
@@ -4044,6 +4422,17 @@ private:
             }
 
             case deskbot::TouchGestureType::kDoubleTap: {
+                if (rtc_scheduler_.IsRinging() || active_alert_ringing_.load(std::memory_order_acquire)) {
+                    StopActiveAlarmAndReminder(false);
+                    audio_mgr_.PlayCue(deskbot::SoundCueId::kAckYes, 78U, 0, false, 22U);
+                    return;
+                }
+                if (jukebox_.IsPlaying() || local_bgm_active_.load(std::memory_order_acquire) ||
+                    audio_mgr_.IsBgmPlaying()) {
+                    StopSdMusic();
+                    audio_mgr_.PlayCue(deskbot::SoundCueId::kAckYes, 78U, 0, false, 22U);
+                    return;
+                }
                 if (app_state == kDeviceStateIdle && display_ != nullptr && display_->StopActiveScenarioOrMedia()) {
                     if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
                         motion_.PlayGesture(deskbot::GestureId::kHome);
@@ -4075,6 +4464,7 @@ private:
                     } else {
                         jukebox_.Prev(fam, sizeof(fam));
                     }
+                    SyncLocalMediaIsland();
                     if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
                         motion_.SetTargetPose(left ? -12.0f : 12.0f, 4.0f, 200.0f, deskbot::EaseType::kMinJerk);
                         xSemaphoreGive(motion_mutex_);
@@ -4172,9 +4562,9 @@ private:
             }
         }
 
-        if (plan.dismiss_alarm && rtc_scheduler_.IsRinging()) {
-            rtc_scheduler_.Dismiss();
-            audio_mgr_.StopBgm();
+        if (plan.dismiss_alarm &&
+            (rtc_scheduler_.IsRinging() || active_alert_ringing_.load(std::memory_order_acquire))) {
+            StopActiveAlarmAndReminder(false);
         }
 
         if (plan.wake_screen && power_save_timer_ != nullptr) {

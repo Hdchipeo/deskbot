@@ -20,6 +20,7 @@ struct PhoneNotificationMsg {
 
 struct PhoneMediaState {
     bool        active = false;
+    bool        local_sd = false;
     bool        timed_stream = false;
     bool        fresh_position = true;
     bool        ams = false;
@@ -32,6 +33,26 @@ struct PhoneMediaState {
     uint32_t    duration_ms = 0U;
     uint32_t    position_ms = 0U;
     uint32_t    accent_rgb = 0x1DB954U;
+};
+
+enum class IslandAlertKind : uint8_t {
+    kNone = 0,
+    kAlarm,
+    kReminder,
+    kSchedule,
+    kTimer,
+    kRelax,
+};
+
+struct IslandAlertState {
+    bool            active = false;
+    bool            persistent = false;
+    bool            ringing = false;
+    IslandAlertKind kind = IslandAlertKind::kNone;
+    char            title[48]{};
+    char            detail[128]{};
+    char            time_text[24]{};
+    uint32_t        duration_ms = 15000U;
 };
 
 struct DynamicIslandConfig {
@@ -51,6 +72,7 @@ public:
     static constexpr size_t kNotifyQueueCapacity = 4U;
 
     using MediaControlCallback = std::function<void(const char* action)>;
+    using AlertActionCallback = std::function<void(const char* action)>;
     using PairingActionCallback = std::function<void()>;
     using NotifyStateCallback = std::function<void(bool active)>;
     using IslandStateCallback = std::function<void(uint8_t mode)>;
@@ -96,6 +118,17 @@ public:
     void MinimizeMediaToIsland();
     void ExpandMediaFromIsland();
     void HideMedia();
+    bool IsLocalMedia() const { return media_state_.active && media_state_.local_sd; }
+
+    // Alert Dynamic Island (alarm / reminder / schedule / timer / relax) + tap-to-open detail card
+    void SetAlertActionCallback(AlertActionCallback cb) { alert_cb_ = std::move(cb); }
+    void ShowAlertIsland(const IslandAlertState& state);
+    void UpdateAlertTimeText(const char* time_text, const char* pill_text = nullptr);
+    void ExpandAlertDetail();
+    void MinimizeAlertDetail();
+    void ClearAlertIsland();
+    bool IsAlertVisible() const { return alert_visible_; }
+    bool IsAlertDetailVisible() const { return alert_detail_visible_; }
 
     // App Nemo QR + 6-char pairing overlay (466x466 round screen)
     void ShowPairingLoading(const char* device_id,
@@ -146,6 +179,15 @@ private:
     static void MediaBtnDrawCb(lv_event_t* e);
     static void MediaActionClickCb(lv_event_t* e);
     static void MediaCloseClickCb(lv_event_t* e);
+    static void MediaStopClickCb(lv_event_t* e);
+    static void AlertPillClickCb(lv_event_t* e);
+    static void AlertBadgeDrawCb(lv_event_t* e);
+    static void AlertDetailCloseClickCb(lv_event_t* e);
+    static void AlertDismissClickCb(lv_event_t* e);
+    static void AlertSnoozeClickCb(lv_event_t* e);
+    static uint32_t AlertAccentColor(IslandAlertKind kind);
+    static const char* AlertCategoryLabel(IslandAlertKind kind);
+    void RefreshAlertDetailUi();
     static void PairToggleModeClickCb(lv_event_t* e);
     static void PairRefreshClickCb(lv_event_t* e);
     static void PairCloseClickCb(lv_event_t* e);
@@ -153,6 +195,7 @@ private:
     static void PairTimeoutTimerCb(lv_timer_t* timer);
 
     MediaControlCallback media_cb_{};
+    AlertActionCallback alert_cb_{};
     NotifyStateCallback notify_state_cb_{};
     IslandStateCallback island_state_cb_{};
     DynamicIslandConfig island_cfg_{};
@@ -205,6 +248,7 @@ private:
     void RenderLyrics(uint32_t pos, bool stale);
     void ResetSong();
     lv_obj_t* lyric_toggle_ = nullptr;
+    lv_obj_t* media_stop_btn_ = nullptr;
     lv_obj_t* current_line_ = nullptr;
     lv_obj_t* next_line_ = nullptr;
     lv_obj_t* remaining_ = nullptr;
@@ -249,6 +293,24 @@ private:
     uint32_t media_updated_tick_ms_ = 0U;
     uint32_t media_last_ui_refresh_ms_ = 0U;
     lv_obj_t* media_eq_ = nullptr;
+
+    // Alert Dynamic Island pill + 466x466 round detail overlay
+    lv_obj_t* alert_pill_ = nullptr;
+    lv_obj_t* alert_pill_badge_ = nullptr;
+    lv_obj_t* alert_pill_lbl_ = nullptr;
+    lv_obj_t* alert_detail_root_ = nullptr;
+    lv_obj_t* alert_detail_badge_ = nullptr;
+    lv_obj_t* alert_detail_cat_lbl_ = nullptr;
+    lv_obj_t* alert_detail_time_lbl_ = nullptr;
+    lv_obj_t* alert_detail_title_lbl_ = nullptr;
+    lv_obj_t* alert_detail_body_lbl_ = nullptr;
+    lv_obj_t* alert_dismiss_btn_ = nullptr;
+    lv_obj_t* alert_dismiss_lbl_ = nullptr;
+    lv_obj_t* alert_snooze_btn_ = nullptr;
+    IslandAlertState alert_state_{};
+    bool alert_visible_ = false;
+    bool alert_detail_visible_ = false;
+    uint32_t alert_hide_at_ms_ = 0U;
 
     // App Nemo QR / 6-char pairing overlay objects
     lv_obj_t* pair_root_ = nullptr;

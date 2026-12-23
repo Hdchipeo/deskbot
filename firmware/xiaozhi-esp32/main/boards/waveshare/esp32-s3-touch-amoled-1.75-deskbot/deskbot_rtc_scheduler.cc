@@ -19,6 +19,7 @@ namespace {
 constexpr const char* kTag = "DeskbotRtcSched";
 constexpr const char* kNvsNs = "deskbot_alarm";
 constexpr const char* kNvsKey = "alarms_v1";
+constexpr const char* kNvsSoundCfgKey = "alarm_cfg_v1";
 constexpr const char* kDatedKey = "dated_v1";
 constexpr uint8_t kRegSeconds = 0x04U;
 constexpr int64_t kMinValidEpoch2024 = 1704067200LL; // 2024-01-01 00:00:00 UTC
@@ -158,17 +159,93 @@ void DeskbotRtcScheduler::SaveStoreToNvs(AlarmStoreNvs s) {
     nvs_close(handle);
 }
 
-void DeskbotRtcScheduler::FillDefaultsForKind(AlarmSlot& slot) {
+AlarmSoundConfigNvs DeskbotRtcScheduler::MakeDefaultSoundConfig() {
+    AlarmSoundConfigNvs cfg{};
+    cfg.magic = 0x44424143U;
+    cfg.version = 1U;
+    cfg.alarm_volume_pct = 85U;
+    cfg.notify_volume_pct = 80U;
+    std::snprintf(cfg.alarm_sound, sizeof(cfg.alarm_sound), "%s", "alarms/sunrise_harp.ogg");
+    std::snprintf(cfg.notify_sound, sizeof(cfg.notify_sound), "%s", "notify/chime_crystal_01.ogg");
+    cfg.crc32 = deskbot::ComputeScenarioCrc32(
+        reinterpret_cast<const uint8_t*>(&cfg), offsetof(AlarmSoundConfigNvs, crc32));
+    return cfg;
+}
+
+AlarmSoundConfigNvs DeskbotRtcScheduler::SanitizeSoundConfig(AlarmSoundConfigNvs cfg) {
+    cfg.magic = 0x44424143U;
+    cfg.version = 1U;
+    cfg.alarm_volume_pct = static_cast<uint8_t>(std::clamp<int>(cfg.alarm_volume_pct, 10, 100));
+    cfg.notify_volume_pct = static_cast<uint8_t>(std::clamp<int>(cfg.notify_volume_pct, 10, 100));
+    cfg.alarm_sound[sizeof(cfg.alarm_sound) - 1U] = '\0';
+    cfg.notify_sound[sizeof(cfg.notify_sound) - 1U] = '\0';
+    if (cfg.alarm_sound[0] == '\0') {
+        std::snprintf(cfg.alarm_sound, sizeof(cfg.alarm_sound), "%s", "alarms/sunrise_harp.ogg");
+    }
+    if (cfg.notify_sound[0] == '\0') {
+        std::snprintf(cfg.notify_sound, sizeof(cfg.notify_sound), "%s", "notify/chime_crystal_01.ogg");
+    }
+    cfg.crc32 = deskbot::ComputeScenarioCrc32(
+        reinterpret_cast<const uint8_t*>(&cfg), offsetof(AlarmSoundConfigNvs, crc32));
+    return cfg;
+}
+
+bool DeskbotRtcScheduler::ValidateSoundConfig(const AlarmSoundConfigNvs& cfg) {
+    if (cfg.magic != 0x44424143U || cfg.version != 1U) {
+        return false;
+    }
+    if (cfg.alarm_volume_pct < 10U || cfg.alarm_volume_pct > 100U ||
+        cfg.notify_volume_pct < 10U || cfg.notify_volume_pct > 100U) {
+        return false;
+    }
+    const uint32_t expected = deskbot::ComputeScenarioCrc32(
+        reinterpret_cast<const uint8_t*>(&cfg), offsetof(AlarmSoundConfigNvs, crc32));
+    return expected == cfg.crc32;
+}
+
+AlarmSoundConfigNvs DeskbotRtcScheduler::LoadSoundConfigFromNvs() {
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNs, NVS_READONLY, &handle) != ESP_OK) {
+        return MakeDefaultSoundConfig();
+    }
+    AlarmSoundConfigNvs cfg{};
+    size_t len = sizeof(cfg);
+    const esp_err_t err = nvs_get_blob(handle, kNvsSoundCfgKey, &cfg, &len);
+    nvs_close(handle);
+    if (err != ESP_OK || len != sizeof(cfg) || !ValidateSoundConfig(cfg)) {
+        return MakeDefaultSoundConfig();
+    }
+    return SanitizeSoundConfig(cfg);
+}
+
+bool DeskbotRtcScheduler::SaveSoundConfigToNvs(AlarmSoundConfigNvs cfg) {
+    cfg = SanitizeSoundConfig(cfg);
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNs, NVS_READWRITE, &handle) != ESP_OK) {
+        return false;
+    }
+    esp_err_t err = nvs_set_blob(handle, kNvsSoundCfgKey, &cfg, sizeof(cfg));
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return err == ESP_OK;
+}
+
+void DeskbotRtcScheduler::FillDefaultsForKindLocked(AlarmSlot& slot) const {
     if (slot.volume_pct < 10U || slot.volume_pct > 100U) {
-        slot.volume_pct = (slot.kind == 2U) ? 70U : 85U;
+        slot.volume_pct = (slot.kind == 1U) ? sound_cfg_.notify_volume_pct
+                                            : ((slot.kind == 2U) ? 70U : sound_cfg_.alarm_volume_pct);
     }
     if (slot.sound_path[0] == '\0') {
         if (slot.kind == 1U) {
-            std::snprintf(slot.sound_path, sizeof(slot.sound_path), "%s", "notify/chime_crystal_01.ogg");
+            std::snprintf(slot.sound_path, sizeof(slot.sound_path), "%s",
+                          sound_cfg_.notify_sound[0] ? sound_cfg_.notify_sound : "notify/chime_crystal_01.ogg");
         } else if (slot.kind == 2U) {
             std::snprintf(slot.sound_path, sizeof(slot.sound_path), "%s", "relax/rain_window.ogg");
         } else {
-            std::snprintf(slot.sound_path, sizeof(slot.sound_path), "%s", "alarms/sunrise_harp.ogg");
+            std::snprintf(slot.sound_path, sizeof(slot.sound_path), "%s",
+                          sound_cfg_.alarm_sound[0] ? sound_cfg_.alarm_sound : "alarms/sunrise_harp.ogg");
         }
     }
     if (slot.scenario_family[0] == '\0') {
@@ -236,6 +313,7 @@ bool DeskbotRtcScheduler::Init(i2c_master_bus_handle_t i2c_bus) {
         return false;
     }
     store_ = LoadStoreFromNvs();
+    sound_cfg_ = LoadSoundConfigFromNvs();
     nvs_handle_t dated_handle = 0;
     if (nvs_open(kNvsNs, NVS_READONLY, &dated_handle) == ESP_OK) {
         size_t bytes = sizeof(dated_events_);
@@ -364,7 +442,7 @@ bool DeskbotRtcScheduler::SetAlarm(const AlarmSlot& in_slot) {
     }
     AlarmSlot slot = in_slot;
     slot.enabled = 1U;
-    FillDefaultsForKind(slot);
+    FillDefaultsForKindLocked(slot);
 
     int target_idx = -1;
     if (slot.id >= 1U && slot.id <= kMaxAlarms) {
@@ -416,6 +494,51 @@ bool DeskbotRtcScheduler::DeleteAlarm(uint8_t id) {
     return found;
 }
 
+bool DeskbotRtcScheduler::ClearAlarmsFrom(uint8_t first_slot_id) {
+    if (!initialized_ || xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return false;
+    }
+    bool dirty = false;
+    for (size_t i = 0; i < kMaxAlarms; ++i) {
+        if (store_.slots[i].id >= first_slot_id && store_.slots[i].id != 0U) {
+            std::memset(&store_.slots[i], 0, sizeof(AlarmSlot));
+            dirty = true;
+        }
+    }
+    if (dirty) {
+        SaveStoreToNvs(store_);
+    }
+    xSemaphoreGive(mutex_);
+    return true;
+}
+
+AlarmSoundConfigNvs DeskbotRtcScheduler::GetSoundConfig() const {
+    if (!initialized_ || mutex_ == nullptr) {
+        return MakeDefaultSoundConfig();
+    }
+    AlarmSoundConfigNvs out = MakeDefaultSoundConfig();
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(50)) == pdTRUE) {
+        out = sound_cfg_;
+        xSemaphoreGive(mutex_);
+    }
+    return out;
+}
+
+bool DeskbotRtcScheduler::SetSoundConfig(AlarmSoundConfigNvs cfg) {
+    if (!initialized_ || mutex_ == nullptr) {
+        return false;
+    }
+    cfg = SanitizeSoundConfig(cfg);
+    if (!SaveSoundConfigToNvs(cfg)) {
+        return false;
+    }
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
+        sound_cfg_ = cfg;
+        xSemaphoreGive(mutex_);
+    }
+    return true;
+}
+
 bool DeskbotRtcScheduler::EnableAlarm(uint8_t id, bool enabled) {
     if (!initialized_ || id == 0U || xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) != pdTRUE) {
         return false;
@@ -445,10 +568,44 @@ bool DeskbotRtcScheduler::SetCountdownTimer(uint32_t minutes, const char* label,
     timer_deadline_us_ = esp_timer_get_time() + static_cast<int64_t>(minutes) * 60000000LL;
     std::snprintf(timer_label_, sizeof(timer_label_), "%.23s",
                   (label != nullptr && label[0] != '\0') ? label : "Timer");
+    const char* default_notify =
+        (sound_cfg_.notify_sound[0] != '\0') ? sound_cfg_.notify_sound : "notify/timer_finish_01.ogg";
     std::snprintf(timer_sound_, sizeof(timer_sound_), "%.47s",
-                  (sound_path != nullptr && sound_path[0] != '\0') ? sound_path : "notify/timer_finish_01.ogg");
+                  (sound_path != nullptr && sound_path[0] != '\0') ? sound_path : default_notify);
     xSemaphoreGive(mutex_);
     return true;
+}
+
+void DeskbotRtcScheduler::CancelCountdownTimer() {
+    if (!initialized_ || mutex_ == nullptr || xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return;
+    }
+    timer_deadline_us_ = 0LL;
+    timer_label_[0] = '\0';
+    timer_sound_[0] = '\0';
+    xSemaphoreGive(mutex_);
+}
+
+bool DeskbotRtcScheduler::GetActiveTimerInfo(uint32_t& out_remaining_sec,
+                                             char* out_label,
+                                             size_t label_sz) const {
+    out_remaining_sec = 0U;
+    if (out_label != nullptr && label_sz > 0U) {
+        out_label[0] = '\0';
+    }
+    if (!initialized_ || mutex_ == nullptr || xSemaphoreTake(mutex_, pdMS_TO_TICKS(20)) != pdTRUE) {
+        return false;
+    }
+    const int64_t now_us = esp_timer_get_time();
+    const bool active = (timer_deadline_us_ > now_us);
+    if (active) {
+        out_remaining_sec = static_cast<uint32_t>((timer_deadline_us_ - now_us + 999999LL) / 1000000LL);
+        if (out_label != nullptr && label_sz > 0U) {
+            std::snprintf(out_label, label_sz, "%.23s", timer_label_[0] ? timer_label_ : "Hẹn giờ");
+        }
+    }
+    xSemaphoreGive(mutex_);
+    return active;
 }
 
 bool DeskbotRtcScheduler::Snooze(uint8_t minutes) {
@@ -487,9 +644,10 @@ void DeskbotRtcScheduler::Tick1Hz(RtcTriggerEvent& out_event) {
         out_event.triggered = true;
         out_event.kind = 1U;
         out_event.id = 0U;
-        out_event.volume_pct = 85U;
+        out_event.volume_pct = sound_cfg_.notify_volume_pct;
         std::snprintf(out_event.label, sizeof(out_event.label), "%.23s", timer_label_);
-        std::snprintf(out_event.sound_path, sizeof(out_event.sound_path), "%.47s", timer_sound_);
+        std::snprintf(out_event.sound_path, sizeof(out_event.sound_path), "%.47s",
+                      timer_sound_[0] ? timer_sound_ : (sound_cfg_.notify_sound[0] ? sound_cfg_.notify_sound : "notify/timer_finish_01.ogg"));
         std::snprintf(out_event.scenario_family, sizeof(out_event.scenario_family), "%s", "celebrate_win");
         xSemaphoreGive(mutex_);
         return;
@@ -579,9 +737,10 @@ void DeskbotRtcScheduler::Tick1Hz(RtcTriggerEvent& out_event) {
                 out_event.triggered = true;
                 out_event.dated = true;
                 out_event.kind = 1U;
-                out_event.volume_pct = 70U;
+                out_event.volume_pct = sound_cfg_.notify_volume_pct;
                 std::snprintf(out_event.label,sizeof(out_event.label),"%s",event.label);
-                std::snprintf(out_event.sound_path,sizeof(out_event.sound_path),"notify/timer_finish_01.ogg");
+                std::snprintf(out_event.sound_path,sizeof(out_event.sound_path),"%.47s",
+                              sound_cfg_.notify_sound[0] ? sound_cfg_.notify_sound : "notify/timer_finish_01.ogg");
                 std::snprintf(out_event.scenario_family,sizeof(out_event.scenario_family),"greet_hello");
             }
             event = {};
@@ -659,7 +818,16 @@ std::string DeskbotRtcScheduler::GetStatusJson() const {
                           s.scenario_family);
             out += item;
         }
-        out += "]}";
+        out += "],\"sound_config\":{";
+        char sc_buf[192]{};
+        std::snprintf(sc_buf, sizeof(sc_buf),
+                      "\"alarm_sound\":\"%.47s\",\"notify_sound\":\"%.47s\","
+                      "\"alarm_volume_pct\":%u,\"notify_volume_pct\":%u}}",
+                      sound_cfg_.alarm_sound,
+                      sound_cfg_.notify_sound,
+                      static_cast<unsigned>(sound_cfg_.alarm_volume_pct),
+                      static_cast<unsigned>(sound_cfg_.notify_volume_pct));
+        out += sc_buf;
         xSemaphoreGive(mutex_);
     }
     return out.empty() ? std::string("{}") : out;

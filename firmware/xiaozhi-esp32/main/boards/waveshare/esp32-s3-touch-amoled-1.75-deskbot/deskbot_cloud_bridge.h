@@ -110,11 +110,10 @@ private:
     };
     PendingTranslate  pending_translate_{};
 
-    struct PendingDeviceEvent {
-        bool        has_pending = false;
-        std::string payload{};
-    };
-    PendingDeviceEvent pending_event_{};
+    static constexpr size_t kEventQueueCap = 4U;
+    std::string event_queue_[kEventQueueCap]{};
+    size_t      event_head_ = 0U;
+    size_t      event_count_ = 0U;
 
     struct PendingPairingReq {
         bool            has_pending = false;

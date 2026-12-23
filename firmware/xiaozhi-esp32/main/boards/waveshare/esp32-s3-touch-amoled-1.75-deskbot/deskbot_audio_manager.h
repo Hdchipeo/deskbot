@@ -142,6 +142,8 @@ private:
     bool sd_audio_ready_ = false;
     std::atomic<bool> sd_playing_{false};
     std::atomic<bool> bgm_playing_{false};
+    std::atomic<bool> stop_bgm_req_{false};
+    std::atomic<bool> stop_all_req_{false};
     std::atomic<bool> explicit_playing_{false};
     std::atomic<bool> blink_sound_enabled_{true};
     std::atomic<uint8_t> blink_vol_pct_{32U};

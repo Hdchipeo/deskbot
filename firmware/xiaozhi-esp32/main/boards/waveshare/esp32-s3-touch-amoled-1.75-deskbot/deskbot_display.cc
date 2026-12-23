@@ -668,7 +668,8 @@ void DeskbotLcdDisplay::TouchEventCb(lv_event_t* e) {
     }
 
     if (self->quick_drawer_.IsOpen() || self->wifi_ui_.IsOpen() ||
-        self->imu_monitor_.IsOpen() || self->phone_ui_.IsPairingVisible()) {
+        self->imu_monitor_.IsOpen() || self->phone_ui_.IsPairingVisible() ||
+        self->phone_ui_.IsAlertDetailVisible() || self->phone_ui_.IsMediaVisible()) {
         self->top_swipe_armed_ = false;
         self->touch_gesture_.Reset();
         return;
@@ -878,6 +879,11 @@ static bool IsToolSubtitle(const char* text) {
 }
 
 void DeskbotLcdDisplay::SetChatMessage(const char* role, const char* content) {
+    if (role != nullptr && content != nullptr && content[0] != '\0' &&
+        !IsToolSubtitle(content) && transcript_cb_ &&
+        (std::strcmp(role, "user") == 0 || std::strcmp(role, "assistant") == 0)) {
+        transcript_cb_(role, content);
+    }
     // Only display Deskbot ("assistant") subtitles; strictly ignore "user" and "system".
     if (role == nullptr || std::strcmp(role, "assistant") != 0) {
         return;
@@ -1359,7 +1365,8 @@ void DeskbotLcdDisplay::FreeUiFonts() {
 void DeskbotLcdDisplay::SyncOverlayActiveLocked() {
     imu_monitor_open_.store(imu_monitor_.IsOpen(), std::memory_order_release);
     const bool active = quick_drawer_.IsOpen() || wifi_ui_.IsOpen() ||
-                        imu_monitor_.IsOpen() || phone_ui_.IsPairingVisible();
+                        imu_monitor_.IsOpen() || phone_ui_.IsPairingVisible() ||
+                        phone_ui_.IsAlertDetailVisible();
     const bool prev = overlay_active_.exchange(active, std::memory_order_acq_rel);
     if (active == prev) {
         return;
@@ -1604,6 +1611,38 @@ void DeskbotLcdDisplay::UpdatePhoneMedia(const PhoneMediaState& state, uint16_t*
     DisplayLockGuard lock(this);
     phone_ui_.UpdateMedia(state);
     if (cover) phone_ui_.ReplaceCover(cover);
+}
+
+void DeskbotLcdDisplay::HideLocalPhoneMedia() {
+    DisplayLockGuard lock(this);
+    if (phone_ui_.IsLocalMedia()) {
+        phone_ui_.HideMedia();
+    }
+}
+
+void DeskbotLcdDisplay::ShowAlertIsland(const IslandAlertState& state) {
+    DisplayLockGuard lock(this);
+    phone_ui_.ShowAlertIsland(state);
+}
+
+void DeskbotLcdDisplay::UpdateAlertIslandTime(const char* time_text, const char* pill_text) {
+    DisplayLockGuard lock(this);
+    phone_ui_.UpdateAlertTimeText(time_text, pill_text);
+}
+
+void DeskbotLcdDisplay::ClearAlertIsland() {
+    DisplayLockGuard lock(this);
+    phone_ui_.ClearAlertIsland();
+}
+
+void DeskbotLcdDisplay::SetAlertActionCallback(DeskbotPhoneUi::AlertActionCallback cb) {
+    DisplayLockGuard lock(this);
+    alert_action_cb_ = std::move(cb);
+    phone_ui_.SetAlertActionCallback([this](const char* action) {
+        if (alert_action_cb_) {
+            alert_action_cb_(action);
+        }
+    });
 }
 
 void DeskbotLcdDisplay::SetPhoneMediaControlCallback(DeskbotPhoneUi::MediaControlCallback cb) {

@@ -53,6 +53,7 @@ public:
     using TouchGestureCallback = std::function<void(const deskbot::TouchGestureEvent&)>;
     using BoolQueryCallback = std::function<bool()>;
     using EyeThemeChangedCallback = std::function<void(const deskbot::EyeThemeDef&)>;
+    using TranscriptCallback = std::function<void(const char* role, const char* text)>;
 
     DeskbotLcdDisplay(esp_lcd_panel_io_handle_t io_handle,
                       esp_lcd_panel_handle_t panel_handle,
@@ -93,6 +94,7 @@ public:
     void SetTouchGestureCallback(TouchGestureCallback cb) { touch_gesture_cb_ = std::move(cb); }
     void SetJukeboxActiveQuery(BoolQueryCallback cb) { jukebox_active_query_ = std::move(cb); }
     void SetEyeThemeChangedCallback(EyeThemeChangedCallback cb) { eye_theme_changed_cb_ = std::move(cb); }
+    void SetTranscriptCallback(TranscriptCallback cb) { transcript_cb_ = std::move(cb); }
     bool StopActiveScenarioOrMedia();
     void SetSdStorage(DeskbotSdStorage* sd) { sd_storage_ = sd; }
     void SetAssetsAppliedCallback(std::function<void()> cb) { assets_applied_cb_ = std::move(cb); }
@@ -190,6 +192,12 @@ public:
 
     void PushPhoneNotification(const PhoneNotificationMsg& msg);
     void UpdatePhoneMedia(const PhoneMediaState& state, uint16_t* cover = nullptr);
+    void HideLocalPhoneMedia();
+    bool IsLocalMediaLocked() const { return phone_ui_.IsLocalMedia(); }
+    void ShowAlertIsland(const IslandAlertState& state);
+    void UpdateAlertIslandTime(const char* time_text, const char* pill_text = nullptr);
+    void ClearAlertIsland();
+    void SetAlertActionCallback(DeskbotPhoneUi::AlertActionCallback cb);
     bool UpdateLyrics(uint32_t generation, Lyrics* lyrics, uint16_t* pixels, bool automatic = false);
     void SetLyricsEnabled(bool enabled);
     int TakeLyricsChoice() { return pending_lyrics_.exchange(-1); }
@@ -266,6 +274,8 @@ private:
     lv_font_t* lyrics_font_ = nullptr;
     uint8_t* lyrics_font_buf_ = nullptr;
     DeskbotPhoneUi::MediaControlCallback phone_media_cb_{};
+    DeskbotPhoneUi::AlertActionCallback alert_action_cb_{};
+    TranscriptCallback transcript_cb_{};
     std::function<void()> assets_applied_cb_{};
     TranslateRequestCallback translate_req_cb_{};
     std::atomic<uint32_t> subtitle_req_id_{0U};

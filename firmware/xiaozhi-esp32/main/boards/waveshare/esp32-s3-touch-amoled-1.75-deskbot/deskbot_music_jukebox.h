@@ -65,6 +65,8 @@ public:
     // Call at ~1 Hz from MotionTask to auto-advance playlist when a non-looping track finishes.
     bool Tick(char* out_scenario_family = nullptr, size_t fam_sz = 0U);
     bool IsPlaying() const { return playing_atomic_.load(std::memory_order_acquire); }
+    bool IsActive() const;
+    bool GetCurrentTrackInfo(JukeboxTrack& out_track, bool& out_playing, bool& out_paused) const;
 
     std::string ListTracksJson(const char* genre_filter = "all", size_t max_items = 48U) const;
     std::string GetStatusJson() const;
