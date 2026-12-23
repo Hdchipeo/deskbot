@@ -7,7 +7,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from nemo_gateway.codec import Codec, pack_frame, unpack_frame
 from nemo_gateway.providers import GeminiProvider, MockProvider
-from nemo_gateway.server import Gateway, Config
+from nemo_gateway.server import Gateway, Config, derive_device_token
 
 TOKEN = 'test-only-token-at-least-24-characters'
 
@@ -734,11 +734,22 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_control_plane_authorize_usage_dedup_and_quota_deny(self):
         calls = []
+        cfg = Config(
+            token='',
+            port=0,
+            idle_seconds=20,
+            max_seconds=300,
+            max_concurrent_sessions=5,
+            control_url='https://control.invalid',
+            control_secret='test-shared-control-secret-32chars!',
+        )
+        tok_ok = derive_device_token(cfg.control_secret, 'deskbot-01', 1)
+        tok_deny = derive_device_token(cfg.control_secret, 'deskbot-02', 1)
 
         async def fake_control(path, payload, timeout):
             calls.append((path, payload))
             if path.endswith('/authorize'):
-                if payload['token'] == 'nv1.deskbot-02.1.' + ('b' * 32):
+                if payload['token'] == tok_deny:
                     return 429, {'ok': False, 'allowed': False, 'reason': 'device_quota_exceeded'}
                 return 200, {
                     'ok': True,
@@ -788,21 +799,10 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
             async def close(self):
                 pass
 
-        cfg = Config(
-            token='',
-            port=0,
-            idle_seconds=20,
-            max_seconds=300,
-            max_concurrent_sessions=5,
-            control_url='https://control.invalid',
-            control_secret='test-shared-control-secret-32chars!',
-        )
         gw = Gateway(cfg, provider_factory=UsageProvider, control_client=fake_control)
         srv = await gw.serve()
         port = srv.sockets[0].getsockname()[1]
         url = f'ws://127.0.0.1:{port}/voice'
-        tok_ok = 'nv1.deskbot-01.1.' + ('a' * 32)
-        tok_deny = 'nv1.deskbot-02.1.' + ('b' * 32)
         try:
             # Denied quota closes with 1013 and never posts usage.
             async with connect(
@@ -841,6 +841,161 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(usage_calls[0]['device_id'], 'deskbot-01')
             self.assertEqual(usage_calls[0]['input_tokens'], 250)
             self.assertEqual(usage_calls[0]['output_tokens'], 90)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_control_plane_forged_token_rejected_locally_without_http(self):
+        calls = []
+
+        async def fake_control(path, payload, timeout):
+            calls.append((path, payload))
+            return 200, {'ok': True, 'allowed': True}
+
+        cfg = Config(
+            token='',
+            port=0,
+            control_url='https://control.invalid',
+            control_secret='test-shared-control-secret-32chars!',
+        )
+        gw = Gateway(cfg, control_client=fake_control)
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        forged = 'nv1.deskbot-01.1.' + ('f' * 32)
+        try:
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {forged}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws:
+                await asyncio.wait_for(ws.wait_closed(), 2)
+                self.assertEqual(ws.close_code, 1008)
+            self.assertEqual(calls, [])
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_control_plane_warm_cache_fast_hello_and_bg_kill_switch(self):
+        auth_count = 0
+        reval_gate = asyncio.Event()
+
+        async def fake_control(path, payload, timeout):
+            nonlocal auth_count
+            if path.endswith('/authorize'):
+                auth_count += 1
+                if auth_count == 1:
+                    return 200, {
+                        'ok': True,
+                        'allowed': True,
+                        'device_id': 'deskbot-01',
+                        'config': {'model': 'gemini-live-1', 'language': 'vi-VN', 'preset': 'vi_general'},
+                        'remaining_device_sec': 600,
+                        'remaining_fleet_sec': 1200,
+                    }
+                await reval_gate.wait()
+                return 503, {'ok': False, 'allowed': False, 'reason': 'gateway_disabled'}
+            return 200, {'ok': True, 'recorded': True}
+
+        cfg = Config(
+            token='',
+            port=0,
+            max_concurrent_sessions=5,
+            control_url='https://control.invalid',
+            control_secret='test-shared-control-secret-32chars!',
+            auth_cache_ttl_s=60,
+        )
+        gw = Gateway(cfg, control_client=fake_control)
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        tok = derive_device_token(cfg.control_secret, 'deskbot-01', 1)
+        hello_req = json.dumps({
+            'type': 'hello',
+            'version': 2,
+            'transport': 'websocket',
+            'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+        })
+        try:
+            # Session 1 warms cache.
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws1:
+                await ws1.send(hello_req)
+                self.assertEqual(json.loads(await asyncio.wait_for(ws1.recv(), 2))['type'], 'hello')
+
+            # Session 2 must receive hello immediately while background revalidation is blocked.
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws2:
+                await ws2.send(hello_req)
+                resp2 = json.loads(await asyncio.wait_for(ws2.recv(), 1))
+                self.assertEqual(resp2['type'], 'hello')
+                # Release kill switch -> active session must close with 1013 and evict cache.
+                reval_gate.set()
+                await asyncio.wait_for(ws2.wait_closed(), 2)
+                self.assertEqual(ws2.close_code, 1013)
+            self.assertNotIn('deskbot-01', gw._auth_cache)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_control_plane_cached_quota_deduction(self):
+        auth_calls = 0
+
+        async def fake_control(path, payload, timeout):
+            nonlocal auth_calls
+            if path.endswith('/authorize'):
+                auth_calls += 1
+                if auth_calls == 1:
+                    return 200, {
+                        'ok': True,
+                        'allowed': True,
+                        'device_id': 'deskbot-01',
+                        'config': {'model': 'gemini-live-1', 'language': 'vi-VN', 'preset': 'vi_general'},
+                        'remaining_device_sec': 1,
+                        'remaining_fleet_sec': 600,
+                    }
+                return 429, {'ok': False, 'allowed': False, 'reason': 'device_quota_exceeded'}
+            return 200, {'ok': True, 'recorded': True}
+
+        cfg = Config(
+            token='',
+            port=0,
+            control_url='https://control.invalid',
+            control_secret='test-shared-control-secret-32chars!',
+            auth_cache_ttl_s=60,
+        )
+        gw = Gateway(cfg, control_client=fake_control)
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        tok = derive_device_token(cfg.control_secret, 'deskbot-01', 1)
+        try:
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws1:
+                await ws1.send(json.dumps({
+                    'type': 'hello',
+                    'version': 2,
+                    'transport': 'websocket',
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                await asyncio.wait_for(ws1.recv(), 2)
+                await asyncio.sleep(0.6)
+            deadline = time.monotonic() + 2
+            while gw.active and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
+            # After rounding >= 1s deducted, cached quota is 0 so next session must re-check Worker and get 1013.
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws2:
+                await asyncio.wait_for(ws2.wait_closed(), 2)
+                self.assertEqual(ws2.close_code, 1013)
+            self.assertEqual(auth_calls, 2)
         finally:
             srv.close()
             await srv.wait_closed()

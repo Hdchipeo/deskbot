@@ -1,18 +1,22 @@
 """Hardened local-first Nemo Voice Gateway pilot (paced downlink, pre-roll, in-session barge-in)."""
 import asyncio
+import hashlib
 import hmac
+import http.client
 import json
 import logging
 import os
+import re
+import ssl
+import threading
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 import uuid
 from collections import deque
 from dataclasses import dataclass
 from http import HTTPStatus
 from websockets.asyncio.server import serve
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, ConnectionClosedError, ConnectionClosedOK
 from .codec import Codec, pack_frame, unpack_frame
 from .providers import MockProvider, GeminiProvider
 
@@ -21,6 +25,34 @@ log = logging.getLogger('nemo')
 _LOOPBACK_HOSTS = {'127.0.0.1', '::1', 'localhost'}
 _SENTENCE_BREAKS = frozenset('.?!。？！\n')
 _NEGOTIATED_DURATIONS = (20, 40, 60)
+_TOKEN_RE = re.compile(r'^nv1\.([a-z0-9][a-z0-9-]{2,22})\.([1-9][0-9]{0,8})\.([a-f0-9]{32})$')
+
+
+def _current_day_key():
+    """Return UTC+7 YYYY-MM-DD matching the control-plane daily quota boundary."""
+    return time.strftime('%Y-%m-%d', time.gmtime(time.time() + 7 * 3600))
+
+
+def derive_device_token(secret: str, device_id: str, token_version: int) -> str:
+    """Derive nv1.<device_id>.<ver>.<hex32> matching Cloudflare Worker HMAC."""
+    msg = f'nv1:{device_id}:{token_version}'.encode('utf-8')
+    hex32 = hmac.new(secret.encode('utf-8'), msg, hashlib.sha256).hexdigest()[:32]
+    return f'nv1.{device_id}.{token_version}.{hex32}'
+
+
+def verify_device_token(secret: str, token: str):
+    """Validate nv1 HMAC device token locally without a network round-trip."""
+    if not secret or len(secret) < 24 or not isinstance(token, str):
+        return None
+    match = _TOKEN_RE.match(token)
+    if not match:
+        return None
+    device_id = match.group(1)
+    token_version = int(match.group(2))
+    expected = derive_device_token(secret, device_id, token_version)
+    if not hmac.compare_digest(token, expected):
+        return None
+    return device_id, token_version
 
 
 def _env_bool(name, default):
@@ -52,6 +84,7 @@ class Config:
     max_concurrent_sessions: int = 1
     control_url: str = ''
     control_secret: str = ''
+    auth_cache_ttl_s: int = 60
 
     @classmethod
     def env(cls):
@@ -79,6 +112,7 @@ class Config:
             max_concurrent_sessions=int(os.environ.get('NEMO_MAX_CONCURRENT_SESSIONS', '5')),
             control_url=control_url,
             control_secret=os.environ.get('NEMO_CONTROL_SECRET', '').strip(),
+            auth_cache_ttl_s=int(os.environ.get('NEMO_AUTH_CACHE_TTL_S', '60')),
         )
         if cfg.control_url:
             if len(cfg.control_secret) < 24:
@@ -93,6 +127,8 @@ class Config:
             raise SystemExit('Pilot session/idle limits exceed allowed range')
         if not 1 <= cfg.max_concurrent_sessions <= 50:
             raise SystemExit('NEMO_MAX_CONCURRENT_SESSIONS must be 1..50')
+        if not 0 <= cfg.auth_cache_ttl_s <= 300:
+            raise SystemExit('NEMO_AUTH_CACHE_TTL_S must be 0..300')
         if not 1 <= cfg.pacing_burst_frames <= 12:
             raise SystemExit('NEMO_PACING_BURST_FRAMES must be 1..12')
         if not 0 <= cfg.tts_start_lead_ms <= 250:
@@ -155,6 +191,11 @@ class Gateway:
         self._active_sessions = set()
         self.factory = provider_factory
         self._control_client = control_client
+        self._auth_cache = {}
+        self._control_lock = threading.Lock()
+        self._control_conn = None
+        self._control_parsed = urllib.parse.urlsplit(cfg.control_url) if cfg.control_url else None
+        self._ssl_ctx = ssl.create_default_context()
 
     @property
     def active(self):
@@ -181,32 +222,106 @@ class Gateway:
             preset=overrides.get('preset', 'vi_general'),
         )
 
-    def _sync_control_post(self, path, payload, timeout):
-        url = self.cfg.control_url + path
-        data = json.dumps(payload).encode('utf-8')
-        req = urllib.request.Request(
-            url,
-            data=data,
-            method='POST',
-            headers={
-                'Content-Type': 'application/json',
-                'X-Voice-Gateway-Secret': self.cfg.control_secret,
-                'User-Agent': 'NemoVoiceGateway/1.0',
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return resp.status, json.loads(resp.read().decode('utf-8'))
-        except urllib.error.HTTPError as exc:
-            try:
-                body = json.loads(exc.read().decode('utf-8'))
-            except Exception:
-                body = {'ok': False, 'allowed': False, 'reason': 'control_http_error'}
-            return exc.code, body
-        except Exception:
-            return 503, {'ok': False, 'allowed': False, 'reason': 'control_unreachable'}
+    def _get_cached_auth(self, device_id, token_version):
+        if self.cfg.auth_cache_ttl_s <= 0:
+            return None
+        entry = self._auth_cache.get(device_id)
+        if not entry:
+            return None
+        if time.monotonic() >= entry['expires_at']:
+            return None
+        if entry['token_version'] != token_version:
+            return None
+        if entry['day'] != _current_day_key():
+            return None
+        if entry['remaining_device_sec'] <= 0 or entry['remaining_fleet_sec'] <= 0:
+            return None
+        return entry
 
-    async def _control_post(self, path, payload, timeout=3.0):
+    def _store_cached_auth(self, device_id, token_version, auth_body):
+        if self.cfg.auth_cache_ttl_s <= 0:
+            return
+        self._auth_cache[device_id] = {
+            'expires_at': time.monotonic() + self.cfg.auth_cache_ttl_s,
+            'token_version': token_version,
+            'day': str(auth_body.get('day') or _current_day_key()),
+            'config': dict(auth_body.get('config') or {}),
+            'remaining_device_sec': max(0, int(auth_body.get('remaining_device_sec', self.cfg.max_seconds))),
+            'remaining_fleet_sec': max(0, int(auth_body.get('remaining_fleet_sec', self.cfg.max_seconds))),
+        }
+
+    def _evict_cached_auth(self, device_id):
+        self._auth_cache.pop(device_id, None)
+
+    def _deduct_cached_quota(self, device_id, duration_sec):
+        if duration_sec <= 0:
+            return
+        today = _current_day_key()
+        entry = self._auth_cache.get(device_id)
+        if entry and entry['day'] == today:
+            entry['remaining_device_sec'] = max(0, entry['remaining_device_sec'] - duration_sec)
+        for item in self._auth_cache.values():
+            if item['day'] == today:
+                item['remaining_fleet_sec'] = max(0, item['remaining_fleet_sec'] - duration_sec)
+
+    def _close_control_conn_locked(self):
+        conn, self._control_conn = self._control_conn, None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _ensure_control_conn_locked(self, timeout):
+        if self._control_conn is not None:
+            self._control_conn.timeout = timeout
+            if getattr(self._control_conn, 'sock', None) is not None:
+                self._control_conn.sock.settimeout(timeout)
+            return self._control_conn
+        parsed = self._control_parsed
+        if parsed.scheme == 'https':
+            port = parsed.port or 443
+            conn = http.client.HTTPSConnection(parsed.hostname, port, timeout=timeout, context=self._ssl_ctx)
+        else:
+            port = parsed.port or 80
+            conn = http.client.HTTPConnection(parsed.hostname, port, timeout=timeout)
+        self._control_conn = conn
+        return conn
+
+    def _sync_control_post(self, path, payload, timeout):
+        if not self._control_parsed or not self._control_parsed.hostname:
+            return 503, {'ok': False, 'allowed': False, 'reason': 'control_unreachable'}
+        base_path = self._control_parsed.path.rstrip('/')
+        full_path = f'{base_path}{path}'
+        data = json.dumps(payload).encode('utf-8')
+        headers = {
+            'Content-Type': 'application/json',
+            'X-Voice-Gateway-Secret': self.cfg.control_secret,
+            'User-Agent': 'NemoVoiceGateway/1.0',
+            'Connection': 'keep-alive',
+        }
+        with self._control_lock:
+            for attempt in range(2):
+                try:
+                    conn = self._ensure_control_conn_locked(timeout)
+                    conn.request('POST', full_path, body=data, headers=headers)
+                    resp = conn.getresponse()
+                    raw = resp.read()
+                    status = resp.status
+                    if resp.will_close:
+                        self._close_control_conn_locked()
+                    try:
+                        body = json.loads(raw.decode('utf-8')) if raw else {}
+                    except Exception:
+                        body = {'ok': False, 'allowed': False, 'reason': 'control_http_error'}
+                    return status, body
+                except (http.client.HTTPException, OSError, ssl.SSLError):
+                    self._close_control_conn_locked()
+                    if attempt == 1:
+                        return 503, {'ok': False, 'allowed': False, 'reason': 'control_unreachable'}
+        return 503, {'ok': False, 'allowed': False, 'reason': 'control_unreachable'}
+
+    async def _control_post(self, path, payload, timeout=4.0):
         if self._control_client is not None:
             return await self._control_client(path, payload, timeout)
         return await asyncio.to_thread(self._sync_control_post, path, payload, timeout)
@@ -265,12 +380,15 @@ class Gateway:
             'downlink_underruns': 0,
             'barge_in_count': 0,
             'setup_ms': None,
+            'auth_ms': None,
+            'auth_cache_hit': False,
         }
         provider = None
         provider_task = None
         reader_task = None
         upstream_task = None
         downlink_task = None
+        revalidate_task = None
         provider_ready = asyncio.Event()
         provider_error = None
 
@@ -281,41 +399,94 @@ class Gateway:
             cur_prov_in = 0
             cur_prov_out = 0
 
+        def apply_auth_policy(remote_cfg, rem_dev, rem_fleet):
+            nonlocal session_overrides, eff_idle_seconds, eff_max_seconds
+            session_overrides = {
+                'model': str(remote_cfg.get('model') or self.cfg.model),
+                'language': str(remote_cfg.get('language') or self.cfg.language),
+                'voice': str(remote_cfg.get('voice') if remote_cfg.get('voice') is not None else self.cfg.voice),
+                'preset': str(remote_cfg.get('preset') or 'vi_general'),
+            }
+            if isinstance(remote_cfg.get('idle_seconds'), int):
+                eff_idle_seconds = max(5, min(60, remote_cfg['idle_seconds']))
+            cfg_max = self.cfg.max_seconds
+            if isinstance(remote_cfg.get('max_seconds'), int):
+                cfg_max = max(30, min(300, remote_cfg['max_seconds']))
+            eff_max_seconds = max(10, min(cfg_max, int(rem_dev), int(rem_fleet)))
+
         try:
             if self.cfg.control_url:
+                auth_t0 = time.monotonic()
                 req_headers = ws.request.headers if getattr(ws, 'request', None) is not None else {}
                 auth_header = req_headers.get('Authorization', '')
                 token = auth_header[7:].strip() if auth_header.startswith('Bearer ') else ''
                 logical_id = req_headers.get('X-Nemo-Device-Id', '').strip()
                 hw_id = req_headers.get('Device-Id', '').strip()
-                status_code, auth_body = await self._control_post(
-                    '/api/internal/voice-gateway/authorize',
-                    {'token': token, 'device_id': logical_id, 'hw_id': hw_id},
-                    timeout=2.5,
-                )
-                if status_code != 200 or not auth_body.get('allowed'):
-                    reason = str(auth_body.get('reason') or 'denied')[:48]
-                    close_code = 1008 if status_code in (400, 401, 403) else 1013
-                    close_reason = reason
-                    await ws.close(close_code, reason)
+
+                verified = verify_device_token(self.cfg.control_secret, token)
+                if verified is None:
+                    close_reason = 'invalid_token'
+                    counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                    await ws.close(1008, 'invalid_token')
                     return
-                control_authorized = True
-                authorized_device_id = str(auth_body.get('device_id') or logical_id)
-                remote_cfg = auth_body.get('config') or {}
-                session_overrides = {
-                    'model': str(remote_cfg.get('model') or self.cfg.model),
-                    'language': str(remote_cfg.get('language') or self.cfg.language),
-                    'voice': str(remote_cfg.get('voice') if remote_cfg.get('voice') is not None else self.cfg.voice),
-                    'preset': str(remote_cfg.get('preset') or 'vi_general'),
-                }
-                if isinstance(remote_cfg.get('idle_seconds'), int):
-                    eff_idle_seconds = max(5, min(60, remote_cfg['idle_seconds']))
-                cfg_max = self.cfg.max_seconds
-                if isinstance(remote_cfg.get('max_seconds'), int):
-                    cfg_max = max(30, min(300, remote_cfg['max_seconds']))
-                rem_dev = int(auth_body.get('remaining_device_sec', cfg_max))
-                rem_fleet = int(auth_body.get('remaining_fleet_sec', cfg_max))
-                eff_max_seconds = max(10, min(cfg_max, rem_dev, rem_fleet))
+                verified_device_id, verified_ver = verified
+                if logical_id and logical_id != verified_device_id:
+                    close_reason = 'device_mismatch'
+                    counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                    await ws.close(1008, 'device_mismatch')
+                    return
+
+                async def revalidate_in_bg():
+                    nonlocal close_reason
+                    st, body = await self._control_post(
+                        '/api/internal/voice-gateway/authorize',
+                        {'token': token, 'device_id': logical_id, 'hw_id': hw_id},
+                        timeout=4.0,
+                    )
+                    if st == 200 and body.get('allowed'):
+                        self._store_cached_auth(verified_device_id, verified_ver, body)
+                        return
+                    reason = str(body.get('reason') or 'denied')[:48]
+                    if st in (400, 401, 403, 429, 503) and reason != 'control_unreachable' and not body.get('allowed'):
+                        self._evict_cached_auth(verified_device_id)
+                        close_reason = reason
+                        close_code = 1008 if st in (400, 401, 403) else 1013
+                        await ws.close(close_code, reason)
+
+                cached = self._get_cached_auth(verified_device_id, verified_ver)
+                if cached is not None:
+                    counters['auth_cache_hit'] = True
+                    counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                    control_authorized = True
+                    authorized_device_id = verified_device_id
+                    apply_auth_policy(
+                        cached['config'],
+                        cached['remaining_device_sec'],
+                        cached['remaining_fleet_sec'],
+                    )
+                    revalidate_task = asyncio.create_task(revalidate_in_bg())
+                else:
+                    status_code, auth_body = await self._control_post(
+                        '/api/internal/voice-gateway/authorize',
+                        {'token': token, 'device_id': logical_id, 'hw_id': hw_id},
+                        timeout=4.0,
+                    )
+                    counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                    if status_code != 200 or not auth_body.get('allowed'):
+                        self._evict_cached_auth(verified_device_id)
+                        reason = str(auth_body.get('reason') or 'denied')[:48]
+                        close_code = 1008 if status_code in (400, 401, 403) else 1013
+                        close_reason = reason
+                        await ws.close(close_code, reason)
+                        return
+                    self._store_cached_auth(verified_device_id, verified_ver, auth_body)
+                    control_authorized = True
+                    authorized_device_id = str(auth_body.get('device_id') or verified_device_id)
+                    apply_auth_policy(
+                        auth_body.get('config') or {},
+                        auth_body.get('remaining_device_sec', self.cfg.max_seconds),
+                        auth_body.get('remaining_fleet_sec', self.cfg.max_seconds),
+                    )
 
             async with asyncio.timeout(eff_max_seconds):
                 hello = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -711,7 +882,16 @@ class Gateway:
         except TimeoutError:
             close_reason = 'max_duration'
             await ws.close(1000, 'pilot time limit')
-        except (ConnectionClosed, asyncio.CancelledError):
+        except ConnectionClosedOK:
+            pass
+        except ConnectionClosedError as exc:
+            if 'keepalive ping timeout' in str(exc).lower():
+                close_reason = 'ping_timeout'
+            else:
+                code = exc.rcvd.code if exc.rcvd else 1006
+                close_reason = f'ws_err_{code}'
+            log.warning('session %s closed abnormally: %s', session_id, close_reason)
+        except asyncio.CancelledError:
             pass
         except Exception as exc:
             close_reason = type(exc).__name__
@@ -719,10 +899,10 @@ class Gateway:
             log.warning('session %s failed: %s', session_id, type(exc).__name__)
             await ws.close(1011, 'gateway error')
         finally:
-            for t in (provider_task, reader_task, upstream_task, downlink_task):
+            for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task):
                 if t is not None:
                     t.cancel()
-            bg_tasks = [t for t in (provider_task, reader_task, upstream_task, downlink_task) if t is not None]
+            bg_tasks = [t for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task) if t is not None]
             if bg_tasks:
                 await asyncio.gather(*bg_tasks, return_exceptions=True)
             if provider is not None:
@@ -732,8 +912,10 @@ class Gateway:
                     log.warning('provider close failed')
             fold_provider_usage()
             duration_s = time.monotonic() - started
+            duration_sec = max(0, int(round(duration_s)))
             self._active_sessions.discard(session_id)
             if self.cfg.control_url and control_authorized and authorized_device_id:
+                self._deduct_cached_quota(authorized_device_id, duration_sec)
                 try:
                     await self._control_post(
                         '/api/internal/voice-gateway/usage',
@@ -742,14 +924,14 @@ class Gateway:
                             'device_id': authorized_device_id,
                             'provider': self.cfg.provider,
                             'model': session_overrides.get('model') or self.cfg.model,
-                            'duration_sec': max(0, int(round(duration_s))),
+                            'duration_sec': duration_sec,
                             'input_tokens': session_input_tokens,
                             'output_tokens': session_output_tokens,
                             'barge_in_count': counters['barge_in_count'],
                             'underruns': counters['downlink_underruns'],
                             'close_reason': close_reason,
                         },
-                        timeout=3.0,
+                        timeout=4.0,
                     )
                 except Exception:
                     log.warning('usage report failed session=%s', session_id)
@@ -778,8 +960,8 @@ class Gateway:
             process_request=self.check_request,
             max_size=16384,
             max_queue=16,
-            ping_interval=10,
-            ping_timeout=10,
+            ping_interval=25,
+            ping_timeout=25,
             compression=None,
             close_timeout=2,
         )
