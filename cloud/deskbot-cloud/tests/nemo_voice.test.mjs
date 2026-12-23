@@ -12,6 +12,7 @@ import {
   handleInternalGatewayAuthorize,
   handleInternalGatewayUsage,
   handleInternalGatewayTranscript,
+  ingestDeviceVoiceTranscript,
   handleOwnerVoiceTranscripts,
   handleOwnerVoiceChat,
 } from "../src/nemo_voice_api.mjs";
@@ -238,15 +239,36 @@ test("voice transcripts ingestion, dedup, live broadcast, pagination, isolation 
   const m3 = { id: "sess2_1_user", session_id: "sess_0002", device_id: "deskbot-02", role: "user", text: "Tin nhắn thiết bị khác", created_at: 3000 };
 
   const r1 = await (await handleInternalGatewayTranscript(mkReq("POST", m1, { "X-Voice-Gateway-Secret": SECRET }), env, broadcast)).json();
-  const r1Dup = await (await handleInternalGatewayTranscript(mkReq("POST", m1, { "X-Voice-Gateway-Secret": SECRET }), env, broadcast)).json();
+  const r1Dup = await (await handleInternalGatewayTranscript(mkReq("POST", { ...m1, text: "Chào Nemo!" }, { "X-Voice-Gateway-Secret": SECRET }), env, broadcast)).json();
   await handleInternalGatewayTranscript(mkReq("POST", m2, { "X-Voice-Gateway-Secret": SECRET }), env, broadcast);
   await handleInternalGatewayTranscript(mkReq("POST", m3, { "X-Voice-Gateway-Secret": SECRET }), env, broadcast);
 
+  // Partial streaming update broadcasts live without persisting into D1.
+  const partialRes = await (await handleInternalGatewayTranscript(
+    mkReq("POST", { id: "sess1_9_assistant", session_id: "sess_0001", device_id: "deskbot-01", role: "assistant", text: "Đang nói...", final: false, created_at: 2500 }, { "X-Voice-Gateway-Secret": SECRET }),
+    env,
+    broadcast,
+  )).json();
+  assert.equal(partialRes.partial, true);
+  assert.equal(partialRes.recorded, false);
+  assert.equal(events.at(-1).message.partial, true);
+
+  // Firmware DeepSeek/XiaoZhi transcript event persists and broadcasts.
+  const devRes = await ingestDeviceVoiceTranscript(
+    env,
+    "deskbot-02",
+    { id: "xz_1_u", role: "user", text: "Hôm nay mấy giờ?", final: true, created_at: 3500 },
+    broadcast,
+  );
+  assert.equal(devRes.ok, true);
+  assert.equal(devRes.partial, false);
+  assert.equal(events.at(-1).device_id, "deskbot-02");
+
   assert.equal(r1.recorded, true);
-  assert.equal(r1Dup.recorded, false);
-  assert.equal(events.length, 3);
+  assert.equal(r1Dup.recorded, true);
+  assert.equal(events.length, 6);
   assert.equal(events[0].type, "voice_transcript");
-  assert.equal(events[1].message.interrupted, true);
+  assert.equal(events[2].message.interrupted, true);
 
   // Chronological GET isolated per device
   const get1 = await (await handleOwnerVoiceTranscripts(
@@ -291,7 +313,7 @@ test("voice transcripts ingestion, dedup, live broadcast, pagination, isolation 
     { device_id: "deskbot-02" },
   )).json();
   assert.equal(after1.messages.length, 0);
-  assert.equal(after2.messages.length, 1);
+  assert.equal(after2.messages.length, 2);
 });
 
 test("voice chat persists turns, includes prior context, falls back model, broadcasts, and pushes subtitle preview", async () => {

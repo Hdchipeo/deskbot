@@ -16,6 +16,7 @@ import {
   handleInternalGatewayAuthorize,
   handleInternalGatewayUsage,
   handleInternalGatewayTranscript,
+  ingestDeviceVoiceTranscript,
   handleOwnerVoiceTranscripts,
   handleOwnerVoiceChat,
 } from "./nemo_voice_api.mjs";
@@ -776,6 +777,15 @@ export class DeskbotSessionDO extends DurableObject {
       if (session !== this._getMeta("session")) return;
       if (parsed.type === "device_event" && parsed.event === "ota_progress") {
         await reportOtaProgress(this.env,this._getMeta("device_id"),parsed.params);
+        return;
+      }
+      if (parsed.type === "device_event" && parsed.event === "voice_transcript") {
+        await ingestDeviceVoiceTranscript(
+          this.env,
+          this._getMeta("device_id"),
+          parsed.params,
+          (ev) => this.broadcastClientEvent(ev),
+        );
         return;
       }
       if (parsed.type === "music_lookup") {

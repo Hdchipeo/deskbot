@@ -762,19 +762,10 @@ export async function handleInternalGatewayTranscript(request, env, broadcastEve
   if (!text) return errResp("text cannot be empty", 400);
 
   const interrupted = body.interrupted === true ? 1 : 0;
+  const isFinal = body.final !== false;
   const rawCreated = Number(body.created_at);
   const createdAt = Number.isInteger(rawCreated) && rawCreated > 0 ? rawCreated : Date.now();
 
-  const ins = await db
-    .prepare(
-      `INSERT OR IGNORE INTO voice_transcripts
-         (id,device_id,session_id,role,text,interrupted,created_at)
-       VALUES (?,?,?,?,?,?,?)`,
-    )
-    .bind(body.id, body.device_id, body.session_id, body.role, text, interrupted, createdAt)
-    .run();
-
-  const recorded = Number(ins?.meta?.changes || 0) > 0;
   const message = {
     id: body.id,
     device_id: body.device_id,
@@ -782,8 +773,38 @@ export async function handleInternalGatewayTranscript(request, env, broadcastEve
     role: body.role,
     text,
     interrupted: Boolean(interrupted),
+    partial: !isFinal,
     created_at: createdAt,
   };
+
+  if (!isFinal) {
+    if (typeof broadcastEvent === "function") {
+      try {
+        await broadcastEvent({
+          type: "voice_transcript",
+          device_id: body.device_id,
+          message,
+        });
+      } catch {
+        // Non-fatal during live streaming.
+      }
+    }
+    return json({ ok: true, recorded: false, partial: true, message });
+  }
+
+  const ins = await db
+    .prepare(
+      `INSERT INTO voice_transcripts
+         (id,device_id,session_id,role,text,interrupted,created_at)
+       VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET
+         text=excluded.text,
+         interrupted=excluded.interrupted`,
+    )
+    .bind(body.id, body.device_id, body.session_id, body.role, text, interrupted, createdAt)
+    .run();
+
+  const recorded = Number(ins?.meta?.changes || 0) > 0;
 
   if (recorded) {
     await db
@@ -812,7 +833,81 @@ export async function handleInternalGatewayTranscript(request, env, broadcastEve
     }
   }
 
-  return json({ ok: true, recorded, message });
+  return json({ ok: true, recorded, partial: false, message });
+}
+
+export async function ingestDeviceVoiceTranscript(env, deviceId, params, broadcastEvent = null) {
+  const db = env?.NEMO_DB;
+  if (!db || !DEVICE_ID_RE.test(String(deviceId || "")) || !params || typeof params !== "object") {
+    return { ok: false, reason: "invalid_input" };
+  }
+  const role = params.role === "user" ? "user" : (params.role === "assistant" ? "assistant" : "");
+  if (!role || typeof params.text !== "string") {
+    return { ok: false, reason: "invalid_role_or_text" };
+  }
+  const text = params.text.trim().slice(0, 2000);
+  if (!text) return { ok: false, reason: "empty_text" };
+
+  const uidShort = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const rawId = typeof params.id === "string" ? params.id.trim() : "";
+  const id = TRANSCRIPT_ID_RE.test(rawId) ? rawId : `dev_${uidShort}_${role[0]}`;
+  const sessionId = `xz_${currentDayKey()}`;
+  const isFinal = params.final !== false;
+  const rawCreated = Number(params.created_at);
+  const createdAt = Number.isInteger(rawCreated) && rawCreated > 0 ? rawCreated : Date.now();
+  const message = {
+    id,
+    device_id: deviceId,
+    session_id: sessionId,
+    role,
+    text,
+    interrupted: params.interrupted === true,
+    partial: !isFinal,
+    created_at: createdAt,
+  };
+
+  if (isFinal) {
+    try {
+      await db
+        .prepare(
+          `INSERT INTO voice_transcripts
+             (id,device_id,session_id,role,text,interrupted,created_at)
+           VALUES (?,?,?,?,?,?,?)
+           ON CONFLICT(id) DO UPDATE SET
+             text=excluded.text,
+             interrupted=excluded.interrupted`,
+        )
+        .bind(id, deviceId, sessionId, role, text, message.interrupted ? 1 : 0, createdAt)
+        .run();
+      await db
+        .prepare(
+          `DELETE FROM voice_transcripts
+           WHERE device_id=? AND id NOT IN (
+             SELECT id FROM voice_transcripts
+             WHERE device_id=?
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?
+           )`,
+        )
+        .bind(deviceId, deviceId, MAX_TRANSCRIPTS_PER_DEVICE)
+        .run();
+    } catch {
+      return { ok: false, reason: "db_error" };
+    }
+  }
+
+  if (typeof broadcastEvent === "function") {
+    try {
+      await broadcastEvent({
+        type: "voice_transcript",
+        device_id: deviceId,
+        message,
+      });
+    } catch {
+      // Non-fatal.
+    }
+  }
+  return { ok: true, partial: !isFinal, message };
 }
 
 export async function handleOwnerVoiceTranscripts(request, env, device, broadcastEvent = null) {
