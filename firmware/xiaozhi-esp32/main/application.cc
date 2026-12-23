@@ -334,6 +334,25 @@ void Application::Run() {
             auto display = Board::GetInstance().GetDisplay();
             display->UpdateStatusBar();
 
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+            if (GetDeviceState() == kDeviceStateListening &&
+                listening_mode_ != kListeningModeManualStop &&
+                deskbot_fw::IsNemoPilotTransportActive()) {
+                if (audio_service_.IsVoiceDetected()) {
+                    listening_silence_ticks_ = 0;
+                } else if (++listening_silence_ticks_ >= 30) {
+                    ESP_LOGI(TAG, "Listening silence safety timeout (%ds), closing audio channel",
+                             listening_silence_ticks_);
+                    listening_silence_ticks_ = 0;
+                    if (protocol_) {
+                        protocol_->CloseAudioChannel();
+                    }
+                }
+            } else {
+                listening_silence_ticks_ = 0;
+            }
+#endif
+
             // Print debug info every 10 seconds
             if (clock_ticks_ % 10 == 0) {
                 SystemInfo::PrintHeapStats();
@@ -655,8 +674,17 @@ void Application::ConfigureProtocolCallbacks() {
     });
 
     protocol_->OnIncomingAudio([this](std::unique_ptr<AudioStreamPacket> packet) {
-        if (GetDeviceState() == kDeviceStateSpeaking) {
-            audio_service_.PushPacketToDecodeQueue(std::move(packet));
+        if (GetDeviceState() == kDeviceStateSpeaking && !aborted_) {
+            if (!audio_service_.PushPacketToDecodeQueue(std::move(packet))) {
+                static std::atomic<int64_t> last_drop_log_us{0};
+                const int64_t now_us = esp_timer_get_time();
+                int64_t prev_us = last_drop_log_us.load(std::memory_order_relaxed);
+                if (now_us - prev_us >= 1000000LL &&
+                    last_drop_log_us.compare_exchange_strong(prev_us, now_us,
+                                                             std::memory_order_relaxed)) {
+                    ESP_LOGW(TAG, "Decode queue full, dropped incoming Opus frame");
+                }
+            }
         }
     });
 
@@ -731,12 +759,17 @@ void Application::ConfigureProtocolCallbacks() {
                     SetDeviceState(kDeviceStateSpeaking);
                 });
             } else if (strcmp(state->valuestring, "stop") == 0) {
-                Schedule([this]() {
+                const bool is_interrupted = cJSON_IsTrue(cJSON_GetObjectItem(root, "interrupted"));
+                Schedule([this, is_interrupted]() {
                     if (GetDeviceState() != kDeviceStateSpeaking) {
                         return;
                     }
-                    if (aborted_) {
+                    if (aborted_ || is_interrupted) {
                         ClearPendingTtsStop();
+                        if (is_interrupted) {
+                            ESP_LOGI(TAG, "Server barge-in interrupt received, flushing speaker immediately");
+                            audio_service_.ResetDecoder();
+                        }
                         if (listening_mode_ == kListeningModeManualStop) {
                             SetDeviceState(kDeviceStateIdle);
                         } else {
@@ -1159,6 +1192,7 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
 void Application::HandleStateChangedEvent() {
     DeviceState new_state = state_machine_.GetState();
     clock_ticks_ = 0;
+    listening_silence_ticks_ = 0;
     // Any state change invalidates a pending deferred listening start;
     // the Listening case below re-arms it when needed.
     pending_listening_start_ = false;
@@ -1433,9 +1467,12 @@ void Application::FinishPendingTtsStop() {
 }
 
 void Application::AbortSpeaking(AbortReason reason) {
-    ESP_LOGI(TAG, "Abort speaking");
+    ESP_LOGI(TAG, "Abort speaking (reason=%d, state=%d)",
+             static_cast<int>(reason), static_cast<int>(GetDeviceState()));
     aborted_ = true;
     ClearPendingTtsStop();
+    // Immediately flush queued Opus/PCM so tap and wake-word barge-in silence speaker fast.
+    audio_service_.ResetDecoder();
     if (protocol_) {
         protocol_->SendAbortSpeaking(reason);
     }
@@ -1448,8 +1485,11 @@ void Application::SetListeningMode(ListeningMode mode) {
 
 ListeningMode Application::GetDefaultListeningMode() const {
 #if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
-    // Half-duplex AutoStop prevents speaker echo from triggering false server barge-in,
-    // while keeping Device AEC + "Nemo" wake-word interruption active during speaking.
+    // Enable full-duplex realtime barge-in only on Nemo Voice Gateway with Device AEC active;
+    // preserve half-duplex AutoStop on XiaoZhi (default or fallback).
+    if (aec_mode_ == kAecOnDeviceSide && deskbot_fw::IsNemoPilotTransportActive()) {
+        return kListeningModeRealtime;
+    }
     return kListeningModeAutoStop;
 #else
     return aec_mode_ == kAecOff ? kListeningModeAutoStop : kListeningModeRealtime;

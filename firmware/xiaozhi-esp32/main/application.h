@@ -165,6 +165,7 @@ private:
     bool ota_has_mqtt_config_ = false;
     bool ota_has_websocket_config_ = false;
     int clock_ticks_ = 0;
+    int listening_silence_ticks_ = 0;
     TaskHandle_t activation_task_handle_ = nullptr;
 
 

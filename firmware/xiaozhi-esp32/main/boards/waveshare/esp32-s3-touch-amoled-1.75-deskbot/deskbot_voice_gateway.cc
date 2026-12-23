@@ -350,6 +350,12 @@ VoiceGatewayRuntimeStats GetVoiceGatewayRuntimeStats() {
     return g_runtime_stats;
 }
 
+bool IsNemoPilotTransportActive() {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    return g_runtime_stats.active_transport != nullptr &&
+           std::strcmp(g_runtime_stats.active_transport, "nemo_pilot") == 0;
+}
+
 std::unique_ptr<Protocol> CreateDeskbotVoiceProtocol(bool ota_has_mqtt, bool ota_has_websocket) {
     const auto cfg = LoadVoiceGatewayConfig();
     if (cfg.mode != static_cast<uint8_t>(VoiceTransportMode::kNemoPilot) ||

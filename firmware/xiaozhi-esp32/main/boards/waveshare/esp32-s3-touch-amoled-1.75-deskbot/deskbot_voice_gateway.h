@@ -26,6 +26,7 @@ std::string GetDeskbotLogicalDeviceId();
 
 // Snapshot of active runtime failover metrics for sanitized RPC reporting.
 VoiceGatewayRuntimeStats GetVoiceGatewayRuntimeStats();
+bool IsNemoPilotTransportActive();
 
 // Constructs either standard XiaoZhi protocol or FallbackVoiceProtocol wrapping
 // Nemo Voice Gateway (primary) + standard XiaoZhi (fallback).

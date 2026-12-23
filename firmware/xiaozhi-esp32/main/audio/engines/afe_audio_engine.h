@@ -89,6 +89,8 @@ private:
     int multinet_vad_hangover_frames_ = 0;
     bool multinet_was_active_ = false;
     int multinet_backlog_frames_ = 0;
+    int barge_in_speech_frames_ = 0;
+    int barge_in_hangover_frames_ = 0;
     std::vector<std::string> wake_words_;
     std::string last_detected_wake_word_;
     std::vector<int16_t> input_buffer_;

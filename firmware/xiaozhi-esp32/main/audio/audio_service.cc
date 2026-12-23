@@ -171,7 +171,7 @@ void AudioService::Start() {
                 static_cast<AudioService*>(arg)->OpusCodecTask();
                 vTaskDeleteWithCaps(nullptr);
             },
-            "opus_codec", 24 * 1024, this, 2, &opus_codec_task_handle_,
+            "opus_codec", 24 * 1024, this, 3, &opus_codec_task_handle_,
             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
         ESP_LOGI(TAG, "Opus stack: 24576 B in PSRAM");
         return;
@@ -184,7 +184,7 @@ void AudioService::Start() {
             audio_service->OpusCodecTask();
             vTaskDelete(NULL);
         },
-        "opus_codec", 24 * 1024, this, 2, &opus_codec_task_handle_);
+        "opus_codec", 24 * 1024, this, 3, &opus_codec_task_handle_);
     ESP_ERROR_CHECK(created == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 }
 
