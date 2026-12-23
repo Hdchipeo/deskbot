@@ -394,17 +394,62 @@ class Gateway:
         user_turn_fragments = []
         assistant_turn_fragments = []
         turn_seq = 0
+        active_turn = {
+            'user': {'id': None, 'created_at': 0, 'last_sent_at': 0.0, 'last_text': ''},
+            'assistant': {'id': None, 'created_at': 0, 'last_sent_at': 0.0, 'last_text': ''},
+        }
         provider_ready = asyncio.Event()
         provider_error = None
 
-        def flush_transcript(role, interrupted=False):
+        def _enqueue_transcript_item(item, is_final):
+            if transcript_queue is None:
+                return
+            if transcript_queue.full():
+                # Prefer dropping an older non-final snapshot so final persisted turns survive.
+                kept = []
+                dropped_partial = False
+                while True:
+                    try:
+                        existing = transcript_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                    if not dropped_partial and isinstance(existing, dict) and existing.get('final') is False:
+                        dropped_partial = True
+                        continue
+                    kept.append(existing)
+                if not dropped_partial and kept:
+                    kept.pop(0)
+                for k in kept:
+                    try:
+                        transcript_queue.put_nowait(k)
+                    except asyncio.QueueFull:
+                        break
+            try:
+                transcript_queue.put_nowait(item)
+            except asyncio.QueueFull:
+                if is_final:
+                    log.warning('transcript final dropped queue full session=%s', session_id)
+
+        def emit_transcript(role, final=False, interrupted=False):
             nonlocal turn_seq
             frags = user_turn_fragments if role == 'user' else assistant_turn_fragments
+            state_slot = active_turn[role]
             if not frags:
+                if final:
+                    state_slot['id'] = None
+                    state_slot['created_at'] = 0
+                    state_slot['last_sent_at'] = 0.0
+                    state_slot['last_text'] = ''
                 return
-            combined = ' '.join(''.join(frags).split())
-            frags.clear()
+            combined = ' '.join(''.join(frags).split())[:2000]
+            if final:
+                frags.clear()
             if not combined:
+                if final:
+                    state_slot['id'] = None
+                    state_slot['created_at'] = 0
+                    state_slot['last_sent_at'] = 0.0
+                    state_slot['last_text'] = ''
                 return
             if (
                 transcript_queue is None
@@ -412,26 +457,52 @@ class Gateway:
                 or not control_authorized
                 or not authorized_device_id
             ):
+                if final:
+                    state_slot['id'] = None
+                    state_slot['created_at'] = 0
+                    state_slot['last_sent_at'] = 0.0
+                    state_slot['last_text'] = ''
                 return
-            turn_seq += 1
+
+            if state_slot['id'] is None:
+                turn_seq += 1
+                state_slot['id'] = f'{session_id}_{turn_seq}_{role}'
+                state_slot['created_at'] = int(time.time() * 1000)
+                state_slot['last_sent_at'] = 0.0
+                state_slot['last_text'] = ''
+
+            now_m = time.monotonic()
+            if not final:
+                if combined == state_slot['last_text']:
+                    return
+                delta_chars = len(combined) - len(state_slot['last_text'])
+                elapsed_s = now_m - state_slot['last_sent_at']
+                hit_punct = combined.endswith(('.', '?', '!', ',', '…'))
+                if state_slot['last_sent_at'] > 0.0 and elapsed_s < 0.22 and delta_chars < 24 and not hit_punct:
+                    return
+
             item = {
-                'id': f'{session_id}_{turn_seq}_{role}',
+                'id': state_slot['id'],
                 'session_id': session_id,
                 'device_id': authorized_device_id,
                 'role': role,
-                'text': combined[:2000],
+                'text': combined,
                 'interrupted': bool(interrupted),
-                'created_at': int(time.time() * 1000),
+                'final': bool(final),
+                'created_at': state_slot['created_at'],
             }
-            if transcript_queue.full():
-                try:
-                    transcript_queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    pass
-            try:
-                transcript_queue.put_nowait(item)
-            except asyncio.QueueFull:
-                pass
+            if final:
+                state_slot['id'] = None
+                state_slot['created_at'] = 0
+                state_slot['last_sent_at'] = 0.0
+                state_slot['last_text'] = ''
+            else:
+                state_slot['last_sent_at'] = now_m
+                state_slot['last_text'] = combined
+            _enqueue_transcript_item(item, is_final=final)
+
+        def flush_transcript(role, interrupted=False):
+            emit_transcript(role, final=True, interrupted=interrupted)
 
         async def transcript_sender():
             while True:
@@ -692,6 +763,7 @@ class Gateway:
                             if sum(map(len, assistant_turn_fragments)) > 4096:
                                 merged = ''.join(assistant_turn_fragments)[-4096:]
                                 assistant_turn_fragments[:] = [merged]
+                            emit_transcript('assistant', final=False)
                             tx_fragments.append(chunk_txt)
                             if sum(map(len, tx_fragments)) > 8192:
                                 tx_fragments.clear()
@@ -703,6 +775,7 @@ class Gateway:
                             if sum(map(len, user_turn_fragments)) > 4096:
                                 merged = ''.join(user_turn_fragments)[-4096:]
                                 user_turn_fragments[:] = [merged]
+                            emit_transcript('user', final=False)
                             await send_json('stt', text=chunk_stt)
                         elif kind == 'interrupted':
                             flush_transcript('user')

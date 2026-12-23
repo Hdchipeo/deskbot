@@ -1154,19 +1154,28 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
             while gw.active and time.monotonic() < deadline:
                 await asyncio.sleep(0.01)
 
-            self.assertEqual(len(transcripts), 4)
-            self.assertEqual(transcripts[0]['role'], 'user')
-            self.assertEqual(transcripts[0]['text'], 'Chào Nemo')
-            self.assertEqual(transcripts[0]['interrupted'], False)
-            self.assertEqual(transcripts[1]['role'], 'assistant')
-            self.assertEqual(transcripts[1]['text'], 'Xin chào bạn!')
-            self.assertEqual(transcripts[1]['interrupted'], True)
-            self.assertEqual(transcripts[2]['role'], 'user')
-            self.assertEqual(transcripts[2]['text'], 'Kể chuyện')
-            self.assertEqual(transcripts[3]['role'], 'assistant')
-            self.assertEqual(transcripts[3]['text'], 'Ngày xửa ngày xưa.')
-            self.assertEqual(transcripts[3]['interrupted'], False)
-            self.assertEqual(len({t['id'] for t in transcripts}), 4)
+            finals = [t for t in transcripts if t.get('final') is not False]
+            partials = [t for t in transcripts if t.get('final') is False]
+            self.assertGreaterEqual(len(partials), 2)
+            self.assertEqual(len(finals), 4)
+            self.assertEqual(finals[0]['role'], 'user')
+            self.assertEqual(finals[0]['text'], 'Chào Nemo')
+            self.assertEqual(finals[0]['interrupted'], False)
+            self.assertEqual(finals[1]['role'], 'assistant')
+            self.assertEqual(finals[1]['text'], 'Xin chào bạn!')
+            self.assertEqual(finals[1]['interrupted'], True)
+            self.assertEqual(finals[2]['role'], 'user')
+            self.assertEqual(finals[2]['text'], 'Kể chuyện')
+            self.assertEqual(finals[3]['role'], 'assistant')
+            self.assertEqual(finals[3]['text'], 'Ngày xửa ngày xưa.')
+            self.assertEqual(finals[3]['interrupted'], False)
+            final_ids = {t['id'] for t in finals}
+            self.assertEqual(len(final_ids), 4)
+            # Every partial snapshot must share the exact same id and created_at as its final turn.
+            final_by_id = {t['id']: t for t in finals}
+            for p in partials:
+                self.assertIn(p['id'], final_by_id)
+                self.assertEqual(p['created_at'], final_by_id[p['id']]['created_at'])
         finally:
             srv.close()
             await srv.wait_closed()
