@@ -12,7 +12,7 @@ import {
   handleAudioCatalogStage,
   isProtectedR2Key,
 } from "./audio_catalog.mjs";
-import { handleNemoApiRequest, verifyNemoWsAuth } from "./nemo_api.mjs";
+import { handleNemoApiRequest, verifyNemoWsAuth, releaseDeviceTransfer } from "./nemo_api.mjs";
 import {
   handleOwnerVoiceConfig,
   handleOwnerVoiceUsage,
@@ -1188,6 +1188,17 @@ export default {
       if (statusMatch && request.method === "GET") {
         const stub = env.DESKBOT_DO.getByName(statusMatch[1]);
         return jsonResp(await stub.getStatus());
+      }
+
+      const releaseMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/release-transfer$/);
+      if (releaseMatch && request.method === "POST") {
+        const deviceId = releaseMatch[1];
+        if (!env.NEMO_DB) {
+          return jsonResp({ ok: false, error: "NEMO_DB binding missing" }, 503);
+        }
+        await releaseDeviceTransfer(env, deviceId);
+        logEvent("info", "device_transfer_released", { deviceId, user: auth.email });
+        return jsonResp({ ok: true, device_id: deviceId, transfer_released: true });
       }
 
       const voiceCfgMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);

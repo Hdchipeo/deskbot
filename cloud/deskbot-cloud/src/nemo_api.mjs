@@ -235,6 +235,12 @@ async function disableMemoryTool(env,device,deps) {
   } catch { return false; }
 }
 
+export async function releaseDeviceTransfer(env, deviceId) {
+  await env.NEMO_DB.prepare("DELETE FROM released_devices WHERE device_id = ?")
+    .bind(deviceId)
+    .run();
+}
+
 export async function handleNemoApiRequest(request, env, deps = {}) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -573,7 +579,44 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
        AND NOT EXISTS (SELECT 1 FROM released_devices r WHERE r.device_id=pairing_codes.device_id
          AND r.prior_owner<>?) RETURNING device_id`
     ).bind(auth.userId, nowSec, customName || null, code, pairing.device_id, auth.userId, auth.userId).first();
-    if (!claimed) return jsonResp({ ok:false, error:"Cannot claim device" },409);
+    if (!claimed) {
+      let codeKey = "cannot_claim";
+      let errorMsg = "Không thể ghép nối thiết bị lúc này. Vui lòng tạo mã mới trên robot và thử lại.";
+      try {
+        const cred = await env.NEMO_DB.prepare(
+          "SELECT state FROM device_credentials WHERE device_id = ? AND state = 'active' AND (expires_at IS NULL OR expires_at > unixepoch())",
+        )
+          .bind(pairing.device_id)
+          .first();
+        if (!cred) {
+          codeKey = "credential_inactive";
+          errorMsg = "Thiết bị chưa được kích hoạt khóa cloud. Vui lòng liên hệ quản trị viên.";
+        } else {
+          const curDev = await env.NEMO_DB.prepare(
+            "SELECT owner_user_id FROM devices WHERE device_id = ?",
+          )
+            .bind(pairing.device_id)
+            .first();
+          if (curDev?.owner_user_id && curDev.owner_user_id !== auth.userId) {
+            codeKey = "already_claimed";
+            errorMsg = "Thiết bị đang liên kết với tài khoản khác. Chủ cũ cần hủy liên kết trước khi ghép nối.";
+          } else {
+            const rel = await env.NEMO_DB.prepare(
+              "SELECT prior_owner FROM released_devices WHERE device_id = ?",
+            )
+              .bind(pairing.device_id)
+              .first();
+            if (rel?.prior_owner && rel.prior_owner !== auth.userId) {
+              codeKey = "transfer_locked";
+              errorMsg = "Thiết bị đang khóa chuyển nhượng từ chủ cũ. Chủ cũ cần chọn cho phép chuyển nhượng khi hủy liên kết hoặc nhờ quản trị viên mở khóa.";
+            }
+          }
+        }
+      } catch {
+        // Keep generic 409 fallback when diagnostic query is unavailable.
+      }
+      return jsonResp({ ok: false, code: codeKey, error: errorMsg }, 409);
+    }
 
     const device = await requireOwnedDevice(env, auth.userId, pairing.device_id);
     deps.logEvent?.("info", "device_claimed", { deviceId: pairing.device_id, userId: auth.userId });
@@ -687,6 +730,8 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
     }
 
     if (!subRoute && request.method === "DELETE") {
+      const allowTransferParam = (url.searchParams.get("allow_transfer") || "").toLowerCase();
+      const allowTransfer = allowTransferParam === "1" || allowTransferParam === "true";
       return exclusiveDeviceOperation(env,owned,async () => {
         if (!(await disableMemoryTool(env,owned,deps))) {
           return jsonResp({ok:false,error:"Cannot disable MCP memory tool. Device remains linked."},502);
@@ -694,9 +739,12 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
         await env.NEMO_DB.prepare(
           "UPDATE devices SET owner_user_id = NULL, claimed_at = NULL, mcp_device_id=NULL, mcp_endpoint_url=NULL WHERE device_id = ? AND owner_user_id = ? AND ownership_version=?"
         ).bind(deviceId,auth.userId,owned.ownership_version).run();
+        if (allowTransfer) {
+          await releaseDeviceTransfer(env, deviceId);
+        }
         await clearDeviceVoiceTranscripts(env.NEMO_DB, deviceId);
         await env.DESKBOT_DO?.getByName(deviceId).disconnectClients();
-        return jsonResp({ok:true});
+        return jsonResp({ok:true, transfer_released: allowTransfer});
       });
     }
   }

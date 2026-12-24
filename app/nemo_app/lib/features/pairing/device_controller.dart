@@ -187,7 +187,7 @@ class DeviceController extends StateNotifier<DeviceState> {
   }
 
   /// Unlink exactly one owned device. Switch sockets only if it was selected.
-  Future<bool> unlinkDevice(String id) async {
+  Future<bool> unlinkDevice(String id, {bool allowTransfer = true}) async {
     if (!mounted || _unlinking || !state.devices.any((d) => d.deviceId == id)) {
       return false;
     }
@@ -195,6 +195,7 @@ class DeviceController extends StateNotifier<DeviceState> {
     try {
       final response = await _api.raw.delete<Map<String, dynamic>>(
         '/api/v1/devices/${Uri.encodeComponent(id)}',
+        queryParameters: allowTransfer ? const {'allow_transfer': '1'} : null,
       );
       if (response.data?['ok'] != true) {
         if (mounted) {

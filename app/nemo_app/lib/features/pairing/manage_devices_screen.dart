@@ -18,20 +18,41 @@ class _ManageDevicesScreenState extends ConsumerState<ManageDevicesScreen> {
 
   Future<void> _unlink(NemoDevice device) async {
     final controller = ref.read(deviceControllerProvider.notifier);
+    bool allowTransfer = true;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Hủy liên kết Deskbot?'),
-        content: Text(
-            'Thiết bị ${device.name} (${device.deviceId}) sẽ được gỡ khỏi tài khoản này. Bạn có thể ghép nối lại sau bằng mã trên thiết bị.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Giữ liên kết')),
-          TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Hủy liên kết')),
-        ],
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Hủy liên kết Deskbot?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                  'Thiết bị ${device.name} (${device.deviceId}) sẽ được gỡ khỏi tài khoản này. Bạn có thể ghép nối lại sau bằng mã trên thiết bị.'),
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: allowTransfer,
+                onChanged: (v) =>
+                    setDialogState(() => allowTransfer = v ?? true),
+                title: const Text(
+                  'Cho phép tài khoản khác ghép nối lại (chuyển nhượng)',
+                  style: TextStyle(fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Giữ liên kết')),
+            TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Hủy liên kết')),
+          ],
+        ),
       ),
     );
     if (confirmed != true ||
@@ -42,7 +63,10 @@ class _ManageDevicesScreenState extends ConsumerState<ManageDevicesScreen> {
     setState(() => _busy = device.deviceId);
     bool ok;
     try {
-      ok = await controller.unlinkDevice(device.deviceId);
+      ok = await controller.unlinkDevice(
+        device.deviceId,
+        allowTransfer: allowTransfer,
+      );
     } finally {
       if (mounted) setState(() => _busy = null);
     }
