@@ -78,6 +78,13 @@ private:
                        const char* expected_sha256,
                        size_t expected_size,
                        std::string& out_err);
+    bool ExecuteSdPullBundle(const char* file_id,
+                             const char* dst_path,
+                             const char* expected_sha256,
+                             size_t expected_size,
+                             uint32_t& out_extracted,
+                             uint32_t& out_bytes,
+                             std::string& out_err);
     bool ExecuteSdPush(const char* src_path,
                        const char* file_id,
                        size_t& out_size,

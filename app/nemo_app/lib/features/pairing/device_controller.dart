@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/models/nemo_models.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/ws_client.dart';
@@ -263,15 +264,22 @@ class DeviceController extends StateNotifier<DeviceState> {
     }
   }
 
-  Future<Map<String, dynamic>> sendRpc(String cmd,
-      {Map<String, dynamic> params = const {}}) async {
+  Future<Map<String, dynamic>> sendRpc(
+    String cmd, {
+    Map<String, dynamic> params = const {},
+    Duration? timeout,
+  }) async {
     final id = selectedId;
     // Editing another device changes the list, not this socket session.
     final generation = _ws.generation;
     if (id == null || !state.ready || _ws.deviceId != id) {
       throw StateError('Deskbot chưa sẵn sàng');
     }
-    final reply = await _ws.sendRpc(cmd, params: params);
+    final reply = await _ws.sendRpc(
+      cmd,
+      params: params,
+      timeout: timeout ?? AppConfig.rpcTimeout,
+    );
     if (!mounted ||
         selectedId != id ||
         generation != _ws.generation ||

@@ -867,7 +867,7 @@ export class DeskbotSessionDO extends DurableObject {
     const device = this._activeDeviceSockets().at(-1);
     if (!device || !(await this._authorizedSocket(device))) return reject("Deskbot offline");
     const session = this._getMeta("session");
-    const pull = parsed.cmd === "sd_pull";
+    const pull = parsed.cmd === "sd_pull" || parsed.cmd === "sd_pull_bundle";
     const params = parsed.params || {};
     if (pull) {
       const meta = isValidFileId(params.file_id) && await this.getStagedMeta(params.file_id);

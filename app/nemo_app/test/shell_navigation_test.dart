@@ -31,7 +31,7 @@ class Fixture extends DeviceController {
 
   @override
   Future<Map<String, dynamic>> sendRpc(String cmd,
-      {Map<String, dynamic> params = const {}}) async {
+      {Map<String, dynamic> params = const {}, Duration? timeout}) async {
     if (cmd == 'list_scenarios') calls++;
     if (cmd == 'play_scenario') played.add(params['name'] as String);
     return {

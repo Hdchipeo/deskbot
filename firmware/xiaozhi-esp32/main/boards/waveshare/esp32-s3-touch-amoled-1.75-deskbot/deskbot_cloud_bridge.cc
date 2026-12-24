@@ -821,6 +821,281 @@ bool DeskbotCloudBridge::ExecuteSdPull(const char* file_id,
     return true;
 }
 
+namespace {
+
+bool TarIsZeroBlock(const uint8_t blk[512]) {
+    for (size_t i = 0; i < 512U; ++i) {
+        if (blk[i] != 0U) return false;
+    }
+    return true;
+}
+
+bool TarParseOctal(const uint8_t* field, size_t len, uint64_t& out) {
+    out = 0ULL;
+    size_t i = 0;
+    while (i < len && (field[i] == ' ' || field[i] == '\0')) ++i;
+    bool any = false;
+    for (; i < len && field[i] != ' ' && field[i] != '\0'; ++i) {
+        if (field[i] < '0' || field[i] > '7') return false;
+        out = (out << 3) | static_cast<uint64_t>(field[i] - '0');
+        any = true;
+    }
+    return any || (len > 0U);
+}
+
+bool TarVerifyChecksum(const uint8_t hdr[512]) {
+    uint64_t expected = 0ULL;
+    if (!TarParseOctal(hdr + 148, 8, expected)) return false;
+    uint32_t sum = 0U;
+    for (size_t i = 0; i < 512U; ++i) {
+        sum += (i >= 148U && i < 156U) ? static_cast<uint32_t>(' ') : static_cast<uint32_t>(hdr[i]);
+    }
+    return static_cast<uint64_t>(sum) == expected;
+}
+
+bool TarBuildEntryPath(const uint8_t hdr[512], char* out, size_t out_sz) {
+    if (out == nullptr || out_sz < 8U) return false;
+    char name[101]{};
+    char prefix[156]{};
+    std::memcpy(name, hdr, 100);
+    std::memcpy(prefix, hdr + 345, 155);
+    name[100] = '\0';
+    prefix[155] = '\0';
+    int n = 0;
+    if (prefix[0] != '\0') {
+        n = std::snprintf(out, out_sz, "%s/%s", prefix, name);
+    } else {
+        n = std::snprintf(out, out_sz, "%s", name);
+    }
+    if (n <= 0 || static_cast<size_t>(n) >= out_sz) return false;
+    if (std::strncmp(out, "./", 2) == 0) {
+        std::memmove(out, out + 2, std::strlen(out + 2) + 1U);
+    }
+    return out[0] != '\0';
+}
+
+} // namespace
+
+bool DeskbotCloudBridge::ExecuteSdPullBundle(const char* file_id,
+                                             const char* dst_path,
+                                             const char* expected_sha256,
+                                             size_t expected_size,
+                                             uint32_t& out_extracted,
+                                             uint32_t& out_bytes,
+                                             std::string& out_err) {
+    out_extracted = 0U;
+    out_bytes = 0U;
+
+    char clean_dst[104]{};
+    if (!IsSafeRelPath(dst_path, clean_dst, sizeof(clean_dst)) || clean_dst[0] == '\0') {
+        out_err = "Unsafe bundle dst_path";
+        return false;
+    }
+    if (!ExecuteSdPull(file_id, clean_dst, expected_sha256, expected_size, out_err)) {
+        return false;
+    }
+
+    char full_tar[160]{};
+    if (!DeskbotSdStorage::BuildSafePath(clean_dst, full_tar, sizeof(full_tar))) {
+        out_err = "Bundle path buffer overflow";
+        return false;
+    }
+    SemaphoreHandle_t sd_mtx = sd_->GetIoMutex();
+    if (sd_mtx == nullptr) {
+        out_err = "SD mutex unavailable";
+        return false;
+    }
+
+    FILE* tar_fp = nullptr;
+    {
+        ScopedSdMutex sd_lock(sd_mtx);
+        if (sd_lock.locked) tar_fp = std::fopen(full_tar, "rb");
+    }
+    if (tar_fp == nullptr) {
+        out_err = "Failed to open downloaded bundle";
+        return false;
+    }
+
+    struct BundleWork {
+        uint8_t buf[kPullBufBytes];
+        uint8_t hdr[512];
+        char    raw_rel[260];
+        char    entry_rel[104];
+        char    tmp_rel[112];
+        char    full_tmp[160];
+        char    full_entry[160];
+    };
+    auto* work = static_cast<BundleWork*>(
+        heap_caps_malloc(sizeof(BundleWork), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (work == nullptr) {
+        work = static_cast<BundleWork*>(std::malloc(sizeof(BundleWork)));
+    }
+    if (work == nullptr) {
+        ScopedSdMutex sd_lock(sd_mtx);
+        std::fclose(tar_fp);
+        std::remove(full_tar);
+        out_err = "OOM bundle extract buffer";
+        return false;
+    }
+
+    uint8_t* buf = work->buf;
+    uint8_t* hdr = work->hdr;
+    bool ok = true;
+    uint32_t zero_blocks = 0U;
+
+    while (ok) {
+        size_t got = 0U;
+        {
+            ScopedSdMutex sd_lock(sd_mtx);
+            if (!sd_lock.locked) {
+                out_err = "SD mutex timeout reading bundle";
+                ok = false;
+                break;
+            }
+            got = std::fread(hdr, 1, 512U, tar_fp);
+        }
+        if (got == 0U) {
+            break;
+        }
+        if (got != 512U) {
+            out_err = "Truncated tar header";
+            ok = false;
+            break;
+        }
+        if (TarIsZeroBlock(hdr)) {
+            zero_blocks++;
+            if (zero_blocks >= 2U) break;
+            continue;
+        }
+        zero_blocks = 0U;
+
+        if (std::memcmp(hdr + 257, "ustar", 5) != 0 || !TarVerifyChecksum(hdr)) {
+            out_err = "Invalid ustar header or checksum";
+            ok = false;
+            break;
+        }
+
+        uint64_t fsize = 0ULL;
+        if (!TarParseOctal(hdr + 124, 12, fsize) || fsize > 8ULL * 1024ULL * 1024ULL) {
+            out_err = "Invalid tar entry size";
+            ok = false;
+            break;
+        }
+
+        const char typeflag = static_cast<char>(hdr[156]);
+        if (typeflag == '5') {
+            continue;
+        }
+        if (typeflag != '0' && typeflag != '\0') {
+            out_err = "Unsupported tar entry type";
+            ok = false;
+            break;
+        }
+
+        if (!TarBuildEntryPath(hdr, work->raw_rel, sizeof(work->raw_rel)) ||
+            !IsSafeRelPath(work->raw_rel, work->entry_rel, sizeof(work->entry_rel)) ||
+            std::strncmp(work->entry_rel, "sounds/", 7) != 0) {
+            out_err = "Rejected unsafe tar member path";
+            ok = false;
+            break;
+        }
+
+        std::snprintf(work->tmp_rel, sizeof(work->tmp_rel), "%.96s.tmp", work->entry_rel);
+        if (!DeskbotSdStorage::BuildSafePath(work->tmp_rel, work->full_tmp, sizeof(work->full_tmp)) ||
+            !DeskbotSdStorage::BuildSafePath(work->entry_rel, work->full_entry, sizeof(work->full_entry))) {
+            out_err = "Entry path overflow";
+            ok = false;
+            break;
+        }
+
+        if (before_write_cb_) before_write_cb_(work->entry_rel);
+
+        FILE* out_fp = nullptr;
+        {
+            ScopedSdMutex sd_lock(sd_mtx);
+            if (sd_lock.locked) {
+                EnsureParentDirs(work->entry_rel);
+                out_fp = std::fopen(work->full_tmp, "wb");
+            }
+        }
+        if (out_fp == nullptr) {
+            out_err = "Failed to open extracted .tmp file";
+            ok = false;
+            break;
+        }
+
+        uint64_t rem = fsize;
+        while (rem > 0ULL && ok) {
+            const size_t want = static_cast<size_t>(std::min<uint64_t>(rem, kPullBufBytes));
+            ScopedSdMutex sd_lock(sd_mtx);
+            if (!sd_lock.locked) {
+                out_err = "SD mutex timeout extracting file";
+                ok = false;
+                break;
+            }
+            const size_t nread = std::fread(buf, 1, want, tar_fp);
+            if (nread != want || std::fwrite(buf, 1, nread, out_fp) != nread) {
+                out_err = "Bundle extract I/O error";
+                ok = false;
+                break;
+            }
+            rem -= static_cast<uint64_t>(nread);
+        }
+
+        {
+            ScopedSdMutex sd_lock(sd_mtx, pdMS_TO_TICKS(2000));
+            std::fflush(out_fp);
+            std::fclose(out_fp);
+            if (ok) {
+                std::remove(work->full_entry);
+                if (std::rename(work->full_tmp, work->full_entry) != 0) {
+                    std::remove(work->full_tmp);
+                    out_err = "Atomic extract rename failed";
+                    ok = false;
+                }
+            } else {
+                std::remove(work->full_tmp);
+            }
+        }
+
+        if (!ok) break;
+
+        const uint64_t pad = (512ULL - (fsize % 512ULL)) % 512ULL;
+        if (pad > 0ULL) {
+            ScopedSdMutex sd_lock(sd_mtx);
+            if (!sd_lock.locked || std::fseek(tar_fp, static_cast<long>(pad), SEEK_CUR) != 0) {
+                out_err = "Failed to skip tar padding";
+                ok = false;
+                break;
+            }
+        }
+
+        out_extracted++;
+        out_bytes += static_cast<uint32_t>(fsize);
+        if ((out_extracted & 3U) == 0U) {
+            vTaskDelay(1);
+        }
+    }
+
+    {
+        ScopedSdMutex sd_lock(sd_mtx, pdMS_TO_TICKS(2000));
+        std::fclose(tar_fp);
+        std::remove(full_tar);
+    }
+    std::free(work);
+
+    if (ok && after_change_cb_) {
+        after_change_cb_("sounds/");
+    }
+    if (ok) {
+        ESP_LOGI(kTag, "Bundle extract OK: %s (%u files, %u bytes)",
+                 clean_dst, static_cast<unsigned>(out_extracted), static_cast<unsigned>(out_bytes));
+    } else {
+        ESP_LOGW(kTag, "Bundle extract failed (%s): %s", clean_dst, out_err.c_str());
+    }
+    return ok;
+}
+
 bool DeskbotCloudBridge::ExecuteSdPush(const char* src_path,
                                        const char* file_id,
                                        size_t& out_size,
@@ -1401,6 +1676,45 @@ void DeskbotCloudBridge::RunTaskLoop() {
                                 }
                                 ack += "}";
                                 send_ws_payload(ack, "SD pull ack");
+                            } else if (std::strcmp(cmd, "sd_pull_bundle") == 0 && cJSON_IsObject(par_obj)) {
+                                const cJSON* fid = cJSON_GetObjectItemCaseSensitive(par_obj, "file_id");
+                                const cJSON* dst = cJSON_GetObjectItemCaseSensitive(par_obj, "dst_path");
+                                const cJSON* sha = cJSON_GetObjectItemCaseSensitive(par_obj, "sha256");
+                                const cJSON* sz = cJSON_GetObjectItemCaseSensitive(par_obj, "size");
+                                uint32_t extracted = 0U;
+                                uint32_t total_bytes = 0U;
+                                ok = ExecuteSdPullBundle(
+                                    cJSON_IsString(fid) ? fid->valuestring : "",
+                                    cJSON_IsString(dst) ? dst->valuestring : "",
+                                    cJSON_IsString(sha) ? sha->valuestring : "",
+                                    cJSON_IsNumber(sz) ? static_cast<size_t>(sz->valuedouble) : 0U,
+                                    extracted, total_bytes, err_str);
+                                if (ok) {
+                                    pull_ok_count_++;
+                                    char ok_buf[96]{};
+                                    std::snprintf(ok_buf, sizeof(ok_buf),
+                                                  "{\"ok\":true,\"extracted\":%u,\"bytes\":%u}",
+                                                  static_cast<unsigned>(extracted),
+                                                  static_cast<unsigned>(total_bytes));
+                                    data_json = ok_buf;
+                                } else {
+                                    pull_fail_count_++;
+                                }
+                                const char* fid_str = cJSON_IsString(fid) ? fid->valuestring : "";
+                                const char* dst_str = cJSON_IsString(dst) ? dst->valuestring : "";
+                                std::string ack = "{\"type\":\"sd_pull_ack\",\"file_id\":\"";
+                                AppendJsonEscaped(ack, fid_str);
+                                ack += "\",\"dst_path\":\"";
+                                AppendJsonEscaped(ack, dst_str);
+                                ack += "\",\"ok\":";
+                                ack += ok ? "true" : "false";
+                                if (!ok && !err_str.empty()) {
+                                    ack += ",\"error\":\"";
+                                    AppendJsonEscaped(ack, err_str.c_str());
+                                    ack += "\"";
+                                }
+                                ack += "}";
+                                send_ws_payload(ack, "SD bundle pull ack");
                             } else if (std::strcmp(cmd, "sd_push") == 0 && cJSON_IsObject(par_obj)) {
                                 const cJSON* src = cJSON_GetObjectItemCaseSensitive(par_obj, "src_path");
                                 const cJSON* fid = cJSON_GetObjectItemCaseSensitive(par_obj, "file_id");

@@ -7,7 +7,7 @@ export const AUDIO_CATALOG_MANIFEST_KEY = "catalog/audio/v1/manifest.json";
 const CATALOG_CACHE_TTL_MS = 30 * 1000;
 const CATALOG_CACHE = new WeakMap();
 const VALID_SHA256_RE = /^[a-f0-9]{64}$/;
-const SAFE_DST_PATH_RE = /^sounds\/[a-zA-Z0-9._\-/]+\.ogg$/;
+const SAFE_DST_PATH_RE = /^sounds\/[a-zA-Z0-9._\-/]+\.(?:ogg|tar)$/;
 
 function jsonResp(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -39,7 +39,7 @@ function isValidCatalogEntry(entry) {
   if (typeof entry.sha256 !== "string" || !VALID_SHA256_RE.test(entry.sha256)) {
     return false;
   }
-  if (typeof entry.size !== "number" || !Number.isInteger(entry.size) || entry.size <= 0 || entry.size > 8 * 1024 * 1024) {
+  if (typeof entry.size !== "number" || !Number.isInteger(entry.size) || entry.size <= 0 || entry.size > 16 * 1024 * 1024) {
     return false;
   }
   return true;
@@ -74,6 +74,13 @@ export async function loadAudioCatalogManifest(env) {
   for (const entries of Object.values(parsed.groups)) {
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
+      if (isValidCatalogEntry(entry) && !index.has(entry.dst_path)) {
+        index.set(entry.dst_path, entry);
+      }
+    }
+  }
+  if (parsed.bundles && typeof parsed.bundles === "object") {
+    for (const entry of Object.values(parsed.bundles)) {
       if (isValidCatalogEntry(entry) && !index.has(entry.dst_path)) {
         index.set(entry.dst_path, entry);
       }

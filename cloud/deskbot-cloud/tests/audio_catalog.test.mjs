@@ -10,6 +10,7 @@ import {
 } from "../src/audio_catalog.mjs";
 
 const SHA_A = "a".repeat(64);
+const SHA_B = "b".repeat(64);
 const SAMPLE_MANIFEST = {
   version: "2026.12.24-v1",
   prefix: AUDIO_CATALOG_PREFIX,
@@ -23,6 +24,14 @@ const SAMPLE_MANIFEST = {
         size: 110516,
       },
     ],
+  },
+  bundles: {
+    nemo_cyber_future: {
+      dst_path: "sounds/bundles/nemo_cyber_future.tar",
+      r2_key: `${AUDIO_CATALOG_PREFIX}sounds/bundles/nemo_cyber_future.tar`,
+      sha256: SHA_B,
+      size: 2240000,
+    },
   },
 };
 
@@ -133,4 +142,28 @@ test("handleAudioCatalogStage registers whitelisted catalog R2 key and rejects u
   );
   const res400 = await handleAudioCatalogStage(reqTrav, ctx.env, "deskbot-01");
   assert.equal(res400.status, 400);
+
+  const reqTar = new Request(
+    "https://deskbot-api.chotdiy.store/api/v1/devices/deskbot-01/audio-catalog/stage",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dst_path: "sounds/bundles/nemo_cyber_future.tar" }),
+    },
+  );
+  const resTar = await handleAudioCatalogStage(reqTar, ctx.env, "deskbot-01");
+  assert.equal(resTar.status, 200);
+  const bodyTar = await resTar.json();
+  assert.equal(bodyTar.storage, "r2_catalog");
+  assert.equal(bodyTar.sha256, SHA_B);
+
+  const reqExe = new Request(
+    "https://deskbot-api.chotdiy.store/api/v1/devices/deskbot-01/audio-catalog/stage",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dst_path: "sounds/bad.sh" }),
+    },
+  );
+  assert.equal((await handleAudioCatalogStage(reqExe, ctx.env, "deskbot-01")).status, 400);
 });

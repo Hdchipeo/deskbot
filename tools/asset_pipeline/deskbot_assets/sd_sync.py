@@ -10,6 +10,7 @@ import socket
 import ssl
 import struct
 import subprocess
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -70,11 +71,35 @@ def _entry_for(sounds_dir: Path, file_path: Path) -> dict[str, Any]:
     }
 
 
+def build_tar_bundle(
+    sounds_dir: Path,
+    entries: list[dict[str, Any]],
+    dst_tar: Path,
+) -> dict[str, Any]:
+    """Builds a deterministic uncompressed POSIX ustar archive under sounds/bundles/."""
+    dst_tar.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(dst_tar, "w", format=tarfile.USTAR_FORMAT) as tf:
+        for ent in sorted(entries, key=lambda e: e["dst_path"]):
+            rel = str(ent["dst_path"]).removeprefix("sounds/")
+            src = sounds_dir / rel
+            if not src.is_file():
+                continue
+            info = tf.gettarinfo(str(src), arcname=str(ent["dst_path"]))
+            info.mtime = 0
+            info.uid = 0
+            info.gid = 0
+            info.uname = ""
+            info.gname = ""
+            with src.open("rb") as f:
+                tf.addfile(info, f)
+    return _entry_for(sounds_dir, dst_tar)
+
+
 def build_audio_catalog_manifest(
     sounds_dir: Path,
     version: str = DEFAULT_CATALOG_VERSION,
 ) -> dict[str, Any]:
-    """Scans local sounds/ directory and builds a deterministic R2 audio catalog manifest."""
+    """Scans local sounds/ directory and builds a deterministic R2 audio catalog manifest + ustar bundles."""
     groups: dict[str, list[dict[str, Any]]] = {
         "alarms": [],
         "notify_flagship": [],
@@ -107,12 +132,22 @@ def build_audio_catalog_manifest(
                 if not p.name.startswith("."):
                     groups[pack_name].append(_entry_for(sounds_dir, p))
 
+    bundles_dir = sounds_dir / "bundles"
+    bundles: dict[str, dict[str, Any]] = {}
+    ringtone_entries = groups["alarms"] + groups["notify_flagship"]
+    if ringtone_entries:
+        bundles["ringtones"] = build_tar_bundle(sounds_dir, ringtone_entries, bundles_dir / "ringtones.tar")
+    for pack_name in ("nemo_cyber_future", "droid_sci_fi"):
+        if groups[pack_name]:
+            bundles[pack_name] = build_tar_bundle(sounds_dir, groups[pack_name], bundles_dir / f"{pack_name}.tar")
+
     return {
         "version": version,
         "prefix": AUDIO_CATALOG_PREFIX,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "legacy_alarms": list(LEGACY_ALARMS),
         "groups": groups,
+        "bundles": bundles,
     }
 
 
@@ -168,6 +203,9 @@ def _fetch_remote_manifest_sha_map(bucket: str, wrangler_cwd: Path) -> dict[str,
                 for ent in entries:
                     if isinstance(ent, dict) and ent.get("r2_key") and ent.get("sha256"):
                         sha_map[str(ent["r2_key"])] = str(ent["sha256"])
+            for ent in (data.get("bundles") or {}).values():
+                if isinstance(ent, dict) and ent.get("r2_key") and ent.get("sha256"):
+                    sha_map[str(ent["r2_key"])] = str(ent["sha256"])
             return sha_map
         except Exception:  # noqa: BLE001
             return {}
@@ -201,6 +239,8 @@ def publish_audio_catalog(
             raise ValueError(f"Unknown audio catalog group: {grp}")
         for ent in manifest["groups"][grp]:
             unique_entries[ent["r2_key"]] = ent
+    for b_ent in (manifest.get("bundles") or {}).values():
+        unique_entries[b_ent["r2_key"]] = b_ent
 
     remote_shas = {} if force else _fetch_remote_manifest_sha_map(bucket, cwd)
     to_upload: list[dict[str, Any]] = []
@@ -214,6 +254,7 @@ def publish_audio_catalog(
     def _upload_one(ent: dict[str, Any]) -> str:
         rel = ent["dst_path"].removeprefix("sounds/")
         local_file = sounds_dir / rel
+        ctype = "application/x-tar" if local_file.suffix == ".tar" else "audio/ogg"
         _run_wrangler_r2(
             [
                 "npx",
@@ -225,7 +266,7 @@ def publish_audio_catalog(
                 "--file",
                 str(local_file),
                 "--content-type",
-                "audio/ogg",
+                ctype,
                 "--remote",
             ],
             cwd=cwd,
@@ -264,6 +305,7 @@ def publish_audio_catalog(
         "manifest_key": AUDIO_CATALOG_MANIFEST_KEY,
         "version": version,
         "groups": {k: len(v) for k, v in manifest["groups"].items()},
+        "bundles": {k: v["size"] for k, v in (manifest.get("bundles") or {}).items()},
         "uploaded": uploaded,
         "skipped": skipped,
         "total_selected": len(unique_entries),

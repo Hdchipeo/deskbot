@@ -45,13 +45,14 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
     try {
       final service = AudioOtaSyncService(
         dio: ref.read(apiClientProvider).raw,
-        sendRpc: (cmd, {params}) => ref
+        sendRpc: (cmd, {params, timeout}) => ref
             .read(deviceControllerProvider.notifier)
-            .sendRpc(cmd, params: params ?? const {}),
+            .sendRpc(cmd, params: params ?? const {}, timeout: timeout),
       );
       final summary = await service.syncGroups(
         deviceId: deviceId,
         groups: const ['alarms', 'notify_flagship'],
+        bundleKey: 'ringtones',
         pruneLegacyAlarms: true,
         setDefaultRingtones: true,
         isCancelled: () => _otaCancelRequested || !mounted,

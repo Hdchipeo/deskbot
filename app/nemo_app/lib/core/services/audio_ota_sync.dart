@@ -27,11 +27,13 @@ class AudioCatalogManifest {
     required this.version,
     required this.legacyAlarms,
     required this.groups,
+    this.bundles = const {},
   });
 
   final String version;
   final List<String> legacyAlarms;
   final Map<String, List<AudioCatalogEntry>> groups;
+  final Map<String, AudioCatalogEntry> bundles;
 
   factory AudioCatalogManifest.fromJson(Map<String, dynamic> json) {
     final rawGroups = json['groups'];
@@ -47,6 +49,18 @@ class AudioCatalogManifest {
         }
       });
     }
+    final rawBundles = json['bundles'];
+    final parsedBundles = <String, AudioCatalogEntry>{};
+    if (rawBundles is Map) {
+      rawBundles.forEach((k, v) {
+        if (k is String && v is Map) {
+          final entry = AudioCatalogEntry.fromJson(Map<String, dynamic>.from(v));
+          if (entry.dstPath.isNotEmpty && entry.sha256.length == 64 && entry.size > 0) {
+            parsedBundles[k] = entry;
+          }
+        }
+      });
+    }
     final rawLegacy = json['legacy_alarms'];
     final legacy = rawLegacy is List
         ? rawLegacy.whereType<String>().where((s) => s.isNotEmpty).toList()
@@ -55,6 +69,7 @@ class AudioCatalogManifest {
       version: (json['version'] as String?) ?? '',
       legacyAlarms: legacy,
       groups: parsedGroups,
+      bundles: parsedBundles,
     );
   }
 }
@@ -84,6 +99,7 @@ class AudioSyncProgress {
 typedef AudioRpcSender = Future<Map<String, dynamic>> Function(
   String cmd, {
   Map<String, dynamic>? params,
+  Duration? timeout,
 });
 typedef ManifestFetcher = Future<AudioCatalogManifest> Function(String deviceId);
 typedef CatalogStager = Future<Map<String, dynamic>> Function(
@@ -97,6 +113,7 @@ class AudioOtaSyncService {
     required AudioRpcSender sendRpc,
     ManifestFetcher? fetchManifestOverride,
     CatalogStager? stageOverride,
+    this.retryDelay = const Duration(seconds: 3),
   })  : _dio = dio,
         _sendRpc = sendRpc,
         _fetchManifestOverride = fetchManifestOverride,
@@ -106,6 +123,7 @@ class AudioOtaSyncService {
   final AudioRpcSender _sendRpc;
   final ManifestFetcher? _fetchManifestOverride;
   final CatalogStager? _stageOverride;
+  final Duration retryDelay;
 
   Future<AudioCatalogManifest> fetchManifest(String deviceId) async {
     final override = _fetchManifestOverride;
@@ -142,9 +160,26 @@ class AudioOtaSyncService {
     return res.data ?? const {};
   }
 
+  Future<bool> _hashMatches(String dstPath, String expectedSha) async {
+    try {
+      final hashReply = await _sendRpc(
+        'sd_hash',
+        params: {'path': dstPath},
+        timeout: const Duration(seconds: 20),
+      );
+      final remoteSha = (hashReply['data'] is Map)
+          ? (hashReply['data']['sha256'] as String? ?? '')
+          : '';
+      return hashReply['ok'] == true && remoteSha == expectedSha;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<AudioSyncProgress> syncGroups({
     required String deviceId,
     required List<String> groups,
+    String? bundleKey,
     bool pruneLegacyAlarms = false,
     String? activatePack,
     bool setDefaultRingtones = false,
@@ -169,6 +204,7 @@ class AudioOtaSyncService {
         final lst = await _sendRpc(
           'sd_list',
           params: {'path': 'sounds/alarms', 'max_items': 160},
+          timeout: const Duration(seconds: 20),
         );
         final items = (lst['data'] is Map && lst['data']['items'] is List)
             ? lst['data']['items'] as List
@@ -182,6 +218,7 @@ class AudioOtaSyncService {
               final del = await _sendRpc(
                 'sd_delete',
                 params: {'path': 'sounds/alarms/$name'},
+                timeout: const Duration(seconds: 15),
               );
               if (del['ok'] == true) pruned++;
             }
@@ -197,92 +234,144 @@ class AudioOtaSyncService {
     var skipped = 0;
     var failed = 0;
 
-    onProgress?.call(AudioSyncProgress(
-      done: 0,
-      total: entries.length,
-      synced: 0,
-      skipped: 0,
-      failed: 0,
-      prunedCount: pruned,
-      currentLabel: 'Đang kiểm tra thẻ nhớ...',
-    ));
-
-    for (final entry in entries) {
-      if (isCancelled?.call() == true) break;
-      final shortName = entry.dstPath.split('/').last;
+    // Fast-path: 1-shot TLS .tar bundle extraction on firmware supporting sd_pull_bundle.
+    final bundle = bundleKey != null ? manifest.bundles[bundleKey] : null;
+    if (bundle != null && isCancelled?.call() != true) {
       onProgress?.call(AudioSyncProgress(
-        done: done,
+        done: 0,
         total: entries.length,
-        synced: synced,
-        skipped: skipped,
-        failed: failed,
+        synced: 0,
+        skipped: 0,
+        failed: 0,
         prunedCount: pruned,
-        currentLabel: shortName,
+        currentLabel: 'Đang tải gói nén 1 lượt...',
       ));
-
-      var matched = false;
       try {
-        final hashReply = await _sendRpc(
-          'sd_hash',
-          params: {'path': entry.dstPath},
-        );
-        final remoteSha = (hashReply['data'] is Map)
-            ? (hashReply['data']['sha256'] as String? ?? '')
-            : '';
-        if (hashReply['ok'] == true && remoteSha == entry.sha256) {
-          matched = true;
+        final staged = await _stage(deviceId, bundle.dstPath);
+        final fileId = staged['file_id'] as String? ?? '';
+        if (staged['ok'] == true && fileId.isNotEmpty) {
+          final pull = await _sendRpc(
+            'sd_pull_bundle',
+            params: {
+              'file_id': fileId,
+              'dst_path': bundle.dstPath,
+              'sha256': bundle.sha256,
+              'size': bundle.size,
+            },
+            timeout: const Duration(seconds: 120),
+          );
+          if (pull['ok'] == true) {
+            synced = entries.length;
+            done = entries.length;
+          } else {
+            final err = (pull['error'] as String? ?? '').toLowerCase();
+            if (!err.contains('unsupported')) {
+              // Non-compatibility bundle error still falls back cleanly to per-file sd_pull.
+            }
+          }
         }
       } catch (_) {
-        matched = false;
+        // Older firmware or transient error -> fall back cleanly to per-file sd_pull.
       }
+    }
 
-      if (matched) {
-        skipped++;
-        done++;
-        continue;
-      }
+    if (done == 0) {
+      onProgress?.call(AudioSyncProgress(
+        done: 0,
+        total: entries.length,
+        synced: 0,
+        skipped: 0,
+        failed: 0,
+        prunedCount: pruned,
+        currentLabel: 'Đang kiểm tra thẻ nhớ...',
+      ));
 
-      var ok = false;
-      for (var attempt = 0; attempt <= maxRetries; attempt++) {
+      for (final entry in entries) {
         if (isCancelled?.call() == true) break;
-        try {
-          final staged = await _stage(deviceId, entry.dstPath);
-          final fileId = staged['file_id'] as String? ?? '';
-          if (staged['ok'] == true && fileId.isNotEmpty) {
-            final pull = await _sendRpc(
-              'sd_pull',
-              params: {
-                'file_id': fileId,
-                'dst_path': entry.dstPath,
-                'sha256': entry.sha256,
-                'size': entry.size,
-              },
-            );
-            if (pull['ok'] == true) {
+        final shortName = entry.dstPath.split('/').last;
+        onProgress?.call(AudioSyncProgress(
+          done: done,
+          total: entries.length,
+          synced: synced,
+          skipped: skipped,
+          failed: failed,
+          prunedCount: pruned,
+          currentLabel: shortName,
+        ));
+
+        if (await _hashMatches(entry.dstPath, entry.sha256)) {
+          skipped++;
+          done++;
+          continue;
+        }
+
+        var ok = false;
+        for (var attempt = 0; attempt <= maxRetries; attempt++) {
+          if (isCancelled?.call() == true) break;
+          var shouldCheckHashBeforeRetry = false;
+          try {
+            final staged = await _stage(deviceId, entry.dstPath);
+            final fileId = staged['file_id'] as String? ?? '';
+            if (staged['ok'] == true && fileId.isNotEmpty) {
+              final pull = await _sendRpc(
+                'sd_pull',
+                params: {
+                  'file_id': fileId,
+                  'dst_path': entry.dstPath,
+                  'sha256': entry.sha256,
+                  'size': entry.size,
+                },
+                timeout: const Duration(seconds: 45),
+              );
+              if (pull['ok'] == true) {
+                ok = true;
+                break;
+              }
+              final errMsg = (pull['error'] as String? ?? '').toLowerCase();
+              if (errMsg.contains('in progress')) {
+                shouldCheckHashBeforeRetry = true;
+              }
+            }
+          } catch (_) {
+            // Timeout or transient socket error: wait briefly & verify whether DB-001 finished writing.
+            shouldCheckHashBeforeRetry = true;
+          }
+
+          if (shouldCheckHashBeforeRetry && attempt < maxRetries) {
+            if (retryDelay > Duration.zero) {
+              await Future<void>.delayed(retryDelay);
+            }
+            if (await _hashMatches(entry.dstPath, entry.sha256)) {
               ok = true;
               break;
             }
           }
-        } catch (_) {
-          // Retry transient WS/HTTP errors.
         }
-      }
 
-      if (ok) {
-        synced++;
-      } else {
-        failed++;
+        if (ok) {
+          synced++;
+        } else {
+          failed++;
+        }
+        done++;
       }
-      done++;
     }
 
     if (isCancelled?.call() != true) {
       try {
-        await _sendRpc('sd_rescan', params: {});
+        await _sendRpc(
+          'sd_rescan',
+          params: {},
+          timeout: const Duration(seconds: 20),
+        );
       } catch (_) {}
       if (activatePack != null && activatePack.isNotEmpty && failed == 0) {
         try {
-          await _sendRpc('set_sound_pack', params: {'pack': activatePack});
+          await _sendRpc(
+            'set_sound_pack',
+            params: {'pack': activatePack},
+            timeout: const Duration(seconds: 15),
+          );
         } catch (_) {}
       }
       if (setDefaultRingtones && failed == 0) {
@@ -294,6 +383,7 @@ class AudioOtaSyncService {
               'alarm_sound': 'alarms/apple_reflection_glow.ogg',
               'notify_sound': 'notify/ios_tri_glass.ogg',
             },
+            timeout: const Duration(seconds: 15),
           );
         } catch (_) {}
       }

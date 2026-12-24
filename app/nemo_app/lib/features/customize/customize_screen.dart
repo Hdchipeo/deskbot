@@ -72,13 +72,14 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
     try {
       final service = AudioOtaSyncService(
         dio: ref.read(apiClientProvider).raw,
-        sendRpc: (cmd, {params}) => ref
+        sendRpc: (cmd, {params, timeout}) => ref
             .read(deviceControllerProvider.notifier)
-            .sendRpc(cmd, params: params ?? const {}),
+            .sendRpc(cmd, params: params ?? const {}, timeout: timeout),
       );
       final summary = await service.syncGroups(
         deviceId: deviceId,
         groups: const ['nemo_cyber_future'],
+        bundleKey: 'nemo_cyber_future',
         activatePack: 'nemo_cyber_future',
         isCancelled: () => _sfxCancelRequested || !mounted,
         onProgress: (p) {
