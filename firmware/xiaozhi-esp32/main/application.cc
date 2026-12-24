@@ -874,8 +874,6 @@ void Application::ConfigureProtocolCallbacks() {
             ESP_LOGW(TAG, "Unknown message type: %s", type->valuestring);
         }
     });
-
-    protocol_->Start();
 }
 
 void Application::ShowActivationCode(const std::string& code, const std::string& message) {
