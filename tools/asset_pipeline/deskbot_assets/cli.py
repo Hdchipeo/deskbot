@@ -19,6 +19,7 @@ from .manifest_builder import build_sd_bundle, verify_sd_bundle
 from .media_designer import generate_media_library
 from .music_designer import generate_music_library
 from .scenario_designer import generate_scenarios_library
+from .sd_sync import DEFAULT_API_BASE, DEFAULT_BUCKET, publish_audio_catalog, sync_device_audio_ota
 from .sound_designer import generate_audio_library
 from .sprite_pipeline import convert_sprite, decode_lvgl9_bin_header
 
@@ -187,6 +188,24 @@ def main(argv: list[str] | None = None) -> int:
     p_mus.add_argument("--genres", default="all")
     p_mus.add_argument("--force", action="store_true")
 
+    p_pub = sub.add_parser("publish-audio-catalog", help="Upload audio catalog .ogg files + manifest.json to Cloudflare R2")
+    p_pub.add_argument("--sounds-dir", type=Path, default=REPO_ROOT / "scenarios" / "dist" / "library50" / "sounds")
+    p_pub.add_argument("--bucket", default=DEFAULT_BUCKET)
+    p_pub.add_argument("--groups", default="alarms,notify_all,nemo_cyber_future,droid_sci_fi")
+    p_pub.add_argument("--workers", type=int, default=8)
+    p_pub.add_argument("--force", action="store_true")
+
+    p_sync = sub.add_parser("sync-sd", help="Incrementally sync R2 audio catalog to Deskbot microSD via sd_pull")
+    p_sync.add_argument("--device", required=True)
+    p_sync.add_argument("--groups", default="alarms,notify_flagship")
+    p_sync.add_argument("--api-base", default=DEFAULT_API_BASE)
+    p_sync.add_argument("--admin-key", default=None)
+    p_sync.add_argument("--email", default=None)
+    p_sync.add_argument("--password", default=None)
+    p_sync.add_argument("--prune-old-alarms", action="store_true")
+    p_sync.add_argument("--activate-pack", default=None)
+    p_sync.add_argument("--set-default-ringtones", action="store_true")
+
     sub.add_parser("self-test", help="Run end-to-end synthetic asset pipeline verification")
 
     args = parser.parse_args(argv)
@@ -238,6 +257,32 @@ def main(argv: list[str] | None = None) -> int:
         res = generate_music_library(args.out_dir.expanduser(), genres=genres, force=args.force)
         print(json.dumps(res, indent=2))
         return 0
+    if args.cmd == "publish-audio-catalog":
+        groups = [g.strip() for g in str(args.groups).split(",") if g.strip()]
+        res = publish_audio_catalog(
+            args.sounds_dir.expanduser(),
+            bucket=args.bucket,
+            groups=groups,
+            force=args.force,
+            max_workers=args.workers,
+        )
+        print(json.dumps(res, indent=2))
+        return 0
+    if args.cmd == "sync-sd":
+        groups = [g.strip() for g in str(args.groups).split(",") if g.strip()]
+        res = sync_device_audio_ota(
+            device_id=args.device,
+            groups=groups,
+            api_base=args.api_base,
+            admin_key=args.admin_key,
+            email=args.email,
+            password=args.password,
+            prune_old_alarms=args.prune_old_alarms,
+            activate_pack=args.activate_pack,
+            set_default_ringtones=args.set_default_ringtones,
+        )
+        print(json.dumps(res, indent=2))
+        return 0 if res.get("ok") else 1
     if args.cmd == "self-test":
         return _run_self_test()
     return 1

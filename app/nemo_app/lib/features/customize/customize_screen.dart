@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../../core/services/audio_ota_sync.dart';
 import '../../core/theme/nemo_theme.dart';
 import 'calibration_card.dart';
 import 'lyrics_panel.dart';
@@ -56,6 +57,56 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   bool _eyeBusy = false;
   String _selectedEye = 'emo_classic';
   bool _changingPack = false;
+  bool _syncingSfx = false;
+  bool _sfxCancelRequested = false;
+  AudioSyncProgress? _sfxProgress;
+
+  Future<void> _syncSfxPackOta() async {
+    final deviceId = ref.read(deviceControllerProvider).activeDeviceId;
+    if (_syncingSfx || deviceId == null) return;
+    setState(() {
+      _syncingSfx = true;
+      _sfxCancelRequested = false;
+      _sfxProgress = null;
+    });
+    try {
+      final service = AudioOtaSyncService(
+        dio: ref.read(apiClientProvider).raw,
+        sendRpc: (cmd, {params}) => ref
+            .read(deviceControllerProvider.notifier)
+            .sendRpc(cmd, params: params ?? const {}),
+      );
+      final summary = await service.syncGroups(
+        deviceId: deviceId,
+        groups: const ['nemo_cyber_future'],
+        activatePack: 'nemo_cyber_future',
+        isCancelled: () => _sfxCancelRequested || !mounted,
+        onProgress: (p) {
+          if (mounted) setState(() => _sfxProgress = p);
+        },
+      );
+      if (mounted) {
+        await ref.read(deviceControllerProvider.notifier).refreshStatus();
+        if (!mounted) return;
+        final msg = _sfxCancelRequested
+            ? 'Đã dừng đồng bộ (${summary.done}/${summary.total}). Bấm lại để tiếp tục.'
+            : summary.failed == 0
+                ? 'Đã đồng bộ ${summary.synced} SFX Tương lai (${summary.skipped} đã có) và kích hoạt!'
+                : 'Đã đồng bộ ${summary.synced}/${summary.total}, lỗi ${summary.failed} file (bấm lại để tiếp tục)';
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(content: Text(msg)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(content: Text('Lỗi đồng bộ SFX: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _syncingSfx = false);
+    }
+  }
   String _selectedDance = 'auto';
   double _volumePct = 75;
   double _danceIntensity = 80;
@@ -786,6 +837,43 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                           }
                         },
                 ),
+                const SizedBox(height: 8),
+                if (_syncingSfx && _sfxProgress != null) ...[
+                  LinearProgressIndicator(
+                    value:
+                        _sfxProgress!.total > 0 ? _sfxProgress!.fraction : null,
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_sfxProgress!.done}/${_sfxProgress!.total} · ${_sfxProgress!.currentLabel}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: NemoTheme.inkMuted,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            setState(() => _sfxCancelRequested = true),
+                        child: const Text('Dừng'),
+                      ),
+                    ],
+                  ),
+                ] else
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed:
+                          wsConnected && !_syncingSfx ? _syncSfxPackOta : null,
+                      icon: const Icon(CupertinoIcons.cloud_download, size: 18),
+                      label: const Text('Đồng bộ gói SFX Tương lai (OTA)'),
+                    ),
+                  ),
                 const Divider(height: 22),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

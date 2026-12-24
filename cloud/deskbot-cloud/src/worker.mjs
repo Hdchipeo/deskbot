@@ -7,6 +7,11 @@ import { DASHBOARD_HTML } from "./dashboard_ui.mjs";
 import { serveStaticAsset } from "./static_assets.mjs";
 import { liveDeviceSockets, DEVICE_HEARTBEAT_TTL_MS } from "./session_health.mjs";
 import { handleDeviceOta, reportOtaProgress } from "./nemo_ota_api.mjs";
+import {
+  handleAudioCatalogManifest,
+  handleAudioCatalogStage,
+  isProtectedR2Key,
+} from "./audio_catalog.mjs";
 import { handleNemoApiRequest, verifyNemoWsAuth } from "./nemo_api.mjs";
 import {
   handleOwnerVoiceConfig,
@@ -484,8 +489,12 @@ export class DeskbotSessionDO extends DurableObject {
     return { file_id: id, dst_path: dstPath, sha256, size: bytes.byteLength };
   }
 
-  async registerR2StagedFile(fileId, dstPath, sha256, size, deviceId) {
+  async registerR2StagedFile(fileId, dstPath, sha256, size, deviceId, customObjectKey = "") {
     const now = Date.now();
+    const objectKey =
+      typeof customObjectKey === "string" && customObjectKey.length > 0
+        ? customObjectKey
+        : stageKey(this.env, deviceId, fileId);
     this.ctx.storage.sql.exec(
       "INSERT OR REPLACE INTO staged_files (id, dst_path, sha256, size, created_at, use_r2, object_key) VALUES (?, ?, ?, ?, ?, 1, ?)",
       fileId,
@@ -493,7 +502,7 @@ export class DeskbotSessionDO extends DurableObject {
       sha256,
       size,
       now,
-      stageKey(this.env, deviceId, fileId),
+      objectKey,
     );
     await this._scheduleAlarm(now + STAGE_TTL_MS + 1);
     return { file_id: fileId, dst_path: dstPath, sha256, size };
@@ -535,7 +544,10 @@ export class DeskbotSessionDO extends DurableObject {
       .exec("SELECT use_r2, object_key FROM staged_files WHERE id = ?", fileId)
       .toArray();
     if (rows.length > 0 && rows[0].use_r2 && this.env.SD_STAGING) {
-      await this.env.SD_STAGING.delete(rows[0].object_key || `staged/${fileId}`);
+      const objKey = rows[0].object_key || `staged/${fileId}`;
+      if (!isProtectedR2Key(objKey)) {
+        await this.env.SD_STAGING.delete(objKey);
+      }
     }
     this.ctx.storage.sql.exec("DELETE FROM staged_chunks WHERE file_id = ?", fileId);
     this.ctx.storage.sql.exec("DELETE FROM staged_files WHERE id = ?", fileId);
@@ -1206,6 +1218,14 @@ export default {
           (ev) => stub.broadcastClientEvent(ev),
           (cmd, params) => stub.pushDeviceRpc(cmd, params),
         );
+      }
+
+      const audioCatalogMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/audio-catalog\/(manifest|stage)$/);
+      if (audioCatalogMatch) {
+        const [, deviceId, op] = audioCatalogMatch;
+        return op === "manifest"
+          ? handleAudioCatalogManifest(request, env)
+          : handleAudioCatalogStage(request, env, deviceId);
       }
 
       const stageMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/stage$/);

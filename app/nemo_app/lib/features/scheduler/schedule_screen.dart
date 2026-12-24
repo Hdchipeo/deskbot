@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/nemo_models.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/services/audio_ota_sync.dart';
 import '../../core/theme/nemo_theme.dart';
 import 'schedule_controller.dart';
 
@@ -29,6 +30,57 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
 
   int _focusMinutes = 25;
   bool _importing = false;
+  bool _otaSyncing = false;
+  bool _otaCancelRequested = false;
+  AudioSyncProgress? _otaProgress;
+
+  Future<void> _syncRingtonesOta() async {
+    final deviceId = ref.read(deviceControllerProvider).activeDeviceId;
+    if (_otaSyncing || deviceId == null) return;
+    setState(() {
+      _otaSyncing = true;
+      _otaCancelRequested = false;
+      _otaProgress = null;
+    });
+    try {
+      final service = AudioOtaSyncService(
+        dio: ref.read(apiClientProvider).raw,
+        sendRpc: (cmd, {params}) => ref
+            .read(deviceControllerProvider.notifier)
+            .sendRpc(cmd, params: params ?? const {}),
+      );
+      final summary = await service.syncGroups(
+        deviceId: deviceId,
+        groups: const ['alarms', 'notify_flagship'],
+        pruneLegacyAlarms: true,
+        setDefaultRingtones: true,
+        isCancelled: () => _otaCancelRequested || !mounted,
+        onProgress: (p) {
+          if (mounted) setState(() => _otaProgress = p);
+        },
+      );
+      if (mounted) {
+        await ref.read(scheduleControllerProvider.notifier).loadSounds();
+        if (!mounted) return;
+        final msg = _otaCancelRequested
+            ? 'Đã dừng đồng bộ (${summary.synced}/${summary.total} file mới)'
+            : summary.failed == 0
+                ? 'Đã đồng bộ ${summary.synced} chuông mới (${summary.skipped} đã có, xóa ${summary.prunedCount} cũ)'
+                : 'Đồng bộ xong ${summary.synced}/${summary.total}, lỗi ${summary.failed} file (có thể bấm lại để tiếp tục)';
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(content: Text(msg)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(content: Text('Lỗi đồng bộ nhạc chuông: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _otaSyncing = false);
+    }
+  }
 
   Future<void> _syncCalendar(bool reminders) async {
     final deviceId = ref.read(deviceControllerProvider).activeDeviceId;
@@ -558,6 +610,44 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                         .previewSound(st.soundConfig.notifySound,
                             st.soundConfig.notifyVolumePct),
                   ),
+                  const Divider(height: 20),
+                  if (_otaSyncing && _otaProgress != null) ...[
+                    LinearProgressIndicator(
+                      value: _otaProgress!.total > 0
+                          ? _otaProgress!.fraction
+                          : null,
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${_otaProgress!.done}/${_otaProgress!.total} · ${_otaProgress!.currentLabel}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: NemoTheme.inkMuted,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              setState(() => _otaCancelRequested = true),
+                          child: const Text('Dừng'),
+                        ),
+                      ],
+                    ),
+                  ] else
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            wsConnected && !_otaSyncing ? _syncRingtonesOta : null,
+                        icon: const Icon(CupertinoIcons.cloud_download, size: 18),
+                        label: const Text('Đồng bộ nhạc chuông mới (OTA)'),
+                      ),
+                    ),
                 ],
               ),
             ),

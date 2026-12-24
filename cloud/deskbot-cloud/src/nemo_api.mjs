@@ -13,6 +13,7 @@ import {
 } from "./nemo_auth.mjs";
 import { DEFAULT_MCP_HUB_BASE_URL, memoryToolIdForDevice } from "./mcp_hub_client.mjs";
 import { handleOwnerOta } from "./nemo_ota_api.mjs";
+import { handleAudioCatalogManifest, handleAudioCatalogStage } from "./audio_catalog.mjs";
 import {
   handleOwnerVoiceConfig,
   handleOwnerVoiceUsage,
@@ -534,6 +535,17 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
 
   if (path === "/api/v1/voice/preview") {
     return handleOwnerVoicePreview(request, env);
+  }
+
+  const audioCatalogMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/audio-catalog\/(manifest|stage)$/);
+  if (audioCatalogMatch) {
+    const [, deviceId, op] = audioCatalogMatch;
+    const owned = await requireOwnedDevice(env, auth.userId, deviceId);
+    if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    const cors = corsHeaders(request);
+    return op === "manifest"
+      ? handleAudioCatalogManifest(request, env, cors)
+      : handleAudioCatalogStage(request, env, owned.device_id, cors);
   }
 
   const voiceCfgMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);
