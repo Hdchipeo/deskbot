@@ -14,8 +14,8 @@ class NemoWsClient {
   NemoWsClient({
     required this.readAccessToken,
     this.refreshAccessToken,
-    this.wsBaseUrl = AppConfig.wsBaseUrl,
-  });
+    String? wsBaseUrl,
+  }) : wsBaseUrl = wsBaseUrl ?? AppConfig.resolvedWsBaseUrl;
 
   final Future<String?> Function() readAccessToken;
   final Future<String?> Function()? refreshAccessToken;

@@ -14,12 +14,12 @@ class NemoApiClient {
   NemoApiClient({
     required TokenReader readAccessToken,
     required TokenRefresher refreshAccessToken,
-    String baseUrl = AppConfig.apiBaseUrl,
+    String? baseUrl,
   })  : _readAccessToken = readAccessToken,
         _refreshAccessToken = refreshAccessToken,
         _dio = Dio(
           BaseOptions(
-            baseUrl: baseUrl,
+            baseUrl: baseUrl ?? AppConfig.resolvedApiBaseUrl,
             connectTimeout: AppConfig.connectTimeout,
             receiveTimeout: AppConfig.receiveTimeout,
             headers: {'Content-Type': 'application/json'},

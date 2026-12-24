@@ -4,16 +4,22 @@ class NemoUser {
     required this.id,
     required this.email,
     required this.displayName,
+    this.authProvider = 'password',
+    this.avatarUrl = '',
   });
 
   final String id;
   final String email;
   final String displayName;
+  final String authProvider;
+  final String avatarUrl;
 
   factory NemoUser.fromJson(Map<String, dynamic> json) => NemoUser(
         id: json['id'] as String? ?? '',
         email: json['email'] as String? ?? '',
         displayName: json['display_name'] as String? ?? '',
+        authProvider: json['auth_provider'] as String? ?? 'password',
+        avatarUrl: json['avatar_url'] as String? ?? '',
       );
 }
 

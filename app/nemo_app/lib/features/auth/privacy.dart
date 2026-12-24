@@ -49,32 +49,41 @@ class _DeleteNemoState extends ConsumerState<DeleteNemo> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-      canPop: !busy,
-      child: AlertDialog(
-          scrollable: true,
-          title: const Text('Xóa tài khoản Nemo?'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(ref.watch(authControllerProvider).user?.email ?? ''),
-            const Text(
-                'Xóa vĩnh viễn hồ sơ, phiên đăng nhập, lịch và ký ức trên Nemo Cloud. Mọi robot sẽ bị gỡ liên kết. Cần đặt lại thiết bị trước khi ghép lại. Dữ liệu trên bo và thẻ SD vẫn còn.'),
-            TextField(
-                controller: password,
-                enabled: !busy,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration:
-                    const InputDecoration(labelText: 'Nhập lại mật khẩu')),
-            if (error != null) Text(error!)
-          ]),
-          actions: [
-            TextButton(
-                onPressed: busy ? null : () => Navigator.pop(context),
-                child: const Text('Hủy')),
-            TextButton(
-                onPressed: busy ? null : remove,
-                child: Text(busy ? 'Đang xóa…' : 'Xóa vĩnh viễn',
-                    style: const TextStyle(color: Colors.red)))
-          ]));
+  Widget build(BuildContext context) {
+    final user = ref.watch(authControllerProvider).user;
+    final isGoogleOnly = user?.authProvider == 'google';
+    return PopScope(
+        canPop: !busy,
+        child: AlertDialog(
+            scrollable: true,
+            title: const Text('Xóa tài khoản Nemo?'),
+            content: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(user?.email ?? ''),
+              const Text(
+                  'Xóa vĩnh viễn hồ sơ, phiên đăng nhập, lịch và ký ức trên Nemo Cloud. Mọi robot sẽ bị gỡ liên kết. Cần đặt lại thiết bị trước khi ghép lại. Dữ liệu trên bo và thẻ SD vẫn còn.'),
+              TextField(
+                  controller: password,
+                  enabled: !busy,
+                  obscureText: !isGoogleOnly,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: isGoogleOnly
+                      ? TextInputType.emailAddress
+                      : TextInputType.visiblePassword,
+                  decoration: InputDecoration(
+                      labelText: isGoogleOnly
+                          ? 'Nhập lại email để xác nhận'
+                          : 'Nhập lại mật khẩu')),
+              if (error != null) Text(error!)
+            ]),
+            actions: [
+              TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(context),
+                  child: const Text('Hủy')),
+              TextButton(
+                  onPressed: busy ? null : remove,
+                  child: Text(busy ? 'Đang xóa…' : 'Xóa vĩnh viễn',
+                      style: const TextStyle(color: Colors.red)))
+            ]));
+  }
 }

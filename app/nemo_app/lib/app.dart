@@ -107,74 +107,58 @@ class _NemoAppState extends ConsumerState<NemoApp> with WidgetsBindingObserver {
         if (!kIsWeb || child == null) {
           return child ?? const SizedBox.shrink();
         }
-        return _MacOsPhoneSimulatorFrame(child: child);
+        return _WebResponsiveShell(child: child);
       },
     );
   }
 }
 
-class _MacOsPhoneSimulatorFrame extends StatelessWidget {
-  const _MacOsPhoneSimulatorFrame({required this.child});
+class _WebResponsiveShell extends StatelessWidget {
+  const _WebResponsiveShell({required this.child});
 
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: const Color(0xFF0B0C0E),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Container(
-          width: 413,
-          height: 872,
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: const Color(0xFF1A1C22),
-            borderRadius: BorderRadius.circular(52),
-            border: Border.all(color: const Color(0xFF323540), width: 2.5),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x2EFF5500),
-                blurRadius: 56,
-                spreadRadius: 2,
-              ),
-              BoxShadow(
-                color: Color(0xCC000000),
-                blurRadius: 36,
-                offset: Offset(0, 18),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(42),
-            child: Stack(
-              children: [
-                SizedBox(width: 393, height: 852, child: child),
-                Positioned(
-                  top: 10,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: Center(
-                      child: Container(
-                        width: 108,
-                        height: 24,
-                        decoration: BoxDecoration(
-                          color: Colors.black,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: const Color(0xFF27272A)),
-                        ),
-                      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Mobile browsers / installed PWA run edge-to-edge without any frame.
+        if (constraints.maxWidth <= 600) {
+          return child;
+        }
+        // Desktop browsers show a clean Studio soft-canvas card without fake bezels.
+        final cardHeight = (constraints.maxHeight - 24).clamp(520.0, 960.0);
+        return Container(
+          color: NemoTheme.surfaceSoft,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SizedBox(
+              width: double.infinity,
+              height: cardHeight,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: NemoTheme.canvas,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: NemoTheme.border),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x14000000),
+                      blurRadius: 32,
+                      offset: Offset(0, 10),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(27),
+                  child: child,
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

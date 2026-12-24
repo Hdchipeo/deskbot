@@ -1,11 +1,12 @@
 {
-    "name": "nemo_app",
-    "short_name": "nemo_app",
-    "start_url": ".",
+    "name": "Deskbot Nemo",
+    "short_name": "Nemo",
+    "start_url": "/app/",
+    "scope": "/app/",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FFFFFF",
+    "theme_color": "#FF5500",
+    "description": "Điều khiển và quản lý robot để bàn Deskbot Nemo.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -1,9 +1,13 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/models/nemo_models.dart';
 import '../../core/network/api_client.dart';
 import '../../core/storage/token_storage.dart';
+import 'web_oauth_helper_stub.dart'
+    if (dart.library.js_interop) 'web_oauth_helper_web.dart';
 
 enum AuthStatus { unknown, unauthenticated, authenticated }
 
@@ -13,24 +17,28 @@ class AuthState {
     this.user,
     this.busy = false,
     this.error,
+    this.googleEnabled = true,
   });
 
   final AuthStatus status;
   final NemoUser? user;
   final bool busy;
   final String? error;
+  final bool googleEnabled;
 
   AuthState copyWith({
     AuthStatus? status,
     NemoUser? user,
     bool? busy,
     String? error,
+    bool? googleEnabled,
   }) =>
       AuthState(
         status: status ?? this.status,
         user: user ?? this.user,
         busy: busy ?? this.busy,
         error: error,
+        googleEnabled: googleEnabled ?? this.googleEnabled,
       );
 }
 
@@ -63,6 +71,23 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> _restore() async {
+    if (kIsWeb) {
+      final oauth = readWebOAuthParams();
+      if (oauth.code != null) {
+        clearWebOAuthParams();
+        await exchangeGoogleCode(oauth.code!);
+        return;
+      }
+      if (oauth.error != null) {
+        clearWebOAuthParams();
+        state = AuthState(
+          status: AuthStatus.unauthenticated,
+          error: _mapGoogleOAuthError(oauth.error!),
+          googleEnabled: state.googleEnabled,
+        );
+        return;
+      }
+    }
     final access = await _storage.readAccessToken();
     final refresh = await _storage.readRefreshToken();
     if ((access == null || access.isEmpty) &&
@@ -99,6 +124,82 @@ class AuthController extends StateNotifier<AuthState> {
       return;
     }
     if (mounted) state = const AuthState(status: AuthStatus.unauthenticated);
+  }
+
+  Future<void> loadProviders() async {
+    try {
+      final resp =
+          await _api.raw.get<Map<String, dynamic>>('/api/v1/auth/providers');
+      final google = resp.data?['google'];
+      if (mounted && google is Map && google['enabled'] is bool) {
+        state = state.copyWith(googleEnabled: google['enabled'] as bool);
+      }
+    } catch (_) {
+      // Non-fatal: keep UI responsive even before provider probe returns.
+    }
+  }
+
+  String _mapGoogleOAuthError(String code) {
+    switch (code) {
+      case 'google_not_configured':
+        return 'Đăng nhập Google đang được cấu hình trên máy chủ. Vui lòng tạm dùng Email & Mật khẩu.';
+      case 'cancelled':
+        return 'Bạn đã hủy đăng nhập bằng Google.';
+      case 'invalid_state':
+        return 'Phiên xác thực Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.';
+      case 'invalid_google_token':
+        return 'Không xác minh được tài khoản Google. Vui lòng thử lại.';
+      default:
+        return 'Không thể đăng nhập bằng Google lúc này. Vui lòng thử lại.';
+    }
+  }
+
+  Future<bool> startGoogleAuth() async {
+    state = state.copyWith(busy: true, error: null);
+    if (!kIsWeb) {
+      state = state.copyWith(
+        busy: false,
+        error:
+            'Đăng nhập Google hiện hỗ trợ trực tiếp trên bản Web (nemo.chotdiy.store).',
+      );
+      return false;
+    }
+    if (!state.googleEnabled) {
+      state = state.copyWith(
+        busy: false,
+        error: _mapGoogleOAuthError('google_not_configured'),
+      );
+      return false;
+    }
+    final startUrl =
+        '${AppConfig.resolvedApiBaseUrl}/api/v1/auth/google/start?return_to=${Uri.encodeQueryComponent('/app/')}';
+    final ok = redirectWebToUrl(startUrl);
+    if (!ok) {
+      state = state.copyWith(
+        busy: false,
+        error: 'Không mở được trang đăng nhập Google.',
+      );
+    }
+    return ok;
+  }
+
+  Future<bool> exchangeGoogleCode(String code) async {
+    state = state.copyWith(busy: true, error: null);
+    try {
+      final resp = await _api.raw.post<Map<String, dynamic>>(
+        '/api/v1/auth/google/exchange',
+        data: {'code': code.trim(), 'device_label': kIsWeb ? 'web' : 'mobile'},
+      );
+      return await _consumeAuthResponse(resp.data);
+    } on DioException catch (e) {
+      final msg = _extractError(e, 'Không xác thực được mã đăng nhập Google');
+      state = AuthState(
+        status: AuthStatus.unauthenticated,
+        error: msg,
+        googleEnabled: state.googleEnabled,
+      );
+      return false;
+    }
   }
 
   Future<bool> login({required String email, required String password}) async {
@@ -156,10 +257,14 @@ class AuthController extends StateNotifier<AuthState> {
     return true;
   }
 
-  Future<void> deleteAccount(String password) async {
+  Future<void> deleteAccount(String confirmation) async {
+    final isGoogleOnly = state.user?.authProvider == 'google';
+    final payload = isGoogleOnly
+        ? {'email': confirmation.trim(), 'confirm': 'DELETE'}
+        : {'password': confirmation, 'confirm': 'DELETE'};
     final response = await _api.raw.post<Map<String, dynamic>>(
       '/api/v1/account/delete',
-      data: {'password': password, 'confirm': 'DELETE'},
+      data: payload,
     );
     if (response.data?['ok'] != true) throw StateError('Delete failed');
     await _storage.clearAll();

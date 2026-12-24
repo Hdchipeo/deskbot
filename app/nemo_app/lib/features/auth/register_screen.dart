@@ -1,3 +1,4 @@
+import 'google_auth_button.dart';
 import 'privacy.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -173,6 +174,31 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                     child: CircularProgressIndicator(strokeWidth: 2),
                                   )
                                 : const Text('Đăng ký'),
+                          ),
+                          const SizedBox(height: 12),
+                          const Row(
+                            children: [
+                              Expanded(child: Divider(color: NemoTheme.border)),
+                              Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(
+                                  'hoặc',
+                                  style: TextStyle(
+                                    color: NemoTheme.inkMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              Expanded(child: Divider(color: NemoTheme.border)),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          GoogleAuthButton(
+                            label: 'Đăng ký với Google',
+                            busy: auth.busy,
+                            onPressed: () => ref
+                                .read(authControllerProvider.notifier)
+                                .startGoogleAuth(),
                           ),
                           const SizedBox(height: 8),
                           TextButton(

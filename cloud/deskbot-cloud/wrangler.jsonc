@@ -40,6 +40,10 @@
     {
       "pattern": "deskbot-api.chotdiy.store",
       "custom_domain": true
+    },
+    {
+      "pattern": "nemo.chotdiy.store",
+      "custom_domain": true
     }
   ],
   "vars": {

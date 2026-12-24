@@ -4,7 +4,7 @@ import {enrollHub} from "./hub_enrollment.mjs";
 import { inspectFleet } from "./fleet_check.mjs";
 import { DurableObject } from "cloudflare:workers";
 import { DASHBOARD_HTML } from "./dashboard_ui.mjs";
-import { serveStaticAsset } from "./static_assets.mjs";
+import { serveStaticAsset, serveNemoWebApp } from "./static_assets.mjs";
 import { liveDeviceSockets, DEVICE_HEARTBEAT_TTL_MS } from "./session_health.mjs";
 import { handleDeviceOta, reportOtaProgress } from "./nemo_ota_api.mjs";
 import {
@@ -918,6 +918,12 @@ export default {
     }
     const assetResponse = await serveStaticAsset(request, env);
     if (assetResponse) return assetResponse;
+
+    if (url.hostname === "nemo.chotdiy.store" && (path === "/" || path === "/index.html")) {
+      return Response.redirect(`${url.origin}/app/${url.search}`, 302);
+    }
+    const webAppResponse = await serveNemoWebApp(request, env);
+    if (webAppResponse) return webAppResponse;
 
     if (path === "/health") {
       return jsonResp({

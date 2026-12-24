@@ -23,17 +23,30 @@ import {
   clearDeviceVoiceTranscripts,
 } from "./nemo_voice_api.mjs";
 import { handleNemoPhase2Request } from "./nemo_phase2_api.mjs";
+import {
+  isGoogleOAuthConfigured,
+  isGooglePasswordSentinel,
+  handleGoogleAuthStart,
+  handleGoogleAuthCallback,
+  handleGoogleAuthExchange,
+  handleGoogleIdTokenLogin,
+} from "./nemo_google_auth.mjs";
 
 const ACCESS_TTL_SEC = 900;
 const REFRESH_TTL_SEC = 30 * 24 * 60 * 60;
 const PAIRING_CODE_TTL_SEC = 5 * 60;
 const PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+const ALLOWED_CORS_ORIGINS = new Set([
+  "https://deskbot.chotdiy.store",
+  "https://nemo.chotdiy.store",
+  "https://deskbot-api.chotdiy.store",
+]);
 const ALLOWED_CORS_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 function corsHeaders(request) {
   const origin = request.headers.get("Origin") || "";
-  if (origin === "https://deskbot.chotdiy.store" || ALLOWED_CORS_ORIGIN_RE.test(origin)) {
+  if (ALLOWED_CORS_ORIGINS.has(origin) || ALLOWED_CORS_ORIGIN_RE.test(origin)) {
     return {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
@@ -282,6 +295,30 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   }
 
   // ---------------- Auth Routes ----------------
+  if (path === "/api/v1/auth/providers" && request.method === "GET") {
+    return jsonResp({
+      ok: true,
+      email_password: true,
+      google: { enabled: isGoogleOAuthConfigured(env) },
+    });
+  }
+
+  if (path === "/api/v1/auth/google/start" && request.method === "GET") {
+    return handleGoogleAuthStart(request, env);
+  }
+
+  if (path === "/api/v1/auth/google/callback" && request.method === "GET") {
+    return handleGoogleAuthCallback(request, env, deps);
+  }
+
+  if (path === "/api/v1/auth/google/exchange" && request.method === "POST") {
+    return handleGoogleAuthExchange(request, env, issueSessionTokens);
+  }
+
+  if (path === "/api/v1/auth/google/id-token" && request.method === "POST") {
+    return handleGoogleIdTokenLogin(request, env, issueSessionTokens, deps);
+  }
+
   if (path === "/api/v1/auth/register" && request.method === "POST") {
     const body = await readJsonBody(request);
     if (!body) return jsonResp({ ok: false, error: "Invalid JSON" }, 400);
@@ -403,10 +440,17 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
     const body = await readJsonBody(request);
     const db = env.NEMO_DB;
     const uid = auth.userId;
-    const user = await db.prepare("SELECT password_hash FROM users WHERE id=?").bind(uid).first();
-    if (!user || body?.confirm !== "DELETE" || typeof body.password !== "string" ||
-        !(await verifyPassword(body.password,user.password_hash))) {
-      return jsonResp({ok:false,error:"Confirmation failed"},403);
+    const user = await db.prepare("SELECT email, password_hash FROM users WHERE id=?").bind(uid).first();
+    const isGoogleOnly = user && isGooglePasswordSentinel(user.password_hash);
+    const verified = isGoogleOnly
+      ? body?.confirm === "DELETE" &&
+        String(body?.email || "").trim().toLowerCase() === String(user.email || "").toLowerCase()
+      : user &&
+        body?.confirm === "DELETE" &&
+        typeof body.password === "string" &&
+        (await verifyPassword(body.password, user.password_hash));
+    if (!verified) {
+      return jsonResp({ ok: false, error: "Confirmation failed" }, 403);
     }
     const {results: devices} = await db.prepare(
       "SELECT device_id,owner_user_id,ownership_version,mcp_device_id FROM devices WHERE owner_user_id=? ORDER BY device_id"
@@ -446,11 +490,20 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   }
 
   if (path === "/api/v1/auth/me" && request.method === "GET") {
-    const user = await env.NEMO_DB.prepare(
-      "SELECT id, email, display_name, created_at FROM users WHERE id = ?",
-    )
-      .bind(auth.userId)
-      .first();
+    let user = null;
+    try {
+      user = await env.NEMO_DB.prepare(
+        "SELECT id, email, display_name, avatar_url, auth_provider, created_at FROM users WHERE id = ?",
+      )
+        .bind(auth.userId)
+        .first();
+    } catch {
+      user = await env.NEMO_DB.prepare(
+        "SELECT id, email, display_name, created_at FROM users WHERE id = ?",
+      )
+        .bind(auth.userId)
+        .first();
+    }
     if (!user) return jsonResp({ ok: false, error: "User not found" }, 404);
     return jsonResp({ ok: true, user });
   }

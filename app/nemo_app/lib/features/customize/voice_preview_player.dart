@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/network/api_client.dart';
+import 'web_audio_helper_stub.dart'
+    if (dart.library.js_interop) 'web_audio_helper_web.dart';
 
 class VoicePreviewResult {
   const VoicePreviewResult({
@@ -84,12 +86,40 @@ class VoicePreviewPlayer {
     }
 
     if (wavBytes != null) {
-      try {
-        await _channel.invokeMethod('playAudioBytes', {'bytes': wavBytes});
-        return const VoicePreviewResult(ok: true, usedFallback: false);
-      } catch (_) {
-        // Fall through to native TTS if playback failed.
+      if (kIsWeb) {
+        final played = await playWebWavBytes(wavBytes);
+        if (played) {
+          return const VoicePreviewResult(ok: true, usedFallback: false);
+        }
+      } else {
+        try {
+          await _channel.invokeMethod('playAudioBytes', {'bytes': wavBytes});
+          return const VoicePreviewResult(ok: true, usedFallback: false);
+        } catch (_) {
+          // Fall through to native TTS if playback failed.
+        }
       }
+    }
+
+    if (kIsWeb) {
+      final profile = _profileFor(voice);
+      final spoken = await speakWebPreview(
+        text: sampleTextFor(language),
+        language: language,
+        pitch: profile.pitch,
+        rate: profile.androidRate,
+      );
+      if (spoken) {
+        return const VoicePreviewResult(
+          ok: true,
+          usedFallback: true,
+          message: 'Đang phát giọng mẫu dự phòng trên trình duyệt',
+        );
+      }
+      return const VoicePreviewResult(
+        ok: false,
+        message: 'Chưa phát được giọng nghe thử trên trình duyệt này',
+      );
     }
 
     try {
@@ -117,6 +147,10 @@ class VoicePreviewPlayer {
   }
 
   Future<void> stop() async {
+    if (kIsWeb) {
+      stopWebPreviewAudio();
+      return;
+    }
     try {
       await _channel.invokeMethod('stopPreviewAudio');
     } catch (_) {}
