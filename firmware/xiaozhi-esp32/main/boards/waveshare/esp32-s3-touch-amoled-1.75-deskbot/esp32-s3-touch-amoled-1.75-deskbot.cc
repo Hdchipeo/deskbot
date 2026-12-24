@@ -259,11 +259,15 @@ private:
             return;
         }
         if (loop) {
-            if (!sound_path || sound_path[0] == '\0' || !audio_mgr_.StartBgm(sound_path, vol, true, sleep_ms)) {
+            const bool tried_req = sound_path && sound_path[0] != '\0' &&
+                                   audio_mgr_.StartBgm(sound_path, vol, true, sleep_ms);
+            if (!tried_req && !audio_mgr_.StartBgm("alarms/apple_reflection_glow.ogg", vol, true, sleep_ms)) {
                 audio_mgr_.PlayCue(deskbot::SoundCueId::kTaDa, vol, 0, false, 30U);
             }
         } else {
-            if (!sound_path || sound_path[0] == '\0' || !audio_mgr_.PlaySdFile(sound_path, vol, false, 30U)) {
+            const bool tried_req = sound_path && sound_path[0] != '\0' &&
+                                   audio_mgr_.PlaySdFile(sound_path, vol, false, 30U);
+            if (!tried_req && !audio_mgr_.PlaySdFile("notify/ios_tri_glass.ogg", vol, false, 30U)) {
                 audio_mgr_.PlayCue(deskbot::SoundCueId::kIdeaDing, vol, 0, false, 30U);
             }
         }

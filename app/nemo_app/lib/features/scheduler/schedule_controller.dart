@@ -7,8 +7,8 @@ import '../pairing/device_controller.dart';
 
 class AlarmSoundConfig {
   const AlarmSoundConfig({
-    this.alarmSound = 'alarms/sunrise_harp.ogg',
-    this.notifySound = 'notify/chime_crystal_01.ogg',
+    this.alarmSound = 'alarms/apple_reflection_glow.ogg',
+    this.notifySound = 'notify/ios_tri_glass.ogg',
     this.alarmVolumePct = 85,
     this.notifyVolumePct = 80,
   });
@@ -35,29 +35,47 @@ class AlarmSoundConfig {
       AlarmSoundConfig(
         alarmSound: (json['alarm_sound'] as String?)?.isNotEmpty == true
             ? json['alarm_sound'] as String
-            : 'alarms/sunrise_harp.ogg',
+            : 'alarms/apple_reflection_glow.ogg',
         notifySound: (json['notify_sound'] as String?)?.isNotEmpty == true
             ? json['notify_sound'] as String
-            : 'notify/chime_crystal_01.ogg',
+            : 'notify/ios_tri_glass.ogg',
         alarmVolumePct:
             ((json['alarm_volume_pct'] as num?)?.toInt() ?? 85).clamp(10, 100),
         notifyVolumePct:
             ((json['notify_volume_pct'] as num?)?.toInt() ?? 80).clamp(10, 100),
       );
 
+  static const Map<String, String> _curatedLabels = {
+    'alarms/apple_reflection_glow.ogg': 'Apple · Reflection Glow',
+    'alarms/apple_radial_chimes.ogg': 'Apple · Radial Chimes',
+    'alarms/apple_canopy_breeze.ogg': 'Apple · Canopy Breeze',
+    'alarms/apple_daybreak_silk.ogg': 'Apple · Daybreak Silk',
+    'alarms/samsung_horizon_dawn.ogg': 'Samsung · Horizon Dawn',
+    'alarms/samsung_galaxy_breeze.ogg': 'Samsung · Galaxy Breeze',
+    'alarms/samsung_morning_petal.ogg': 'Samsung · Morning Petal',
+    'alarms/pixel_bright_morning.ogg': 'Pixel · Bright Morning',
+    'alarms/pixel_fresh_adventure.ogg': 'Pixel · Fresh Adventure',
+    'alarms/nordic_aurora_bells.ogg': 'Nordic · Aurora Bells',
+    'alarms/cyber_pulse_wake.ogg': 'Cyber · Pulse Wake',
+    'alarms/nemo_happy_morning.ogg': 'Nemo · Happy Morning',
+    'notify/ios_tri_glass.ogg': 'Apple · Tri-Glass',
+    'notify/ios_aurora_ping.ogg': 'Apple · Aurora Ping',
+    'notify/galaxy_spaceline.ogg': 'Samsung · Spaceline',
+    'notify/galaxy_skyline.ogg': 'Samsung · Skyline',
+    'notify/pixel_popcorn_chime.ogg': 'Pixel · Popcorn Chime',
+    'notify/nemo_cyber_ping.ogg': 'Nemo · Cyber Ping',
+    'synth:ta_da': 'Mặc định · Vui tươi',
+    'synth:idea_ding': 'Mặc định · Tinh gọn',
+    'synth:wake_ack': 'Mặc định · Chào bạn',
+    'synth:boot_greeting': 'Mặc định · Khởi động',
+  };
+
   static String formatSoundLabel(String path) {
-    switch (path) {
-      case 'synth:ta_da':
-        return 'Chuông mặc định (Vui tươi)';
-      case 'synth:idea_ding':
-        return 'Chuông mặc định (Tinh)';
-      case 'synth:wake_ack':
-        return 'Chuông mặc định (Chào)';
-      case 'synth:boot_greeting':
-        return 'Chuông mặc định (Khởi động)';
-    }
+    final curated = _curatedLabels[path];
+    if (curated != null) return curated;
     final file = path.split('/').last;
-    final stem = file.replaceAll(RegExp(r'\.(ogg|wav|mp3)$', caseSensitive: false), '');
+    final stem =
+        file.replaceAll(RegExp(r'\.(ogg|wav|mp3)$', caseSensitive: false), '');
     final parts = stem.split(RegExp(r'[_-]+')).where((s) => s.isNotEmpty);
     return parts
         .map((w) => w[0].toUpperCase() + (w.length > 1 ? w.substring(1) : ''))
@@ -75,14 +93,30 @@ class ScheduleState {
     this.error,
     this.soundConfig = const AlarmSoundConfig(),
     this.alarmSounds = const [
-      'alarms/sunrise_harp.ogg',
+      'alarms/apple_reflection_glow.ogg',
+      'alarms/apple_radial_chimes.ogg',
+      'alarms/apple_canopy_breeze.ogg',
+      'alarms/apple_daybreak_silk.ogg',
+      'alarms/samsung_horizon_dawn.ogg',
+      'alarms/samsung_galaxy_breeze.ogg',
+      'alarms/samsung_morning_petal.ogg',
+      'alarms/pixel_bright_morning.ogg',
+      'alarms/pixel_fresh_adventure.ogg',
+      'alarms/nordic_aurora_bells.ogg',
+      'alarms/cyber_pulse_wake.ogg',
+      'alarms/nemo_happy_morning.ogg',
       'synth:ta_da',
       'synth:idea_ding',
       'synth:wake_ack',
       'synth:boot_greeting',
     ],
     this.notifySounds = const [
-      'notify/chime_crystal_01.ogg',
+      'notify/ios_tri_glass.ogg',
+      'notify/ios_aurora_ping.ogg',
+      'notify/galaxy_spaceline.ogg',
+      'notify/galaxy_skyline.ogg',
+      'notify/pixel_popcorn_chime.ogg',
+      'notify/nemo_cyber_ping.ogg',
       'synth:idea_ding',
       'synth:ta_da',
       'synth:wake_ack',

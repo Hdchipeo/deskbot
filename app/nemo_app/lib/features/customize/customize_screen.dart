@@ -19,8 +19,9 @@ class CustomizeScreen extends ConsumerStatefulWidget {
 
 class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   static const List<MapEntry<String, String>> _soundPacks = [
-    MapEntry('deskbot_core', 'Mặc định'),
+    MapEntry('nemo_cyber_future', 'Nemo Tương lai (Sci-Fi / Minion)'),
     MapEntry('droid_sci_fi', 'Robot Sci-Fi'),
+    MapEntry('deskbot_core', 'Mặc định'),
     MapEntry('synth', 'Âm tổng hợp'),
   ];
 

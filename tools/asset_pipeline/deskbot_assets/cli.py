@@ -169,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_gen = sub.add_parser("generate-audio-lib", help="Generate Deskbot signature voice packs, alarms, relax & notify .ogg")
     p_gen.add_argument("--out-dir", type=Path, default=REPO_ROOT / "scenarios" / "dist" / "library50")
-    p_gen.add_argument("--packs", default="deskbot_core,droid_sci_fi")
+    p_gen.add_argument("--packs", default="nemo_cyber_future,deskbot_core,droid_sci_fi")
     p_gen.add_argument("--force", action="store_true")
 
     p_med = sub.add_parser("generate-media-lib", help="Generate multi-style sprites, AMOLED wallpapers, eye overlays & GIF library")

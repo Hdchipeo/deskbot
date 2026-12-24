@@ -165,8 +165,8 @@ AlarmSoundConfigNvs DeskbotRtcScheduler::MakeDefaultSoundConfig() {
     cfg.version = 1U;
     cfg.alarm_volume_pct = 85U;
     cfg.notify_volume_pct = 80U;
-    std::snprintf(cfg.alarm_sound, sizeof(cfg.alarm_sound), "%s", "alarms/sunrise_harp.ogg");
-    std::snprintf(cfg.notify_sound, sizeof(cfg.notify_sound), "%s", "notify/chime_crystal_01.ogg");
+    std::snprintf(cfg.alarm_sound, sizeof(cfg.alarm_sound), "%s", "alarms/apple_reflection_glow.ogg");
+    std::snprintf(cfg.notify_sound, sizeof(cfg.notify_sound), "%s", "notify/ios_tri_glass.ogg");
     cfg.crc32 = deskbot::ComputeScenarioCrc32(
         reinterpret_cast<const uint8_t*>(&cfg), offsetof(AlarmSoundConfigNvs, crc32));
     return cfg;
@@ -180,10 +180,10 @@ AlarmSoundConfigNvs DeskbotRtcScheduler::SanitizeSoundConfig(AlarmSoundConfigNvs
     cfg.alarm_sound[sizeof(cfg.alarm_sound) - 1U] = '\0';
     cfg.notify_sound[sizeof(cfg.notify_sound) - 1U] = '\0';
     if (cfg.alarm_sound[0] == '\0') {
-        std::snprintf(cfg.alarm_sound, sizeof(cfg.alarm_sound), "%s", "alarms/sunrise_harp.ogg");
+        std::snprintf(cfg.alarm_sound, sizeof(cfg.alarm_sound), "%s", "alarms/apple_reflection_glow.ogg");
     }
     if (cfg.notify_sound[0] == '\0') {
-        std::snprintf(cfg.notify_sound, sizeof(cfg.notify_sound), "%s", "notify/chime_crystal_01.ogg");
+        std::snprintf(cfg.notify_sound, sizeof(cfg.notify_sound), "%s", "notify/ios_tri_glass.ogg");
     }
     cfg.crc32 = deskbot::ComputeScenarioCrc32(
         reinterpret_cast<const uint8_t*>(&cfg), offsetof(AlarmSoundConfigNvs, crc32));
@@ -240,12 +240,12 @@ void DeskbotRtcScheduler::FillDefaultsForKindLocked(AlarmSlot& slot) const {
     if (slot.sound_path[0] == '\0') {
         if (slot.kind == 1U) {
             std::snprintf(slot.sound_path, sizeof(slot.sound_path), "%s",
-                          sound_cfg_.notify_sound[0] ? sound_cfg_.notify_sound : "notify/chime_crystal_01.ogg");
+                          sound_cfg_.notify_sound[0] ? sound_cfg_.notify_sound : "notify/ios_tri_glass.ogg");
         } else if (slot.kind == 2U) {
             std::snprintf(slot.sound_path, sizeof(slot.sound_path), "%s", "relax/rain_window.ogg");
         } else {
             std::snprintf(slot.sound_path, sizeof(slot.sound_path), "%s",
-                          sound_cfg_.alarm_sound[0] ? sound_cfg_.alarm_sound : "alarms/sunrise_harp.ogg");
+                          sound_cfg_.alarm_sound[0] ? sound_cfg_.alarm_sound : "alarms/apple_reflection_glow.ogg");
         }
     }
     if (slot.scenario_family[0] == '\0') {
@@ -663,7 +663,7 @@ void DeskbotRtcScheduler::Tick1Hz(RtcTriggerEvent& out_event) {
         out_event.volume_pct = last_ring_vol_;
         std::snprintf(out_event.label, sizeof(out_event.label), "%.23s", last_ring_label_);
         std::snprintf(out_event.sound_path, sizeof(out_event.sound_path), "%.47s",
-                      (last_ring_sound_[0] != '\0') ? last_ring_sound_ : "alarms/sunrise_harp.ogg");
+                      (last_ring_sound_[0] != '\0') ? last_ring_sound_ : "alarms/apple_reflection_glow.ogg");
         std::snprintf(out_event.scenario_family, sizeof(out_event.scenario_family), "%.23s",
                       (last_ring_scen_[0] != '\0') ? last_ring_scen_ : "morning_wakeup");
         xSemaphoreGive(mutex_);

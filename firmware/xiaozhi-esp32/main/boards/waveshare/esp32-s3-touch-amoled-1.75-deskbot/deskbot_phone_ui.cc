@@ -63,6 +63,49 @@ IslandGeom GetIslandGeom(uint8_t size_idx) {
     }
 }
 
+struct MusicIslandGeom {
+    int32_t w;
+    int32_t h;
+    int32_t r;
+    int32_t badge;
+    int32_t pad_x;
+    int32_t text_x;
+    int32_t text_w;
+    int32_t eq_w;
+};
+
+MusicIslandGeom GetMusicIslandGeom(uint8_t size_idx) {
+    switch (size_idx) {
+        case 0U: // compact
+            return {156, 38, 19, 22, 7, 34, 88, 18};
+        case 2U: // large
+            return {208, 52, 26, 30, 10, 46, 126, 22};
+        default: // normal
+            return {178, 44, 22, 26, 8, 40, 104, 20};
+    }
+}
+
+struct AlertIslandGeom {
+    int32_t w;
+    int32_t h;
+    int32_t r;
+    int32_t badge;
+    int32_t pad_x;
+    int32_t text_x;
+    int32_t text_w;
+};
+
+AlertIslandGeom GetAlertIslandGeom(uint8_t size_idx) {
+    switch (size_idx) {
+        case 0U: // compact
+            return {212, 44, 22, 28, 8, 42, 158};
+        case 2U: // large
+            return {268, 60, 30, 36, 12, 54, 200};
+        default: // normal
+            return {240, 52, 26, 32, 10, 48, 180};
+    }
+}
+
 struct IslandColors {
     uint32_t bg_rgb;
     lv_opa_t bg_opa;
@@ -173,8 +216,13 @@ bool DeskbotPhoneUi::SaveIslandConfigNvs(const DynamicIslandConfig& raw_cfg) {
 
 void DeskbotPhoneUi::ApplyIslandConfig(const DynamicIslandConfig& cfg) {
     island_cfg_ = SanitizeIslandConfig(cfg);
-    if (!island_cfg_.enabled && notify_visible_) {
-        DismissNotification();
+    if (!island_cfg_.enabled) {
+        if (notify_visible_) {
+            DismissNotification();
+        }
+        if (alert_visible_ && alert_state_.ringing && !alert_detail_visible_) {
+            ExpandAlertDetail();
+        }
     }
     ApplyIslandThemeAndGeometry();
     SyncIslandVisibility();
@@ -441,6 +489,9 @@ void DeskbotPhoneUi::Init(lv_obj_t* parent,
     lv_label_set_text(notify_body_lbl_, "");
 
     // ---------------- 2b. Minimized Dynamic Island Music Pill ----------------
+    const MusicIslandGeom mg = GetMusicIslandGeom(island_cfg_.size);
+    const AlertIslandGeom ag = GetAlertIslandGeom(island_cfg_.size);
+
     music_island_ = lv_obj_create(parent);
     lv_obj_remove_style_all(music_island_);
     lv_obj_clear_flag(music_island_, LV_OBJ_FLAG_SCROLLABLE);
@@ -460,7 +511,7 @@ void DeskbotPhoneUi::Init(lv_obj_t* parent,
     lv_obj_remove_style_all(music_island_content_);
     lv_obj_clear_flag(music_island_content_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(music_island_content_, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(music_island_content_, kMusicPillW, kMusicPillH);
+    lv_obj_set_size(music_island_content_, mg.w, mg.h);
     lv_obj_center(music_island_content_);
     lv_obj_set_style_opa(music_island_content_, LV_OPA_TRANSP, 0);
 
@@ -468,9 +519,9 @@ void DeskbotPhoneUi::Init(lv_obj_t* parent,
     lv_obj_remove_style_all(music_island_badge_);
     lv_obj_clear_flag(music_island_badge_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(music_island_badge_, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(music_island_badge_, 26, 26);
-    lv_obj_align(music_island_badge_, LV_ALIGN_LEFT_MID, 8, 0);
-    lv_obj_set_style_radius(music_island_badge_, 8, 0);
+    lv_obj_set_size(music_island_badge_, mg.badge, mg.badge);
+    lv_obj_align(music_island_badge_, LV_ALIGN_LEFT_MID, mg.pad_x, 0);
+    lv_obj_set_style_radius(music_island_badge_, mg.badge / 3, 0);
     lv_obj_set_style_bg_color(music_island_badge_, lv_color_hex(nemo_ui::highlight), 0);
     lv_obj_set_style_bg_grad_color(music_island_badge_, lv_color_hex(nemo_ui::accent), 0);
     lv_obj_set_style_bg_grad_dir(music_island_badge_, LV_GRAD_DIR_VER, 0);
@@ -479,19 +530,19 @@ void DeskbotPhoneUi::Init(lv_obj_t* parent,
 
     music_island_title_ = lv_label_create(music_island_content_);
     if (font_body != nullptr) lv_obj_set_style_text_font(music_island_title_, font_body, 0);
-    lv_obj_set_width(music_island_title_, 100);
+    lv_obj_set_width(music_island_title_, mg.text_w);
     lv_obj_set_style_text_align(music_island_title_, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(music_island_title_, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_color(music_island_title_, lv_color_hex(col.text_rgb), 0);
-    lv_obj_align(music_island_title_, LV_ALIGN_LEFT_MID, 38, 0);
+    lv_obj_align(music_island_title_, LV_ALIGN_LEFT_MID, mg.text_x, 0);
     lv_label_set_text(music_island_title_, "Now Playing");
 
     music_island_eq_ = lv_obj_create(music_island_content_);
     lv_obj_remove_style_all(music_island_eq_);
     lv_obj_clear_flag(music_island_eq_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(music_island_eq_, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(music_island_eq_, 20, 16);
-    lv_obj_align(music_island_eq_, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_set_size(music_island_eq_, mg.eq_w, 16);
+    lv_obj_align(music_island_eq_, LV_ALIGN_RIGHT_MID, -mg.pad_x, 0);
     lv_obj_add_event_cb(music_island_eq_, MusicIslandEqDrawCb, LV_EVENT_DRAW_MAIN, this);
 
     // ---------------- 2c. Alert Dynamic Island Pill + Detail Card ----------------
@@ -500,32 +551,33 @@ void DeskbotPhoneUi::Init(lv_obj_t* parent,
     lv_obj_clear_flag(alert_pill_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(alert_pill_, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(alert_pill_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_size(alert_pill_, 236, 48);
+    lv_obj_set_size(alert_pill_, ag.w, ag.h);
     lv_obj_align(alert_pill_, LV_ALIGN_TOP_MID, 0, kPillTopY);
-    lv_obj_set_style_bg_color(alert_pill_, lv_color_hex(0x1C1C22), 0);
-    lv_obj_set_style_bg_opa(alert_pill_, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(alert_pill_, 24, 0);
+    lv_obj_set_style_bg_color(alert_pill_, lv_color_hex(col.bg_rgb), 0);
+    lv_obj_set_style_bg_opa(alert_pill_, col.bg_opa, 0);
+    lv_obj_set_style_radius(alert_pill_, ag.r, 0);
     lv_obj_set_style_border_width(alert_pill_, 2, 0);
     lv_obj_set_style_border_color(alert_pill_, lv_color_hex(0xFF9F0A), 0);
+    lv_obj_set_style_border_opa(alert_pill_, LV_OPA_80, 0);
     lv_obj_add_event_cb(alert_pill_, AlertPillClickCb, LV_EVENT_CLICKED, this);
 
     alert_pill_badge_ = lv_obj_create(alert_pill_);
     lv_obj_remove_style_all(alert_pill_badge_);
     lv_obj_clear_flag(alert_pill_badge_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_clear_flag(alert_pill_badge_, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(alert_pill_badge_, 30, 30);
-    lv_obj_align(alert_pill_badge_, LV_ALIGN_LEFT_MID, 9, 0);
-    lv_obj_set_style_radius(alert_pill_badge_, 15, 0);
+    lv_obj_set_size(alert_pill_badge_, ag.badge, ag.badge);
+    lv_obj_align(alert_pill_badge_, LV_ALIGN_LEFT_MID, ag.pad_x, 0);
+    lv_obj_set_style_radius(alert_pill_badge_, ag.badge / 2, 0);
     lv_obj_set_style_bg_color(alert_pill_badge_, lv_color_hex(0xFF9F0A), 0);
     lv_obj_set_style_bg_opa(alert_pill_badge_, LV_OPA_COVER, 0);
     lv_obj_add_event_cb(alert_pill_badge_, AlertBadgeDrawCb, LV_EVENT_DRAW_MAIN, this);
 
     alert_pill_lbl_ = lv_label_create(alert_pill_);
     if (font_body != nullptr) lv_obj_set_style_text_font(alert_pill_lbl_, font_body, 0);
-    lv_obj_set_width(alert_pill_lbl_, 178);
+    lv_obj_set_width(alert_pill_lbl_, ag.text_w);
     lv_label_set_long_mode(alert_pill_lbl_, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    lv_obj_set_style_text_color(alert_pill_lbl_, lv_color_white(), 0);
-    lv_obj_align(alert_pill_lbl_, LV_ALIGN_LEFT_MID, 46, 0);
+    lv_obj_set_style_text_color(alert_pill_lbl_, lv_color_hex(col.text_rgb), 0);
+    lv_obj_align(alert_pill_lbl_, LV_ALIGN_LEFT_MID, ag.text_x, 0);
     lv_label_set_text(alert_pill_lbl_, "");
 
     alert_detail_root_ = lv_obj_create(parent);
@@ -890,6 +942,8 @@ void DeskbotPhoneUi::LayoutNotifyBodyLabel() {
 
 void DeskbotPhoneUi::ApplyIslandThemeAndGeometry() {
     const IslandGeom g = GetIslandGeom(island_cfg_.size);
+    const MusicIslandGeom mg = GetMusicIslandGeom(island_cfg_.size);
+    const AlertIslandGeom ag = GetAlertIslandGeom(island_cfg_.size);
     const IslandColors col = GetIslandColors(island_cfg_.style);
 
     if (notify_card_ != nullptr) {
@@ -921,12 +975,55 @@ void DeskbotPhoneUi::ApplyIslandThemeAndGeometry() {
         lv_obj_set_style_bg_color(music_island_, lv_color_hex(col.bg_rgb), 0);
         lv_obj_set_style_bg_opa(music_island_, col.bg_opa, 0);
         lv_obj_set_style_border_opa(music_island_, col.border_opa, 0);
+        if (music_island_visible_ && !music_island_animating_out_) {
+            lv_obj_set_size(music_island_, mg.w, mg.h);
+            lv_obj_set_style_radius(music_island_, mg.r, 0);
+            lv_obj_align(music_island_, LV_ALIGN_TOP_MID, 0, kPillTopY);
+        }
+    }
+    if (music_island_content_ != nullptr) {
+        lv_obj_set_size(music_island_content_, mg.w, mg.h);
+        lv_obj_center(music_island_content_);
+    }
+    if (music_island_badge_ != nullptr) {
+        lv_obj_set_size(music_island_badge_, mg.badge, mg.badge);
+        lv_obj_align(music_island_badge_, LV_ALIGN_LEFT_MID, mg.pad_x, 0);
+        lv_obj_set_style_radius(music_island_badge_, mg.badge / 3, 0);
+        lv_obj_invalidate(music_island_badge_);
     }
     if (music_island_title_ != nullptr) {
+        lv_obj_set_width(music_island_title_, mg.text_w);
         lv_obj_set_style_text_color(music_island_title_, lv_color_hex(col.text_rgb), 0);
+        lv_obj_align(music_island_title_, LV_ALIGN_LEFT_MID, mg.text_x, 0);
     }
     if (music_island_eq_ != nullptr) {
+        lv_obj_set_size(music_island_eq_, mg.eq_w, 16);
+        lv_obj_align(music_island_eq_, LV_ALIGN_RIGHT_MID, -mg.pad_x, 0);
         lv_obj_invalidate(music_island_eq_);
+    }
+
+    if (alert_pill_ != nullptr) {
+        lv_obj_set_style_bg_color(alert_pill_, lv_color_hex(col.bg_rgb), 0);
+        lv_obj_set_style_bg_opa(alert_pill_, col.bg_opa, 0);
+        lv_obj_set_style_border_color(
+            alert_pill_,
+            lv_color_hex(alert_visible_ ? AlertAccentColor(alert_state_.kind) : 0xFF9F0AU),
+            0);
+        lv_obj_set_style_border_opa(alert_pill_, LV_OPA_80, 0);
+        lv_obj_set_size(alert_pill_, ag.w, ag.h);
+        lv_obj_set_style_radius(alert_pill_, ag.r, 0);
+        lv_obj_align(alert_pill_, LV_ALIGN_TOP_MID, 0, kPillTopY);
+    }
+    if (alert_pill_badge_ != nullptr) {
+        lv_obj_set_size(alert_pill_badge_, ag.badge, ag.badge);
+        lv_obj_align(alert_pill_badge_, LV_ALIGN_LEFT_MID, ag.pad_x, 0);
+        lv_obj_set_style_radius(alert_pill_badge_, ag.badge / 2, 0);
+        lv_obj_invalidate(alert_pill_badge_);
+    }
+    if (alert_pill_lbl_ != nullptr) {
+        lv_obj_set_width(alert_pill_lbl_, ag.text_w);
+        lv_obj_set_style_text_color(alert_pill_lbl_, lv_color_hex(col.text_rgb), 0);
+        lv_obj_align(alert_pill_lbl_, LV_ALIGN_LEFT_MID, ag.text_x, 0);
     }
 }
 
@@ -970,15 +1067,16 @@ void DeskbotPhoneUi::StartMusicIslandExpand() {
     lv_anim_set_duration(&a, 320);
     lv_anim_set_path_cb(&a, lv_anim_path_overshoot);
 
-    lv_anim_set_values(&a, start_w, kMusicPillW);
+    const MusicIslandGeom mg = GetMusicIslandGeom(island_cfg_.size);
+    lv_anim_set_values(&a, start_w, mg.w);
     lv_anim_set_exec_cb(&a, NotifyPillAnimWidthCb);
     lv_anim_start(&a);
 
-    lv_anim_set_values(&a, start_h, kMusicPillH);
+    lv_anim_set_values(&a, start_h, mg.h);
     lv_anim_set_exec_cb(&a, NotifyPillAnimHeightCb);
     lv_anim_start(&a);
 
-    lv_anim_set_values(&a, start_r, kMusicPillR);
+    lv_anim_set_values(&a, start_r, mg.r);
     lv_anim_set_exec_cb(&a, NotifyPillAnimRadiusCb);
     lv_anim_start(&a);
 
@@ -1055,6 +1153,7 @@ void DeskbotPhoneUi::StartMusicIslandCollapse(bool immediate) {
 void DeskbotPhoneUi::SyncIslandVisibility() {
     uint8_t mode = 0U;
     const bool show_alert_pill = alert_visible_ && !alert_detail_visible_ &&
+                                 island_cfg_.enabled != 0U &&
                                  !ota_visible_ && !activation_visible_ && !pair_visible_;
     if (alert_pill_ != nullptr) {
         lv_obj_set_flag(alert_pill_, LV_OBJ_FLAG_HIDDEN, !show_alert_pill);
@@ -1517,12 +1616,12 @@ void DeskbotPhoneUi::Tick(uint32_t now_ms) {
             lv_obj_move_foreground(ota_card_);
         }
     }
+    if (notify_visible_ && static_cast<int32_t>(now_ms - notify_hide_at_ms_) >= 0) {
+        DismissNotification();
+    }
     if (alert_visible_ && !alert_state_.persistent && !alert_detail_visible_ &&
         static_cast<int32_t>(now_ms - alert_hide_at_ms_) >= 0) {
         ClearAlertIsland();
-    }
-    if (notify_visible_ && static_cast<int32_t>(now_ms - notify_hide_at_ms_) >= 0) {
-        DismissNotification();
     }
     if (activation_visible_ && !ota_visible_ &&
         lv_obj_get_index(activation_card_) + 1 != lv_obj_get_child_count(lv_obj_get_parent(activation_card_))) {
@@ -1861,7 +1960,10 @@ void DeskbotPhoneUi::MusicIslandEqDrawCb(lv_event_t* e) {
 
     lv_draw_rect_dsc_t rdsc;
     lv_draw_rect_dsc_init(&rdsc);
-    rdsc.bg_color = lv_color_hex(nemo_ui::highlight);
+    const uint32_t eq_color = (eq == self->music_island_eq_ && self->island_cfg_.style == 0U)
+                                  ? 0x0088CCU
+                                  : nemo_ui::highlight;
+    rdsc.bg_color = lv_color_hex(eq_color);
     rdsc.bg_opa = LV_OPA_COVER;
     rdsc.radius = 1;
 
@@ -2151,10 +2253,19 @@ void DeskbotPhoneUi::ShowAlertIsland(const IslandAlertState& state) {
         ClearAlertIsland();
         return;
     }
+    if (!island_cfg_.enabled && !state.ringing && !state.persistent) {
+        return;
+    }
     alert_state_ = state;
     alert_visible_ = true;
-    alert_hide_at_ms_ = lv_tick_get() + std::clamp<uint32_t>(state.duration_ms, 5000U, 60000U);
+    const uint32_t dur_ms = (!state.persistent && island_cfg_.duration_ms > 0U)
+                                ? std::clamp<uint32_t>(island_cfg_.duration_ms, 2000U, 15000U)
+                                : std::clamp<uint32_t>(state.duration_ms, 5000U, 60000U);
+    alert_hide_at_ms_ = lv_tick_get() + dur_ms;
     RefreshAlertDetailUi();
+    if (!island_cfg_.enabled && state.ringing) {
+        alert_detail_visible_ = true;
+    }
     if (alert_detail_visible_ && alert_detail_root_ != nullptr) {
         lv_obj_clear_flag(alert_detail_root_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(alert_detail_root_);

@@ -45,8 +45,9 @@ bool DeskbotAudioManager::Init(DeskbotAudioCodec* codec, DeskbotLcdDisplay* disp
             char saved_pack[32]{};
             if (LoadSoundPackFromNvs(saved_pack, sizeof(saved_pack))) {
                 sd_audio_.SetSoundPack(saved_pack);
-            } else if (!sd_audio_.SetSoundPack("deskbot_core") || sd_audio_.GetPackCueCount() == 0U) {
-                // First boot with SD mounted but no NVS pack choice yet: prefer deskbot_core if populated, else synth.
+            } else if ((!sd_audio_.SetSoundPack("nemo_cyber_future") || sd_audio_.GetPackCueCount() == 0U) &&
+                       (!sd_audio_.SetSoundPack("deskbot_core") || sd_audio_.GetPackCueCount() == 0U)) {
+                // First boot with SD mounted but no NVS pack choice yet: prefer nemo_cyber_future, then deskbot_core, else synth.
                 sd_audio_.SetSoundPack("synth");
             }
         }
