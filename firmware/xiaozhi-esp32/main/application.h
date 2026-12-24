@@ -6,6 +6,7 @@
 #include <freertos/task.h>
 #include <esp_timer.h>
 
+#include <atomic>
 #include <string>
 #include <mutex>
 #include <deque>
@@ -39,6 +40,7 @@
 #define MAIN_EVENT_STARTUP_HINT_TIMEOUT (1 << 14)
 #define MAIN_EVENT_PROTOCOL_PENDING (1 << 15)
 #define MAIN_EVENT_TTS_STOP_GRACE   (1 << 16)
+#define MAIN_EVENT_ACTIVATION_RETRY (1 << 17)
 
 enum AecMode {
     kAecOff,
@@ -129,6 +131,10 @@ public:
      */
     void ResetProtocol();
     void ReloadProtocol();
+    void EnterOfflineIdle(const char* notice_msg = nullptr);
+    void CancelPendingActivation();
+    bool IsNetworkActivated() const { return ota_activated_.load(std::memory_order_acquire); }
+    bool IsCaptivePortalDetected() const { return captive_portal_detected_.load(std::memory_order_acquire); }
 
 private:
     Application();
@@ -141,6 +147,7 @@ private:
     esp_timer_handle_t clock_timer_handle_ = nullptr;
     esp_timer_handle_t startup_wake_word_hint_timer_ = nullptr;
     esp_timer_handle_t tts_stop_grace_timer_ = nullptr;
+    esp_timer_handle_t activation_retry_timer_ = nullptr;
     DeviceStateMachine state_machine_;
     ListeningMode listening_mode_ = kListeningModeAutoStop;
     AecMode aec_mode_ = kAecOff;
@@ -164,6 +171,11 @@ private:
     bool tts_stop_grace_elapsed_ = false;
     bool ota_has_mqtt_config_ = false;
     bool ota_has_websocket_config_ = false;
+    bool offline_notice_shown_ = false;
+    std::atomic<bool> activation_cancel_{false};
+    std::atomic<bool> pending_reactivation_{false};
+    std::atomic<bool> ota_activated_{false};
+    std::atomic<bool> captive_portal_detected_{false};
     int clock_ticks_ = 0;
     int listening_silence_ticks_ = 0;
     TaskHandle_t activation_task_handle_ = nullptr;
@@ -196,7 +208,7 @@ private:
 
     // Helper methods
     void CheckAssetsVersion();
-    void CheckNewVersion();
+    bool CheckNewVersion();
     void InitializeProtocol();
     void ConfigureProtocolCallbacks();
     void ShowActivationCode(const std::string& code, const std::string& message);

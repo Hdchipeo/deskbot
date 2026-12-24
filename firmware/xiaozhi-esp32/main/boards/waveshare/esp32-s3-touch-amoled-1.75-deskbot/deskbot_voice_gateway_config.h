@@ -147,6 +147,35 @@ inline bool IsAllowedPlaintextWsHost(const char* host, size_t len) {
     return false;
 }
 
+inline bool ExtractHostFromWsUrl(const char* url, char* out, size_t out_sz) {
+    if (url == nullptr || out == nullptr || out_sz == 0U) {
+        return false;
+    }
+    out[0] = '\0';
+    const char* rest = nullptr;
+    if (std::strncmp(url, "wss://", 6) == 0) {
+        rest = url + 6;
+    } else if (std::strncmp(url, "ws://", 5) == 0) {
+        rest = url + 5;
+    } else {
+        return false;
+    }
+    const size_t rest_len = std::strlen(rest);
+    size_t host_end = rest_len;
+    for (size_t i = 0; i < rest_len; ++i) {
+        if (rest[i] == ':' || rest[i] == '/' || rest[i] == '?' || rest[i] == '#') {
+            host_end = i;
+            break;
+        }
+    }
+    if (host_end == 0U || host_end >= out_sz) {
+        return false;
+    }
+    std::memcpy(out, rest, host_end);
+    out[host_end] = '\0';
+    return true;
+}
+
 inline bool ValidateVoiceWsUrl(const char* url, const char** out_err = nullptr) {
     auto fail = [out_err](const char* msg) {
         if (out_err != nullptr) *out_err = msg;

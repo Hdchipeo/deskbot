@@ -91,14 +91,14 @@ class Config:
     device_allowlist: tuple[str, ...] = ()
     pacing_enabled: bool = True
     pacing_burst_frames: int = 8
-    tts_start_lead_ms: int = 120
-    preroll_max_frames: int = 30
+    tts_start_lead_ms: int = 60
+    preroll_max_frames: int = 50
     abort_closes_session: bool = False
     mock_auto_trigger_frames: int = 15
     max_concurrent_sessions: int = 1
     control_url: str = ''
     control_secret: str = ''
-    auth_cache_ttl_s: int = 60
+    auth_cache_ttl_s: int = 300
 
     @classmethod
     def env(cls):
@@ -119,14 +119,14 @@ class Config:
             device_allowlist=allowlist,
             pacing_enabled=_env_bool('NEMO_PACING', True),
             pacing_burst_frames=int(os.environ.get('NEMO_PACING_BURST_FRAMES', '8')),
-            tts_start_lead_ms=int(os.environ.get('NEMO_TTS_START_LEAD_MS', '120')),
-            preroll_max_frames=int(os.environ.get('NEMO_PREROLL_MAX_FRAMES', '30')),
+            tts_start_lead_ms=int(os.environ.get('NEMO_TTS_START_LEAD_MS', '60')),
+            preroll_max_frames=int(os.environ.get('NEMO_PREROLL_MAX_FRAMES', '50')),
             abort_closes_session=_env_bool('NEMO_ABORT_CLOSES_SESSION', False),
             mock_auto_trigger_frames=int(os.environ.get('NEMO_MOCK_AUTO_TRIGGER_FRAMES', '15')),
             max_concurrent_sessions=int(os.environ.get('NEMO_MAX_CONCURRENT_SESSIONS', '5')),
             control_url=control_url,
             control_secret=os.environ.get('NEMO_CONTROL_SECRET', '').strip(),
-            auth_cache_ttl_s=int(os.environ.get('NEMO_AUTH_CACHE_TTL_S', '60')),
+            auth_cache_ttl_s=int(os.environ.get('NEMO_AUTH_CACHE_TTL_S', '300')),
         )
         if cfg.control_url:
             if len(cfg.control_secret) < 24:
@@ -147,8 +147,8 @@ class Config:
             raise SystemExit('NEMO_PACING_BURST_FRAMES must be 1..12')
         if not 0 <= cfg.tts_start_lead_ms <= 250:
             raise SystemExit('NEMO_TTS_START_LEAD_MS must be 0..250')
-        if not 1 <= cfg.preroll_max_frames <= 40:
-            raise SystemExit('NEMO_PREROLL_MAX_FRAMES must be 1..40')
+        if not 1 <= cfg.preroll_max_frames <= 80:
+            raise SystemExit('NEMO_PREROLL_MAX_FRAMES must be 1..80')
         if not 1 <= cfg.mock_auto_trigger_frames <= 200:
             raise SystemExit('NEMO_MOCK_AUTO_TRIGGER_FRAMES must be 1..200')
         return cfg
@@ -209,6 +209,7 @@ class Gateway:
         self._auth_cache = {}
         self._control_lock = threading.Lock()
         self._control_conn = None
+        self._control_conn_last_used = 0.0
         self._control_parsed = urllib.parse.urlsplit(cfg.control_url) if cfg.control_url else None
         self._ssl_ctx = ssl.create_default_context()
 
@@ -290,6 +291,9 @@ class Gateway:
                 pass
 
     def _ensure_control_conn_locked(self, timeout):
+        if self._control_conn is not None and (time.monotonic() - self._control_conn_last_used) > 20.0:
+            # Proactively rotate idle keep-alive sockets before Cloudflare drops them silently.
+            self._close_control_conn_locked()
         if self._control_conn is not None:
             self._control_conn.timeout = timeout
             if getattr(self._control_conn, 'sock', None) is not None:
@@ -327,6 +331,8 @@ class Gateway:
                     status = resp.status
                     if resp.will_close:
                         self._close_control_conn_locked()
+                    else:
+                        self._control_conn_last_used = time.monotonic()
                     try:
                         body = json.loads(raw.decode('utf-8')) if raw else {}
                     except Exception:
@@ -634,6 +640,7 @@ class Gateway:
             eff_max_seconds = max(10, min(cfg_max, int(rem_dev), int(rem_fleet)))
 
         try:
+            prefetched_hello_raw = None
             if self.cfg.control_url:
                 auth_t0 = time.monotonic()
                 req_headers = ws.request.headers if getattr(ws, 'request', None) is not None else {}
@@ -685,32 +692,55 @@ class Gateway:
                     )
                     revalidate_task = asyncio.create_task(revalidate_in_bg())
                 else:
-                    status_code, auth_body = await self._control_post(
-                        '/api/internal/voice-gateway/authorize',
-                        {'token': token, 'device_id': logical_id, 'hw_id': hw_id},
-                        timeout=4.0,
+                    # Overlap cold control-plane authorization with receiving client hello.
+                    auth_task = asyncio.create_task(
+                        self._control_post(
+                            '/api/internal/voice-gateway/authorize',
+                            {'token': token, 'device_id': logical_id, 'hw_id': hw_id},
+                            timeout=4.0,
+                        )
                     )
-                    counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
-                    if status_code != 200 or not auth_body.get('allowed'):
-                        self._evict_cached_auth(verified_device_id)
-                        reason = str(auth_body.get('reason') or 'denied')[:48]
-                        close_code = 1008 if status_code in (400, 401, 403) else 1013
-                        close_reason = reason
-                        await ws.close(close_code, reason)
-                        return
-                    self._store_cached_auth(verified_device_id, verified_ver, auth_body)
-                    control_authorized = True
-                    authorized_device_id = str(auth_body.get('device_id') or verified_device_id)
-                    apply_auth_policy(
-                        auth_body.get('config') or {},
-                        auth_body.get('remaining_device_sec', self.cfg.max_seconds),
-                        auth_body.get('remaining_fleet_sec', self.cfg.max_seconds),
-                    )
+                    hello_task = asyncio.create_task(asyncio.wait_for(ws.recv(), 5))
+                    try:
+                        done, _ = await asyncio.wait(
+                            {auth_task, hello_task},
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        if auth_task in done:
+                            status_code, auth_body = auth_task.result()
+                        else:
+                            status_code, auth_body = await auth_task
+                        counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                        if status_code != 200 or not auth_body.get('allowed'):
+                            hello_task.cancel()
+                            await asyncio.gather(hello_task, return_exceptions=True)
+                            self._evict_cached_auth(verified_device_id)
+                            reason = str(auth_body.get('reason') or 'denied')[:48]
+                            close_code = 1008 if status_code in (400, 401, 403) else 1013
+                            close_reason = reason
+                            await ws.close(close_code, reason)
+                            return
+                        self._store_cached_auth(verified_device_id, verified_ver, auth_body)
+                        control_authorized = True
+                        authorized_device_id = str(auth_body.get('device_id') or verified_device_id)
+                        apply_auth_policy(
+                            auth_body.get('config') or {},
+                            auth_body.get('remaining_device_sec', self.cfg.max_seconds),
+                            auth_body.get('remaining_fleet_sec', self.cfg.max_seconds),
+                        )
+                        prefetched_hello_raw = await hello_task
+                    except BaseException:
+                        for t in (auth_task, hello_task):
+                            if not t.done():
+                                t.cancel()
+                        await asyncio.gather(auth_task, hello_task, return_exceptions=True)
+                        raise
 
             async with asyncio.timeout(eff_max_seconds):
                 if transcript_queue is not None and transcript_task is None:
                     transcript_task = asyncio.create_task(transcript_sender())
-                hello = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                hello_raw = prefetched_hello_raw if prefetched_hello_raw is not None else await asyncio.wait_for(ws.recv(), 5)
+                hello = json.loads(hello_raw)
                 version = hello.get('version')
                 ap = hello.get('audio_params', {})
                 if (
@@ -729,6 +759,7 @@ class Gateway:
                 duration = requested_dur if requested_dur in _NEGOTIATED_DURATIONS else 60
                 frame_bytes = 24000 * duration // 1000 * 2
                 speaking = False
+                listen_started = False
                 active_generation = 0
                 listen_mode = 'auto'
                 timestamp = 0
@@ -899,17 +930,20 @@ class Gateway:
                                 value.get('responseTokenCount'),
                             )
 
-                async def start_provider_bg(mode_snapshot, start_gen):
+                async def start_provider_bg(start_gen):
                     nonlocal provider, reader_task, provider_error
                     t0 = time.monotonic()
                     try:
                         prov = self._create_provider(session_overrides)
                         if hasattr(prov, 'set_listen_mode'):
-                            prov.set_listen_mode(mode_snapshot)
+                            prov.set_listen_mode(listen_mode)
                         await prov.start()
                         if start_gen != active_generation:
                             await close_provider_instance(prov)
                             return
+                        # Re-apply latest listen_mode in case listen.start arrived during handshake.
+                        if hasattr(prov, 'set_listen_mode'):
+                            prov.set_listen_mode(listen_mode)
                         provider = prov
                         counters['setup_ms'] = round((time.monotonic() - t0) * 1000, 1)
                         reader_task = asyncio.create_task(run_reader(prov, start_gen))
@@ -925,7 +959,7 @@ class Gateway:
                     if provider is None and provider_task is None:
                         provider_ready.clear()
                         provider_task = asyncio.create_task(
-                            start_provider_bg(listen_mode, active_generation)
+                            start_provider_bg(active_generation)
                         )
 
                 async def upstream_sender():
@@ -1027,12 +1061,15 @@ class Gateway:
                 with Codec(16000, False) as decoder, Codec(24000, True) as encoder:
                     upstream_task = asyncio.create_task(upstream_sender())
                     downlink_task = asyncio.create_task(downlink_sender())
+                    # Pre-warm upstream provider immediately after sending hello so TLS/setup
+                    # overlaps with the client's listen.start and initial speech frames.
+                    ensure_provider_starting()
 
                     while True:
                         for bg in (reader_task, upstream_task, downlink_task):
                             if bg is not None and bg.done():
                                 bg.result()
-                        if provider_error is not None:
+                        if provider_error is not None and listen_started:
                             raise provider_error
                         if (
                             not speaking
@@ -1052,6 +1089,7 @@ class Gateway:
                         except TimeoutError:
                             continue
                         if isinstance(event, bytes):
+                            listen_started = True
                             pcm = decoder.decode(unpack_frame(version, event))
                             counters['input_bytes'] += len(pcm)
                             counters['input_frames'] += 1
@@ -1076,9 +1114,12 @@ class Gateway:
                             if typ in ('listen', 'abort'):
                                 last_activity = time.monotonic()
                             if typ == 'listen' and state == 'start':
+                                listen_started = True
                                 listen_mode = msg.get('mode', listen_mode)
                                 if provider is not None and hasattr(provider, 'set_listen_mode'):
                                     provider.set_listen_mode(listen_mode)
+                                if provider_error is not None:
+                                    raise provider_error
                                 ensure_provider_starting()
                             elif typ == 'listen' and state == 'stop':
                                 if provider_ready.is_set() and provider is not None:

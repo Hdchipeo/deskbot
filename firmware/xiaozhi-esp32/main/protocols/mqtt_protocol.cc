@@ -5,6 +5,7 @@
 
 #include <esp_log.h>
 #include <esp_random.h>
+#include <esp_timer.h>
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <algorithm>
@@ -322,6 +323,7 @@ void MqttProtocol::CloseAudioChannel(bool send_goodbye) {
 }
 
 bool MqttProtocol::OpenAudioChannel() {
+    const int64_t t0_us = esp_timer_get_time();
     std::shared_ptr<Mqtt> mqtt;
     {
         std::lock_guard<std::mutex> lock(mqtt_mutex_);
@@ -333,6 +335,7 @@ bool MqttProtocol::OpenAudioChannel() {
             return false;
         }
     }
+    const int64_t mqtt_ready_us = esp_timer_get_time();
 
     error_occurred_ = false;
     session_id_ = "";
@@ -362,8 +365,11 @@ bool MqttProtocol::OpenAudioChannel() {
     EventBits_t bits = xEventGroupWaitBits(event_group_handle_, MQTT_PROTOCOL_SERVER_HELLO_EVENT,
                                            pdTRUE, pdFALSE, pdMS_TO_TICKS(10000));
     awaiting_hello_ = false;
+    const int64_t hello_done_us = esp_timer_get_time();
     if (!(bits & MQTT_PROTOCOL_SERVER_HELLO_EVENT)) {
-        ESP_LOGE(TAG, "Failed to receive server hello");
+        ESP_LOGE(TAG, "Failed to receive server hello (mqtt_connect_ms=%ld, hello_ms=%ld)",
+                 static_cast<long>((mqtt_ready_us - t0_us) / 1000LL),
+                 static_cast<long>((hello_done_us - mqtt_ready_us) / 1000LL));
         SetError(Lang::Strings::SERVER_TIMEOUT);
         return false;
     }
@@ -496,6 +502,12 @@ bool MqttProtocol::OpenAudioChannel() {
     if (on_audio_channel_opened_ != nullptr) {
         on_audio_channel_opened_();
     }
+    const int64_t done_us = esp_timer_get_time();
+    ESP_LOGI(TAG, "MQTT/UDP channel opened (mqtt_connect_ms=%ld, hello_ms=%ld, udp_ms=%ld, total_ms=%ld)",
+             static_cast<long>((mqtt_ready_us - t0_us) / 1000LL),
+             static_cast<long>((hello_done_us - mqtt_ready_us) / 1000LL),
+             static_cast<long>((done_us - hello_done_us) / 1000LL),
+             static_cast<long>((done_us - t0_us) / 1000LL));
     return true;
 }
 

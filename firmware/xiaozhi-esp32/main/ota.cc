@@ -21,6 +21,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cstring>
 #include <expected>
@@ -73,6 +74,9 @@ std::unique_ptr<Http> Ota::SetupHttp() {
     auto& board = Board::GetInstance();
     auto network = board.GetNetwork();
     auto http = network->CreateHttp(0);
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    http->SetTimeout(6000);
+#endif
     auto user_agent = SystemInfo::GetUserAgent();
     http->SetHeader("Activation-Version", has_serial_number_ ? "2" : "1");
     http->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
@@ -90,6 +94,7 @@ std::unique_ptr<Http> Ota::SetupHttp() {
 
 // Device-facing OTA contract: docs/ota.md.
 NetworkResult<> Ota::CheckVersion() {
+    captive_portal_detected_ = false;
     auto& board = Board::GetInstance();
     auto app_desc = esp_app_get_description();
 
@@ -138,10 +143,17 @@ NetworkResult<> Ota::CheckVersion() {
         return std::unexpected(status_code.error());
     }
     if (*status_code != 200) {
-        ESP_LOGE(TAG, "Failed to check version, status code: %d", *status_code);
+        if (*status_code == 301 || *status_code == 302 || *status_code == 303 ||
+            *status_code == 307 || *status_code == 308 || *status_code == 511) {
+            captive_portal_detected_ = true;
+            ESP_LOGW(TAG, "Captive portal redirect/auth detected (HTTP %d)", *status_code);
+        } else {
+            ESP_LOGE(TAG, "Failed to check version, status code: %d", *status_code);
+        }
         return std::unexpected(NetworkError::HttpFailed(*status_code));
     }
 
+    std::string content_type = http->GetResponseHeader("Content-Type");
     data = http->ReadAll();
     http->Close();
 
@@ -151,7 +163,23 @@ NetworkResult<> Ota::CheckVersion() {
     
     cJSON *root = cJSON_Parse(data.c_str());
     if (root == NULL) {
-        ESP_LOGE(TAG, "Failed to parse JSON response");
+        auto to_lower = [](std::string s) {
+            std::transform(s.begin(), s.end(), s.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return s;
+        };
+        const std::string ct_lower = to_lower(content_type);
+        const std::string sample_lower = to_lower(data.substr(0, 512));
+        if (ct_lower.find("text/html") != std::string::npos ||
+            sample_lower.find("<html") != std::string::npos ||
+            sample_lower.find("<!doctype") != std::string::npos ||
+            sample_lower.find("<head") != std::string::npos ||
+            sample_lower.find("<script") != std::string::npos) {
+            captive_portal_detected_ = true;
+            ESP_LOGW(TAG, "Captive portal HTML intercepted OTA response");
+        } else {
+            ESP_LOGE(TAG, "Failed to parse JSON response");
+        }
         return std::unexpected(NetworkError::ProtocolError());
     }
 

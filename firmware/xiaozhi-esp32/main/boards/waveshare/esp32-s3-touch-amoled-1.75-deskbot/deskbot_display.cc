@@ -357,6 +357,7 @@ void DeskbotLcdDisplay::SetupUI() {
     lv_obj_set_style_bg_color(boot_greeting_, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(boot_greeting_, LV_OPA_COVER, 0);
     lv_obj_remove_flag(boot_greeting_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(boot_greeting_, LV_OBJ_FLAG_CLICKABLE);
     // Baseline and rounded caps give the lettering a handwritten look.
     static const lv_point_precise_t h[] = {{77,201},{66,220},{59,247},{58,256},{71,226},{86,210},{95,205},{91,231},{89,250},{93,255},{105,245}};
     static const lv_point_precise_t hbar[] = {{57,232},{69,229},{82,227},{97,227}};
@@ -1400,6 +1401,7 @@ void DeskbotLcdDisplay::OpenQuickDrawer(const deskbot::QuickDrawerState& state,
         if (display_ == nullptr || wifi_ui_.IsOpen() || imu_monitor_.IsOpen()) {
             return;
         }
+        if (boot_greeting_) { lv_obj_delete(boot_greeting_); boot_greeting_ = nullptr; }
         EnsureUiFontsLoaded();
         const lv_font_t* f16 = ui_font_16_ ? ui_font_16_ : (ui_fallback_font_ ? ui_fallback_font_ : &lv_font_montserrat_16);
         const lv_font_t* f20 = ui_font_20_ ? ui_font_20_ : f16;

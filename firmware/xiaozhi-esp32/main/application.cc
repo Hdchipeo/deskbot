@@ -61,6 +61,18 @@ Application::Application() : notify_player_(audio_service_) {
         .name = "tts_stop_grace",
         .skip_unhandled_events = true};
     esp_timer_create(&tts_grace_args, &tts_stop_grace_timer_);
+
+    esp_timer_create_args_t activation_retry_args = {
+        .callback =
+            [](void* arg) {
+                Application* app = (Application*)arg;
+                xEventGroupSetBits(app->event_group_, MAIN_EVENT_ACTIVATION_RETRY);
+            },
+        .arg = this,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "activation_retry",
+        .skip_unhandled_events = true};
+    esp_timer_create(&activation_retry_args, &activation_retry_timer_);
 }
 
 Application::~Application() {
@@ -76,6 +88,10 @@ Application::~Application() {
     if (tts_stop_grace_timer_ != nullptr) {
         esp_timer_stop(tts_stop_grace_timer_);
         esp_timer_delete(tts_stop_grace_timer_);
+    }
+    if (activation_retry_timer_ != nullptr) {
+        esp_timer_stop(activation_retry_timer_);
+        esp_timer_delete(activation_retry_timer_);
     }
     vEventGroupDelete(event_group_);
 }
@@ -228,7 +244,7 @@ void Application::Run() {
         MAIN_EVENT_NETWORK_CONNECTED | MAIN_EVENT_NETWORK_DISCONNECTED | MAIN_EVENT_TOGGLE_CHAT |
         MAIN_EVENT_START_LISTENING | MAIN_EVENT_STOP_LISTENING | MAIN_EVENT_ACTIVATION_DONE |
         MAIN_EVENT_STATE_CHANGED | MAIN_EVENT_PLAYBACK_DRAINED | MAIN_EVENT_STARTUP_HINT_TIMEOUT |
-        MAIN_EVENT_PROTOCOL_PENDING | MAIN_EVENT_TTS_STOP_GRACE;
+        MAIN_EVENT_PROTOCOL_PENDING | MAIN_EVENT_TTS_STOP_GRACE | MAIN_EVENT_ACTIVATION_RETRY;
 
     while (true) {
         auto bits = xEventGroupWaitBits(event_group_, ALL_EVENTS, pdTRUE, pdFALSE, portMAX_DELAY);
@@ -252,6 +268,28 @@ void Application::Run() {
 
         if (bits & MAIN_EVENT_ACTIVATION_DONE) {
             HandleActivationDoneEvent();
+        }
+
+        if (bits & MAIN_EVENT_ACTIVATION_RETRY) {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+            if (!ota_activated_.load(std::memory_order_acquire) &&
+                GetDeviceState() == kDeviceStateIdle &&
+                activation_task_handle_ == nullptr) {
+                ESP_LOGI(TAG, "Retrying network activation silently in background");
+                activation_cancel_.store(false, std::memory_order_release);
+                xTaskCreate(
+                    [](void* arg) {
+                        Application* app = static_cast<Application*>(arg);
+                        app->ActivationTask();
+                        app->activation_task_handle_ = nullptr;
+                        if (app->pending_reactivation_.exchange(false, std::memory_order_acq_rel)) {
+                            xEventGroupSetBits(app->event_group_, MAIN_EVENT_NETWORK_CONNECTED);
+                        }
+                        vTaskDelete(NULL);
+                    },
+                    "activation", 4096 * 2, this, 2, &activation_task_handle_);
+            }
+#endif
         }
 
         if (bits & MAIN_EVENT_STATE_CHANGED) {
@@ -367,23 +405,61 @@ void Application::Run() {
     }
 }
 
+void Application::CancelPendingActivation() {
+    activation_cancel_.store(true, std::memory_order_release);
+    if (activation_retry_timer_ != nullptr) {
+        esp_timer_stop(activation_retry_timer_);
+    }
+}
+
+void Application::EnterOfflineIdle(const char* notice_msg) {
+    std::string msg = notice_msg ? notice_msg : "";
+    Schedule([this, msg = std::move(msg)]() {
+        const auto state = GetDeviceState();
+        if (state == kDeviceStateStarting || state == kDeviceStateActivating) {
+            SetDeviceState(kDeviceStateIdle);
+        }
+        if (!msg.empty()) {
+            Board::GetInstance().GetDisplay()->ShowNotification(msg.c_str(), 4500);
+        }
+    });
+}
+
 void Application::HandleNetworkConnectedEvent() {
     ESP_LOGI(TAG, "Network connected");
+    if (activation_retry_timer_ != nullptr) {
+        esp_timer_stop(activation_retry_timer_);
+    }
+    captive_portal_detected_.store(false, std::memory_order_release);
+    offline_notice_shown_ = false;
     auto state = GetDeviceState();
 
-    if (state == kDeviceStateStarting || state == kDeviceStateWifiConfiguring) {
-        // Network is ready, start activation
-        SetDeviceState(kDeviceStateActivating);
+    const bool should_activate =
+        (state == kDeviceStateStarting || state == kDeviceStateWifiConfiguring ||
+         (state == kDeviceStateIdle &&
+          (!ota_activated_.load(std::memory_order_acquire) || protocol_ == nullptr)));
+
+    if (should_activate) {
+        // Only leave the eyes screen if booting or configuring Wi-Fi; keep Idle smooth.
+        if (state == kDeviceStateStarting || state == kDeviceStateWifiConfiguring) {
+            SetDeviceState(kDeviceStateActivating);
+        }
         if (activation_task_handle_ != nullptr) {
-            ESP_LOGW(TAG, "Activation task already running");
+            ESP_LOGW(TAG, "Activation task running; cancelling and queuing reactivation");
+            activation_cancel_.store(true, std::memory_order_release);
+            pending_reactivation_.store(true, std::memory_order_release);
             return;
         }
 
+        activation_cancel_.store(false, std::memory_order_release);
         xTaskCreate(
             [](void* arg) {
                 Application* app = static_cast<Application*>(arg);
                 app->ActivationTask();
                 app->activation_task_handle_ = nullptr;
+                if (app->pending_reactivation_.exchange(false, std::memory_order_acq_rel)) {
+                    xEventGroupSetBits(app->event_group_, MAIN_EVENT_NETWORK_CONNECTED);
+                }
                 vTaskDelete(NULL);
             },
             "activation", 4096 * 2, this, 2, &activation_task_handle_);
@@ -395,6 +471,9 @@ void Application::HandleNetworkConnectedEvent() {
 }
 
 void Application::HandleNetworkDisconnectedEvent() {
+    CancelPendingActivation();
+    captive_portal_detected_.store(false, std::memory_order_release);
+    offline_notice_shown_ = false;
     // Close current conversation when network disconnected
     auto state = GetDeviceState();
     if (state == kDeviceStateNotifying) {
@@ -403,7 +482,9 @@ void Application::HandleNetworkDisconnectedEvent() {
     if (state == kDeviceStateConnecting || state == kDeviceStateListening ||
         state == kDeviceStateSpeaking) {
         ESP_LOGI(TAG, "Closing audio channel due to network disconnection");
-        protocol_->CloseAudioChannel();
+        if (protocol_) {
+            protocol_->CloseAudioChannel();
+        }
     }
 
     // Update the status bar immediately to show the network state
@@ -412,13 +493,38 @@ void Application::HandleNetworkDisconnectedEvent() {
 }
 
 void Application::HandleActivationDoneEvent() {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    if (!ota_activated_.load(std::memory_order_acquire)) {
+        ota_.reset();
+        const auto cur_state = GetDeviceState();
+        if (cur_state == kDeviceStateActivating || cur_state == kDeviceStateStarting) {
+            SetDeviceState(kDeviceStateIdle);
+        }
+        if (!offline_notice_shown_ && GetDeviceState() != kDeviceStateWifiConfiguring) {
+            offline_notice_shown_ = true;
+            const char* msg = captive_portal_detected_.load(std::memory_order_acquire)
+                                  ? "Wi-Fi cần xác thực web. Vuốt xuống để đổi Wi-Fi"
+                                  : "Wi-Fi chưa có Internet. Vuốt xuống để đổi Wi-Fi";
+            Board::GetInstance().GetDisplay()->ShowNotification(msg, 5000);
+        }
+        if (!activation_cancel_.load(std::memory_order_acquire) &&
+            GetDeviceState() != kDeviceStateWifiConfiguring &&
+            activation_retry_timer_ != nullptr) {
+            esp_timer_stop(activation_retry_timer_);
+            esp_timer_start_once(activation_retry_timer_, 30ULL * 1000000ULL);
+        }
+        Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+        return;
+    }
+#endif
     ESP_LOGI(TAG, "Activation done");
+    offline_notice_shown_ = false;
     Board::GetInstance().GetDisplay()->SetActivationCode(nullptr);
 
     SystemInfo::PrintHeapStats();
     SetDeviceState(kDeviceStateIdle);
 
-    has_server_time_ = ota_->HasServerTime();
+    has_server_time_ = ota_ != nullptr && ota_->HasServerTime();
 
     // Protocol start may have already raised MAIN_EVENT_ERROR. Do not replace
     // that alert with the "ready" UI/sound — the main loop can process both
@@ -428,7 +534,7 @@ void Application::HandleActivationDoneEvent() {
         startup_completed_ = true;
         pending_startup_wake_word_hint_ = !has_error;
     }
-    if (!has_error) {
+    if (!has_error && ota_ != nullptr) {
         auto display = Board::GetInstance().GetDisplay();
         std::string message = std::string(Lang::Strings::VERSION) + ota_->GetCurrentVersion();
         display->ShowNotification(message.c_str());
@@ -458,10 +564,26 @@ void Application::ActivationTask() {
     CheckAssetsVersion();
 
     // Check for new firmware version
-    CheckNewVersion();
+    const bool ok = CheckNewVersion();
 
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    if (ok && !activation_cancel_.load(std::memory_order_acquire)) {
+        InitializeProtocol();
+        ota_activated_.store(true, std::memory_order_release);
+        captive_portal_detected_.store(false, std::memory_order_release);
+    } else {
+        ota_activated_.store(false, std::memory_order_release);
+        ESP_LOGW(TAG, "Activation incomplete (ok=%d, captive=%d, cancelled=%d); skipping protocol init",
+                 ok ? 1 : 0,
+                 captive_portal_detected_.load(std::memory_order_acquire) ? 1 : 0,
+                 activation_cancel_.load(std::memory_order_acquire) ? 1 : 0);
+    }
+#else
+    (void)ok;
     // Initialize the protocol
     InitializeProtocol();
+    ota_activated_.store(true, std::memory_order_release);
+#endif
 
     // Signal completion to main loop
     xEventGroupSetBits(event_group_, MAIN_EVENT_ACTIVATION_DONE);
@@ -540,22 +662,52 @@ void Application::CheckAssetsVersion() {
     }
 }
 
-void Application::CheckNewVersion() {
+bool Application::CheckNewVersion() {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    const int MAX_RETRY = 2;
+    int retry_count = 0;
+    int retry_delay = 2;  // Fast fail on offline/captive-portal networks
+#else
     const int MAX_RETRY = 10;
     int retry_count = 0;
     int retry_delay = 10;  // Initial retry delay in seconds
+#endif
 
     auto& board = Board::GetInstance();
     while (true) {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+        if (activation_cancel_.load(std::memory_order_acquire) ||
+            GetDeviceState() == kDeviceStateWifiConfiguring) {
+            return false;
+        }
+#endif
         auto display = board.GetDisplay();
         display->SetStatus(Lang::Strings::CHECKING_NEW_VERSION);
 
         auto check = ota_->CheckVersion();
         if (!check) {
             retry_count++;
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+            const bool captive = ota_->IsCaptivePortalDetected();
+            captive_portal_detected_.store(captive, std::memory_order_release);
+            if (captive || retry_count >= MAX_RETRY) {
+                ESP_LOGW(TAG, "OTA check stopped (captive=%d, retry=%d/%d)",
+                         captive ? 1 : 0, retry_count, MAX_RETRY);
+                return false;
+            }
+            for (int i = 0; i < retry_delay * 10; i++) {
+                vTaskDelay(pdMS_TO_TICKS(100));
+                if (activation_cancel_.load(std::memory_order_acquire) ||
+                    GetDeviceState() == kDeviceStateWifiConfiguring) {
+                    return false;
+                }
+            }
+            retry_delay *= 2;
+            continue;
+#else
             if (retry_count >= MAX_RETRY) {
                 ESP_LOGE(TAG, "Too many retries, exit version check");
-                return;
+                return false;
             }
 
             const auto& err = check.error();
@@ -587,14 +739,19 @@ void Application::CheckNewVersion() {
             }
             retry_delay *= 2;  // Double the retry delay
             continue;
+#endif
         }
         retry_count = 0;
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+        retry_delay = 2;
+#else
         retry_delay = 10;  // Reset retry delay
+#endif
 
 #if !CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
         if (ota_->HasNewVersion()) {
             if (UpgradeFirmware(ota_->GetFirmwareUrl(), ota_->GetFirmwareVersion())) {
-                return;  // This line will never be reached after reboot
+                return true;  // This line will never be reached after reboot
             }
             // If upgrade failed, continue to normal operation
         }
@@ -618,6 +775,12 @@ void Application::CheckNewVersion() {
 
         // This will block the loop until the activation is done or timeout
         for (int i = 0; i < 10; ++i) {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+            if (activation_cancel_.load(std::memory_order_acquire) ||
+                GetDeviceState() == kDeviceStateWifiConfiguring) {
+                return false;
+            }
+#endif
             ESP_LOGI(TAG, "Activating... %d/%d", i + 1, 10);
             esp_err_t err = ota_->Activate();
             if (err == ESP_OK) {
@@ -632,6 +795,7 @@ void Application::CheckNewVersion() {
             }
         }
     }
+    return true;
 }
 
 void Application::InitializeProtocol() {
@@ -955,6 +1119,14 @@ void Application::HandleToggleChatEvent() {
 
     if (!protocol_) {
         ESP_LOGE(TAG, "Protocol not initialized");
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+        if (state == kDeviceStateIdle) {
+            const char* msg = captive_portal_detected_.load(std::memory_order_acquire)
+                                  ? "Wi-Fi cần xác thực web. Vuốt xuống để đổi Wi-Fi"
+                                  : "Chưa có Internet. Vuốt xuống để kết nối Wi-Fi";
+            Board::GetInstance().GetDisplay()->ShowNotification(msg, 4000);
+        }
+#endif
         return;
     }
 
@@ -1015,6 +1187,14 @@ void Application::HandleStartListeningEvent() {
 
     if (!protocol_) {
         ESP_LOGE(TAG, "Protocol not initialized");
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+        if (state == kDeviceStateIdle) {
+            const char* msg = captive_portal_detected_.load(std::memory_order_acquire)
+                                  ? "Wi-Fi cần xác thực web. Vuốt xuống để đổi Wi-Fi"
+                                  : "Chưa có Internet. Vuốt xuống để kết nối Wi-Fi";
+            Board::GetInstance().GetDisplay()->ShowNotification(msg, 4000);
+        }
+#endif
         return;
     }
 
@@ -1051,6 +1231,14 @@ void Application::HandleStopListeningEvent() {
 
 void Application::HandleWakeWordDetectedEvent() {
     if (!protocol_) {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+        // Re-enable WakeNet because detection automatically paused it.
+        audio_service_.EnableWakeWordDetection(true);
+        const char* msg = captive_portal_detected_.load(std::memory_order_acquire)
+                              ? "Wi-Fi cần xác thực web. Vuốt xuống để đổi Wi-Fi"
+                              : "Chưa có Internet. Vuốt xuống để kết nối Wi-Fi";
+        Board::GetInstance().GetDisplay()->ShowNotification(msg, 4000);
+#endif
         return;
     }
 
@@ -1110,6 +1298,8 @@ void Application::BeginWakeWordInvoke(const std::string& wake_word) {
     }
 
 #if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    // Exit Wi-Fi modem sleep early so the radio is awake while voice processing spins up.
+    Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
     // Start capturing the utterance now. Continue runs synchronously in the main
     // task, so the bounded send queue retains speech during channel negotiation
     // and cannot be drained before the start-listening message.

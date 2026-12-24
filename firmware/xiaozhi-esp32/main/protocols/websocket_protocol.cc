@@ -5,6 +5,7 @@
 #include "system_info.h"
 
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <arpa/inet.h>
 #include <cJSON.h>
 #include <cstring>
@@ -226,12 +227,14 @@ bool WebsocketProtocol::OpenAudioChannel() {
     });
 
     ESP_LOGI(TAG, "Connecting to websocket server: %s with version: %d", url.c_str(), version_);
+    const int64_t t0_us = esp_timer_get_time();
     if (auto connected = websocket_->Connect(url.c_str()); !connected) {
         ESP_LOGE(TAG, "Failed to connect to websocket server: %s",
                  connected.error().ToString().c_str());
         SetError(Lang::Strings::SERVER_NOT_CONNECTED, url);
         return false;
     }
+    const int64_t ws_connected_us = esp_timer_get_time();
 
     // Send hello message to describe the client
     auto message = GetHelloMessage();
@@ -244,12 +247,19 @@ bool WebsocketProtocol::OpenAudioChannel() {
     EventBits_t bits =
         xEventGroupWaitBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT, pdTRUE,
                             pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
+    const int64_t done_us = esp_timer_get_time();
     if (!(bits & WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT)) {
-        ESP_LOGE(TAG, "Failed to receive server hello");
+        ESP_LOGE(TAG, "Failed to receive server hello (ws_connect_ms=%ld, hello_ms=%ld)",
+                 static_cast<long>((ws_connected_us - t0_us) / 1000LL),
+                 static_cast<long>((done_us - ws_connected_us) / 1000LL));
         websocket_.reset();
         SetError(Lang::Strings::SERVER_TIMEOUT);
         return false;
     }
+    ESP_LOGI(TAG, "WS channel opened (ws_connect_ms=%ld, hello_ms=%ld, total_ms=%ld)",
+             static_cast<long>((ws_connected_us - t0_us) / 1000LL),
+             static_cast<long>((done_us - ws_connected_us) / 1000LL),
+             static_cast<long>((done_us - t0_us) / 1000LL));
 
     if (on_audio_channel_opened_ != nullptr) {
         on_audio_channel_opened_();

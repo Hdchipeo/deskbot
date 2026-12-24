@@ -1243,6 +1243,145 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prov.voice, 'Puck')
         self.assertEqual(prov.custom_prompt, 'Hãy nói chuyện hài hước và thân thiện.')
 
+    async def test_cold_auth_overlaps_hello_and_denies_without_hello(self):
+        auth_started = asyncio.Event()
+        allow_auth = asyncio.Event()
+        auth_mode = 'allow'
+
+        async def fake_control(path, payload, timeout):
+            if path.endswith('/authorize'):
+                auth_started.set()
+                await allow_auth.wait()
+                if auth_mode == 'deny':
+                    return 429, {'ok': False, 'allowed': False, 'reason': 'quota_exceeded'}
+                return 200, {
+                    'ok': True,
+                    'allowed': True,
+                    'device_id': 'deskbot-01',
+                    'config': {'model': 'gemini-live-1', 'language': 'vi-VN', 'preset': 'vi_general'},
+                    'remaining_device_sec': 600,
+                    'remaining_fleet_sec': 1200,
+                }
+            return 200, {'ok': True, 'recorded': True}
+
+        cfg = Config(
+            token='',
+            port=0,
+            control_url='https://control.invalid',
+            control_secret='test-shared-control-secret-32chars!',
+            auth_cache_ttl_s=0,
+        )
+        gw = Gateway(cfg, control_client=fake_control)
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        tok = derive_device_token(cfg.control_secret, 'deskbot-01', 1)
+        try:
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws:
+                await asyncio.wait_for(auth_started.wait(), 2)
+                # Send hello while cold /authorize is still in flight; gateway must consume it.
+                await ws.send(json.dumps({
+                    'type': 'hello',
+                    'version': 2,
+                    'transport': 'websocket',
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                allow_auth.set()
+                resp = json.loads(await asyncio.wait_for(ws.recv(), 2))
+                self.assertEqual(resp['type'], 'hello')
+
+            # Denied cold /authorize must close immediately even when client never sends hello.
+            auth_mode = 'deny'
+            auth_started.clear()
+            allow_auth.set()
+            async with connect(
+                url,
+                additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'},
+            ) as ws2:
+                await asyncio.wait_for(ws2.wait_closed(), 2)
+                self.assertEqual(ws2.close_code, 1013)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    def test_control_conn_rotates_after_idle(self):
+        cfg = Config(
+            token='',
+            control_url='https://control.invalid',
+            control_secret='test-shared-control-secret-32chars!',
+        )
+        gw = Gateway(cfg)
+
+        class FakeConn:
+            def __init__(self):
+                self.closed = False
+                self.timeout = 4.0
+                self.sock = None
+
+            def close(self):
+                self.closed = True
+
+        stale = FakeConn()
+        gw._control_conn = stale
+        gw._control_conn_last_used = time.monotonic() - 25.0
+        with gw._control_lock:
+            fresh = gw._ensure_control_conn_locked(4.0)
+        self.assertTrue(stale.closed)
+        self.assertIsNot(fresh, stale)
+        gw._close_control_conn_locked()
+
+    async def test_eager_provider_prewarm_starts_on_hello_and_updates_mode(self):
+        started_event = asyncio.Event()
+        seen_modes = []
+        finish_start = asyncio.Event()
+
+        class PrewarmProvider(MockProvider):
+            async def start(self):
+                started_event.set()
+                await finish_start.wait()
+
+            def set_listen_mode(self, mode):
+                seen_modes.append(mode)
+                super().set_listen_mode(mode)
+
+        gw = Gateway(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10, tts_start_lead_ms=10),
+            provider_factory=PrewarmProvider,
+        )
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello',
+                    'transport': 'websocket',
+                    'version': 2,
+                    'audio_params': {
+                        'format': 'opus',
+                        'sample_rate': 16000,
+                        'channels': 1,
+                        'frame_duration': 60,
+                    },
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                # Provider must start right after hello, BEFORE listen.start is sent.
+                await asyncio.wait_for(started_event.wait(), 1.5)
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                }))
+                await asyncio.sleep(0.05)
+                finish_start.set()
+                await asyncio.sleep(0.05)
+                self.assertIn('realtime', seen_modes)
+        finally:
+            finish_start.set()
+            srv.close()
+            await srv.wait_closed()
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -367,6 +367,7 @@ private:
     }
     std::atomic<bool> wifi_cfg_can_cancel_{false};
     std::atomic<int> last_wifi_ps_level_{-1};
+    std::atomic<int> requested_wifi_ps_level_{static_cast<int>(PowerSaveLevel::PERFORMANCE)};
     std::atomic<bool> wifi_cfg_protocol_reset_{false};
     esp_lcd_touch_handle_t touch_handle_ = nullptr;
     using Auto = deskbot_fw::AutoCalibration;
@@ -742,7 +743,7 @@ private:
             }
             auto& app = Application::GetInstance();
             if (app.GetDeviceState() == kDeviceStateStarting) {
-                EnterTouchWifiConfigMode(false, false);
+                EnterTouchWifiConfigMode(true, false);
                 return;
             }
             app.ToggleChatState();
@@ -828,6 +829,8 @@ private:
 
         TickType_t last_wake = xTaskGetTickCount();
         DeviceState last_app_state = kDeviceStateUnknown;
+        const uint32_t boot_greeting_start_ms = CalibrationMs();
+        bool boot_greeting_done = false;
         uint32_t tick_counter = 0;
         bool last_gaze_lead = false;
         float last_gaze_x = 0.0f;
@@ -874,8 +877,13 @@ private:
             }
 
             const DeviceState app_state = Application::GetInstance().GetDeviceState();
-            if (app_state == kDeviceStateActivating) {
-                sd_assets_.ApplyBootOverrides(display_);
+            sd_assets_.ApplyBootOverrides(display_);
+            if (!boot_greeting_done && display_ != nullptr &&
+                ((app_state != kDeviceStateUnknown && app_state != kDeviceStateStarting &&
+                  app_state != kDeviceStateActivating) ||
+                 (CalibrationMs() - boot_greeting_start_ms >= 2200U))) {
+                display_->FinishBootGreeting();
+                boot_greeting_done = true;
             }
             if (app_state != last_app_state) {
                 const DeviceState prev_app_state = last_app_state;
@@ -886,7 +894,10 @@ private:
                      (app_state == kDeviceStateConnecting || app_state == kDeviceStateListening));
                 if (display_ != nullptr) {
                     if (app_state != kDeviceStateUnknown && app_state != kDeviceStateStarting &&
-                        app_state != kDeviceStateActivating) display_->FinishBootGreeting();
+                        app_state != kDeviceStateActivating) {
+                        display_->FinishBootGreeting();
+                        boot_greeting_done = true;
+                    }
                     display_->SetDeviceUiState(ui_state);
                     if (waking_up) {
                         display_->TriggerWakeExpression();
@@ -3124,8 +3135,7 @@ private:
                     "End this conversation and enter WiFi configuration mode.\n"
                     "**CAUTION** You must ask the user to confirm this action.",
                     PropertyList(), [this](const PropertyList&) {
-                        const auto st = Application::GetInstance().GetDeviceState();
-                        EnterTouchWifiConfigMode(st != kDeviceStateStarting, false);
+                        EnterTouchWifiConfigMode(true, false);
                         return true;
                     });
 
@@ -3990,8 +4000,9 @@ private:
             display_->IsImuMonitorOpen()) {
             return;
         }
-        const auto st = Application::GetInstance().GetDeviceState();
-        if (st == kDeviceStateUpgrading || st == kDeviceStateFatalError || st == kDeviceStateStarting) {
+        auto& app = Application::GetInstance();
+        const auto st = app.GetDeviceState();
+        if (st == kDeviceStateUpgrading || st == kDeviceStateFatalError) {
             return;
         }
 
@@ -4002,7 +4013,17 @@ private:
         auto& wifi_mgr = WifiManager::GetInstance();
         qs.wifi_connected = wifi_mgr.IsConnected();
         if (qs.wifi_connected) {
-            std::snprintf(qs.wifi_ssid, sizeof(qs.wifi_ssid), "%s", wifi_mgr.GetSsid().c_str());
+            if (!app.IsNetworkActivated()) {
+                if (app.IsCaptivePortalDetected()) {
+                    std::snprintf(qs.wifi_ssid, sizeof(qs.wifi_ssid), "%.18s (Xác thực)", wifi_mgr.GetSsid().c_str());
+                } else if (st == kDeviceStateIdle) {
+                    std::snprintf(qs.wifi_ssid, sizeof(qs.wifi_ssid), "%.18s (No Net)", wifi_mgr.GetSsid().c_str());
+                } else {
+                    std::snprintf(qs.wifi_ssid, sizeof(qs.wifi_ssid), "%s", wifi_mgr.GetSsid().c_str());
+                }
+            } else {
+                std::snprintf(qs.wifi_ssid, sizeof(qs.wifi_ssid), "%s", wifi_mgr.GetSsid().c_str());
+            }
         }
         qs.battery_pct = cached_battery_pct_.load(std::memory_order_relaxed);
         qs.battery_charging = cached_battery_charging_.load(std::memory_order_relaxed);
@@ -4629,19 +4650,24 @@ private:
         last_wifi_ps_level_.store(-1, std::memory_order_release);
         auto& ssid_mgr = SsidManager::GetInstance();
         if (!ssid_mgr.GetSsidList().empty()) {
-            ESP_LOGI(TAG, "Starting Deskbot WiFi STA connection (30s timeout)");
+            ESP_LOGI(TAG, "Starting Deskbot WiFi STA connection (10s timeout to offline eyes)");
             if (deskbot_wifi_timeout_timer_ != nullptr) {
                 esp_timer_stop(deskbot_wifi_timeout_timer_);
-                esp_timer_start_once(deskbot_wifi_timeout_timer_, 30ULL * 1000000ULL);
+                esp_timer_start_once(deskbot_wifi_timeout_timer_, 10ULL * 1000000ULL);
             }
             WifiManager::GetInstance().StartStation();
         } else {
-            vTaskDelay(pdMS_TO_TICKS(1500));
-            EnterTouchWifiConfigMode(false, false);
+            ESP_LOGI(TAG, "No saved WiFi SSIDs; entering offline eyes UI after greeting");
+            if (deskbot_wifi_timeout_timer_ != nullptr) {
+                esp_timer_stop(deskbot_wifi_timeout_timer_);
+                esp_timer_start_once(deskbot_wifi_timeout_timer_, 2500000ULL);
+            } else {
+                Application::GetInstance().EnterOfflineIdle("Chưa có Wi-Fi. Vuốt xuống để kết nối");
+            }
         }
     }
 
-    void EnterTouchWifiConfigMode(bool can_cancel_to_idle, bool already_locked) {
+    void EnterTouchWifiConfigMode(bool /*can_cancel_to_idle*/, bool already_locked) {
         if (wifi_cfg_service_.IsActive() && display_ != nullptr && display_->IsWifiConfigUiOpen()) {
             return;
         }
@@ -4652,13 +4678,16 @@ private:
         esp_timer_stop(connect_timer_);
 
         auto& app = Application::GetInstance();
+        app.CancelPendingActivation();
         const auto st = app.GetDeviceState();
         const bool did_reset = (st == kDeviceStateSpeaking || st == kDeviceStateNotifying || st == kDeviceStateListening);
         if (did_reset) {
             app.ResetProtocol();
         }
 
-        wifi_cfg_can_cancel_.store(can_cancel_to_idle, std::memory_order_release);
+        // Always allow returning to Nemo's eyes screen even when no Wi-Fi is connected.
+        const bool allow_cancel = true;
+        wifi_cfg_can_cancel_.store(allow_cancel, std::memory_order_release);
         wifi_cfg_protocol_reset_.store(did_reset, std::memory_order_release);
         in_config_mode_ = true;
         app.SetDeviceState(kDeviceStateWifiConfiguring);
@@ -4668,15 +4697,15 @@ private:
             if (!restart_station) {
                 return;
             }
-            if (!connected &&
-                wifi_cfg_can_cancel_.load(std::memory_order_acquire) &&
-                !wifi_cfg_protocol_reset_.load(std::memory_order_acquire)) {
+            if (!connected && Application::GetInstance().GetDeviceState() == kDeviceStateWifiConfiguring) {
                 Application::GetInstance().SetDeviceState(kDeviceStateIdle);
             }
-            TryDeskbotWifiConnect();
+            if (connected || !SsidManager::GetInstance().GetSsidList().empty()) {
+                TryDeskbotWifiConnect();
+            }
         });
 
-        if (wifi_cfg_service_.BeginSession(can_cancel_to_idle) && display_ != nullptr) {
+        if (wifi_cfg_service_.BeginSession(allow_cancel) && display_ != nullptr) {
             display_->OpenWifiConfigUi(&wifi_cfg_service_, nullptr, already_locked);
         }
     }
@@ -4782,9 +4811,13 @@ public:
             esp_timer_create_args_t targs{};
             targs.callback = [](void* arg) {
                 auto* self = static_cast<WaveshareAmoled175Deskbot*>(arg);
-                ESP_LOGW(TAG, "Deskbot WiFi connection timeout (30s), opening Touch WiFi Config");
-                WifiManager::GetInstance().StopStation();
-                self->EnterTouchWifiConfigMode(false, false);
+                if (!WifiManager::GetInstance().IsConnected() && !self->wifi_cfg_service_.IsActive()) {
+                    ESP_LOGW(TAG, "Deskbot WiFi connect timeout -> entering offline eyes UI");
+                    const char* msg = SsidManager::GetInstance().GetSsidList().empty()
+                                          ? "Chưa có Wi-Fi. Vuốt xuống để kết nối"
+                                          : "Chưa kết nối Wi-Fi. Vuốt xuống để đổi mạng";
+                    Application::GetInstance().EnterOfflineIdle(msg);
+                }
             };
             targs.arg = this;
             targs.dispatch_method = ESP_TIMER_TASK;
@@ -4873,6 +4906,8 @@ public:
                 power_save_timer_->SetEnabled(discharging);
             }
             last_discharging = discharging;
+            const auto req = static_cast<PowerSaveLevel>(requested_wifi_ps_level_.load(std::memory_order_acquire));
+            ApplyEffectiveWifiPowerSave(req, discharging);
         }
         level = pmic_->GetBatteryLevel();
         cached_battery_pct_.store(static_cast<int8_t>(std::clamp(level, -1, 100)), std::memory_order_relaxed);
@@ -4881,15 +4916,26 @@ public:
         return true;
     }
 
+    void ApplyEffectiveWifiPowerSave(PowerSaveLevel requested, bool discharging) {
+        PowerSaveLevel effective = requested;
+        if (requested == PowerSaveLevel::LOW_POWER) {
+            // Avoid 1024ms MAX_MODEM sleep latency: stay responsive on USB, use MIN_MODEM (~102ms) on battery.
+            effective = discharging ? PowerSaveLevel::BALANCED : PowerSaveLevel::PERFORMANCE;
+        }
+        const int lv = static_cast<int>(effective);
+        if (last_wifi_ps_level_.exchange(lv, std::memory_order_acq_rel) == lv) {
+            return;
+        }
+        WifiBoard::SetPowerSaveLevel(effective);
+    }
+
     void SetPowerSaveLevel(PowerSaveLevel level) override {
         if (level != PowerSaveLevel::LOW_POWER && power_save_timer_ != nullptr) {
             power_save_timer_->WakeUp();
         }
-        const int lv = static_cast<int>(level);
-        if (last_wifi_ps_level_.exchange(lv, std::memory_order_acq_rel) == lv) {
-            return;
-        }
-        WifiBoard::SetPowerSaveLevel(level);
+        requested_wifi_ps_level_.store(static_cast<int>(level), std::memory_order_release);
+        const bool discharging = cached_battery_discharging_.load(std::memory_order_relaxed);
+        ApplyEffectiveWifiPowerSave(level, discharging);
     }
 };
 

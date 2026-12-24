@@ -6,6 +6,7 @@
 
 #include <esp_log.h>
 #include <esp_timer.h>
+#include <netdb.h>
 #include <nvs.h>
 
 #include <atomic>
@@ -71,12 +72,28 @@ public:
     }
 
     bool Start() override {
+        // Warm LwIP DNS cache for the gateway host during background activation
+        // (zero persistent socket/TLS RAM cost) so first wake avoids DNS delay.
+        char host[128]{};
+        uint8_t ip[4]{};
+        if (ExtractHostFromWsUrl(cfg_.ws_url, host, sizeof(host)) &&
+            !ParseIpv4(host, std::strlen(host), ip)) {
+            const int64_t t0 = esp_timer_get_time();
+            struct hostent* resolved = gethostbyname(host);
+            const long dns_ms = static_cast<long>((esp_timer_get_time() - t0) / 1000LL);
+            if (resolved != nullptr) {
+                ESP_LOGI(kTag, "Pre-resolved Nemo gateway host %s in %ld ms", host, dns_ms);
+            } else {
+                ESP_LOGW(kTag, "Failed to pre-resolve Nemo gateway host %s (%ld ms)", host, dns_ms);
+            }
+        }
         // Keep XiaoZhi fallback lazy while Nemo pilot is healthy to preserve internal DMA SRAM.
         return primary_ ? primary_->Start() : false;
     }
 
     bool OpenAudioChannel() override {
-        const int64_t now_us = esp_timer_get_time();
+        const int64_t open_t0_us = esp_timer_get_time();
+        const int64_t now_us = open_t0_us;
         error_occurred_ = false;
 
         if (primary_ != nullptr && policy_.ShouldAttemptPrimary(now_us)) {
@@ -92,7 +109,8 @@ public:
                 }
                 policy_.OnPrimarySuccess();
                 UpdateRuntimeStats(policy_, esp_timer_get_time());
-                ESP_LOGI(kTag, "Opened Nemo Voice Gateway channel");
+                ESP_LOGI(kTag, "Opened Nemo Voice Gateway channel (open_ms=%ld)",
+                         static_cast<long>((esp_timer_get_time() - open_t0_us) / 1000LL));
                 return true;
             }
             policy_.OnPrimaryFailure(esp_timer_get_time(), cfg_.cooldown_sec);
@@ -114,6 +132,7 @@ public:
             return false;
         }
         ESP_LOGI(kTag, "Opening direct XiaoZhi fallback channel");
+        const int64_t fb_t0_us = esp_timer_get_time();
         const bool opened = fallback_->OpenAudioChannel();
         if (opened) {
             {
@@ -123,6 +142,9 @@ public:
             }
             policy_.OnFallbackSuccess();
             UpdateRuntimeStats(policy_, esp_timer_get_time());
+            ESP_LOGI(kTag, "Opened XiaoZhi fallback channel (open_ms=%ld, total_ms=%ld)",
+                     static_cast<long>((esp_timer_get_time() - fb_t0_us) / 1000LL),
+                     static_cast<long>((esp_timer_get_time() - open_t0_us) / 1000LL));
             return true;
         }
         UpdateRuntimeStats(policy_, esp_timer_get_time());
