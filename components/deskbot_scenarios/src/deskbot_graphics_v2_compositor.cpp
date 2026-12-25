@@ -422,6 +422,33 @@ void GraphicsV2Compositor::SetWorkerPriority(uint8_t prio) {
     paired_streamer_.SetWorkerPriority(prio);
 }
 
+void GraphicsV2Compositor::SetPreferredRingSlots(uint8_t slots) {
+    preferred_ring_slots_ = static_cast<uint8_t>(std::clamp<uint8_t>(slots, 2U, static_cast<uint8_t>(NgaPairedStreamer::kMaxRingSlots)));
+}
+
+uint32_t GraphicsV2Compositor::MsUntilNextFrame(uint32_t elapsed_ms) const {
+    if (paired_mode_) {
+        const uint32_t clip_t = steady_bench_mode_
+                                    ? elapsed_ms
+                                    : ((elapsed_ms > l2_.timing.clip_start_ms) ? (elapsed_ms - l2_.timing.clip_start_ms) : 0U);
+        return paired_streamer_.MsUntilNextDue(clip_t);
+    }
+    uint32_t best = UINT32_MAX;
+    if (l2_.active && !l2_.using_fallback) {
+        const uint32_t clip_t = steady_bench_mode_
+                                    ? elapsed_ms
+                                    : ((elapsed_ms > l2_.timing.clip_start_ms) ? (elapsed_ms - l2_.timing.clip_start_ms) : 0U);
+        best = std::min(best, l2_.streamer.MsUntilNextDue(clip_t));
+    }
+    if (l3_.active && !l3_.using_fallback) {
+        const uint32_t clip_t = steady_bench_mode_
+                                    ? elapsed_ms
+                                    : ((elapsed_ms > l3_.timing.clip_start_ms) ? (elapsed_ms - l3_.timing.clip_start_ms) : 0U);
+        best = std::min(best, l3_.streamer.MsUntilNextDue(clip_t));
+    }
+    return best;
+}
+
 void GraphicsV2Compositor::SetIoUnbuffered(bool unbuffered) {
     l2_.streamer.SetIoUnbuffered(unbuffered);
     l3_.streamer.SetIoUnbuffered(unbuffered);
@@ -485,6 +512,16 @@ GraphicsV2Compositor::SteadySummary GraphicsV2Compositor::GetSteadySummary() con
     out.l3_int_p99_us = steady_.l3_hist.PercentileUs(99U);
     out.l3_int_max_us = steady_.l3_hist.max_us;
     out.l3_stalls_2x = steady_.l3_stalls_2x;
+    out.trace_worker_late_avg_us = (steady_.worker_late_hist.count > 0U)
+                                       ? static_cast<uint32_t>(steady_.worker_late_hist.sum_us / steady_.worker_late_hist.count)
+                                       : 0U;
+    out.trace_worker_late_p95_us = steady_.worker_late_hist.PercentileUs(95U);
+    out.trace_tick_slip_avg_us = (steady_.tick_slip_hist.count > 0U)
+                                     ? static_cast<uint32_t>(steady_.tick_slip_hist.sum_us / steady_.tick_slip_hist.count)
+                                     : 0U;
+    out.trace_tick_slip_p95_us = steady_.tick_slip_hist.PercentileUs(95U);
+    out.trace_late_worker_cnt = steady_.trace_late_worker_cnt;
+    out.trace_late_slip_cnt = steady_.trace_late_slip_cnt;
     return out;
 }
 
@@ -603,17 +640,38 @@ bool GraphicsV2Compositor::OpenLayer(LayerSlot& slot, const V2LayerTiming& cfg, 
     return false;
 }
 
-bool GraphicsV2Compositor::CheckScenePsramAdmission(const V2SceneTimeline& scene, char* err, size_t err_sz) {
+bool GraphicsV2Compositor::CheckScenePsramAdmission(const V2SceneTimeline& scene, char* err, size_t err_sz, uint8_t& out_ngp_slots) {
+    constexpr size_t kPairCompExtraBytes = 48U * 1024U;
     const size_t l2_slot = EstimateLayerSlotBytes(scene.l2);
     const size_t l3_slot = EstimateLayerSlotBytes(scene.l3);
-    const size_t need_total = Nga1ClipStreamer::kRingSlots * (l2_slot + l3_slot);
+    const size_t pair_slot = l2_slot + l3_slot;
     const size_t max_slot = std::max(l2_slot, l3_slot);
+    const bool is_pair = (scene.pair_nga[0] != '\0');
 
     size_t free_psram = 0U;
     size_t largest_psram = 0U;
     Nga1ClipStreamer::QueryPsramHeadroom(free_psram, largest_psram);
 
-    const bool ok = (free_psram >= need_total + kMinPsramReserveBytes) && (largest_psram >= max_slot);
+    out_ngp_slots = 2U;
+    bool ok = false;
+    if (is_pair) {
+        if (preferred_ring_slots_ >= 3U &&
+            free_psram >= 3U * pair_slot + kPairCompExtraBytes + kMinPsramReserveBytes &&
+            largest_psram >= max_slot) {
+            out_ngp_slots = 3U;
+            ok = true;
+        } else if (free_psram >= 2U * pair_slot + kMinPsramReserveBytes &&
+                   largest_psram >= max_slot) {
+            out_ngp_slots = 2U;
+            ok = true;
+        }
+    } else {
+        const size_t need_total = Nga1ClipStreamer::kRingSlots * pair_slot;
+        ok = (free_psram >= need_total + kMinPsramReserveBytes) && (largest_psram >= max_slot);
+    }
+
+    const size_t need_total = static_cast<size_t>(out_ngp_slots) * pair_slot;
+    (void)need_total;
     if (!ok) {
         if (err && err_sz > 0) {
             std::snprintf(err, err_sz, "%s", "psram_admission_denied");
@@ -634,6 +692,7 @@ bool GraphicsV2Compositor::CheckScenePsramAdmission(const V2SceneTimeline& scene
 
 bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t generation, V2SourceMode& out_mode) {
     last_err_[0] = '\0';
+    last_presented_frame_ = false;
     // Release prior scene slot buffers first (keeping persistent workers alive) so admission
     // checks real headroom and single-layer scenes never hold stale L3 buffers.
     CancelScene(generation, true);
@@ -648,6 +707,7 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
     l3_.streamer.FreeSlotBuffers();
     paired_streamer_.FreeSlotBuffers();
     paired_mode_ = false;
+    active_ring_slots_ = 2U;
 
     EnsurePackLoaded();
     if (!pack_loaded_) {
@@ -656,7 +716,8 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
         return false;
     }
 
-    if (!CheckScenePsramAdmission(scene, last_err_, sizeof(last_err_))) {
+    uint8_t ngp_slots = 2U;
+    if (!CheckScenePsramAdmission(scene, last_err_, sizeof(last_err_), ngp_slots)) {
         out_mode = V2SourceMode::kLegacy;
         return false;
     }
@@ -674,6 +735,8 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
         // Reclaim unused dual-layer worker stacks (+8 KiB PSRAM) before starting single paired worker.
         l2_.streamer.FreePool();
         l3_.streamer.FreePool();
+        paired_streamer_.SetActiveRingSlots(ngp_slots);
+        active_ring_slots_ = ngp_slots;
         char abs_ngp[256]{};
         if (JoinSafeRootPath(pack_root_.c_str(), scene.pair_nga, abs_ngp, sizeof(abs_ngp))) {
             paired_streamer_.SetContinuousLoop(steady_bench_mode_);
@@ -699,6 +762,7 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
             }
             paired_streamer_.FreeSlotBuffers();
         }
+        active_ring_slots_ = 2U;
     }
 
     // Reclaim unused paired worker stack (+4 KiB PSRAM) before starting dual-layer NGA1 workers.
@@ -740,7 +804,9 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
     return true;
 }
 
-void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool& out_displayed) {
+void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation,
+                                      uint32_t& out_dropped, bool& out_displayed,
+                                      uint32_t* out_due_ms, uint64_t* out_ready_us) {
     out_displayed = false;
     if (!slot.active || !v2_canvas_) return;
     const auto& c = slot.timing;
@@ -809,6 +875,8 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
             acquired_new = true;
             src_changed = true;
             out_displayed = true;
+            if (out_due_ms) *out_due_ms = next_view.display_due_ms;
+            if (out_ready_us) *out_ready_us = next_view.ready_us;
             w = next_view.width;
             h = next_view.height;
             stride = next_view.stride;
@@ -952,6 +1020,8 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
 void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped_frames) {
     uint32_t d2 = 0, d3 = 0;
     bool l2_disp = false, l3_disp = false;
+    uint32_t l2_due_ms = 0U;
+    uint64_t l2_ready_us = 0U;
     if (paired_mode_) {
         const auto& c2 = l2_.timing;
         const uint32_t clip_t = steady_bench_mode_
@@ -960,6 +1030,8 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
         NgaPairedStreamer::PairedFrameView next_p{};
         const bool got_new = paired_streamer_.AcquirePairForTime(clip_t, generation, next_p, d2);
         if (got_new) {
+            l2_due_ms = next_p.display_due_ms;
+            l2_ready_us = next_p.ready_us;
             // Update both layer views atomically before releasing the prior pair slot.
             auto apply_pair_layer = [&](LayerSlot& slot, bool has_layer,
                                         const uint8_t* ptr, uint32_t len, uint16_t w, uint16_t h,
@@ -1061,10 +1133,11 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
         }
         out_dropped_frames = d2;
     } else {
-        UpdateLayer(l2_, elapsed_ms, generation, d2, l2_disp);
+        UpdateLayer(l2_, elapsed_ms, generation, d2, l2_disp, &l2_due_ms, &l2_ready_us);
         UpdateLayer(l3_, elapsed_ms, generation, d3, l3_disp);
         out_dropped_frames = d2 + d3;
     }
+    last_presented_frame_ = (l2_disp || l3_disp);
 
     if (steady_.active) {
         const uint64_t now_us = CompNowUs();
@@ -1077,11 +1150,16 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                 // Start steady clock right after initial warm-up frame(s) are live on screen.
                 steady_.started = true;
                 steady_.start_us = now_us;
+                steady_.scene_origin_us = now_us - static_cast<uint64_t>(elapsed_ms) * 1000ULL;
                 steady_.last_tick_us = now_us;
                 steady_.l2_last_disp_us = now_us;
                 steady_.l3_last_disp_us = now_us;
                 steady_.l2_unpaired = false;
                 steady_.l3_unpaired = false;
+                steady_.trace_late_worker_cnt = 0U;
+                steady_.trace_late_slip_cnt = 0U;
+                steady_.worker_late_hist.Reset();
+                steady_.tick_slip_hist.Reset();
                 if (paired_mode_) {
                     paired_streamer_.ResetStats();
                 } else {
@@ -1101,6 +1179,21 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                 steady_.l2_frames++;
                 steady_.l2_hist.Record(dt);
                 if (dt > stall_thresh_us) steady_.l2_stalls_2x++;
+                // Rev.12.2 5-stage pacing trace: separate worker lateness from main-thread tick slip.
+                const uint64_t deadline_us = steady_.scene_origin_us + static_cast<uint64_t>(l2_due_ms) * 1000ULL;
+                const uint32_t worker_late_us = (l2_ready_us > deadline_us)
+                                                    ? static_cast<uint32_t>(l2_ready_us - deadline_us)
+                                                    : 0U;
+                const uint64_t avail_us = std::max(deadline_us, l2_ready_us);
+                const uint32_t tick_slip_us = (now_us > avail_us)
+                                                  ? static_cast<uint32_t>(now_us - avail_us)
+                                                  : 0U;
+                steady_.worker_late_hist.Record(worker_late_us);
+                steady_.tick_slip_hist.Record(tick_slip_us);
+                if (now_us > deadline_us + 12000ULL) {
+                    if (worker_late_us > 5000U) steady_.trace_late_worker_cnt++;
+                    else steady_.trace_late_slip_cnt++;
+                }
                 if (steady_.dual_layer) {
                     if (steady_.l3_unpaired && (now_us - steady_.l3_last_disp_us) <= sync_win_us) {
                         steady_.paired_frames++;
@@ -1248,6 +1341,12 @@ void GraphicsV2Runtime::Tick(uint32_t now_ms) {
     director_.Tick(now_ms);
 }
 
+uint32_t GraphicsV2Runtime::MsUntilNextFrame(uint32_t now_ms) const {
+    if (!initialized_ || !director_.IsActive()) return UINT32_MAX;
+    const uint32_t elapsed_ms = now_ms - director_.SceneStartMs();
+    return compositor_.MsUntilNextFrame(elapsed_ms);
+}
+
 std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRenderTelemetry* disp_perf) const {
     const auto& st = director_.Status();
     const auto s2 = compositor_.GetL2Stats();
@@ -1265,11 +1364,11 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
     // Reuse one small buffer so task stack frame stays well under -Werror=frame-larger-than=1536.
     char buf[720]{};
     std::string out;
-    out.reserve(2176);
+    out.reserve(2816);
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
-                  "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"paired_mode\":%s,\"fps_cap\":%lu,\"worker_prio\":%lu,\"ring_slots\":%lu,"
-                  "\"dirty_rect\":%s,\"comp_inv_px_avg\":%lu,\"ota_defers\":%lu,"
+                  "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"paired_mode\":%s,\"fps_cap\":%lu,\"worker_prio\":%lu,\"ring_slots\":%lu,\"ring_slots_cfg\":%lu,"
+                  "\"dirty_rect\":%s,\"comp_inv_px_avg\":%lu,\"ota_defers\":%lu,\"eye_sdf_deferred\":%lu,"
                   "\"io_unbuffered\":%s,\"crc_selftest_ok\":%s,\"music_drops\":%lu,"
                   "\"psram_free\":%lu,\"psram_largest\":%lu,"
                   "\"dma_free\":%lu,\"dma_min\":%lu,\"dma_largest\":%lu,"
@@ -1283,10 +1382,12 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   compositor_.IsPairedMode() ? "true" : "false",
                   static_cast<unsigned long>(s2.fps_cap),
                   static_cast<unsigned long>(s2.worker_prio),
-                  static_cast<unsigned long>(Nga1ClipStreamer::kRingSlots),
+                  static_cast<unsigned long>(compositor_.GetActiveRingSlots()),
+                  static_cast<unsigned long>(compositor_.GetPreferredRingSlots()),
                   compositor_.IsDirtyRectEnabled() ? "true" : "false",
                   static_cast<unsigned long>(compositor_.GetCompInvPxAvg()),
                   static_cast<unsigned long>(dp.ota_defers),
+                  static_cast<unsigned long>(dp.eye_sdf_deferred),
                   compositor_.IsIoUnbuffered() ? "true" : "false",
                   crc_selftest_ok_ ? "true" : "false",
                   static_cast<unsigned long>(music_drops),
@@ -1335,7 +1436,12 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   "\"steady_mode\":%s,\"steady_dual\":%s,\"steady_ms\":%lu,"
                   "\"steady_l2_frames\":%lu,\"steady_l3_frames\":%lu,\"steady_paired_frames\":%lu,"
                   "\"l2_int_p50_us\":%lu,\"l2_int_p95_us\":%lu,\"l2_int_p99_us\":%lu,\"l2_int_max_us\":%lu,\"l2_stalls_2x\":%lu,"
-                  "\"l3_int_p50_us\":%lu,\"l3_int_p95_us\":%lu,\"l3_int_p99_us\":%lu,\"l3_int_max_us\":%lu,\"l3_stalls_2x\":%lu,",
+                  "\"l3_int_p50_us\":%lu,\"l3_int_p95_us\":%lu,\"l3_int_p99_us\":%lu,\"l3_int_max_us\":%lu,\"l3_stalls_2x\":%lu,"
+                  "\"trace_worker_late_avg_us\":%lu,\"trace_worker_late_p95_us\":%lu,"
+                  "\"trace_tick_slip_avg_us\":%lu,\"trace_tick_slip_p95_us\":%lu,"
+                  "\"trace_comp_flush_avg_us\":%lu,\"trace_comp_flush_p95_us\":%lu,"
+                  "\"trace_dma_done_avg_us\":%lu,\"trace_dma_done_p95_us\":%lu,"
+                  "\"trace_late_worker_cnt\":%lu,\"trace_late_slip_cnt\":%lu,",
                   ss.steady_mode ? "true" : "false",
                   ss.dual_layer ? "true" : "false",
                   static_cast<unsigned long>(ss.elapsed_ms),
@@ -1351,7 +1457,17 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   static_cast<unsigned long>(ss.l3_int_p95_us),
                   static_cast<unsigned long>(ss.l3_int_p99_us),
                   static_cast<unsigned long>(ss.l3_int_max_us),
-                  static_cast<unsigned long>(ss.l3_stalls_2x));
+                  static_cast<unsigned long>(ss.l3_stalls_2x),
+                  static_cast<unsigned long>(ss.trace_worker_late_avg_us),
+                  static_cast<unsigned long>(ss.trace_worker_late_p95_us),
+                  static_cast<unsigned long>(ss.trace_tick_slip_avg_us),
+                  static_cast<unsigned long>(ss.trace_tick_slip_p95_us),
+                  static_cast<unsigned long>(dp.trace_comp_flush_avg_us),
+                  static_cast<unsigned long>(dp.trace_comp_flush_p95_us),
+                  static_cast<unsigned long>(dp.trace_dma_done_avg_us),
+                  static_cast<unsigned long>(dp.trace_dma_done_p95_us),
+                  static_cast<unsigned long>(ss.trace_late_worker_cnt),
+                  static_cast<unsigned long>(ss.trace_late_slip_cnt));
     out += buf;
     std::snprintf(buf, sizeof(buf),
                   "\"l2_decoded\":%lu,\"l2_displayed\":%lu,\"l2_skipped\":%lu,\"l2_bytes\":%llu,\"l2_decimated\":%lu,"

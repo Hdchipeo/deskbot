@@ -33,6 +33,11 @@ struct DisplayRenderTelemetry {
     uint16_t buf_lines = 0U;
     bool     double_buf = false;
     uint32_t ota_defers = 0U;
+    uint32_t trace_comp_flush_avg_us = 0U;
+    uint32_t trace_comp_flush_p95_us = 0U;
+    uint32_t trace_dma_done_avg_us = 0U;
+    uint32_t trace_dma_done_p95_us = 0U;
+    uint32_t eye_sdf_deferred = 0U;
 };
 
 // 4-Layer LVGL 9.5 Compositor (L0 optional bg FX -> L1 live SDF eyes -> L2 prop -> L3 hand/tool/steam).
@@ -70,6 +75,11 @@ public:
     uint8_t GetPropFpsCap() const { return l2_.streamer.GetFpsCap(); }
     void SetWorkerPriority(uint8_t prio);
     uint8_t GetWorkerPriority() const { return l2_.streamer.GetWorkerPriority(); }
+    void SetPreferredRingSlots(uint8_t slots);
+    uint8_t GetPreferredRingSlots() const { return preferred_ring_slots_; }
+    uint8_t GetActiveRingSlots() const { return active_ring_slots_; }
+    bool LastUpdatePresentedFrame() const { return last_presented_frame_; }
+    uint32_t MsUntilNextFrame(uint32_t elapsed_ms) const;
     void SetSteadyBenchMode(bool steady) { steady_bench_mode_ = steady; }
     bool IsSteadyBenchMode() const { return steady_bench_mode_; }
     void SetDirtyRectEnabled(bool enabled) { dirty_rect_enabled_ = enabled; }
@@ -104,6 +114,12 @@ public:
         uint32_t l3_int_p99_us = 0;
         uint32_t l3_int_max_us = 0;
         uint32_t l3_stalls_2x = 0;
+        uint32_t trace_worker_late_avg_us = 0;
+        uint32_t trace_worker_late_p95_us = 0;
+        uint32_t trace_tick_slip_avg_us = 0;
+        uint32_t trace_tick_slip_p95_us = 0;
+        uint32_t trace_late_worker_cnt = 0;
+        uint32_t trace_late_slip_cnt = 0;
     };
     SteadySummary GetSteadySummary() const;
 
@@ -140,8 +156,13 @@ private:
         uint64_t     l3_last_disp_us = 0U;
         bool         l2_unpaired = false;
         bool         l3_unpaired = false;
+        uint64_t     scene_origin_us = 0U;
+        uint32_t     trace_late_worker_cnt = 0U;
+        uint32_t     trace_late_slip_cnt = 0U;
         IntervalHist l2_hist{};
         IntervalHist l3_hist{};
+        IntervalHist worker_late_hist{};
+        IntervalHist tick_slip_hist{};
     };
 
     struct LayerSlot {
@@ -180,9 +201,10 @@ private:
     static void DrawV2LayersCb(lv_event_t* e);
     void RenderLayersToLvgl(lv_layer_t* layer) const;
     void InvalidateScreenArea(const lv_area_t& area);
-    bool CheckScenePsramAdmission(const V2SceneTimeline& scene, char* err, size_t err_sz);
+    bool CheckScenePsramAdmission(const V2SceneTimeline& scene, char* err, size_t err_sz, uint8_t& out_ngp_slots);
     bool OpenLayer(LayerSlot& slot, const V2LayerTiming& cfg, uint32_t generation, bool& used_fallback);
-    void UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool& out_displayed);
+    void UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped,
+                     bool& out_displayed, uint32_t* out_due_ms = nullptr, uint64_t* out_ready_us = nullptr);
     void CloseLayer(LayerSlot& slot, uint32_t generation, bool hard_hide);
     bool LoadFallbackBin(LayerSlot& slot, const char* abs_path);
     void ReleaseHeldFrame(LayerSlot& slot);
@@ -206,6 +228,9 @@ private:
     NgaPairedStreamer            paired_streamer_{};
     NgaPairedStreamer::PairedFrameView held_pair_{};
     bool                         paired_mode_ = false;
+    uint8_t                      preferred_ring_slots_ = 2U;
+    uint8_t                      active_ring_slots_ = 2U;
+    bool                         last_presented_frame_ = false;
     SteadyBenchState             steady_{};
     char                         pack_revision_[32] = "none";
     char                         last_err_[96]{};
@@ -223,6 +248,11 @@ public:
     uint8_t GetPropFpsCap() const { return compositor_.GetPropFpsCap(); }
     void SetWorkerPriority(uint8_t prio);
     uint8_t GetWorkerPriority() const { return compositor_.GetWorkerPriority(); }
+    void SetPreferredRingSlots(uint8_t slots) { compositor_.SetPreferredRingSlots(slots); }
+    uint8_t GetPreferredRingSlots() const { return compositor_.GetPreferredRingSlots(); }
+    uint8_t GetActiveRingSlots() const { return compositor_.GetActiveRingSlots(); }
+    bool LastUpdatePresentedFrame() const { return compositor_.LastUpdatePresentedFrame(); }
+    uint32_t MsUntilNextFrame(uint32_t now_ms) const;
     void SetIoUnbuffered(bool unbuffered);
     bool IsIoUnbuffered() const { return compositor_.IsIoUnbuffered(); }
     void SetDirtyRectEnabled(bool enabled) { compositor_.SetDirtyRectEnabled(enabled); }

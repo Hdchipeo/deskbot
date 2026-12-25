@@ -94,10 +94,12 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
     const float ll_top_y = hh + 3.0f - ll * (h * 0.88f);
     const float ll_cy = ll_top_y + ll_rad;
     const float k_lo = has_lower ? (params.lower_fillet_px * ClampF(ll * 2.5f, 0.30f, 1.0f)) : 0.0f;
-    const float lo_outer_r = ll_rad + k_lo + 2.0f;
+    const float lo_outer_r = ll_rad + k_lo + 2.5f;
     const float lo_inner_r = std::max(0.0f, ll_rad - k_lo - 2.0f);
     const float lo_outer_r2 = lo_outer_r * lo_outer_r;
     const float lo_inner_r2 = lo_inner_r * lo_inner_r;
+    const float pupil_outer_r = std::max(0.0f, params.pupil_radius + 1.25f);
+    const float pupil_outer_r2 = pupil_outer_r * pupil_outer_r;
 
     const float k_max = std::max(k_up, k_lo);
 
@@ -211,12 +213,68 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
         const float py_min_upper = py - ul_y;
         const float dy_lo = py - ll_cy;
         const float dy_lo2 = dy_lo * dy_lo;
-        const bool fast_up_row = !has_upper || ((py_min_upper * cos_a) > (k_up + 2.0f));
+        const bool fast_up_row = !has_upper || ((py_min_upper * cos_a) > (k_up + 2.5f));
         const bool fast_lo_row = !has_lower || (dy_lo2 >= lo_outer_r2);
 
-        // R12-B exact row span fast-paths (100% bit-exact vs per-pixel path)
-        int32_t solid_span_x0 = x_loop_end;
-        int32_t solid_span_x1 = x_loop_end;
+        // Rev.12.2 per-row analytical x-pruning (!rolled): skip guaranteed-black corner & upper-lid spans.
+        int32_t row_x0 = x0;
+        int32_t row_x1 = x_loop_end;
+        bool row_empty = false;
+        if (!rolled) {
+            const float r_out = r_row + 1.5f;
+            float box_x_bound = hw + 1.5f;
+            if (oy > 0.0f) {
+                if (oy >= r_out) {
+                    row_empty = true;
+                } else {
+                    box_x_bound = hw_r + std::sqrt(r_out * r_out - oy2);
+                }
+            }
+            if (!row_empty) {
+                row_x0 = std::max(row_x0, static_cast<int32_t>(std::floor(kCx - box_x_bound - 1.0f)));
+                row_x1 = std::min(row_x1, static_cast<int32_t>(std::ceil(kCx + box_x_bound + 1.0f)));
+                if (has_upper) {
+                    // When upper_distance <= -1.55, SmoothMax(d, -upper_distance, k_up) >= 1.55 > 1.25 => 0x0000.
+                    const float up_c = py_min_upper * cos_a + 1.55f;
+                    if (std::fabs(sin_a) < 1e-5f) {
+                        if (up_c <= 0.0f) {
+                            row_empty = true;
+                        }
+                    } else if (sin_a > 0.0f) {
+                        const float px_max_up = up_c / sin_a;
+                        row_x1 = std::min(row_x1, static_cast<int32_t>(std::ceil(kCx + px_max_up + 1.0f)));
+                    } else {
+                        const float px_min_up = up_c / sin_a;
+                        row_x0 = std::max(row_x0, static_cast<int32_t>(std::floor(kCx + px_min_up - 1.0f)));
+                    }
+                }
+            }
+            if (row_empty || row_x0 >= row_x1) {
+                std::memset(out_rgb565 + y * kEyeBufW, 0, static_cast<size_t>(kEyeBufW) * sizeof(uint16_t));
+                continue;
+            }
+            // Zero any pixels skipped inside [x0, x1) (and mirrored half when sym_x) to avoid stale row_buf data.
+            if (row_x0 > x0) {
+                const size_t n_left = static_cast<size_t>(row_x0 - x0);
+                std::memset(row_buf + x0, 0, n_left * sizeof(uint16_t));
+                if (sym_x) {
+                    std::memset(row_buf + (kEyeBufW - row_x0), 0, n_left * sizeof(uint16_t));
+                }
+            }
+            if (row_x1 < x_loop_end) {
+                const size_t n_right = static_cast<size_t>(x_loop_end - row_x1);
+                std::memset(row_buf + row_x1, 0, n_right * sizeof(uint16_t));
+                if (sym_x) {
+                    std::memset(row_buf + (kEyeBufW - x_loop_end), 0, n_right * sizeof(uint16_t));
+                }
+            }
+        }
+
+        // Rev.12.2 expanded bit-exact solid-span fast-path (per-row box_hw using kSpanBoxThresh = -2.5f).
+        int32_t solid_span_x0 = row_x1;
+        int32_t solid_span_x1 = row_x1;
+        int32_t lo_blk_x0 = row_x1;
+        int32_t lo_blk_x1 = row_x1;
         const bool simple_mode = (!rolled && !params.has_pupil && !params.cool_sheen && !params.spiral_active);
         const float x_lo_inner = (simple_mode && has_lower && dy_lo2 < lo_inner_r2)
                                      ? std::sqrt(lo_inner_r2 - dy_lo2)
@@ -224,14 +282,31 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
         const float x_lo_outer = (simple_mode && has_lower && dy_lo2 < lo_outer_r2)
                                      ? std::sqrt(lo_outer_r2 - dy_lo2)
                                      : -1.0f;
-        if (simple_mode && qy <= interior_thresh) {
-            const float box_hw = hw_r + interior_thresh;
+        if (x_lo_inner > 0.5f) {
+            const int32_t bx0 = std::max(row_x0, static_cast<int32_t>(std::ceil(kCx - x_lo_inner - 0.5f)));
+            const int32_t bx1 = std::min(row_x1, static_cast<int32_t>(std::floor(kCx + x_lo_inner - 0.5f)) + 1);
+            if (bx1 > bx0) {
+                lo_blk_x0 = bx0;
+                lo_blk_x1 = bx1;
+            }
+        }
+        if (simple_mode) {
+            const float r_in = r_row - 2.5f;
+            float box_hw = -1.0f;
+            if (oy <= 0.0f) {
+                if (qy <= r_in) {
+                    box_hw = hw - 2.5f;
+                }
+            } else if (oy < r_in) {
+                box_hw = hw_r + std::sqrt(r_in * r_in - oy2);
+            }
             if (box_hw > 0.0f) {
                 float sx_lo = -box_hw;
                 float sx_hi = box_hw;
                 bool ok_span = true;
                 if (has_upper) {
-                    const float c_up = py_min_upper * cos_a - (k_up + 2.0f);
+                    // Guarantees upper_distance >= k_up + 2.5f => SmoothMax(d_box, -upper_distance, k_up) <= -2.5f.
+                    const float c_up = py_min_upper * cos_a - (k_up + 2.5f);
                     if (std::fabs(sin_a) < 1e-5f) {
                         if (c_up <= 0.0f) ok_span = false;
                     } else if (sin_a > 0.0f) {
@@ -241,14 +316,16 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
                     }
                 }
                 if (ok_span && sym_x && x_lo_outer >= 0.0f) {
-                    // For sym_x, px is strictly negative inside [x0, kEyeBufW/2)
+                    // For sym_x, px is strictly negative inside [row_x0, kEyeBufW/2)
                     sx_hi = std::min(sx_hi, -x_lo_outer);
                 } else if (ok_span && x_lo_outer >= 0.0f) {
-                    // Non-symmetric lower lid: skip span fast-path if it crosses the lower arc
+                    // Non-symmetric lower lid: pick the wider side outside [-x_lo_outer, +x_lo_outer]
                     if (sx_lo < x_lo_outer && sx_hi > -x_lo_outer) {
-                        if (sx_lo < -x_lo_outer) {
+                        const float left_w = (-x_lo_outer) - sx_lo;
+                        const float right_w = sx_hi - x_lo_outer;
+                        if (left_w >= right_w && left_w > 0.0f) {
                             sx_hi = -x_lo_outer;
-                        } else if (sx_hi > x_lo_outer) {
+                        } else if (right_w > 0.0f) {
                             sx_lo = x_lo_outer;
                         } else {
                             ok_span = false;
@@ -256,8 +333,8 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
                     }
                 }
                 if (ok_span && sx_hi > sx_lo) {
-                    const int32_t ix0 = std::max(x0, static_cast<int32_t>(std::ceil(kCx + sx_lo - 0.5f)) + 1);
-                    const int32_t ix1 = std::min(x_loop_end, static_cast<int32_t>(std::floor(kCx + sx_hi - 0.5f)));
+                    const int32_t ix0 = std::max(row_x0, static_cast<int32_t>(std::ceil(kCx + sx_lo - 0.5f)) + 1);
+                    const int32_t ix1 = std::min(row_x1, static_cast<int32_t>(std::floor(kCx + sx_hi - 0.5f)));
                     if (ix1 > ix0) {
                         solid_span_x0 = ix0;
                         solid_span_x1 = ix1;
@@ -266,7 +343,16 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
             }
         }
 
-        for (int32_t x = x0; x < x_loop_end; ++x) {
+        for (int32_t x = row_x0; x < row_x1; ++x) {
+            if (x == lo_blk_x0 && lo_blk_x1 > lo_blk_x0) {
+                const size_t n_blk = static_cast<size_t>(lo_blk_x1 - lo_blk_x0);
+                std::memset(row_buf + lo_blk_x0, 0, n_blk * sizeof(uint16_t));
+                if (sym_x) {
+                    std::memset(row_buf + (kEyeBufW - lo_blk_x1), 0, n_blk * sizeof(uint16_t));
+                }
+                x = lo_blk_x1 - 1;
+                continue;
+            }
             if (x == solid_span_x0 && solid_span_x1 > solid_span_x0) {
                 if (row_solid != 0U) {
                     row_has_lit = true;
@@ -416,12 +502,15 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
                             if (params.has_pupil) {
                                 const float dxp = px - params.pupil_ox;
                                 const float dyp = local_y - params.pupil_oy;
-                                const float dp = std::sqrt(dxp * dxp + dyp * dyp) - params.pupil_radius;
-                                if (dp < 1.25f) {
-                                    const float p_cov = ClampF(0.5f - dp * 0.85f, 0.0f, 1.0f);
-                                    pr += (pup_r - pr) * p_cov;
-                                    pg += (pup_g - pg) * p_cov;
-                                    pb += (pup_b - pb) * p_cov;
+                                const float dp2 = dxp * dxp + dyp * dyp;
+                                if (dp2 < pupil_outer_r2) {
+                                    const float dp = std::sqrt(dp2) - params.pupil_radius;
+                                    if (dp < 1.25f) {
+                                        const float p_cov = ClampF(0.5f - dp * 0.85f, 0.0f, 1.0f);
+                                        pr += (pup_r - pr) * p_cov;
+                                        pg += (pup_g - pg) * p_cov;
+                                        pb += (pup_b - pb) * p_cov;
+                                    }
                                 }
                             }
 

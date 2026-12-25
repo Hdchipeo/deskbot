@@ -1808,7 +1808,7 @@ private:
             bench_rem_s = bench_mode_.RemainingSeconds(esp_timer_get_time());
         }
         const bool ps_en = (power_save_timer_ != nullptr) && power_save_timer_->IsEnabled();
-        char buf[1200]{};
+        char buf[960]{};
         std::snprintf(buf, sizeof(buf),
                       "{%s\"voice_state\":\"%s\",\"batt\":%d,\"chg\":%s,\"heap\":%lu,\"psram\":%lu,"
                       "\"internal_free\":%lu,\"dma_free\":%lu,\"display_buf_lines\":%u,"
@@ -3137,6 +3137,10 @@ private:
             display_->SetGraphicsV2WorkerPriority(1U);
         } else if (action == "prio_3") {
             display_->SetGraphicsV2WorkerPriority(3U);
+        } else if (action == "ring_2") {
+            display_->SetGraphicsV2RingSlots(2U);
+        } else if (action == "ring_3") {
+            display_->SetGraphicsV2RingSlots(3U);
         } else if (action == "dirty_on") {
             display_->SetGraphicsV2DirtyRect(true);
         } else if (action == "dirty_off") {
@@ -3697,7 +3701,7 @@ private:
             });
 
         mcp.AddTool("self.deskbot.graphics_v2",
-                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|dirty_on|dirty_off|eye_fps_25|eye_fps_30|eye_fps_60|r12_microbench|r12_status|r12_cancel|io_buf_on|io_buf_off|pack_raw|pack_lz4|pack_pair|pull_pilot|pull_pilot_lz4|pull_pilot_pair|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|ring_2|ring_3|dirty_on|dirty_off|eye_fps_25|eye_fps_30|eye_fps_60|r12_microbench|r12_status|r12_cancel|io_buf_on|io_buf_off|pack_raw|pack_lz4|pack_pair|pull_pilot|pull_pilot_lz4|pull_pilot_pair|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
                     PropertyList({
                         Property("action", kPropertyTypeString, std::string("status")),
                         Property("scene", kPropertyTypeString, std::string("coffee")),

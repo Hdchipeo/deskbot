@@ -289,6 +289,7 @@ bool Nga1ClipStreamer::OpenClip(const char* abs_path, uint32_t generation, bool 
     }
     last_acquired_frame_idx_ = SIZE_MAX;
     last_displayed_seq_ = UINT32_MAX;
+    last_underrun_seq_ = UINT32_MAX;
     next_expected_display_ms_ = 0U;
     for (auto& s : slots_) {
         s.state = SlotState::kFree;
@@ -362,6 +363,7 @@ void Nga1ClipStreamer::RewindClip(uint32_t generation) {
             desired_elapsed_ms_.store(0U, std::memory_order_release);
             last_acquired_frame_idx_ = SIZE_MAX;
             last_displayed_seq_ = UINT32_MAX;
+            last_underrun_seq_ = UINT32_MAX;
             next_expected_display_ms_ = 0U;
             for (auto& s : slots_) {
                 // Never disturb kDisplaying or kLoading slots; only discard stale kReady frames.
@@ -433,6 +435,7 @@ void Nga1ClipStreamer::ResetStats() {
     q_wait_sum_us_ = 0U;
     q_wait_count_ = 0U;
     timing_count_ = 0U;
+    last_underrun_seq_ = UINT32_MAX;
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreGive(lock_);
 #endif
@@ -507,6 +510,7 @@ bool Nga1ClipStreamer::PrimeFirstFrame(uint32_t generation) {
     s.timestamp_ms = reader_.Entry(0U).timestamp_ms;
     s.display_due_ms = 0U;
     s.display_seq = 0U;
+    s.ready_us = NowUs();
     s.nz_x1 = nz_x1;
     s.nz_y1 = nz_y1;
     s.nz_x2 = nz_x2;
@@ -830,6 +834,7 @@ void Nga1ClipStreamer::WorkerLoop() {
                 s.timestamp_ms = reader_.Entry(idx).timestamp_ms;
                 s.display_due_ms = cur_due;
                 s.display_seq = cur_seq;
+                s.ready_us = NowUs();
                 s.nz_x1 = nz_x1;
                 s.nz_y1 = nz_y1;
                 s.nz_x2 = nz_x2;
@@ -936,17 +941,22 @@ bool Nga1ClipStreamer::AcquireFrameForTime(uint32_t elapsed_ms, uint32_t generat
         out.frame_idx = s.frame_idx;
         out.slot_idx = best_slot;
         out.generation = generation;
+        out.display_due_ms = s.display_due_ms;
+        out.ready_us = s.ready_us;
         stats_.frames_displayed++;
         last_acquired_frame_idx_ = s.frame_idx;
         last_displayed_seq_ = s.display_seq;
         next_expected_display_ms_ = PaceDueMs(s.display_seq + 1U, fps);
     } else {
         // Never count normal hold ticks or ready-ahead frames as underruns.
+        // Deduplicate per missed sequence so fast 4 ms polling never inflates underrun counts.
         const bool initial_miss = (last_displayed_seq_ == UINT32_MAX);
         const bool more_frames = cont_loop || (last_acquired_frame_idx_ + 1U < fcount);
         const bool late_miss = (!has_future_ready) && more_frames && (elapsed_ms >= next_expected_display_ms_);
-        if (!has_future_ready && (initial_miss || late_miss)) {
+        const uint32_t next_seq = (last_displayed_seq_ == UINT32_MAX) ? 0U : (last_displayed_seq_ + 1U);
+        if (!has_future_ready && (initial_miss || late_miss) && next_seq != last_underrun_seq_) {
             stats_.underruns++;
+            last_underrun_seq_ = next_seq;
         }
     }
 #ifdef ESP_PLATFORM
@@ -970,6 +980,23 @@ void Nga1ClipStreamer::ReleaseFrame(int slot_idx) {
     if (lock_) xSemaphoreGive(lock_);
 #endif
     WakeWorker();
+}
+
+uint32_t Nga1ClipStreamer::MsUntilNextDue(uint32_t elapsed_ms) const {
+    if (!open_.load(std::memory_order_acquire)) return UINT32_MAX;
+    const uint8_t fps = std::clamp<uint8_t>(fps_cap_.load(std::memory_order_acquire), kMinFpsCap, kMaxFpsCap);
+    uint32_t next_seq = 0U;
+#ifdef ESP_PLATFORM
+    if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
+#else
+    std::lock_guard<std::mutex> g(mutex_);
+#endif
+    next_seq = (last_displayed_seq_ == UINT32_MAX) ? 0U : (last_displayed_seq_ + 1U);
+#ifdef ESP_PLATFORM
+    if (lock_) xSemaphoreGive(lock_);
+#endif
+    const uint32_t due_ms = PaceDueMs(next_seq, fps);
+    return (elapsed_ms >= due_ms) ? 0U : (due_ms - elapsed_ms);
 }
 
 void Nga1ClipStreamer::RecordReadUs(uint32_t us) {
@@ -1048,11 +1075,40 @@ NgaPairedStreamer::~NgaPairedStreamer() {
 #endif
 }
 
+void NgaPairedStreamer::SetActiveRingSlots(size_t slots) {
+    const size_t clamped = std::clamp<size_t>(slots, kRingSlots, kMaxRingSlots);
+    if (clamped == active_ring_slots_) return;
+    // Free any buffers above the new slot count cleanly before lowering active count.
+    if (pool_allocated_ && clamped < active_ring_slots_) {
+        CloseClip(0U);
+        for (size_t i = clamped; i < kMaxRingSlots; ++i) {
+            FreeBulk(slots_[i].l2_buf);
+            FreeBulk(slots_[i].l3_buf);
+            slots_[i].l2_buf = nullptr;
+            slots_[i].l3_buf = nullptr;
+            slots_[i].l2_cap = 0U;
+            slots_[i].l3_cap = 0U;
+            slots_[i].state = SlotState::kFree;
+        }
+    } else if (pool_allocated_ && clamped > active_ring_slots_) {
+        // Force reallocation on next OpenClip so newly enabled slots get buffers.
+        pool_allocated_ = false;
+    }
+    active_ring_slots_ = clamped;
+}
+
 bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes) {
     if (pool_allocated_ &&
         l2_slot_cap_ >= l2_max_bytes && l2_slot_cap_ <= l2_max_bytes + 8192U &&
         l3_slot_cap_ >= l3_max_bytes && l3_slot_cap_ <= l3_max_bytes + 8192U) {
-        return true;
+        bool all_ok = true;
+        for (size_t i = 0; i < active_ring_slots_; ++i) {
+            if (!slots_[i].l2_buf || (l3_max_bytes > 0U && !slots_[i].l3_buf)) {
+                all_ok = false;
+                break;
+            }
+        }
+        if (all_ok) return true;
     }
     FreeSlotBuffers();
     if (l2_max_bytes == 0U || l2_max_bytes > kNga1MaxFrameBytes || l3_max_bytes > kNga1MaxFrameBytes) {
@@ -1063,7 +1119,8 @@ bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes) {
     if (!lock_) lock_ = xSemaphoreCreateMutex();
     if (!lock_) return false;
 #endif
-    for (auto& s : slots_) {
+    for (size_t i = 0; i < active_ring_slots_; ++i) {
+        Slot& s = slots_[i];
         s.l2_buf = AllocBulk(l2_max_bytes);
         if (!s.l2_buf) {
             FreeSlotBuffers();
@@ -1081,6 +1138,9 @@ bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes) {
             s.l3_cap = l3_max_bytes;
         }
         s.state = SlotState::kFree;
+    }
+    for (size_t i = active_ring_slots_; i < kMaxRingSlots; ++i) {
+        slots_[i].state = SlotState::kFree;
     }
     l2_slot_cap_ = l2_max_bytes;
     l3_slot_cap_ = l3_max_bytes;
@@ -1146,6 +1206,7 @@ void NgaPairedStreamer::ResetStats() {
     q_wait_sum_us_ = 0U;
     q_wait_count_ = 0U;
     timing_count_ = 0U;
+    last_underrun_seq_ = UINT32_MAX;
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreGive(lock_);
 #endif
@@ -1233,6 +1294,7 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
     clip_duration_ms_ = (hdr_dur_ms > min_dur_ms) ? hdr_dur_ms : min_dur_ms;
     last_acquired_idx_ = SIZE_MAX;
     last_displayed_seq_ = UINT32_MAX;
+    last_underrun_seq_ = UINT32_MAX;
     for (auto& s : slots_) {
         s.state = SlotState::kFree;
         s.generation = generation;
@@ -1297,6 +1359,7 @@ void NgaPairedStreamer::RewindClip(uint32_t generation) {
         desired_elapsed_ms_.store(0U, std::memory_order_release);
         last_acquired_idx_ = SIZE_MAX;
         last_displayed_seq_ = UINT32_MAX;
+        last_underrun_seq_ = UINT32_MAX;
         for (auto& s : slots_) {
             if (s.state == SlotState::kReady) s.state = SlotState::kFree;
         }
@@ -1341,6 +1404,7 @@ bool NgaPairedStreamer::PrimeFirstPair(uint32_t generation) {
     slots_[0].timestamp_ms = e0.timestamp_ms;
     slots_[0].display_due_ms = 0U;
     slots_[0].display_seq = 0U;
+    slots_[0].ready_us = NowUs();
     slots_[0].generation = generation;
     slots_[0].state = SlotState::kReady;
     stats_.frames_decoded = 1U;
@@ -1490,7 +1554,7 @@ void NgaPairedStreamer::WorkerLoop() {
                         pace_seq_.store(cur_seq, std::memory_order_release);
                         next_read_idx_.store(idx, std::memory_order_release);
                     }
-                    for (size_t i = 0; i < kRingSlots; ++i) {
+                    for (size_t i = 0; i < active_ring_slots_; ++i) {
                         if (slots_[i].state == SlotState::kFree) {
                             slots_[i].state = SlotState::kLoading;
                             slot_idx = static_cast<int>(i);
@@ -1594,6 +1658,7 @@ void NgaPairedStreamer::WorkerLoop() {
                 s.timestamp_ms = reader_.Entry(idx).timestamp_ms;
                 s.display_due_ms = cur_due;
                 s.display_seq = cur_seq;
+                s.ready_us = NowUs();
                 s.generation = gen;
                 s.state = SlotState::kReady;
                 stats_.frames_decoded++;
@@ -1645,7 +1710,7 @@ bool NgaPairedStreamer::AcquirePairForTime(uint32_t elapsed_ms, uint32_t generat
 #endif
     if (open_.load(std::memory_order_acquire) && active_gen_.load(std::memory_order_acquire) == generation) {
         const bool cont_loop = continuous_loop_.load(std::memory_order_acquire);
-        for (size_t i = 0; i < kRingSlots; ++i) {
+        for (size_t i = 0; i < active_ring_slots_; ++i) {
             if (slots_[i].state != SlotState::kReady || slots_[i].generation != generation) continue;
             if (slots_[i].display_due_ms <= elapsed_ms) {
                 if (best_slot < 0 || slots_[i].display_seq >= best_seq) {
@@ -1687,6 +1752,8 @@ bool NgaPairedStreamer::AcquirePairForTime(uint32_t elapsed_ms, uint32_t generat
             out.pair_idx = s.pair_idx;
             out.slot_idx = best_slot;
             out.generation = generation;
+            out.display_due_ms = s.display_due_ms;
+            out.ready_us = s.ready_us;
             stats_.frames_displayed++;
             last_acquired_idx_ = s.pair_idx;
             last_displayed_seq_ = s.display_seq;
@@ -1696,7 +1763,10 @@ bool NgaPairedStreamer::AcquirePairForTime(uint32_t elapsed_ms, uint32_t generat
             const uint32_t next_seq = (last_displayed_seq_ == UINT32_MAX) ? 0U : (last_displayed_seq_ + 1U);
             if ((cont_loop || next_read_idx_.load(std::memory_order_acquire) < reader_.PairCount()) &&
                 elapsed_ms >= PaceDueMs(next_seq, fps) + 25U) {
-                stats_.underruns++;
+                if (next_seq != last_underrun_seq_) {
+                    stats_.underruns++;
+                    last_underrun_seq_ = next_seq;
+                }
                 wake = true;
             }
         }
@@ -1709,7 +1779,7 @@ bool NgaPairedStreamer::AcquirePairForTime(uint32_t elapsed_ms, uint32_t generat
 }
 
 void NgaPairedStreamer::ReleasePair(int slot_idx) {
-    if (slot_idx < 0 || static_cast<size_t>(slot_idx) >= kRingSlots) return;
+    if (slot_idx < 0 || static_cast<size_t>(slot_idx) >= active_ring_slots_) return;
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
 #else
@@ -1722,6 +1792,24 @@ void NgaPairedStreamer::ReleasePair(int slot_idx) {
     if (lock_) xSemaphoreGive(lock_);
 #endif
     WakeWorker();
+}
+
+uint32_t NgaPairedStreamer::MsUntilNextDue(uint32_t elapsed_ms) const {
+    if (!open_.load(std::memory_order_acquire)) return UINT32_MAX;
+    const uint8_t fps = std::clamp<uint8_t>(fps_cap_.load(std::memory_order_acquire),
+                                            Nga1ClipStreamer::kMinFpsCap, Nga1ClipStreamer::kMaxFpsCap);
+    uint32_t next_seq = 0U;
+#ifdef ESP_PLATFORM
+    if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
+#else
+    std::lock_guard<std::mutex> g(mutex_);
+#endif
+    next_seq = (last_displayed_seq_ == UINT32_MAX) ? 0U : (last_displayed_seq_ + 1U);
+#ifdef ESP_PLATFORM
+    if (lock_) xSemaphoreGive(lock_);
+#endif
+    const uint32_t due_ms = PaceDueMs(next_seq, fps);
+    return (elapsed_ms >= due_ms) ? 0U : (due_ms - elapsed_ms);
 }
 
 void NgaPairedStreamer::RecordReadUs(uint32_t us) {

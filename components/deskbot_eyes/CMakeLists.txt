@@ -6,6 +6,8 @@ if(ESP_PLATFORM)
         INCLUDE_DIRS "include"
         REQUIRES lvgl__lvgl
     )
+    # Rev.12.2: IEEE-754 bit-exact -O3 + -fno-math-errno (NO -ffast-math) lets Xtensa LX7 emit hardware sqrt.
+    set_source_files_properties(src/deskbot_eye_sdf.cpp PROPERTIES COMPILE_OPTIONS "-O3;-fno-math-errno")
 else()
     add_library(deskbot_eyes STATIC
         src/deskbot_eyes.cpp

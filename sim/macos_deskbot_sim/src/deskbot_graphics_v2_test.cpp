@@ -3207,6 +3207,70 @@ bool TestR12CPairedNgp1AndAbCompat(const std::filesystem::path& raw_dir,
     return ok;
 }
 
+bool TestR122Ring2Vs3AdmissionAndPacingTrace(const std::filesystem::path& pair_dir, lv_display_t* disp) {
+    using namespace deskbot;
+    bool ok = true;
+    auto check = [&](bool cond, const char* msg) {
+        if (!cond) {
+            std::printf("[FAIL] R12.2: %s\n", msg);
+            ok = false;
+        }
+    };
+    lv_obj_t* scr = lv_obj_create(nullptr);
+    lv_obj_set_size(scr, kW, kH);
+    DeskbotEyes eyes;
+    check(eyes.Init(scr, EyesConfig{}), "DeskbotEyes init");
+    GraphicsV2Runtime rt;
+    check(rt.Init(&eyes, pair_dir.string().c_str()), "Runtime init pair");
+    rt.SetSyncPrimeForTests(false);
+    rt.SetPreferredRingSlots(3U);
+    rt.SetEnabled(true, 100U);
+
+    // 1. Insufficient for even 2 slots (413 KiB) -> strict reject
+    Nga1ClipStreamer::SetSimulatedPsramForTests(true, 413U * 1024U, 256U * 1024U);
+    check(!rt.PlaySteady(V2SceneId::kArtStudio, 200U), "413 KiB rejects art_studio even with ring_3");
+    check(std::strcmp(rt.Status().last_error, "psram_admission_denied") == 0, "exact psram_admission_denied");
+
+    // 2. Enough for 2 slots, NOT enough for 3 slots + 48 KiB + 160 KiB (557 KiB) -> graceful fallback to 2 slots
+    Nga1ClipStreamer::SetSimulatedPsramForTests(true, 557U * 1024U, 400U * 1024U);
+    check(rt.PlaySteady(V2SceneId::kArtStudio, 300U), "557 KiB falls back to 2 slots");
+    check(rt.GetActiveRingSlots() == 2U, "active_ring_slots fell back to 2");
+    rt.Stop(350U, "r122_fb2");
+
+    // 3. Enough for 3 slots + 48 KiB + 160 KiB (680 KiB) -> upgrades to 3 slots & emits trace JSON
+    Nga1ClipStreamer::SetSimulatedPsramForTests(true, 680U * 1024U, 400U * 1024U);
+    check(rt.PlaySteady(V2SceneId::kArtStudio, 400U), "680 KiB admits 3-slot art_studio");
+    check(rt.GetActiveRingSlots() == 3U, "active_ring_slots == 3");
+    for (int i = 0; i < 18; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        rt.Tick(400U + static_cast<uint32_t>(i * 15));
+    }
+    const std::string j = rt.StatusJson(0U);
+    check(j.find("\"ring_slots\":3") != std::string::npos, "JSON reports ring_slots:3");
+    check(j.find("\"ring_slots_cfg\":3") != std::string::npos, "JSON reports ring_slots_cfg:3");
+    check(j.find("\"trace_worker_late_avg_us\":") != std::string::npos, "JSON has trace_worker_late_avg_us");
+    check(j.find("\"trace_tick_slip_avg_us\":") != std::string::npos, "JSON has trace_tick_slip_avg_us");
+    check(j.find("\"trace_comp_flush_avg_us\":") != std::string::npos, "JSON has trace_comp_flush_avg_us");
+    check(j.find("\"trace_dma_done_avg_us\":") != std::string::npos, "JSON has trace_dma_done_avg_us");
+    check(j.find("\"eye_sdf_deferred\":") != std::string::npos, "JSON has eye_sdf_deferred");
+    rt.Stop(800U, "r122_done3");
+
+    // 4. Switch back down to 2 slots cleanly
+    rt.SetPreferredRingSlots(2U);
+    check(rt.PlaySteady(V2SceneId::kCoffee, 900U), "coffee ring_2 after ring_3");
+    check(rt.GetActiveRingSlots() == 2U, "active_ring_slots back to 2");
+    rt.Stop(950U, "r122_done2");
+    rt.SetEnabled(false, 1000U);
+
+    Nga1ClipStreamer::SetSimulatedPsramForTests(false, 0U, 0U);
+    lv_obj_delete(scr);
+    (void)disp;
+    if (ok) {
+        std::puts("[PASS] R12.2: NGP1 ring 2/3 dynamic admission, 413/557/680 KiB tiers, and 5-stage pacing trace JSON OK");
+    }
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3249,6 +3313,7 @@ int main(int argc, char** argv) {
             if (argc >= 7 && std::strcmp(argv[5], "--pair-bundle") == 0) {
                 if (!TestR12CPairedNgp1AndAbCompat(bdir, argv[4], argv[6], disp)) return 14;
                 if (!TestR121PlaySteadyAdmissionFailFastAndMetricsReset(argv[4], argv[6], disp)) return 15;
+                if (!TestR122Ring2Vs3AdmissionAndPacingTrace(argv[6], disp)) return 16;
             }
         }
     } else {

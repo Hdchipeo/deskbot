@@ -38,6 +38,7 @@ public:
                state_ == V2DirectorState::kExiting;
     }
     uint32_t Generation() const { return generation_; }
+    uint32_t SceneStartMs() const { return scene_start_ms_; }
     const GraphicsV2Status& Status() const { return status_; }
     const V2SceneTimeline* ActiveTimeline() const { return active_scene_idx_ >= 0 ? &scenes_[active_scene_idx_] : nullptr; }
 

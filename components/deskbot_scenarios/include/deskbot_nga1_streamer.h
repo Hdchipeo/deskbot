@@ -92,6 +92,8 @@ public:
         size_t         frame_idx = 0;
         int            slot_idx = -1;
         uint32_t       generation = 0;
+        uint32_t       display_due_ms = 0;
+        uint64_t       ready_us = 0;
     };
 
     Nga1ClipStreamer() = default;
@@ -122,6 +124,7 @@ public:
     // Caller must hold returned FrameView::slot_idx until ReleaseFrame().
     bool AcquireFrameForTime(uint32_t elapsed_ms, uint32_t generation, FrameView& out, uint32_t& out_dropped);
     void ReleaseFrame(int slot_idx);
+    uint32_t MsUntilNextDue(uint32_t elapsed_ms) const;
 
     const Nga1Header& Header() const { return reader_.Header(); }
     bool IsOpen() const { return open_.load(std::memory_order_acquire); }
@@ -153,6 +156,7 @@ private:
         uint32_t   timestamp_ms = 0;
         uint32_t   display_due_ms = 0;
         uint32_t   display_seq = 0;
+        uint64_t   ready_us = 0;
         uint16_t   nz_x1 = 0;
         uint16_t   nz_y1 = 0;
         uint16_t   nz_x2 = 0;
@@ -195,6 +199,7 @@ private:
     uint32_t clip_duration_ms_ = 0U;
     size_t last_acquired_frame_idx_ = SIZE_MAX;
     uint32_t last_displayed_seq_ = UINT32_MAX;
+    uint32_t last_underrun_seq_ = UINT32_MAX;
     uint32_t next_expected_display_ms_ = 0;
     void* ext_io_mutex_ = nullptr;
 
@@ -234,6 +239,7 @@ private:
 class NgaPairedStreamer {
 public:
     static constexpr size_t kRingSlots = 2U;
+    static constexpr size_t kMaxRingSlots = 3U;
 
     struct PairedFrameView {
         const uint8_t* l2_data = nullptr;
@@ -254,6 +260,8 @@ public:
         size_t         pair_idx = 0;
         int            slot_idx = -1;
         uint32_t       generation = 0;
+        uint32_t       display_due_ms = 0;
+        uint64_t       ready_us = 0;
     };
 
     NgaPairedStreamer() = default;
@@ -273,6 +281,9 @@ public:
 
     bool AcquirePairForTime(uint32_t elapsed_ms, uint32_t generation, PairedFrameView& out, uint32_t& out_dropped);
     void ReleasePair(int slot_idx);
+    uint32_t MsUntilNextDue(uint32_t elapsed_ms) const;
+    void SetActiveRingSlots(size_t slots);
+    size_t ActiveRingSlots() const { return active_ring_slots_; }
 
     void SetContinuousLoop(bool enabled) { continuous_loop_.store(enabled, std::memory_order_release); }
     void SetFpsCap(uint8_t fps_cap);
@@ -307,6 +318,7 @@ private:
         uint32_t  timestamp_ms = 0;
         uint32_t  display_due_ms = 0;
         uint32_t  display_seq = 0;
+        uint64_t  ready_us = 0;
         size_t    pair_idx = 0;
         uint32_t  generation = 0;
         SlotState state = SlotState::kFree;
@@ -320,7 +332,8 @@ private:
     void RecordReadUs(uint32_t us);
     void RecordTimings(const Nga1ReadTimings& rt, uint32_t mtx_wait_us, uint32_t mtx_hold_us);
 
-    std::array<Slot, kRingSlots> slots_{};
+    std::array<Slot, kMaxRingSlots> slots_{};
+    size_t   active_ring_slots_ = kRingSlots;
     uint8_t* pair_comp_buf_ = nullptr;
     size_t   pair_comp_cap_ = 0;
     size_t   l2_slot_cap_ = 0;
@@ -344,6 +357,7 @@ private:
     uint32_t clip_duration_ms_ = 0U;
     size_t last_acquired_idx_ = SIZE_MAX;
     uint32_t last_displayed_seq_ = UINT32_MAX;
+    uint32_t last_underrun_seq_ = UINT32_MAX;
     void* ext_io_mutex_ = nullptr;
 
     std::array<uint32_t, 64> read_samples_us_{};

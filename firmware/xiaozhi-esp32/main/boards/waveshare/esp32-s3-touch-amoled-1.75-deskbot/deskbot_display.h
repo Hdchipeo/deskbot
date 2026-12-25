@@ -51,6 +51,11 @@ struct DisplayPerfStats {
     uint32_t frames_in_window = 0;
     bool double_buffered = false;
     uint16_t buf_lines = 0;
+    uint32_t trace_comp_flush_avg_us = 0U;
+    uint32_t trace_comp_flush_p95_us = 0U;
+    uint32_t trace_dma_done_avg_us = 0U;
+    uint32_t trace_dma_done_p95_us = 0U;
+    uint32_t eye_sdf_deferred = 0U;
 };
 
 // Custom CO5300 466x466 Round AMOLED display integrating the shared DeskbotEyes LVGL 9.5 engine.
@@ -159,6 +164,7 @@ public:
     void SetGraphicsV2FpsCap(uint8_t fps_cap);
     uint8_t GetGraphicsV2FpsCap();
     void SetGraphicsV2WorkerPriority(uint8_t prio);
+    void SetGraphicsV2RingSlots(uint8_t slots);
     void SetGraphicsV2DirtyRect(bool enabled);
     void SetGraphicsV2EyeFpsCap(uint8_t fps_cap);
     void SetGraphicsV2IoUnbuffered(bool unbuffered);
@@ -276,6 +282,7 @@ private:
     void HandleTouchGestureLocked(const deskbot::TouchGestureEvent& ev);
     void CycleEyeThemeLocked();
     static void EyesTimerCb(lv_timer_t* timer);
+    static void V2TimerCb(lv_timer_t* timer);
     static void TouchEventCb(lv_event_t* e);
     static void RenderPerfEventCb(lv_event_t* e);
     static bool PanelIoColorTransDoneCb(esp_lcd_panel_io_handle_t io,
@@ -331,6 +338,7 @@ private:
     lv_obj_t* eyes_layer_ = nullptr;
     lv_obj_t* boot_greeting_ = nullptr;
     lv_timer_t* eyes_timer_ = nullptr;
+    lv_timer_t* v2_timer_ = nullptr;
     EmotionCallback emotion_cb_{};
     ScenarioAudioCallback scenario_audio_cb_{};
     ScenarioAudioAssetCallback scenario_audio_asset_cb_{};
@@ -425,6 +433,20 @@ private:
     uint32_t win_eye_ticks_ = 0;
     uint32_t eyes_accum_dt_ms_ = 0;
     uint8_t  v2_eye_fps_cap_ = 60U; // Rev.12.1: default 60 Hz avoids dirty-rect coalescing regression (tunable 25|30|60)
+    int64_t  v2_pending_acq_us_ = 0;
+    int64_t  v2_pending_flush_start_us_ = 0;
+    uint32_t v2_last_present_ms_ = 0;
+    uint64_t win_v2_cf_us_ = 0;
+    uint32_t win_v2_cf_cnt_ = 0;
+    uint64_t win_v2_dma_us_ = 0;
+    uint32_t win_v2_dma_cnt_ = 0;
+    uint32_t v2_cf_samples_us_[64]{};
+    uint32_t v2_dma_samples_us_[64]{};
+    uint8_t  v2_cf_head_ = 0;
+    uint8_t  v2_cf_cnt_ = 0;
+    uint8_t  v2_dma_head_ = 0;
+    uint8_t  v2_dma_cnt_ = 0;
+    uint32_t win_eye_sdf_deferred_ = 0;
     int64_t last_perf_log_us_ = 0;
 
     StaticSemaphore_t r12_done_sem_buf_{};
