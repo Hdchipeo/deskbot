@@ -50,71 +50,80 @@ lv_area_t UnionArea(const lv_area_t& a, const lv_area_t& b) {
     };
 }
 
-// Fast RGB565A8 row-diff over the union of old and new opaque rects (both slots owned by UI thread).
-// Returns true if at least one visible pixel differs; writes tight local diff bbox [dx1..dx2, dy1..dy2].
-bool ComputeRgb565A8DiffBbox(const uint8_t* old_data,
-                            const uint8_t* new_data,
-                            uint16_t w,
-                            uint16_t h,
-                            int32_t ux1,
-                            int32_t uy1,
-                            int32_t ux2,
-                            int32_t uy2,
-                            int32_t& dx1,
-                            int32_t& dy1,
-                            int32_t& dx2,
-                            int32_t& dy2) {
-    dx1 = 0; dy1 = 0; dx2 = 0; dy2 = 0;
-    if (!old_data || !new_data || w == 0U || h == 0U || ux1 > ux2 || uy1 > uy2) {
-        return false;
-    }
-    ux1 = std::max<int32_t>(0, ux1);
-    uy1 = std::max<int32_t>(0, uy1);
-    ux2 = std::min<int32_t>(static_cast<int32_t>(w) - 1, ux2);
-    uy2 = std::min<int32_t>(static_cast<int32_t>(h) - 1, uy2);
-    if (ux1 > ux2 || uy1 > uy2) return false;
-
-    const size_t rgb_plane = static_cast<size_t>(w) * static_cast<size_t>(h) * 2U;
-    const auto* old_rgb = reinterpret_cast<const uint16_t*>(old_data);
-    const auto* new_rgb = reinterpret_cast<const uint16_t*>(new_data);
-    const uint8_t* old_alp = old_data + rgb_plane;
-    const uint8_t* new_alp = new_data + rgb_plane;
-    const size_t span_px = static_cast<size_t>(ux2 - ux1 + 1);
-
-    int32_t min_x = w, min_y = h, max_x = 0, max_y = 0;
-    bool found = false;
-    for (int32_t y = uy1; y <= uy2; ++y) {
-        const size_t off = static_cast<size_t>(y) * w + static_cast<size_t>(ux1);
-        const bool alp_same = (std::memcmp(old_alp + off, new_alp + off, span_px) == 0);
-        const bool rgb_same = (std::memcmp(old_rgb + off, new_rgb + off, span_px * 2U) == 0);
-        if (alp_same && rgb_same) {
-            continue;
+    // Rev.12.1: compute up to 2 disjoint vertical dirty bands (split when >= 16 clean rows separate changes)
+    // so distant prop changes never coalesce into one oversized bbox overlapping the eyes.
+    static constexpr int32_t kBandSplitGapRows = 16;
+    size_t ComputeRgb565A8DiffBands(const uint8_t* old_data,
+                                   const uint8_t* new_data,
+                                   uint16_t w,
+                                   uint16_t h,
+                                   int32_t ux1,
+                                   int32_t uy1,
+                                   int32_t ux2,
+                                   int32_t uy2,
+                                   lv_area_t out_bands[2]) {
+        if (!old_data || !new_data || w == 0U || h == 0U || ux1 > ux2 || uy1 > uy2) {
+            return 0U;
         }
-        const size_t row = static_cast<size_t>(y) * w;
-        int32_t row_min = w;
-        int32_t row_max = -1;
-        for (int32_t x = ux1; x <= ux2; ++x) {
-            const uint8_t oa = old_alp[row + x];
-            const uint8_t na = new_alp[row + x];
-            if (oa != na || (na != 0U && old_rgb[row + x] != new_rgb[row + x])) {
-                if (row_max < 0) row_min = x;
-                row_max = x;
+        ux1 = std::max<int32_t>(0, ux1);
+        uy1 = std::max<int32_t>(0, uy1);
+        ux2 = std::min<int32_t>(static_cast<int32_t>(w) - 1, ux2);
+        uy2 = std::min<int32_t>(static_cast<int32_t>(h) - 1, uy2);
+        if (ux1 > ux2 || uy1 > uy2) return 0U;
+
+        const size_t rgb_plane = static_cast<size_t>(w) * static_cast<size_t>(h) * 2U;
+        const auto* old_rgb = reinterpret_cast<const uint16_t*>(old_data);
+        const auto* new_rgb = reinterpret_cast<const uint16_t*>(new_data);
+        const uint8_t* old_alp = old_data + rgb_plane;
+        const uint8_t* new_alp = new_data + rgb_plane;
+        const size_t span_px = static_cast<size_t>(ux2 - ux1 + 1);
+
+        int32_t b_min_x[2]{}, b_min_y[2]{}, b_max_x[2]{}, b_max_y[2]{};
+        size_t nb = 0U;
+        int32_t clean_run = 0;
+
+        for (int32_t y = uy1; y <= uy2; ++y) {
+            const size_t off = static_cast<size_t>(y) * w + static_cast<size_t>(ux1);
+            const bool alp_same = (std::memcmp(old_alp + off, new_alp + off, span_px) == 0);
+            const bool rgb_same = (std::memcmp(old_rgb + off, new_rgb + off, span_px * 2U) == 0);
+            if (alp_same && rgb_same) {
+                if (nb > 0U) clean_run++;
+                continue;
             }
+            const size_t row = static_cast<size_t>(y) * w;
+            int32_t row_min = w;
+            int32_t row_max = -1;
+            for (int32_t x = ux1; x <= ux2; ++x) {
+                const uint8_t oa = old_alp[row + x];
+                const uint8_t na = new_alp[row + x];
+                if (oa != na || (na != 0U && old_rgb[row + x] != new_rgb[row + x])) {
+                    if (row_max < 0) row_min = x;
+                    row_max = x;
+                }
+            }
+            if (row_max < 0) {
+                if (nb > 0U) clean_run++;
+                continue;
+            }
+            if (nb == 0U || (nb == 1U && clean_run >= kBandSplitGapRows)) {
+                b_min_x[nb] = row_min;
+                b_max_x[nb] = row_max;
+                b_min_y[nb] = y;
+                b_max_y[nb] = y;
+                nb++;
+            } else {
+                const size_t idx = nb - 1U;
+                b_min_x[idx] = std::min(b_min_x[idx], row_min);
+                b_max_x[idx] = std::max(b_max_x[idx], row_max);
+                b_max_y[idx] = y;
+            }
+            clean_run = 0;
         }
-        if (row_max >= 0) {
-            if (!found) { min_y = y; found = true; }
-            max_y = y;
-            if (row_min < min_x) min_x = row_min;
-            if (row_max > max_x) max_x = row_max;
+        for (size_t i = 0U; i < nb; ++i) {
+            out_bands[i] = lv_area_t{b_min_x[i], b_min_y[i], b_max_x[i], b_max_y[i]};
         }
+        return nb;
     }
-    if (!found) return false;
-    dx1 = min_x;
-    dy1 = min_y;
-    dx2 = max_x;
-    dy2 = max_y;
-    return true;
-}
 
 // Direct strip-buffer RGB565A8 alpha blender (zero LVGL task/descriptor overhead).
 void BlitRgb565A8ToStrip(uint8_t* dst_base,
@@ -628,6 +637,13 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
     // Release prior scene slot buffers first (keeping persistent workers alive) so admission
     // checks real headroom and single-layer scenes never hold stale L3 buffers.
     CancelScene(generation, true);
+    // Rev.12.1: reset ALL per-run steady/streamer/invalidation metrics BEFORE admission check
+    // so failed or consecutive runs never report stale counters from a prior scene.
+    steady_ = SteadyBenchState{};
+    l2_.streamer.ResetStats();
+    l3_.streamer.ResetStats();
+    paired_streamer_.ResetStats();
+    ResetCompInvStats();
     l2_.streamer.FreeSlotBuffers();
     l3_.streamer.FreeSlotBuffers();
     paired_streamer_.FreeSlotBuffers();
@@ -645,8 +661,6 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
         return false;
     }
 
-    ResetCompInvStats();
-
     if (v2_canvas_ && eyes_ && eyes_->GetForegroundLayer()) {
         lv_obj_t* fg = eyes_->GetForegroundLayer();
         const uint32_t cnt = lv_obj_get_child_count(fg);
@@ -657,6 +671,9 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
 
     // Rev.12-C sequential paired NGP1 fast path (single Core-0 worker, 1 burst fread per pair).
     if (scene.pair_nga[0] != '\0') {
+        // Reclaim unused dual-layer worker stacks (+8 KiB PSRAM) before starting single paired worker.
+        l2_.streamer.FreePool();
+        l3_.streamer.FreePool();
         char abs_ngp[256]{};
         if (JoinSafeRootPath(pack_root_.c_str(), scene.pair_nga, abs_ngp, sizeof(abs_ngp))) {
             paired_streamer_.SetContinuousLoop(steady_bench_mode_);
@@ -675,19 +692,6 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
                     steady_.active = steady_bench_mode_;
                     steady_.started = false;
                     steady_.dual_layer = l3_.active;
-                    steady_.start_us = 0U;
-                    steady_.last_tick_us = 0U;
-                    steady_.l2_frames = 0U;
-                    steady_.l3_frames = 0U;
-                    steady_.paired_frames = 0U;
-                    steady_.l2_stalls_2x = 0U;
-                    steady_.l3_stalls_2x = 0U;
-                    steady_.l2_last_disp_us = 0U;
-                    steady_.l3_last_disp_us = 0U;
-                    steady_.l2_unpaired = false;
-                    steady_.l3_unpaired = false;
-                    steady_.l2_hist.Reset();
-                    steady_.l3_hist.Reset();
                     out_mode = V2SourceMode::kSdNga1Stream;
                     return true;
                 }
@@ -697,6 +701,8 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
         }
     }
 
+    // Reclaim unused paired worker stack (+4 KiB PSRAM) before starting dual-layer NGA1 workers.
+    paired_streamer_.FreePool();
     l2_.streamer.SetContinuousLoop(steady_bench_mode_);
     l3_.streamer.SetContinuousLoop(steady_bench_mode_);
 
@@ -870,8 +876,8 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
                           h == slot.draw_h &&
                           slot.held_view.data != nullptr;
 
-    lv_area_t dirty_to_inv{};
-    bool need_inv = false;
+    lv_area_t dirty_bands[2]{};
+    size_t dirty_band_count = 0U;
 
     if (can_diff) {
         if (slot.nz_valid || nz_valid) {
@@ -883,23 +889,25 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
                                 : (slot.nz_valid ? static_cast<int32_t>(slot.nz_x2) : static_cast<int32_t>(nz_x2));
             const int32_t uy2 = (slot.nz_valid && nz_valid) ? std::max<int32_t>(slot.nz_y2, nz_y2)
                                 : (slot.nz_valid ? static_cast<int32_t>(slot.nz_y2) : static_cast<int32_t>(nz_y2));
-            int32_t dx1 = 0, dy1 = 0, dx2 = 0, dy2 = 0;
-            if (ComputeRgb565A8DiffBbox(slot.held_view.data, next_view.data, w, h,
-                                        ux1, uy1, ux2, uy2, dx1, dy1, dx2, dy2)) {
-                dirty_to_inv = lv_area_t{px + dx1, py + dy1, px + dx2, py + dy2};
-                need_inv = true;
+            lv_area_t local_bands[2]{};
+            const size_t nb = ComputeRgb565A8DiffBands(slot.held_view.data, next_view.data, w, h,
+                                                      ux1, uy1, ux2, uy2, local_bands);
+            for (size_t i = 0U; i < nb; ++i) {
+                dirty_bands[i] = lv_area_t{px + local_bands[i].x1, py + local_bands[i].y1,
+                                           px + local_bands[i].x2, py + local_bands[i].y2};
             }
+            dirty_band_count = nb;
         }
     } else if (src_changed || pos_changed || opa_changed || became_visible) {
         if (slot.prev_drawn_valid && cur_rect_valid) {
-            dirty_to_inv = UnionArea(slot.prev_drawn_rect, cur_rect);
-            need_inv = true;
+            dirty_bands[0] = UnionArea(slot.prev_drawn_rect, cur_rect);
+            dirty_band_count = 1U;
         } else if (cur_rect_valid) {
-            dirty_to_inv = cur_rect;
-            need_inv = true;
+            dirty_bands[0] = cur_rect;
+            dirty_band_count = 1U;
         } else if (slot.prev_drawn_valid) {
-            dirty_to_inv = slot.prev_drawn_rect;
-            need_inv = true;
+            dirty_bands[0] = slot.prev_drawn_rect;
+            dirty_band_count = 1U;
         }
     }
 
@@ -936,8 +944,8 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
         slot.dsc.data = data_ptr;
     }
 
-    if (need_inv) {
-        InvalidateScreenArea(dirty_to_inv);
+    for (size_t i = 0U; i < dirty_band_count; ++i) {
+        InvalidateScreenArea(dirty_bands[i]);
     }
 }
 
@@ -1003,24 +1011,26 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                 const bool opa_chg = (opa_u8 != slot.draw_opa);
                 const bool can_diff = dirty_rect_enabled_ && slot.visible && slot.prev_drawn_valid &&
                                       !pos_chg && !opa_chg && w == slot.draw_w && h == slot.draw_h && slot.draw_data != nullptr;
-                lv_area_t inv_rect{};
-                bool need_inv = false;
+                lv_area_t inv_bands[2]{};
+                size_t inv_band_count = 0U;
                 if (can_diff && (slot.nz_valid || nzv)) {
                     const int32_t ux1 = (slot.nz_valid && nzv) ? std::min<int32_t>(slot.nz_x1, nzx1) : (slot.nz_valid ? slot.nz_x1 : nzx1);
                     const int32_t uy1 = (slot.nz_valid && nzv) ? std::min<int32_t>(slot.nz_y1, nzy1) : (slot.nz_valid ? slot.nz_y1 : nzy1);
                     const int32_t ux2 = (slot.nz_valid && nzv) ? std::max<int32_t>(slot.nz_x2, nzx2) : (slot.nz_valid ? slot.nz_x2 : nzx2);
                     const int32_t uy2 = (slot.nz_valid && nzv) ? std::max<int32_t>(slot.nz_y2, nzy2) : (slot.nz_valid ? slot.nz_y2 : nzy2);
-                    int32_t dx1 = 0, dy1 = 0, dx2 = 0, dy2 = 0;
-                    if (ComputeRgb565A8DiffBbox(slot.draw_data, ptr, w, h, ux1, uy1, ux2, uy2, dx1, dy1, dx2, dy2)) {
-                        inv_rect = lv_area_t{px + dx1, py + dy1, px + dx2, py + dy2};
-                        need_inv = true;
+                    lv_area_t local_bands[2]{};
+                    const size_t nb = ComputeRgb565A8DiffBands(slot.draw_data, ptr, w, h, ux1, uy1, ux2, uy2, local_bands);
+                    for (size_t i = 0U; i < nb; ++i) {
+                        inv_bands[i] = lv_area_t{px + local_bands[i].x1, py + local_bands[i].y1,
+                                                 px + local_bands[i].x2, py + local_bands[i].y2};
                     }
+                    inv_band_count = nb;
                 } else if (slot.prev_drawn_valid && cur_valid) {
-                    inv_rect = UnionArea(slot.prev_drawn_rect, cur_rect);
-                    need_inv = true;
+                    inv_bands[0] = UnionArea(slot.prev_drawn_rect, cur_rect);
+                    inv_band_count = 1U;
                 } else if (cur_valid) {
-                    inv_rect = cur_rect;
-                    need_inv = true;
+                    inv_bands[0] = cur_rect;
+                    inv_band_count = 1U;
                 }
                 slot.draw_data = ptr;
                 slot.draw_data_len = len;
@@ -1035,7 +1045,7 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                 slot.visible = true;
                 slot.prev_drawn_rect = cur_rect;
                 slot.prev_drawn_valid = cur_valid;
-                if (need_inv) InvalidateScreenArea(inv_rect);
+                for (size_t i = 0U; i < inv_band_count; ++i) InvalidateScreenArea(inv_bands[i]);
                 return true;
             };
             l2_disp = apply_pair_layer(l2_, true, next_p.l2_data, next_p.l2_len, next_p.l2_w, next_p.l2_h,

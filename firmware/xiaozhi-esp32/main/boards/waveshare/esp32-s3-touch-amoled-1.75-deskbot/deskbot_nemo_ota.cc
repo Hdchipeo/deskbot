@@ -84,6 +84,7 @@ public:
           progress_(std::move(progress)), should_defer_poll_(std::move(should_defer_poll)) {}
     void Run() {
         uint32_t wait_ms = 30000U;
+        uint32_t status_400_backoff_ms = 30000U;
         while (true) {
             vTaskDelay(pdMS_TO_TICKS(wait_ms));
             wait_ms = 30000U;
@@ -138,6 +139,12 @@ public:
                 ESP_LOGI(kTag, "V2 idle >=2s; running deferred OTA poll");
             }
             auto response = Post("/poll", "");
+            if (last_http_status_ == 400) {
+                wait_ms = status_400_backoff_ms;
+                status_400_backoff_ms = std::min<uint32_t>(status_400_backoff_ms * 2U, 300000U);
+            } else if (last_http_status_ != 0) {
+                status_400_backoff_ms = 30000U;
+            }
             auto* job = response ? cJSON_GetObjectItemCaseSensitive(response.get(), "job") : nullptr;
             if (cJSON_IsObject(job)) Process(job);
         }
@@ -161,7 +168,21 @@ private:
         auto status = http.GetStatusCode();
         last_http_status_ = status ? *status : 0;
         if (!status || *status != 200) {
-            ESP_LOGW(kTag,"OTA request status %d",status?*status:0);
+            const size_t dma_before = heap_caps_get_free_size(MALLOC_CAP_DMA);
+            char drain[128];
+            size_t drained = 0U;
+            while (drained < 512U && !http.Complete()) {
+                auto n = http.Read(drain, sizeof(drain));
+                if (!n || *n <= 0) break;
+                drained += static_cast<size_t>(*n);
+            }
+            http.Close();
+            const size_t dma_after = heap_caps_get_free_size(MALLOC_CAP_DMA);
+            ESP_LOGW(kTag, "OTA request status %d (drained=%u B, dma=%lu->%lu)",
+                     status ? *status : 0,
+                     static_cast<unsigned>(drained),
+                     static_cast<unsigned long>(dma_before),
+                     static_cast<unsigned long>(dma_after));
             return Json(nullptr,cJSON_Delete);
         }
         std::string result;

@@ -2900,7 +2900,7 @@ void RenderEyeSdfRgb565Ref(const deskbot::EyeSdfParams& params,
     }
 }
 
-bool TestR12BSdfParityCacheAndDirtyTiles() {
+bool TestR12BSdfParityAndDirtyTileBands() {
     using namespace deskbot;
     bool ok = true;
     auto check = [&](bool cond, const char* msg) {
@@ -2945,7 +2945,6 @@ bool TestR12BSdfParityCacheAndDirtyTiles() {
 
     static uint16_t buf_ref[kEyeBufPixels]{};
     static uint16_t buf_opt[kEyeBufPixels]{};
-    static uint16_t buf_cache[kEyeBufPixels]{};
     int64_t ref_ns = 0, opt_ns = 0;
     size_t mismatches = 0;
 
@@ -2970,40 +2969,7 @@ bool TestR12BSdfParityCacheAndDirtyTiles() {
     const double ref_us = static_cast<double>(ref_ns) / (poses.size() * 1000.0);
     const double opt_us = static_cast<double>(opt_ns) / (poses.size() * 1000.0);
 
-    // EyeSdfCache RLE-16 roundtrip + bounded pool + LRU eviction
-    EyeSdfCache cache;
-    check(cache.EntryCount() == 0 && cache.PoolUsedBytes() == 0, "cache initially empty");
-    size_t stored = 0;
-    for (size_t i = 0; i < 6; ++i) {
-        int32_t y0 = 0, h = 0, x0 = 0, w = 0;
-        RenderEyeSdfRgb565(poses[i], buf_opt, &y0, &h, &x0, &w);
-        if (cache.Store(poses[i], buf_opt, y0, h, x0, w)) stored++;
-    }
-    check(stored == 6 && cache.PoolUsedBytes() <= EyeSdfCache::kPoolBytes, "cache stores 6 poses within 24 KiB PSRAM cap");
-    for (size_t i = 0; i < 6; ++i) {
-        std::memset(buf_opt, 0, sizeof(buf_opt));
-        std::memset(buf_cache, 0, sizeof(buf_cache));
-        int32_t y0 = 0, h = 0, x0 = 0, w = 0;
-        int32_t cy0 = 0, ch = 0, cx0 = 0, cw = 0;
-        RenderEyeSdfRgb565(poses[i], buf_opt, &y0, &h, &x0, &w);
-        const bool hit = cache.Lookup(poses[i], buf_cache, cy0, ch, cx0, cw);
-        check(hit && cy0 == y0 && ch == h && cx0 == x0 && cw == w, "cache Lookup hit matches bbox");
-        if (hit) {
-            const size_t off = static_cast<size_t>(y0) * kEyeBufW;
-            const size_t len = static_cast<size_t>(h) * kEyeBufW * sizeof(uint16_t);
-            check(std::memcmp(buf_opt + off, buf_cache + off, len) == 0, "cache RLE-16 pixels bit-exact");
-        }
-    }
-    // Eviction stress across 12 poses never exceeds kMaxEntries or kPoolBytes
-    for (size_t i = 0; i < 12; ++i) {
-        int32_t y0 = 0, h = 0, x0 = 0, w = 0;
-        RenderEyeSdfRgb565(poses[i], buf_opt, &y0, &h, &x0, &w);
-        cache.Store(poses[i], buf_opt, y0, h, x0, w);
-        check(cache.EntryCount() <= EyeSdfCache::kMaxEntries && cache.PoolUsedBytes() <= EyeSdfCache::kPoolBytes,
-              "cache strictly bounded on LRU eviction");
-    }
-
-    // Dirty-tile invalidation check on DeskbotEyes (lid-only blink vs full eye move)
+    // Band-split dirty-tile invalidation check on DeskbotEyes (EyeSdfCache fully removed in Rev.12.1)
     lv_obj_t* scr = lv_obj_create(nullptr);
     lv_obj_set_size(scr, kW, kH);
     DeskbotEyes eyes;
@@ -3013,22 +2979,95 @@ bool TestR12BSdfParityCacheAndDirtyTiles() {
     uint32_t sc = 0, sm = 0, sh = 0, smiss = 0, inv_first = 0, inv_cnt = 0;
     uint64_t sus = 0;
     eyes.ConsumeSdfPerf(sc, sus, sm, sh, smiss, inv_first, inv_cnt);
+    check(sh == 0U && smiss == 0U, "EyeSdfCache removed (hits/misses must be 0)");
     eyes.TriggerBlink(BlinkKind::kNormal);
     uint32_t lid_inv_sum = 0, lid_inv_cnt = 0;
     for (int f = 0; f < 4; ++f) {
         eyes.Tick(20U);
         uint32_t ip = 0, ic = 0;
         eyes.ConsumeSdfPerf(sc, sus, sm, sh, smiss, ip, ic);
+        check(sh == 0U && smiss == 0U, "EyeSdfCache remains 0 during blink");
         lid_inv_sum += ip;
         lid_inv_cnt += ic;
     }
-    check(inv_first > 0U && lid_inv_cnt > 0U, "dirty-tile eye invalidations recorded");
+    check(inv_first > 0U && lid_inv_cnt > 0U, "dirty-tile band eye invalidations recorded");
     lv_obj_delete(scr);
 
-    std::printf("[PASS] R12-B: SDF parity=0/%zu mismatch (ref=%.1fus opt=%.1fus), EyeSdfCache=%zu/%zu entries %zu/%zuB hits=%u, eye_inv_first=%u lid_avg=%u\n",
-                poses.size(), ref_us, opt_us, cache.EntryCount(), EyeSdfCache::kMaxEntries,
-                cache.PoolUsedBytes(), EyeSdfCache::kPoolBytes, cache.Hits(),
+    std::printf("[PASS] R12.1-B: SDF parity=0/%zu mismatch (ref=%.1fus opt=%.1fus), EyeSdfCache=REMOVED (0B PSRAM), eye_inv_first=%u lid_avg=%u\n",
+                poses.size(), ref_us, opt_us,
                 inv_first, lid_inv_cnt ? (lid_inv_sum / lid_inv_cnt) : 0U);
+    return ok;
+}
+
+bool TestR121PlaySteadyAdmissionFailFastAndMetricsReset(const std::filesystem::path& lz4_dir,
+                                                        const std::filesystem::path& pair_dir,
+                                                        lv_display_t* disp) {
+    using namespace deskbot;
+    (void)disp;
+    bool ok = true;
+    auto check = [&](bool cond, const char* msg) {
+        if (!cond) { std::fprintf(stderr, "[FAIL] R12.1-ADM: %s\n", msg); ok = false; }
+    };
+
+    lv_obj_t* scr = lv_obj_create(nullptr);
+    lv_obj_set_size(scr, kW, kH);
+    DeskbotEyes eyes;
+    check(eyes.Init(scr, EyesConfig{}), "DeskbotEyes init");
+
+    // 1. Run workout successfully on LZ4, confirm frames counted
+    {
+        Nga1ClipStreamer::SetSimulatedPsramForTests(true, 1024U * 1024U, 512U * 1024U);
+        GraphicsV2Runtime rt;
+        rt.SetSyncPrimeForTests(false);
+        check(rt.Init(&eyes, lz4_dir.string().c_str()), "rt init lz4");
+        rt.SetEnabled(true, 0U);
+        check(rt.PlaySteady(V2SceneId::kWorkout, 10U), "workout steady ok");
+        for (uint32_t t = 20U; t <= 620U; t += 40U) {
+            rt.Tick(t);
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+        const auto s_ok = rt.Compositor().GetSteadySummary();
+        check(s_ok.l2_frames > 0U, "workout generated steady frames before denial test");
+
+        // 2. Simulate exact DB-001 Rev.12 PSRAM shortage (413,848 B < 263,616 + 163,840 = 427,456 B)
+        Nga1ClipStreamer::SetSimulatedPsramForTests(true, 413848U, 360448U);
+        const bool denied = rt.PlaySteady(V2SceneId::kArtStudio, 300U);
+        check(!denied, "PlaySteady(art_studio) must return false when PSRAM denied");
+        check(!rt.IsActive(), "director must not be active after steady admission denial");
+        check(std::strcmp(rt.Status().last_error, "psram_admission_denied") == 0,
+              "last_error must be psram_admission_denied");
+        const auto s_den = rt.Compositor().GetSteadySummary();
+        check(s_den.elapsed_ms == 0U && s_den.l2_frames == 0U && s_den.l3_frames == 0U,
+              "steady summary must reset cleanly on denied PlaySteady");
+        const auto l2_den = rt.Compositor().GetL2Stats();
+        check(l2_den.read_avg_us == 0U && l2_den.underruns == 0U && l2_den.frames_decoded == 0U,
+              "L2 streamer stats must reset cleanly on denied PlaySteady");
+
+        // 3. Restore PSRAM headroom -> art_studio must succeed on both lz4 and pair
+        Nga1ClipStreamer::SetSimulatedPsramForTests(true, 560U * 1024U, 480U * 1024U);
+        check(rt.PlaySteady(V2SceneId::kArtStudio, 400U), "art_studio lz4 succeeds after PSRAM restored");
+        rt.Tick(450U);
+        check(!rt.Compositor().IsPairedMode(), "lz4 must run non-paired");
+        rt.Stop(500U, "done");
+        rt.SetEnabled(false, 600U);
+    }
+    {
+        Nga1ClipStreamer::SetSimulatedPsramForTests(true, 560U * 1024U, 480U * 1024U);
+        GraphicsV2Runtime rt;
+        rt.SetSyncPrimeForTests(true);
+        check(rt.Init(&eyes, pair_dir.string().c_str()), "rt init pair");
+        rt.SetEnabled(true, 0U);
+        check(rt.PlaySteady(V2SceneId::kArtStudio, 100U), "art_studio pair succeeds with 560 KiB PSRAM");
+        rt.Tick(150U);
+        check(rt.Compositor().IsPairedMode(), "pair must run paired_mode=true");
+        rt.Stop(300U, "done");
+        rt.SetEnabled(false, 400U);
+    }
+    Nga1ClipStreamer::SetSimulatedPsramForTests(false, 0U, 0U);
+    lv_obj_delete(scr);
+    if (ok) {
+        std::puts("[PASS] R12.1-ADM: PlaySteady fails fast on psram_admission_denied, resets all per-run metrics, and recovers on lz4+pair");
+    }
     return ok;
 }
 
@@ -3196,7 +3235,7 @@ int main(int argc, char** argv) {
     if (!TestDeskbotPowerPolicyAndBenchMode()) return 10;
     if (!TestOtaDeferController()) return 11;
     if (!TestR12BenchAsyncSupervisorAndFaults()) return 12;
-    if (!TestR12BSdfParityCacheAndDirtyTiles()) return 13;
+    if (!TestR12BSdfParityAndDirtyTileBands()) return 13;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);
@@ -3209,6 +3248,7 @@ int main(int argc, char** argv) {
             if (!TestRev11DirectBlenderZeroGhostingAndDirtyArea(argv[4], disp)) return 9;
             if (argc >= 7 && std::strcmp(argv[5], "--pair-bundle") == 0) {
                 if (!TestR12CPairedNgp1AndAbCompat(bdir, argv[4], argv[6], disp)) return 14;
+                if (!TestR121PlaySteadyAdmissionFailFastAndMetricsReset(argv[4], argv[6], disp)) return 15;
             }
         }
     } else {

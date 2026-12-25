@@ -211,6 +211,8 @@ public:
     bool ConsumePendingMotion(float& pan_deg, float& tilt_deg, float& duration_ms, deskbot::EaseType& ease);
 
     DisplayPerfStats GetPerfStats() const;
+    void ResetPerfWindowLocked();
+    std::string GetGraphicsV2LastError();
 
     // Lock-free wake signal set by LVGL CST9217 touch events; consumed safely outside LVGL lock.
     bool ConsumeTouchWakeRequest() { return touch_wake_requested_.exchange(false, std::memory_order_acq_rel); }
@@ -422,7 +424,7 @@ private:
     uint32_t win_eye_inv_cnt_ = 0;
     uint32_t win_eye_ticks_ = 0;
     uint32_t eyes_accum_dt_ms_ = 0;
-    uint8_t  v2_eye_fps_cap_ = 30U; // Decoupled R12-B eye cadence during active V2 scenes (25|30|60)
+    uint8_t  v2_eye_fps_cap_ = 60U; // Rev.12.1: default 60 Hz avoids dirty-rect coalescing regression (tunable 25|30|60)
     int64_t last_perf_log_us_ = 0;
 
     StaticSemaphore_t r12_done_sem_buf_{};

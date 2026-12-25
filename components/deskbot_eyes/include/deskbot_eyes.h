@@ -113,22 +113,19 @@ public:
         out_calls = sdf_calls_;
         out_total_us = sdf_total_us_;
         out_max_us = sdf_max_us_;
-        out_cache_hits = sdf_cache_hits_;
-        out_cache_misses = sdf_cache_misses_;
+        out_cache_hits = 0U;
+        out_cache_misses = 0U;
         out_inv_px_sum = eye_inv_px_sum_;
         out_inv_count = eye_inv_count_;
         sdf_calls_ = 0U;
         sdf_total_us_ = 0U;
         sdf_max_us_ = 0U;
-        sdf_cache_hits_ = 0U;
-        sdf_cache_misses_ = 0U;
         eye_inv_px_sum_ = 0U;
         eye_inv_count_ = 0U;
     }
     uint32_t GetEyeInvPxAvg() const {
         return (eye_inv_count_ > 0U) ? (eye_inv_px_sum_ / eye_inv_count_) : 0U;
     }
-    const EyeSdfCache& GetSdfCache() const { return sdf_cache_; }
     // Keep scene timing running underneath an opaque media panel without
     // invalidating the display on every eye animation frame.
     void SetCovered(bool covered) {
@@ -376,12 +373,9 @@ private:
     float pose_v2_tgt_w_ = 0.0f;
     float pose_v2_blend_s_ = 0.12f;
 
-    EyeSdfCache sdf_cache_{};
     uint32_t sdf_calls_ = 0U;
     uint64_t sdf_total_us_ = 0U;
     uint32_t sdf_max_us_ = 0U;
-    uint32_t sdf_cache_hits_ = 0U;
-    uint32_t sdf_cache_misses_ = 0U;
     uint32_t eye_inv_px_sum_ = 0U;
     uint32_t eye_inv_count_ = 0U;
 };

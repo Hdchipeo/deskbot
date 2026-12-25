@@ -112,16 +112,41 @@ DeskbotSdAudioStreamer::~DeskbotSdAudioStreamer() {
     }
 }
 
-bool DeskbotSdAudioStreamer::InitChannel(StreamChannel& ch) {
-    ch.file_buf = static_cast<uint8_t*>(AllocPsramOrHeap(kFileReadChunkBytes));
-    ch.pcm_ring = static_cast<int16_t*>(AllocPsramOrHeap(sizeof(int16_t) * kPcmRingCapacity));
-    ch.opus_out_buf = static_cast<int16_t*>(AllocPsramOrHeap(sizeof(int16_t) * kOpusOutMaxSamples));
-    ch.demuxer = std::make_unique<OggDemuxer>();
+bool DeskbotSdAudioStreamer::InitChannel(StreamChannel& ch, bool open_opus_now) {
+    if (ch.file_buf == nullptr) {
+        ch.file_buf = static_cast<uint8_t*>(AllocPsramOrHeap(kFileReadChunkBytes));
+    }
+    if (ch.pcm_ring == nullptr) {
+        ch.pcm_ring = static_cast<int16_t*>(AllocPsramOrHeap(sizeof(int16_t) * kPcmRingCapacity));
+    }
+    if (ch.opus_out_buf == nullptr) {
+        ch.opus_out_buf = static_cast<int16_t*>(AllocPsramOrHeap(sizeof(int16_t) * kOpusOutMaxSamples));
+    }
+    if (!ch.demuxer) {
+        ch.demuxer = std::make_unique<OggDemuxer>();
+        if (ch.demuxer) {
+            ch.demuxer->OnPacket([this, &ch](const uint8_t* data, int /*sr*/, int /*dur_ms*/, size_t len) {
+                OnChannelOggPacket(ch, data, len);
+            });
+        }
+    }
 
     if (ch.file_buf == nullptr || ch.pcm_ring == nullptr || ch.opus_out_buf == nullptr || !ch.demuxer) {
+        DeinitChannel(ch);
         return false;
     }
 
+    if (open_opus_now && !EnsureChannelOpusDecoder(ch)) {
+        DeinitChannel(ch);
+        return false;
+    }
+    return true;
+}
+
+bool DeskbotSdAudioStreamer::EnsureChannelOpusDecoder(StreamChannel& ch) {
+    if (ch.opus_dec != nullptr) {
+        return true;
+    }
     esp_opus_dec_cfg_t dec_cfg = {
         .sample_rate = deskbot::kAudioSampleRateHz,
         .channel = ESP_AUDIO_MONO,
@@ -131,12 +156,9 @@ bool DeskbotSdAudioStreamer::InitChannel(StreamChannel& ch) {
     const esp_audio_err_t err = esp_opus_dec_open(&dec_cfg, sizeof(dec_cfg), &ch.opus_dec);
     if (err != ESP_AUDIO_ERR_OK || ch.opus_dec == nullptr) {
         ESP_LOGE(kTag, "Failed to open 24 kHz Opus decoder: %d", static_cast<int>(err));
+        ch.opus_dec = nullptr;
         return false;
     }
-
-    ch.demuxer->OnPacket([this, &ch](const uint8_t* data, int /*sr*/, int /*dur_ms*/, size_t len) {
-        OnChannelOggPacket(ch, data, len);
-    });
     return true;
 }
 
@@ -146,6 +168,7 @@ void DeskbotSdAudioStreamer::DeinitChannel(StreamChannel& ch) {
         esp_opus_dec_close(ch.opus_dec);
         ch.opus_dec = nullptr;
     }
+    ch.demuxer.reset();
     if (ch.file_buf != nullptr) {
         std::free(ch.file_buf);
         ch.file_buf = nullptr;
@@ -168,15 +191,17 @@ bool DeskbotSdAudioStreamer::Init(DeskbotSdStorage* sd) {
 
     pack_entries_ = static_cast<PackCueEntry*>(AllocPsramOrHeap(sizeof(PackCueEntry) * kMaxPackEntries));
     mix_accum_ = static_cast<int32_t*>(AllocPsramOrHeap(sizeof(int32_t) * kMaxMixFrames));
+    // Allocate SFX eagerly for instant blink/cue playback; lazy-allocate BGM on StartBgm()
+    // and reclaim completely on StopBgm()/EOF so idle BGM consumes 0 B PSRAM.
     if (pack_entries_ == nullptr || mix_accum_ == nullptr ||
-        !InitChannel(sfx_ch_) || !InitChannel(bgm_ch_)) {
-        ESP_LOGE(kTag, "Failed to allocate PSRAM buffers for dual-channel SD audio");
+        !InitChannel(sfx_ch_, true)) {
+        ESP_LOGE(kTag, "Failed to allocate PSRAM buffers for SD audio");
         return false;
     }
 
     std::memset(cue_played_mask_, 0, sizeof(cue_played_mask_));
     initialized_ = true;
-    ESP_LOGI(kTag, "Dual-channel SD audio ready (SFX + BGM Opus 24kHz/WAV, pack_cap=%u)",
+    ESP_LOGI(kTag, "Dual-channel SD audio ready (SFX eager, BGM lazy Opus 24kHz/WAV, pack_cap=%u)",
              static_cast<unsigned>(kMaxPackEntries));
     return true;
 }
@@ -579,7 +604,13 @@ bool DeskbotSdAudioStreamer::StartBgm(const char* rel_path,
                                       uint8_t volume_pct,
                                       bool loop,
                                       uint32_t sleep_timer_ms) {
+    // Open Opus decoder lazily on deskbot_sfx's 24 KiB PSRAM stack inside RefillChannel().
+    if (bgm_ch_.file_buf == nullptr && !InitChannel(bgm_ch_, false)) {
+        ESP_LOGE(kTag, "Failed to lazy-allocate BGM channel buffers");
+        return false;
+    }
     if (!OpenChannelStream(bgm_ch_, rel_path, volume_pct, 100U, loop, 4800U)) { // 200 ms gentle fade-in
+        DeinitChannel(bgm_ch_);
         return false;
     }
     if (sleep_timer_ms > 0U) {
@@ -592,7 +623,7 @@ bool DeskbotSdAudioStreamer::StartBgm(const char* rel_path,
 }
 
 void DeskbotSdAudioStreamer::StopBgm() {
-    StopChannel(bgm_ch_);
+    DeinitChannel(bgm_ch_);
 }
 
 void DeskbotSdAudioStreamer::PauseBgm() {
@@ -703,7 +734,11 @@ bool DeskbotSdAudioStreamer::RewindChannelForLoop(StreamChannel& ch) {
 }
 
 void DeskbotSdAudioStreamer::RefillChannel(StreamChannel& ch) {
-    if (ch.file == nullptr || ch.eof_reached) {
+    if (ch.file == nullptr || ch.eof_reached || ch.file_buf == nullptr || ch.pcm_ring == nullptr || !ch.demuxer) {
+        return;
+    }
+    if (ch.format == StreamFormat::kOggOpus && !EnsureChannelOpusDecoder(ch)) {
+        CloseChannelFile(ch);
         return;
     }
     // A mono 8 kHz WAV chunk can expand to three times as many output samples.
@@ -848,6 +883,9 @@ bool DeskbotSdAudioStreamer::RenderChannelAccum(StreamChannel& ch,
 
     if (ch.ring_count == 0U && ch.eof_reached) {
         StopChannel(ch);
+        if (&ch == &bgm_ch_) {
+            DeinitChannel(bgm_ch_);
+        }
     }
     return avail > 0U;
 }

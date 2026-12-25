@@ -258,7 +258,11 @@ private:
         lv_image_dsc_t image{};
         uint16_t strip[233*233];
     };
+    void ReleaseBackdrop();
+    void RebuildBackdrop();
     Backdrop* backdrop_ = nullptr;
+    uint32_t media_bg_top_ = 0x47494DU;
+    uint32_t media_bg_bottom_ = 0x111215U;
     lv_obj_t* wash_ = nullptr;
     lv_image_dsc_t artwork_{};
     uint16_t* pixels_ = nullptr;

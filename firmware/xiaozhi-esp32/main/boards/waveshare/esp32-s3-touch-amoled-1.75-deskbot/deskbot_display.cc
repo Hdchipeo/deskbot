@@ -395,6 +395,47 @@ DisplayPerfStats DeskbotLcdDisplay::GetPerfStats() const {
     return out;
 }
 
+void DeskbotLcdDisplay::ResetPerfWindowLocked() {
+    const uint16_t buf_lines = perf_stats_.buf_lines;
+    const bool double_buf = perf_stats_.double_buffered;
+    perf_win_start_us_ = 0;
+    render_start_us_ = 0;
+    flush_wait_start_us_ = 0;
+    win_render_us_ = 0;
+    win_render_max_us_ = 0;
+    win_flush_wait_us_ = 0;
+    win_tick_us_ = 0;
+    win_v2_tick_us_ = 0;
+    win_eyes_tick_us_ = 0;
+    win_sdf_calls_ = 0;
+    win_sdf_us_ = 0;
+    win_sdf_max_us_ = 0;
+    win_sdf_hits_ = 0;
+    win_sdf_misses_ = 0;
+    win_eye_inv_px_ = 0;
+    win_eye_inv_cnt_ = 0;
+    win_eye_ticks_ = 0;
+    win_inv_px_ = 0;
+    render_sample_head_ = 0U;
+    render_sample_count_ = 0U;
+    flush_sample_head_ = 0U;
+    flush_sample_count_ = 0U;
+    win_ticks_ = 0;
+    win_frames_ = 0;
+    win_flushes_ = 0;
+    taskENTER_CRITICAL(&perf_mux_);
+    perf_stats_ = DisplayPerfStats{};
+    perf_stats_.buf_lines = buf_lines;
+    perf_stats_.double_buffered = double_buf;
+    taskEXIT_CRITICAL(&perf_mux_);
+}
+
+std::string DeskbotLcdDisplay::GetGraphicsV2LastError() {
+    DisplayLockGuard lock(this);
+    const char* err = graphics_v2_.Status().last_error;
+    return (err && err[0] != '\0') ? std::string(err) : std::string();
+}
+
 void DeskbotLcdDisplay::SetupUI() {
     LcdDisplay::SetupUI();
 
@@ -613,7 +654,12 @@ void DeskbotLcdDisplay::EyesTimerCb(lv_timer_t* timer) {
         self->scenarios_.SetMusicFrame(mf, show_badge);
         self->eyes_.SetMusicReactive(mf.external_music_active, mf.bass_pulse, mf.beat_phase,
                                      mf.bands[2], mf.energy);
-        self->idle_director_.Tick(wall_dt_ms, self->eyes_.GetDeviceState(), self->scenarios_);
+        // Rev.12.1: pause autonomous legacy idle scenarios while Graphics V2 owns the stage.
+        if (self->graphics_v2_.IsActive()) {
+            self->idle_director_.NotifyUserActivity();
+        } else {
+            self->idle_director_.Tick(wall_dt_ms, self->eyes_.GetDeviceState(), self->scenarios_);
+        }
         const auto gesture_ev = self->touch_gesture_.Tick(now_ms);
         if (gesture_ev.type != deskbot::TouchGestureType::kNone) {
             self->HandleTouchGestureLocked(gesture_ev);
@@ -633,7 +679,7 @@ void DeskbotLcdDisplay::EyesTimerCb(lv_timer_t* timer) {
         self->eyes_.SetV2SceneActive(v2_active);
         self->eyes_.SetCovered(self->phone_ui_.IsMediaVisible());
         self->eyes_accum_dt_ms_ += eyes_dt_ms;
-        // R12-B: Decouple Eye Engine cadence (default 30 Hz = 33 ms, tunable 25|30|60) while V2 prop plays.
+        // Rev.12.1: default v2_eye_fps_cap_ = 60 Hz (tunable 25|30|60) avoids dirty-rect coalescing spikes.
         const uint32_t eye_period_ms = (v2_active && self->v2_eye_fps_cap_ > 0U && self->v2_eye_fps_cap_ < 60U)
                                            ? (1000U / static_cast<uint32_t>(self->v2_eye_fps_cap_))
                                            : 0U;
@@ -1392,6 +1438,7 @@ bool DeskbotLcdDisplay::PlayGraphicsV2SceneSteady(const char* scene_name) {
     if (!graphics_v2_.IsEnabled()) return false;
     if (scenarios_.IsActive()) scenarios_.StopScenario(false);
     idle_director_.NotifyUserActivity();
+    ResetPerfWindowLocked();
     const bool ok = graphics_v2_.PlaySteady(sid, lv_tick_get());
     v2_scene_active_.store(graphics_v2_.IsActive(), std::memory_order_release);
     return ok;

@@ -1435,34 +1435,65 @@ void DeskbotEyes::ApplyEyePositionAndBlush(SingleEyeWidgets& eye,
 
         int32_t inv_x1 = 0, inv_y1 = 0, inv_x2 = -1, inv_y2 = -1;
         if (!pos_changed && eye.tile_hash_valid && eye.pixels_dirty) {
-            // Dirty-tile fast path: invalidate ONLY the bounding box of 32x16 tiles whose hash changed.
-            int32_t min_dx = cfg_.screen_size_px, min_dy = cfg_.screen_size_px;
-            int32_t max_dx = -1, max_dy = -1;
+            // Band-split dirty-tile fast path: group contiguous dirty tile rows into separate
+            // horizontal bands so disjoint top/bottom lid changes never collapse into one huge bbox.
             const int32_t eye_orig_x = cx - kEyeBufW / 2;
             const int32_t eye_orig_y = cy - kEyeBufH / 2;
+            bool band_open = false;
+            int32_t b_min_x = 0, b_min_y = 0, b_max_x = -1, b_max_y = -1;
+            auto emit_band = [&]() {
+                if (!band_open) return;
+                band_open = false;
+                if (eyes_canvas_ == nullptr) return;
+                int32_t bx1 = std::max<int32_t>(cur_x1, b_min_x);
+                int32_t by1 = std::max<int32_t>(cur_y1, b_min_y);
+                int32_t bx2 = std::min<int32_t>(cur_x2, b_max_x);
+                int32_t by2 = std::min<int32_t>(cur_y2, b_max_y);
+                if (bx1 <= bx2 && by1 <= by2) {
+                    bx1 = std::max<int32_t>(0, (bx1 >> 1) << 1);
+                    by1 = std::max<int32_t>(0, (by1 >> 1) << 1);
+                    bx2 = std::min<int32_t>(cfg_.screen_size_px - 1, ((bx2 >> 1) << 1) + 1);
+                    by2 = std::min<int32_t>(cfg_.screen_size_px - 1, ((by2 >> 1) << 1) + 1);
+                    eye_inv_px_sum_ += static_cast<uint32_t>((bx2 - bx1 + 1) * (by2 - by1 + 1));
+                    eye_inv_count_++;
+                    lv_area_t dirty{bx1, by1, bx2, by2};
+                    lv_obj_invalidate_area(eyes_canvas_, &dirty);
+                }
+            };
             for (int32_t ty = 0; ty < kEyeTileRows; ++ty) {
+                int32_t row_min_x = cfg_.screen_size_px;
+                int32_t row_max_x = -1;
                 for (int32_t tx = 0; tx < kEyeTileCols; ++tx) {
                     const size_t tidx = static_cast<size_t>(ty * kEyeTileCols + tx);
                     const uint32_t nh = hash_tile(tx, ty);
                     if (nh != eye.tile_hash[tidx]) {
                         eye.tile_hash[tidx] = nh;
                         const int32_t tx1 = eye_orig_x + tx * kEyeTileW;
-                        const int32_t ty1 = eye_orig_y + ty * kEyeTileH;
                         const int32_t tx2 = eye_orig_x + std::min<int32_t>((tx + 1) * kEyeTileW, kEyeBufW) - 1;
-                        const int32_t ty2 = eye_orig_y + std::min<int32_t>((ty + 1) * kEyeTileH, kEyeBufH) - 1;
-                        if (tx1 < min_dx) min_dx = tx1;
-                        if (ty1 < min_dy) min_dy = ty1;
-                        if (tx2 > max_dx) max_dx = tx2;
-                        if (ty2 > max_dy) max_dy = ty2;
+                        if (tx1 < row_min_x) row_min_x = tx1;
+                        if (tx2 > row_max_x) row_max_x = tx2;
                     }
                 }
+                if (row_max_x >= row_min_x) {
+                    const int32_t ty1 = eye_orig_y + ty * kEyeTileH;
+                    const int32_t ty2 = eye_orig_y + std::min<int32_t>((ty + 1) * kEyeTileH, kEyeBufH) - 1;
+                    if (!band_open) {
+                        band_open = true;
+                        b_min_x = row_min_x;
+                        b_min_y = ty1;
+                        b_max_x = row_max_x;
+                        b_max_y = ty2;
+                    } else {
+                        b_min_x = std::min(b_min_x, row_min_x);
+                        b_max_x = std::max(b_max_x, row_max_x);
+                        b_max_y = ty2;
+                    }
+                } else {
+                    emit_band();
+                }
             }
-            if (max_dx >= min_dx && max_dy >= min_dy) {
-                inv_x1 = std::max<int32_t>(cur_x1, min_dx);
-                inv_y1 = std::max<int32_t>(cur_y1, min_dy);
-                inv_x2 = std::min<int32_t>(cur_x2, max_dx);
-                inv_y2 = std::min<int32_t>(cur_y2, max_dy);
-            }
+            emit_band();
+            inv_x1 = 0; inv_y1 = 0; inv_x2 = -1; inv_y2 = -1;
         } else {
             // Position changed or first paint: invalidate full old U new union (zero ghosting) and refresh tile hashes.
             for (int32_t ty = 0; ty < kEyeTileRows; ++ty) {
@@ -2013,13 +2044,7 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
             int32_t vis_y0 = 0;
             int32_t vis_h = kEyeBufH;
             const uint64_t sdf_t0 = EyesNowUs();
-            if (sdf_cache_.Lookup(left_sdf, left_eye_.pixels, vis_y0, vis_h, vis_x0, vis_w)) {
-                sdf_cache_hits_++;
-            } else {
-                sdf_cache_misses_++;
-                RenderEyeSdfRgb565(left_sdf, left_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
-                sdf_cache_.Store(left_sdf, left_eye_.pixels, vis_y0, vis_h, vis_x0, vis_w);
-            }
+            RenderEyeSdfRgb565(left_sdf, left_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
             const uint64_t sdf_dt = EyesNowUs() - sdf_t0;
             sdf_calls_++;
             sdf_total_us_ += sdf_dt;
@@ -2046,13 +2071,7 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
             int32_t vis_y0 = 0;
             int32_t vis_h = kEyeBufH;
             const uint64_t sdf_t0 = EyesNowUs();
-            if (sdf_cache_.Lookup(right_sdf, right_eye_.pixels, vis_y0, vis_h, vis_x0, vis_w)) {
-                sdf_cache_hits_++;
-            } else {
-                sdf_cache_misses_++;
-                RenderEyeSdfRgb565(right_sdf, right_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
-                sdf_cache_.Store(right_sdf, right_eye_.pixels, vis_y0, vis_h, vis_x0, vis_w);
-            }
+            RenderEyeSdfRgb565(right_sdf, right_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
             const uint64_t sdf_dt = EyesNowUs() - sdf_t0;
             sdf_calls_++;
             sdf_total_us_ += sdf_dt;

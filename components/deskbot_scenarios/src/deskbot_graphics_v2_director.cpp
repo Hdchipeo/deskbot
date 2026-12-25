@@ -189,7 +189,8 @@ bool GraphicsV2Director::RequestPlay(V2SceneId scene, uint32_t now_ms, bool loop
         return EnqueueEvent(V2EventType::kIdleDecorTrigger, scene, now_ms, loop);
     }
     EnterScene(scene, now_ms, loop || steady_mode, steady_mode);
-    return IsActive() || state_ == V2DirectorState::kFallback;
+    // Rev.12.1: steady benchmark calls must fail fast when PSRAM admission or clip open fails.
+    return steady_mode ? IsActive() : (IsActive() || state_ == V2DirectorState::kFallback);
 }
 
 void GraphicsV2Director::RequestStop(uint32_t now_ms, const char* reason) {

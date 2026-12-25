@@ -3113,7 +3113,8 @@ private:
                 power_save_timer_->WakeUp();
             }
             if (!display_->PlayGraphicsV2Scene(scene.c_str(), false)) {
-                out_err = "play_rejected";
+                const std::string detail = display_->GetGraphicsV2LastError();
+                out_err = detail.empty() ? "play_rejected" : detail;
                 out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
                 return false;
             }
@@ -3127,7 +3128,8 @@ private:
                 power_save_timer_->WakeUp();
             }
             if (!display_->PlayGraphicsV2SceneSteady(scene.c_str())) {
-                out_err = "play_rejected";
+                const std::string detail = display_->GetGraphicsV2LastError();
+                out_err = detail.empty() ? "play_rejected" : detail;
                 out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
                 return false;
             }
