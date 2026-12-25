@@ -1,0 +1,543 @@
+#include "deskbot_nga1_reader.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+namespace deskbot {
+
+namespace {
+
+void SetErr(char* err, size_t err_sz, const char* msg) {
+    if (err && err_sz > 0) {
+        std::snprintf(err, err_sz, "%s", msg ? msg : "error");
+    }
+}
+
+bool ExtractJsonInt(const std::string& src, const char* key, int64_t& out) {
+    const std::string pat = std::string("\"") + key + "\"";
+    const size_t pos = src.find(pat);
+    if (pos == std::string::npos) return false;
+    const size_t colon = src.find(':', pos + pat.size());
+    if (colon == std::string::npos) return false;
+    const char* p = src.c_str() + colon + 1;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') ++p;
+    char* end = nullptr;
+    const long long val = std::strtoll(p, &end, 10);
+    if (end == p) return false;
+    out = static_cast<int64_t>(val);
+    return true;
+}
+
+bool ExtractJsonFloat(const std::string& src, const char* key, float& out) {
+    const std::string pat = std::string("\"") + key + "\"";
+    const size_t pos = src.find(pat);
+    if (pos == std::string::npos) return false;
+    const size_t colon = src.find(':', pos + pat.size());
+    if (colon == std::string::npos) return false;
+    const char* p = src.c_str() + colon + 1;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') ++p;
+    char* end = nullptr;
+    const float val = std::strtof(p, &end);
+    if (end == p) return false;
+    out = val;
+    return true;
+}
+
+bool ExtractJsonStr(const std::string& src, const char* key, char* out, size_t out_sz) {
+    const std::string pat = std::string("\"") + key + "\"";
+    const size_t pos = src.find(pat);
+    if (pos == std::string::npos) return false;
+    const size_t colon = src.find(':', pos + pat.size());
+    if (colon == std::string::npos) return false;
+    const size_t q1 = src.find('"', colon + 1);
+    if (q1 == std::string::npos) return false;
+    const size_t q2 = src.find('"', q1 + 1);
+    if (q2 == std::string::npos) return false;
+    const size_t len = std::min(out_sz - 1, q2 - q1 - 1);
+    std::memcpy(out, src.data() + q1 + 1, len);
+    out[len] = '\0';
+    return true;
+}
+
+bool ExtractJsonIntPair(const std::string& src, const char* key, int64_t& a, int64_t& b) {
+    const std::string pat = std::string("\"") + key + "\"";
+    const size_t pos = src.find(pat);
+    if (pos == std::string::npos) return false;
+    const size_t lb = src.find('[', pos + pat.size());
+    if (lb == std::string::npos) return false;
+    const size_t comma = src.find(',', lb + 1);
+    const size_t rb = src.find(']', lb + 1);
+    if (comma == std::string::npos || rb == std::string::npos || comma > rb) return false;
+    char* end1 = nullptr;
+    char* end2 = nullptr;
+    a = std::strtoll(src.c_str() + lb + 1, &end1, 10);
+    b = std::strtoll(src.c_str() + comma + 1, &end2, 10);
+    return end1 != (src.c_str() + lb + 1) && end2 != (src.c_str() + comma + 1);
+}
+
+std::string ExtractBraceBlock(const std::string& src, size_t start_brace) {
+    if (start_brace >= src.size() || src[start_brace] != '{') return {};
+    int depth = 0;
+    for (size_t i = start_brace; i < src.size(); ++i) {
+        if (src[i] == '{') ++depth;
+        else if (src[i] == '}') {
+            --depth;
+            if (depth == 0) return src.substr(start_brace, i - start_brace + 1);
+        }
+    }
+    return {};
+}
+
+bool ParseLayerBlock(const std::string& block, V2LayerTiming& out) {
+    out = V2LayerTiming{};
+    if (block.empty()) return false;
+    if (!ExtractJsonStr(block, "asset_nga", out.asset_nga, sizeof(out.asset_nga))) return false;
+    if (!ValidateSafeAssetName(out.asset_nga)) return false;
+    if (!ExtractJsonStr(block, "fallback_bin", out.fallback_bin, sizeof(out.fallback_bin))) return false;
+    if (!ValidateSafeAssetName(out.fallback_bin)) return false;
+    int64_t v = 0, a = 0, b = 0;
+    if (ExtractJsonInt(block, "encoded_w", v)) out.expected_w = static_cast<uint16_t>(std::clamp<int64_t>(v, 0, kNga1MaxCanvasDim));
+    if (ExtractJsonInt(block, "encoded_h", v)) out.expected_h = static_cast<uint16_t>(std::clamp<int64_t>(v, 0, kNga1MaxCanvasDim));
+    if (ExtractJsonIntPair(block, "anchor_xy", a, b)) {
+        out.anchor_x = static_cast<int16_t>(std::clamp<int64_t>(a, 0, 466));
+        out.anchor_y = static_cast<int16_t>(std::clamp<int64_t>(b, 0, 466));
+    }
+    if (ExtractJsonInt(block, "enter_ms", v)) out.enter_ms = static_cast<uint32_t>(std::max<int64_t>(0, v));
+    if (ExtractJsonInt(block, "enter_end_ms", v)) out.enter_end_ms = static_cast<uint32_t>(std::max<int64_t>(0, v));
+    if (ExtractJsonInt(block, "exit_ms", v)) out.exit_ms = static_cast<uint32_t>(std::max<int64_t>(0, v));
+    if (ExtractJsonInt(block, "exit_end_ms", v)) out.exit_end_ms = static_cast<uint32_t>(std::max<int64_t>(0, v));
+    if (ExtractJsonInt(block, "clip_start_ms", v)) out.clip_start_ms = static_cast<uint32_t>(std::max<int64_t>(0, v));
+    if (ExtractJsonIntPair(block, "slide_xy", a, b)) {
+        out.slide_dx = static_cast<int16_t>(std::clamp<int64_t>(a, -120, 120));
+        out.slide_dy = static_cast<int16_t>(std::clamp<int64_t>(b, -120, 120));
+    }
+    out.present = true;
+    return true;
+}
+
+} // namespace
+
+uint32_t Nga1Crc32(const uint8_t* data, size_t len, uint32_t seed) {
+    uint32_t crc = ~seed;
+    for (size_t i = 0; i < len; ++i) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; ++b) {
+            const uint32_t mask = static_cast<uint32_t>(-(static_cast<int32_t>(crc & 1U)));
+            crc = (crc >> 1) ^ (0xEDB88320U & mask);
+        }
+    }
+    return ~crc;
+}
+
+bool ValidateSafeAssetName(const char* rel_name) {
+    if (!rel_name || rel_name[0] == '\0') return false;
+    const size_t len = std::strlen(rel_name);
+    if (len >= 64U) return false;
+    if (rel_name[0] == '/' || rel_name[0] == '\\') return false;
+    for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = static_cast<unsigned char>(rel_name[i]);
+        if (c == '\\' || c < 0x20U || c == ':' || c == '\x7f') return false;
+        if (i + 1 < len && rel_name[i] == '.' && rel_name[i + 1] == '.') return false;
+    }
+    return true;
+}
+
+bool JoinSafeRootPath(const char* root_dir, const char* rel_name, char* out, size_t out_sz) {
+    if (!root_dir || root_dir[0] == '\0' || !out || out_sz == 0) return false;
+    if (!ValidateSafeAssetName(rel_name)) return false;
+    const size_t rlen = std::strlen(root_dir);
+    const bool has_slash = (root_dir[rlen - 1] == '/');
+    const int n = std::snprintf(out, out_sz, has_slash ? "%s%s" : "%s/%s", root_dir, rel_name);
+    return n > 0 && static_cast<size_t>(n) < out_sz;
+}
+
+bool ValidateLvglRgb565A8Bin(const uint8_t* bytes, size_t size, LvglBinHeaderInfo& out, char* err, size_t err_sz) {
+    out = LvglBinHeaderInfo{};
+    if (!bytes || size < 12U) {
+        SetErr(err, err_sz, "bin_truncated_header");
+        return false;
+    }
+    const uint8_t magic = bytes[0];
+    const uint8_t cf = bytes[1];
+    uint16_t w = 0, h = 0, stride = 0;
+    std::memcpy(&w, bytes + 4, 2);
+    std::memcpy(&h, bytes + 6, 2);
+    std::memcpy(&stride, bytes + 8, 2);
+
+    if (magic != 0x19U || cf != 0x14U) {
+        SetErr(err, err_sz, "bin_bad_magic_or_cf");
+        return false;
+    }
+    if (w < 2U || h < 2U || w > kNga1MaxCanvasDim || h > kNga1MaxCanvasDim || (w & 1U) || (h & 1U)) {
+        SetErr(err, err_sz, "bin_invalid_dims");
+        return false;
+    }
+    const uint32_t expected_stride = static_cast<uint32_t>(w) * 2U;
+    if (stride != expected_stride) {
+        SetErr(err, err_sz, "bin_stride_mismatch");
+        return false;
+    }
+    const uint64_t payload = static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 3ULL;
+    if (payload > kNga1MaxFrameBytes || (12ULL + payload) != static_cast<uint64_t>(size)) {
+        SetErr(err, err_sz, "bin_size_mismatch");
+        return false;
+    }
+    out.width = w;
+    out.height = h;
+    out.stride = stride;
+    out.cf = cf;
+    out.payload_bytes = static_cast<uint32_t>(payload);
+    return true;
+}
+
+bool ValidateNga1Metadata(const uint8_t* data,
+                          size_t size,
+                          size_t file_size,
+                          Nga1Header& out_hdr,
+                          std::vector<Nga1Entry>& out_entries,
+                          char* err,
+                          size_t err_sz) {
+    out_entries.clear();
+    if (!data || size < sizeof(Nga1Header) || file_size < sizeof(Nga1Header) || file_size > kNga1MaxFileBytes) {
+        SetErr(err, err_sz, "nga_invalid_size");
+        return false;
+    }
+    std::memcpy(&out_hdr, data, sizeof(Nga1Header));
+    if (std::memcmp(out_hdr.magic, "NGA1", 4) != 0) {
+        SetErr(err, err_sz, "nga_bad_magic");
+        return false;
+    }
+    if (out_hdr.version != kNga1Version || out_hdr.flags != kNga1FlagRawSequential) {
+        SetErr(err, err_sz, "nga_unsupported_version");
+        return false;
+    }
+    const uint32_t calc_hcrc = Nga1Crc32(data, 22U);
+    if (calc_hcrc != out_hdr.header_crc32) {
+        SetErr(err, err_sz, "nga_header_crc_mismatch");
+        return false;
+    }
+    if (out_hdr.frame_count == 0U || out_hdr.frame_count > kNga1MaxFrames) {
+        SetErr(err, err_sz, "nga_invalid_frame_count");
+        return false;
+    }
+    if (out_hdr.canvas_w < 2U || out_hdr.canvas_h < 2U ||
+        out_hdr.canvas_w > kNga1MaxCanvasDim || out_hdr.canvas_h > kNga1MaxCanvasDim ||
+        (out_hdr.canvas_w & 1U) || (out_hdr.canvas_h & 1U)) {
+        SetErr(err, err_sz, "nga_invalid_canvas_dims");
+        return false;
+    }
+    if (out_hdr.pivot_x_q8 > 256U || out_hdr.pivot_y_q8 > 256U) {
+        SetErr(err, err_sz, "nga_invalid_pivot");
+        return false;
+    }
+    const uint64_t index_end = static_cast<uint64_t>(sizeof(Nga1Header)) +
+                               static_cast<uint64_t>(out_hdr.frame_count) * static_cast<uint64_t>(sizeof(Nga1Entry));
+    if (index_end > size || index_end > file_size) {
+        SetErr(err, err_sz, "nga_truncated_index");
+        return false;
+    }
+
+    out_entries.resize(out_hdr.frame_count);
+    std::memcpy(out_entries.data(), data + sizeof(Nga1Header), static_cast<size_t>(out_hdr.frame_count) * sizeof(Nga1Entry));
+
+    uint64_t prev_end = index_end;
+    uint32_t prev_ts = 0U;
+    for (size_t i = 0; i < out_entries.size(); ++i) {
+        const auto& e = out_entries[i];
+        if (e.duration_ms == 0U || (i > 0U && e.timestamp_ms < prev_ts)) {
+            SetErr(err, err_sz, "nga_invalid_timing");
+            return false;
+        }
+        if (e.color_format != kNga1ColorFormatRgb565A8 || e.flags != 0U) {
+            SetErr(err, err_sz, "nga_unsupported_frame_format");
+            return false;
+        }
+        if ((e.rect_x & 1U) || (e.rect_y & 1U) || (e.rect_w & 1U) || (e.rect_h & 1U) ||
+            e.rect_w < 2U || e.rect_h < 2U ||
+            static_cast<uint32_t>(e.rect_x) + e.rect_w > out_hdr.canvas_w ||
+            static_cast<uint32_t>(e.rect_y) + e.rect_h > out_hdr.canvas_h) {
+            SetErr(err, err_sz, "nga_invalid_rect");
+            return false;
+        }
+        const uint32_t expected_stride = static_cast<uint32_t>(e.rect_w) * 2U;
+        if (e.stride != expected_stride) {
+            SetErr(err, err_sz, "nga_stride_mismatch");
+            return false;
+        }
+        const uint64_t expected_len = static_cast<uint64_t>(e.rect_w) * static_cast<uint64_t>(e.rect_h) * 3ULL;
+        if (expected_len > kNga1MaxFrameBytes || e.data_length != expected_len) {
+            SetErr(err, err_sz, "nga_length_mismatch");
+            return false;
+        }
+        const uint64_t f_start = static_cast<uint64_t>(e.data_offset);
+        const uint64_t f_end = f_start + static_cast<uint64_t>(e.data_length);
+        if (f_start < prev_end || f_end > static_cast<uint64_t>(file_size)) {
+            SetErr(err, err_sz, "nga_offset_bounds_or_overlap");
+            return false;
+        }
+        prev_end = f_end;
+        prev_ts = e.timestamp_ms;
+    }
+    return true;
+}
+
+Nga1Reader::~Nga1Reader() {
+    Close();
+}
+
+void Nga1Reader::Close() {
+    if (fp_) {
+        std::fclose(fp_);
+        fp_ = nullptr;
+    }
+    entries_.clear();
+    hdr_ = Nga1Header{};
+    file_size_ = 0;
+    max_frame_bytes_ = 0;
+}
+
+bool Nga1Reader::Open(const char* abs_path) {
+    Close();
+    last_err_[0] = '\0';
+    if (!abs_path || abs_path[0] == '\0') {
+        SetErr(last_err_, sizeof(last_err_), "empty_path");
+        return false;
+    }
+    FILE* fp = std::fopen(abs_path, "rb");
+    if (!fp) {
+        SetErr(last_err_, sizeof(last_err_), "fopen_failed");
+        return false;
+    }
+    if (std::fseek(fp, 0, SEEK_END) != 0) {
+        std::fclose(fp);
+        SetErr(last_err_, sizeof(last_err_), "fseek_failed");
+        return false;
+    }
+    const long fsz = std::ftell(fp);
+    if (fsz <= static_cast<long>(sizeof(Nga1Header)) || static_cast<uint64_t>(fsz) > kNga1MaxFileBytes) {
+        std::fclose(fp);
+        SetErr(last_err_, sizeof(last_err_), "file_size_bounds");
+        return false;
+    }
+    std::fseek(fp, 0, SEEK_SET);
+
+    uint8_t hbuf[sizeof(Nga1Header)]{};
+    if (std::fread(hbuf, 1, sizeof(hbuf), fp) != sizeof(hbuf)) {
+        std::fclose(fp);
+        SetErr(last_err_, sizeof(last_err_), "read_header_eof");
+        return false;
+    }
+    Nga1Header probe{};
+    std::memcpy(&probe, hbuf, sizeof(probe));
+    if (std::memcmp(probe.magic, "NGA1", 4) != 0 || probe.frame_count == 0U || probe.frame_count > kNga1MaxFrames) {
+        std::fclose(fp);
+        SetErr(last_err_, sizeof(last_err_), "bad_magic_or_count");
+        return false;
+    }
+    const size_t meta_bytes = sizeof(Nga1Header) + static_cast<size_t>(probe.frame_count) * sizeof(Nga1Entry);
+    if (meta_bytes > static_cast<size_t>(fsz)) {
+        std::fclose(fp);
+        SetErr(last_err_, sizeof(last_err_), "truncated_index");
+        return false;
+    }
+    std::vector<uint8_t> meta(meta_bytes);
+    std::memcpy(meta.data(), hbuf, sizeof(hbuf));
+    const size_t idx_bytes = meta_bytes - sizeof(hbuf);
+    if (std::fread(meta.data() + sizeof(hbuf), 1, idx_bytes, fp) != idx_bytes) {
+        std::fclose(fp);
+        SetErr(last_err_, sizeof(last_err_), "read_index_eof");
+        return false;
+    }
+
+    if (!ValidateNga1Metadata(meta.data(), meta.size(), static_cast<size_t>(fsz), hdr_, entries_, last_err_, sizeof(last_err_))) {
+        std::fclose(fp);
+        return false;
+    }
+    uint32_t max_b = 0;
+    for (const auto& e : entries_) {
+        max_b = std::max(max_b, e.data_length);
+    }
+    fp_ = fp;
+    file_size_ = static_cast<uint32_t>(fsz);
+    max_frame_bytes_ = max_b;
+    return true;
+}
+
+size_t Nga1Reader::FrameIndexAtTime(uint32_t elapsed_ms) const {
+    if (entries_.empty()) return 0;
+    size_t lo = 0;
+    size_t hi = entries_.size();
+    while (lo + 1 < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        if (entries_[mid].timestamp_ms <= elapsed_ms) lo = mid;
+        else hi = mid;
+    }
+    return lo;
+}
+
+bool Nga1Reader::ReadFramePayload(size_t idx, uint8_t* dst, size_t dst_cap, uint32_t& out_len) {
+    out_len = 0;
+    if (!fp_ || idx >= entries_.size() || !dst) {
+        SetErr(last_err_, sizeof(last_err_), "read_invalid_arg");
+        return false;
+    }
+    const auto& e = entries_[idx];
+    if (e.data_length > dst_cap) {
+        SetErr(last_err_, sizeof(last_err_), "read_buf_too_small");
+        return false;
+    }
+    if (std::fseek(fp_, static_cast<long>(e.data_offset), SEEK_SET) != 0) {
+        SetErr(last_err_, sizeof(last_err_), "read_seek_failed");
+        return false;
+    }
+    if (std::fread(dst, 1, e.data_length, fp_) != e.data_length) {
+        SetErr(last_err_, sizeof(last_err_), "read_payload_eof");
+        return false;
+    }
+    const uint32_t crc = Nga1Crc32(dst, e.data_length);
+    if (crc != e.frame_crc32) {
+        SetErr(last_err_, sizeof(last_err_), "frame_crc_mismatch");
+        return false;
+    }
+    out_len = e.data_length;
+    return true;
+}
+
+bool NgaPackManifest::LoadFromFile(const char* manifest_abs_path, char* err, size_t err_sz) {
+    schema_version = 0;
+    min_firmware_build = 0;
+    pack_revision[0] = '\0';
+    scene_count = 0;
+
+    std::ifstream in(manifest_abs_path, std::ios::binary);
+    if (!in) {
+        SetErr(err, err_sz, "manifest_open_failed");
+        return false;
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    const std::string text = ss.str();
+    if (text.empty() || text.size() > 64U * 1024U) {
+        SetErr(err, err_sz, "manifest_size_invalid");
+        return false;
+    }
+    int64_t sv = 0, mfb = 0;
+    if (!ExtractJsonInt(text, "schema_version", sv) || sv != 1) {
+        SetErr(err, err_sz, "manifest_schema_mismatch");
+        return false;
+    }
+    schema_version = static_cast<uint32_t>(sv);
+    if (ExtractJsonInt(text, "min_firmware_build", mfb)) {
+        min_firmware_build = static_cast<uint32_t>(std::max<int64_t>(0, mfb));
+    }
+    if (!ExtractJsonStr(text, "pack_revision", pack_revision, sizeof(pack_revision))) {
+        SetErr(err, err_sz, "manifest_missing_revision");
+        return false;
+    }
+
+    const size_t sc_pos = text.find("\"scenes\"");
+    if (sc_pos == std::string::npos) {
+        SetErr(err, err_sz, "manifest_missing_scenes");
+        return false;
+    }
+    const size_t arr_start = text.find('[', sc_pos);
+    if (arr_start == std::string::npos) {
+        SetErr(err, err_sz, "manifest_bad_scenes_array");
+        return false;
+    }
+
+    size_t scan = arr_start + 1;
+    while (scan < text.size() && scene_count < 3U) {
+        const size_t ob = text.find('{', scan);
+        const size_t ab_end = text.find(']', scan);
+        if (ob == std::string::npos || (ab_end != std::string::npos && ab_end < ob)) break;
+        const std::string sblk = ExtractBraceBlock(text, ob);
+        if (sblk.empty()) break;
+        scan = ob + sblk.size();
+
+        char id_str[32]{};
+        if (!ExtractJsonStr(sblk, "id", id_str, sizeof(id_str))) continue;
+        const V2SceneId sid = V2SceneFromName(id_str);
+        if (sid == V2SceneId::kNone) continue;
+
+        V2SceneTimeline tl{};
+        tl.id = sid;
+        int64_t dur = 0;
+        if (ExtractJsonInt(sblk, "duration_ms", dur) && dur > 0) {
+            tl.duration_ms = static_cast<uint32_t>(dur);
+        } else {
+            SetErr(err, err_sz, "manifest_bad_duration");
+            return false;
+        }
+
+        const size_t l2_pos = sblk.find("\"l2\"");
+        if (l2_pos == std::string::npos) {
+            SetErr(err, err_sz, "manifest_missing_l2");
+            return false;
+        }
+        const size_t l2_b = sblk.find('{', l2_pos);
+        if (!ParseLayerBlock(ExtractBraceBlock(sblk, l2_b), tl.l2)) {
+            SetErr(err, err_sz, "manifest_bad_l2");
+            return false;
+        }
+
+        const size_t l3_pos = sblk.find("\"l3\"");
+        if (l3_pos != std::string::npos) {
+            const size_t colon = sblk.find(':', l3_pos);
+            if (colon != std::string::npos) {
+                size_t p = colon + 1;
+                while (p < sblk.size() && (sblk[p] == ' ' || sblk[p] == '\n' || sblk[p] == '\t' || sblk[p] == '\r')) ++p;
+                if (p < sblk.size() && sblk[p] == '{') {
+                    if (!ParseLayerBlock(ExtractBraceBlock(sblk, p), tl.l3)) {
+                        SetErr(err, err_sz, "manifest_bad_l3");
+                        return false;
+                    }
+                }
+            }
+        }
+
+        const size_t ec_pos = sblk.find("\"eye_cues\"");
+        if (ec_pos != std::string::npos) {
+            size_t ep = sblk.find('[', ec_pos);
+            if (ep != std::string::npos) {
+                ++ep;
+                while (ep < sblk.size() && tl.eye_cue_count < V2SceneTimeline::kMaxEyeCues) {
+                    const size_t cb = sblk.find('{', ep);
+                    const size_t ce = sblk.find(']', ep);
+                    if (cb == std::string::npos || (ce != std::string::npos && ce < cb)) break;
+                    const std::string cblk = ExtractBraceBlock(sblk, cb);
+                    if (cblk.empty()) break;
+                    ep = cb + cblk.size();
+
+                    V2EyeCue cue{};
+                    int64_t t_ms = 0, emo = 0, var = 0, blk = 0;
+                    ExtractJsonInt(cblk, "t_ms", t_ms);
+                    ExtractJsonInt(cblk, "emotion", emo);
+                    ExtractJsonInt(cblk, "variant", var);
+                    ExtractJsonInt(cblk, "blink", blk);
+                    ExtractJsonFloat(cblk, "gaze_x", cue.gaze_x);
+                    ExtractJsonFloat(cblk, "gaze_y", cue.gaze_y);
+                    ExtractJsonFloat(cblk, "lower_lid_bias", cue.lower_lid_bias);
+                    ExtractJsonFloat(cblk, "upper_lid_bias", cue.upper_lid_bias);
+                    cue.t_ms = static_cast<uint32_t>(std::max<int64_t>(0, t_ms));
+                    cue.emotion = static_cast<EmotionId>(std::clamp<int64_t>(emo, 0, static_cast<int64_t>(EmotionId::kCount) - 1));
+                    cue.variant = static_cast<uint8_t>(std::max<int64_t>(0, var));
+                    cue.blink = static_cast<uint8_t>(std::max<int64_t>(0, blk));
+                    tl.eye_cues[tl.eye_cue_count++] = cue;
+                }
+            }
+        }
+        scenes[scene_count++] = tl;
+    }
+
+    if (scene_count == 0U) {
+        SetErr(err, err_sz, "manifest_no_valid_scenes");
+        return false;
+    }
+    return true;
+}
+
+} // namespace deskbot

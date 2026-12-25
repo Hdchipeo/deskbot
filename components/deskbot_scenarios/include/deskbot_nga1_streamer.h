@@ -1,0 +1,128 @@
+#pragma once
+
+#include "deskbot_nga1_reader.h"
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+
+#ifdef ESP_PLATFORM
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+#else
+#include <condition_variable>
+#include <thread>
+#endif
+
+namespace deskbot {
+
+struct StreamerPerfStats {
+    uint32_t frames_decoded = 0;
+    uint32_t frames_skipped = 0;
+    uint32_t underruns = 0;
+    uint32_t io_errors = 0;
+    uint32_t last_sd_read_us = 0;
+    uint32_t sd_read_p50_us = 0;
+    uint32_t sd_read_p95_us = 0;
+};
+
+// Bounded 3-slot PSRAM prefetch ring for one NGA1 clip layer.
+// Zero per-frame malloc/free; zero SD I/O on the LVGL UI thread.
+class Nga1ClipStreamer {
+public:
+    static constexpr size_t kRingSlots = 3U;
+
+    struct FrameView {
+        const uint8_t* data = nullptr;
+        uint32_t       data_len = 0;
+        uint16_t       width = 0;
+        uint16_t       height = 0;
+        uint16_t       stride = 0;
+        size_t         frame_idx = 0;
+        int            slot_idx = -1;
+        uint32_t       generation = 0;
+    };
+
+    Nga1ClipStreamer() = default;
+    ~Nga1ClipStreamer();
+
+    Nga1ClipStreamer(const Nga1ClipStreamer&) = delete;
+    Nga1ClipStreamer& operator=(const Nga1ClipStreamer&) = delete;
+
+    // Allocates fixed PSRAM slots (only when Graphics V2 is enabled — zero overhead when OFF).
+    bool AllocatePool(size_t max_frame_bytes = kNga1MaxFrameBytes);
+    void FreePool();
+
+    // Opens a clip synchronously on the caller's init/background path or starts async prefetch.
+    bool OpenClip(const char* abs_path, uint32_t generation, bool start_worker = true);
+    void CloseClip(uint32_t cancelled_generation);
+
+    // Optional synchronous priming of frame 0 for deterministic startup / tests.
+    bool PrimeFirstFrame(uint32_t generation);
+
+    // UI-thread non-blocking fetch of the latest ready frame <= elapsed_ms.
+    // Caller must hold returned FrameView::slot_idx until ReleaseFrame().
+    bool AcquireFrameForTime(uint32_t elapsed_ms, uint32_t generation, FrameView& out, uint32_t& out_dropped);
+    void ReleaseFrame(int slot_idx);
+
+    const Nga1Header& Header() const { return reader_.Header(); }
+    bool IsOpen() const { return open_.load(std::memory_order_acquire); }
+    const char* LastError() const { return last_err_; }
+    StreamerPerfStats GetStats() const;
+
+    // Optional external mutex hook for ESP32-S3 shared SDMMC serialization.
+    void SetExternalIoMutex(void* mutex_handle) { ext_io_mutex_ = mutex_handle; }
+
+private:
+    enum class SlotState : uint8_t {
+        kFree = 0,
+        kLoading,
+        kReady,
+        kDisplaying,
+    };
+
+    struct Slot {
+        uint8_t*   buf = nullptr;
+        size_t     cap = 0;
+        uint32_t   data_len = 0;
+        uint32_t   timestamp_ms = 0;
+        size_t     frame_idx = 0;
+        uint32_t   generation = 0;
+        SlotState  state = SlotState::kFree;
+    };
+
+    void WorkerLoop();
+    void RecordReadUs(uint32_t us);
+    void StartWorker();
+    void StopWorker();
+
+    std::array<Slot, kRingSlots> slots_{};
+    size_t pool_cap_per_slot_ = 0;
+    bool   pool_allocated_ = false;
+
+    Nga1Reader reader_{};
+    std::atomic<bool> open_{false};
+    std::atomic<bool> stop_worker_{false};
+    std::atomic<uint32_t> active_gen_{0};
+    std::atomic<size_t> next_read_idx_{0};
+    std::atomic<uint32_t> desired_elapsed_ms_{0};
+    void* ext_io_mutex_ = nullptr;
+
+    std::array<uint32_t, 64> read_samples_us_{};
+    size_t read_sample_head_ = 0;
+    size_t read_sample_count_ = 0;
+    StreamerPerfStats stats_{};
+    char last_err_[96]{};
+
+#ifdef ESP_PLATFORM
+    SemaphoreHandle_t lock_ = nullptr;
+    TaskHandle_t task_ = nullptr;
+#else
+    std::mutex mutex_{};
+    std::condition_variable cv_{};
+    std::thread worker_{};
+#endif
+};
+
+} // namespace deskbot

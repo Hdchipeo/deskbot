@@ -1174,6 +1174,17 @@ void DeskbotEyes::SetNotificationLookUp(bool active) {
     SetDynamicIslandMode(active ? 2U : 0U);
 }
 
+void DeskbotEyes::SetPoseOverlayV2(const EyePoseOverlayV2& overlay, uint32_t blend_ms) {
+    pose_v2_target_ = EyePoseOverlayV2::Clamped(overlay);
+    pose_v2_tgt_w_ = pose_v2_target_.active ? pose_v2_target_.weight : 0.0f;
+    pose_v2_blend_s_ = std::max(0.016f, static_cast<float>(blend_ms) / 1000.0f);
+}
+
+void DeskbotEyes::ClearPoseOverlayV2(uint32_t release_ms) {
+    pose_v2_tgt_w_ = 0.0f;
+    pose_v2_blend_s_ = std::max(0.016f, static_cast<float>(release_ms) / 1000.0f);
+}
+
 void DeskbotEyes::SetAudioRms(float rms) {
     audio_rms_ = ClampF(rms, 0.0f, 1.0f);
 }
@@ -1749,9 +1760,38 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
     const float right_w = eff_right_w * eye_motion.right_width;
     const float right_h = eff_right_h * eye_motion.right_height;
 
+    // P3 Eye Engine V2 bounded additive pose overlay (monotonic blend, live recovery, zero heap alloc).
+    if (pose_v2_cur_w_ != pose_v2_tgt_w_) {
+        const float rate = (pose_v2_blend_s_ > 0.001f) ? (dt_s / pose_v2_blend_s_) : 1.0f;
+        if (pose_v2_cur_w_ < pose_v2_tgt_w_) {
+            pose_v2_cur_w_ = std::min(pose_v2_tgt_w_, pose_v2_cur_w_ + rate);
+        } else {
+            pose_v2_cur_w_ = std::max(pose_v2_tgt_w_, pose_v2_cur_w_ - rate);
+        }
+    }
+    const float v2_alpha = ClampF(dt_s * 12.0f, 0.0f, 1.0f);
+    if (pose_v2_cur_w_ > 0.0005f || pose_v2_tgt_w_ > 0.0f) {
+        pose_v2_cur_.gaze_offset_x  += (pose_v2_target_.gaze_offset_x  - pose_v2_cur_.gaze_offset_x)  * v2_alpha;
+        pose_v2_cur_.gaze_offset_y  += (pose_v2_target_.gaze_offset_y  - pose_v2_cur_.gaze_offset_y)  * v2_alpha;
+        pose_v2_cur_.squash_x       += (pose_v2_target_.squash_x       - pose_v2_cur_.squash_x)       * v2_alpha;
+        pose_v2_cur_.squash_y       += (pose_v2_target_.squash_y       - pose_v2_cur_.squash_y)       * v2_alpha;
+        pose_v2_cur_.asymmetry      += (pose_v2_target_.asymmetry      - pose_v2_cur_.asymmetry)      * v2_alpha;
+        pose_v2_cur_.upper_lid_bias += (pose_v2_target_.upper_lid_bias - pose_v2_cur_.upper_lid_bias) * v2_alpha;
+        pose_v2_cur_.lower_lid_bias += (pose_v2_target_.lower_lid_bias - pose_v2_cur_.lower_lid_bias) * v2_alpha;
+        pose_v2_cur_.brow_bias_deg  += (pose_v2_target_.brow_bias_deg  - pose_v2_cur_.brow_bias_deg)  * v2_alpha;
+    } else {
+        pose_v2_cur_ = EyePoseOverlayV2{};
+    }
+    const float v2_w = pose_v2_cur_w_;
+    const float v2_asym = pose_v2_cur_.asymmetry * v2_w;
+    const float v2_lw = std::min<float>(left_w  * (1.0f + pose_v2_cur_.squash_x * v2_w), static_cast<float>(kEyeBufW - 4));
+    const float v2_lh = std::min<float>(left_h  * (1.0f + (pose_v2_cur_.squash_y + v2_asym * 0.5f) * v2_w), static_cast<float>(kEyeBufH - 4));
+    const float v2_rw = std::min<float>(right_w * (1.0f + pose_v2_cur_.squash_x * v2_w), static_cast<float>(kEyeBufW - 4));
+    const float v2_rh = std::min<float>(right_h * (1.0f + (pose_v2_cur_.squash_y - v2_asym * 0.5f) * v2_w), static_cast<float>(kEyeBufH - 4));
+
     const float half = static_cast<float>(cfg_.screen_size_px) * 0.5f;
-    const float gaze_px_x = ClampF(current_pose_.gaze_x + eye_motion.gaze_x, -1.0f, 1.0f) * 34.0f;
-    const float gaze_px_y = ClampF(current_pose_.gaze_y + eye_motion.gaze_y, -1.0f, 1.0f) * 26.0f;
+    const float gaze_px_x = ClampF(current_pose_.gaze_x + eye_motion.gaze_x + pose_v2_cur_.gaze_offset_x * v2_w, -1.0f, 1.0f) * 34.0f;
+    const float gaze_px_y = ClampF(current_pose_.gaze_y + eye_motion.gaze_y + pose_v2_cur_.gaze_offset_y * v2_w, -1.0f, 1.0f) * 26.0f;
 
     float offset_x = gaze_px_x + extra_x + grav_x;
     float offset_y = -6.0f + gaze_px_y + extra_y + grav_y + notify_y_px;
@@ -1784,16 +1824,16 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
         const float dy = ClampF(cy_f - half, -max_dy, max_dy);
         return half + dy;
     };
-    const float left_cy_f  = clamp_eye_cy(left_cx_f, eye_cy_f - grav_tilt_y, left_w, left_h);
-    const float right_cy_f = clamp_eye_cy(right_cx_f, eye_cy_f + grav_tilt_y, right_w, right_h);
+    const float left_cy_f  = clamp_eye_cy(left_cx_f, eye_cy_f - grav_tilt_y, v2_lw, v2_lh);
+    const float right_cy_f = clamp_eye_cy(right_cx_f, eye_cy_f + grav_tilt_y, v2_rw, v2_rh);
 
-    float eff_left_upper  = ClampF(std::max({current_pose_.left_upper_lid, blink_close_left, eye_motion.left_lid, touch_wince_boost_ * 0.72f}), 0.0f, 1.0f);
-    float eff_right_upper = ClampF(std::max({current_pose_.right_upper_lid, blink_close_right, eye_motion.right_lid, touch_wince_boost_ * 0.72f}), 0.0f, 1.0f);
-    float eff_left_lower  = ClampF(current_pose_.left_lower_lid + touch_happy_boost_ * 0.45f, 0.0f, 0.85f);
-    float eff_right_lower = ClampF(current_pose_.right_lower_lid + touch_happy_boost_ * 0.45f, 0.0f, 0.85f);
+    float eff_left_upper  = ClampF(std::max({current_pose_.left_upper_lid, blink_close_left, eye_motion.left_lid, touch_wince_boost_ * 0.72f}) + (pose_v2_cur_.upper_lid_bias + v2_asym * 0.25f) * v2_w, 0.0f, 1.0f);
+    float eff_right_upper = ClampF(std::max({current_pose_.right_upper_lid, blink_close_right, eye_motion.right_lid, touch_wince_boost_ * 0.72f}) + (pose_v2_cur_.upper_lid_bias - v2_asym * 0.25f) * v2_w, 0.0f, 1.0f);
+    float eff_left_lower  = ClampF(current_pose_.left_lower_lid + touch_happy_boost_ * 0.45f + pose_v2_cur_.lower_lid_bias * v2_w, 0.0f, 0.85f);
+    float eff_right_lower = ClampF(current_pose_.right_lower_lid + touch_happy_boost_ * 0.45f + pose_v2_cur_.lower_lid_bias * v2_w, 0.0f, 0.85f);
 
-    float eff_left_brow  = current_pose_.left_brow_angle + touch_wince_boost_ * 14.0f;
-    float eff_right_brow = current_pose_.right_brow_angle - touch_wince_boost_ * 14.0f;
+    float eff_left_brow  = current_pose_.left_brow_angle + touch_wince_boost_ * 14.0f + pose_v2_cur_.brow_bias_deg * v2_w;
+    float eff_right_brow = current_pose_.right_brow_angle - touch_wince_boost_ * 14.0f - pose_v2_cur_.brow_bias_deg * v2_w;
     uint32_t eff_eye_color = current_pose_.eye_color_hex;
     EyeAccent eff_accent = current_pose_.accent;
     bool spiral_active = false;
@@ -1835,12 +1875,12 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
 
     {
         EyeSdfParams left_sdf = BuildEyeSdfParams(
-            left_w, left_h, current_pose_.corner_radius_px * eye_motion.corner_scale, current_pose_.bottom_radius_px * eye_motion.corner_scale,
+            v2_lw, v2_lh, current_pose_.corner_radius_px * eye_motion.corner_scale, current_pose_.bottom_radius_px * eye_motion.corner_scale,
             eff_left_upper, eff_left_lower, eff_left_brow,
             eff_eye_color, false, sheen_phase, spiral_active, spiral_phase);
 
         EyeSdfParams right_sdf = BuildEyeSdfParams(
-            right_w, right_h, current_pose_.corner_radius_px * eye_motion.corner_scale, current_pose_.bottom_radius_px * eye_motion.corner_scale,
+            v2_rw, v2_rh, current_pose_.corner_radius_px * eye_motion.corner_scale, current_pose_.bottom_radius_px * eye_motion.corner_scale,
             eff_right_upper, eff_right_lower, eff_right_brow,
             eff_eye_color, true, sheen_phase_r, spiral_active, spiral_phase);
 

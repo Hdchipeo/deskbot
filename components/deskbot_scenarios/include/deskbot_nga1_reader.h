@@ -1,0 +1,122 @@
+#pragma once
+
+#include "deskbot_graphics_v2_types.h"
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <vector>
+
+namespace deskbot {
+
+#pragma pack(push, 1)
+struct Nga1Header {
+    char     magic[4];
+    uint16_t version;
+    uint16_t flags;
+    uint16_t frame_count;
+    uint16_t canvas_w;
+    uint16_t canvas_h;
+    uint16_t pivot_x_q8;
+    uint16_t pivot_y_q8;
+    uint32_t timebase_ms;
+    uint32_t header_crc32;
+};
+
+struct Nga1Entry {
+    uint32_t timestamp_ms;
+    uint32_t duration_ms;
+    uint16_t rect_x;
+    uint16_t rect_y;
+    uint16_t rect_w;
+    uint16_t rect_h;
+    uint32_t stride;
+    uint32_t data_offset;
+    uint32_t data_length;
+    uint16_t color_format;
+    uint16_t flags;
+    uint32_t frame_crc32;
+};
+#pragma pack(pop)
+
+static_assert(sizeof(Nga1Header) == 26U, "Nga1Header must match 26-byte wire format");
+static_assert(sizeof(Nga1Entry) == 36U, "Nga1Entry must match 36-byte wire format");
+
+constexpr uint16_t kNga1Version = 1U;
+constexpr uint16_t kNga1FlagRawSequential = 0x0001U;
+constexpr uint16_t kNga1ColorFormatRgb565A8 = 0x0014U;
+constexpr uint16_t kNga1MaxFrames = 2048U;
+constexpr uint16_t kNga1MaxCanvasDim = 466U;
+constexpr uint32_t kNga1MaxFrameBytes = 260U * 260U * 3U; // Tight cropped pilot ceiling (202,800 B)
+constexpr uint32_t kNga1MaxFileBytes = 32U * 1024U * 1024U;
+
+struct LvglBinHeaderInfo {
+    uint16_t width = 0;
+    uint16_t height = 0;
+    uint16_t stride = 0;
+    uint8_t  cf = 0;
+    uint32_t payload_bytes = 0;
+};
+
+uint32_t Nga1Crc32(const uint8_t* data, size_t len, uint32_t seed = 0U);
+
+// Strictly rejects absolute paths, '..', '\\', NUL, or empty/overlong relative asset names.
+bool ValidateSafeAssetName(const char* rel_name);
+bool JoinSafeRootPath(const char* root_dir, const char* rel_name, char* out, size_t out_sz);
+
+// Strict LVGL 9.5 RGB565A8 binary header check (rejects mismatched stride that LVGL ignores).
+bool ValidateLvglRgb565A8Bin(const uint8_t* bytes, size_t size, LvglBinHeaderInfo& out, char* err, size_t err_sz);
+
+// Validates in-memory NGA1 header & index table (overflow-safe, CRC32, even CO5300 rects, non-overlap).
+bool ValidateNga1Metadata(const uint8_t* data,
+                          size_t size,
+                          size_t file_size,
+                          Nga1Header& out_hdr,
+                          std::vector<Nga1Entry>& out_entries,
+                          char* err,
+                          size_t err_sz);
+
+// Strict read-only NGA1 file reader with bounded index memory and per-frame CRC32 validation.
+class Nga1Reader {
+public:
+    Nga1Reader() = default;
+    ~Nga1Reader();
+
+    Nga1Reader(const Nga1Reader&) = delete;
+    Nga1Reader& operator=(const Nga1Reader&) = delete;
+
+    bool Open(const char* abs_path);
+    void Close();
+
+    bool IsOpen() const { return fp_ != nullptr; }
+    const Nga1Header& Header() const { return hdr_; }
+    const Nga1Entry& Entry(size_t idx) const { return entries_[idx]; }
+    size_t FrameCount() const { return entries_.size(); }
+    uint32_t MaxFrameBytes() const { return max_frame_bytes_; }
+    const char* LastError() const { return last_err_; }
+
+    // Finds active frame index for `elapsed_ms` (clamped at last frame for non-loop clips).
+    size_t FrameIndexAtTime(uint32_t elapsed_ms) const;
+
+    // Reads & CRC32-verifies frame payload into caller-owned pre-allocated buffer (zero heap alloc).
+    bool ReadFramePayload(size_t idx, uint8_t* dst, size_t dst_cap, uint32_t& out_len);
+
+private:
+    FILE*                  fp_ = nullptr;
+    Nga1Header             hdr_{};
+    std::vector<Nga1Entry> entries_{};
+    uint32_t               file_size_ = 0;
+    uint32_t               max_frame_bytes_ = 0;
+    char                   last_err_[96]{};
+};
+
+// Loads minimal validated scene catalog & revision metadata from `manifest.json` in pilot SD bundle.
+struct NgaPackManifest {
+    uint32_t        schema_version = 0;
+    uint32_t        min_firmware_build = 0;
+    char            pack_revision[32]{};
+    V2SceneTimeline scenes[3]{};
+    uint8_t         scene_count = 0;
+    bool LoadFromFile(const char* manifest_abs_path, char* err, size_t err_sz);
+};
+
+} // namespace deskbot

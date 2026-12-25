@@ -1,5 +1,6 @@
 #pragma once
 
+#include "deskbot_eye_pose_v2.h"
 #include "deskbot_eye_sdf.h"
 #include "deskbot_eyes_types.h"
 #include <lvgl.h>
@@ -38,6 +39,12 @@ public:
     void StopEyeMotion() { eye_motion_index_ = -1; }
     void SetGazeTarget(float gaze_x, float gaze_y, bool override_idle = true);
     void ClearGazeOverride();
+
+    // P3 Graphics V2 bounded additive pose mixer (zero heap alloc, monotonic blend, live recovery).
+    void SetPoseOverlayV2(const EyePoseOverlayV2& overlay, uint32_t blend_ms = 120U);
+    void ClearPoseOverlayV2(uint32_t release_ms = 180U);
+    float GetPoseOverlayV2Weight() const { return pose_v2_cur_w_; }
+    const EyePoseOverlayV2& GetPoseOverlayV2() const { return pose_v2_target_; }
     // Smoothly shift eyes downward & glance upward toward Dynamic Island (0=idle, 1=compact/music, 2=notification).
     void SetDynamicIslandMode(uint8_t mode);
     void SetNotificationLookUp(bool active);
@@ -320,6 +327,13 @@ private:
     float touch_wince_boost_ = 0.0f;
 
     uint32_t rng_state_ = 0x2468ACE1U;
+
+    // P3 bounded additive pose overlay state (zero heap alloc, monotonic blend)
+    EyePoseOverlayV2 pose_v2_target_{};
+    EyePoseOverlayV2 pose_v2_cur_{};
+    float pose_v2_cur_w_ = 0.0f;
+    float pose_v2_tgt_w_ = 0.0f;
+    float pose_v2_blend_s_ = 0.12f;
 };
 
 } // namespace deskbot

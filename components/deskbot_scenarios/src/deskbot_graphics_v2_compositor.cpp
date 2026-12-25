@@ -1,0 +1,436 @@
+#include "deskbot_graphics_v2_compositor.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#ifdef ESP_PLATFORM
+#include <esp_heap_caps.h>
+#endif
+
+namespace deskbot {
+
+namespace {
+
+float SmoothStep01(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+int32_t AlignEven(int32_t v) {
+    return v & ~1;
+}
+
+uint8_t* AllocFallbackBuf(size_t bytes) {
+#ifdef ESP_PLATFORM
+    void* p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!p) p = heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
+    return static_cast<uint8_t*>(p);
+#else
+    return static_cast<uint8_t*>(std::malloc(bytes));
+#endif
+}
+
+void FreeFallbackBuf(uint8_t* p) {
+    if (!p) return;
+#ifdef ESP_PLATFORM
+    heap_caps_free(p);
+#else
+    std::free(p);
+#endif
+}
+
+} // namespace
+
+GraphicsV2Compositor::~GraphicsV2Compositor() {
+    // Pass hard_hide=false in destructor: parent LVGL screen may already be destroyed.
+    CancelScene(0U, false);
+    l2_.img_obj = nullptr;
+    l3_.img_obj = nullptr;
+    FreeFallbackBuf(l2_.fallback_buf);
+    FreeFallbackBuf(l3_.fallback_buf);
+    l2_.fallback_buf = nullptr;
+    l3_.fallback_buf = nullptr;
+}
+
+bool GraphicsV2Compositor::Init(DeskbotEyes* eyes, const char* pack_root_dir, void* sd_io_mutex) {
+    eyes_ = eyes;
+    sd_io_mutex_ = sd_io_mutex;
+    l2_.streamer.SetExternalIoMutex(sd_io_mutex_);
+    l3_.streamer.SetExternalIoMutex(sd_io_mutex_);
+    if (pack_root_dir && pack_root_dir[0] != '\0') {
+        pack_root_ = pack_root_dir;
+    }
+    if (!eyes_ || !eyes_->GetForegroundLayer()) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "missing_fg_layer");
+        return false;
+    }
+
+    auto make_img = [this](LayerSlot& slot) {
+        if (slot.img_obj) return;
+        slot.img_obj = lv_image_create(eyes_->GetForegroundLayer());
+        lv_obj_remove_style_all(slot.img_obj);
+        lv_obj_clear_flag(slot.img_obj, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(slot.img_obj, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN);
+    };
+    make_img(l2_);
+    make_img(l3_);
+    // Note: Streaming PSRAM pools remain UNALLOCATED until SetEnabledPools(true)!
+    return true;
+}
+
+void GraphicsV2Compositor::SetPackRoot(const char* pack_root_dir) {
+    pack_root_ = (pack_root_dir && pack_root_dir[0] != '\0') ? pack_root_dir : "";
+    pack_loaded_ = false;
+    std::snprintf(pack_revision_, sizeof(pack_revision_), "%s", "none");
+}
+
+void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
+    if (pools_enabled_ == enabled) return;
+    pools_enabled_ = enabled;
+    if (enabled) {
+        EnsurePackLoaded();
+    } else {
+        CancelScene(0U, true);
+        l2_.streamer.FreePool();
+        l3_.streamer.FreePool();
+    }
+}
+
+void GraphicsV2Compositor::EnsurePackLoaded() {
+    if (pack_loaded_ || pack_root_.empty()) return;
+    char manifest_path[256]{};
+    if (!JoinSafeRootPath(pack_root_.c_str(), "manifest.json", manifest_path, sizeof(manifest_path))) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "bad_manifest_path");
+        return;
+    }
+    if (!manifest_.LoadFromFile(manifest_path, last_err_, sizeof(last_err_))) {
+        return;
+    }
+    pack_loaded_ = true;
+    std::snprintf(pack_revision_, sizeof(pack_revision_), "%s", manifest_.pack_revision);
+}
+
+bool GraphicsV2Compositor::LoadFallbackBin(LayerSlot& slot, const char* abs_path) {
+    FILE* fp = std::fopen(abs_path, "rb");
+    if (!fp) return false;
+    if (std::fseek(fp, 0, SEEK_END) != 0) {
+        std::fclose(fp);
+        return false;
+    }
+    const long fsz = std::ftell(fp);
+    if (fsz <= 12 || static_cast<uint64_t>(fsz) > (12ULL + kNga1MaxFrameBytes)) {
+        std::fclose(fp);
+        return false;
+    }
+    std::fseek(fp, 0, SEEK_SET);
+    if (!slot.fallback_buf || slot.fallback_cap < static_cast<size_t>(fsz)) {
+        FreeFallbackBuf(slot.fallback_buf);
+        slot.fallback_buf = AllocFallbackBuf(static_cast<size_t>(fsz));
+        if (!slot.fallback_buf) {
+            std::fclose(fp);
+            return false;
+        }
+        slot.fallback_cap = static_cast<size_t>(fsz);
+    }
+    const size_t got = std::fread(slot.fallback_buf, 1, static_cast<size_t>(fsz), fp);
+    std::fclose(fp);
+    if (got != static_cast<size_t>(fsz)) return false;
+
+    char err[64]{};
+    if (!ValidateLvglRgb565A8Bin(slot.fallback_buf, got, slot.fallback_info, err, sizeof(err))) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", err);
+        return false;
+    }
+    return true;
+}
+
+void GraphicsV2Compositor::ReleaseHeldFrame(LayerSlot& slot) {
+    if (slot.held_view.slot_idx >= 0) {
+        slot.streamer.ReleaseFrame(slot.held_view.slot_idx);
+        slot.held_view = Nga1ClipStreamer::FrameView{};
+    }
+}
+
+bool GraphicsV2Compositor::OpenLayer(LayerSlot& slot, const V2LayerTiming& cfg, uint32_t generation, bool& used_fallback) {
+    used_fallback = false;
+    CloseLayer(slot, generation, true);
+    if (!cfg.present) return true;
+    slot.timing = cfg;
+
+    if (pack_root_.empty()) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "no_pack_root");
+        return false;
+    }
+
+    char abs_nga[256]{};
+    if (JoinSafeRootPath(pack_root_.c_str(), cfg.asset_nga, abs_nga, sizeof(abs_nga))) {
+        const size_t needed = (cfg.expected_w > 0 && cfg.expected_h > 0)
+                                  ? static_cast<size_t>(cfg.expected_w) * cfg.expected_h * 3U
+                                  : kNga1MaxFrameBytes;
+        if (slot.streamer.AllocatePool(std::min<size_t>(needed, kNga1MaxFrameBytes)) &&
+            slot.streamer.OpenClip(abs_nga, generation, !sync_prime_)) {
+            if (sync_prime_) {
+                if (!slot.streamer.PrimeFirstFrame(generation)) {
+                    slot.streamer.CloseClip(generation);
+                } else {
+                    slot.using_fallback = false;
+                    slot.active = true;
+                    return true;
+                }
+            } else {
+                slot.using_fallback = false;
+                slot.active = true;
+                return true;
+            }
+        }
+    }
+
+    // Graceful degradation: try validated static RGB565A8 .bin fallback before failing scene.
+    char abs_bin[256]{};
+    if (JoinSafeRootPath(pack_root_.c_str(), cfg.fallback_bin, abs_bin, sizeof(abs_bin)) &&
+        LoadFallbackBin(slot, abs_bin)) {
+        slot.using_fallback = true;
+        slot.active = true;
+        used_fallback = true;
+        return true;
+    }
+
+    if (last_err_[0] == '\0') {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", slot.streamer.LastError()[0] ? slot.streamer.LastError() : "layer_open_failed");
+    }
+    return false;
+}
+
+bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t generation, V2SourceMode& out_mode) {
+    last_err_[0] = '\0';
+    EnsurePackLoaded();
+    if (!pack_loaded_) {
+        out_mode = V2SourceMode::kLegacy;
+        if (last_err_[0] == '\0') std::snprintf(last_err_, sizeof(last_err_), "%s", "pack_not_loaded");
+        return false;
+    }
+
+    bool fb2 = false, fb3 = false;
+    if (!OpenLayer(l2_, scene.l2, generation, fb2)) {
+        out_mode = V2SourceMode::kLegacy;
+        return false;
+    }
+    if (scene.l3.present) {
+        if (!OpenLayer(l3_, scene.l3, generation, fb3)) {
+            // Optional L3 failure degrades cleanly to L2-only instead of aborting the whole scene!
+            CloseLayer(l3_, generation, true);
+        }
+    }
+    out_mode = (fb2 || fb3) ? V2SourceMode::kSdStaticFallback : V2SourceMode::kSdNga1Stream;
+    return true;
+}
+
+void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool move_top) {
+    if (!slot.active || !slot.img_obj) return;
+    const auto& c = slot.timing;
+
+    float opa = 0.0f;
+    int32_t xo = 0;
+    int32_t yo = 0;
+    if (elapsed_ms >= c.enter_ms && elapsed_ms <= c.exit_end_ms) {
+        if (elapsed_ms < c.enter_end_ms) {
+            const float u = static_cast<float>(elapsed_ms - c.enter_ms) / std::max<uint32_t>(1U, c.enter_end_ms - c.enter_ms);
+            const float s = SmoothStep01(u);
+            opa = s;
+            xo = static_cast<int32_t>(std::lround((1.0f - s) * c.slide_dx));
+            yo = static_cast<int32_t>(std::lround((1.0f - s) * c.slide_dy));
+        } else if (elapsed_ms > c.exit_ms) {
+            const float u = static_cast<float>(elapsed_ms - c.exit_ms) / std::max<uint32_t>(1U, c.exit_end_ms - c.exit_ms);
+            const float s = SmoothStep01(u);
+            opa = 1.0f - s;
+            xo = static_cast<int32_t>(std::lround(s * c.slide_dx));
+            yo = static_cast<int32_t>(std::lround(s * c.slide_dy));
+        } else {
+            opa = 1.0f;
+        }
+    }
+
+    if (opa <= 0.01f) {
+        if (!lv_obj_has_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_invalidate(slot.img_obj);
+        }
+        return;
+    }
+
+    uint16_t w = 0, h = 0, stride = 0;
+    const uint8_t* data_ptr = nullptr;
+    uint32_t data_len = 0;
+    bool src_changed = false;
+
+    if (slot.using_fallback) {
+        w = slot.fallback_info.width;
+        h = slot.fallback_info.height;
+        stride = slot.fallback_info.stride;
+        data_ptr = slot.fallback_buf + 12U;
+        data_len = slot.fallback_info.payload_bytes;
+        src_changed = (slot.dsc.data != data_ptr);
+    } else {
+        const uint32_t clip_t = (elapsed_ms > c.clip_start_ms) ? (elapsed_ms - c.clip_start_ms) : 0U;
+        Nga1ClipStreamer::FrameView next_view{};
+        if (slot.streamer.AcquireFrameForTime(clip_t, generation, next_view, out_dropped)) {
+            ReleaseHeldFrame(slot);
+            slot.held_view = next_view;
+            src_changed = true;
+        }
+        if (slot.held_view.data != nullptr) {
+            w = slot.held_view.width;
+            h = slot.held_view.height;
+            stride = slot.held_view.stride;
+            data_ptr = slot.held_view.data;
+            data_len = slot.held_view.data_len;
+        } else {
+            return;
+        }
+    }
+
+    if (src_changed) {
+        slot.dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        slot.dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
+        slot.dsc.header.flags = 0;
+        slot.dsc.header.w = w;
+        slot.dsc.header.h = h;
+        slot.dsc.header.stride = stride;
+        slot.dsc.data_size = data_len;
+        slot.dsc.data = data_ptr;
+#if LV_CACHE_DEF_SIZE > 0
+        lv_image_cache_drop(&slot.dsc);
+#endif
+        lv_image_set_src(slot.img_obj, &slot.dsc);
+    }
+
+    const int32_t px = AlignEven(c.anchor_x - static_cast<int32_t>(w / 2U) + xo);
+    const int32_t py = AlignEven(c.anchor_y - static_cast<int32_t>(h / 2U) + yo);
+    const uint8_t opa_u8 = static_cast<uint8_t>(std::lround(opa * 255.0f));
+
+    if (px != slot.last_x || py != slot.last_y) {
+        lv_obj_set_pos(slot.img_obj, px, py);
+        slot.last_x = px;
+        slot.last_y = py;
+    }
+    if (opa_u8 != slot.last_opa) {
+        lv_obj_set_style_image_opa(slot.img_obj, opa_u8, 0);
+        slot.last_opa = opa_u8;
+    }
+    if (lv_obj_has_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_clear_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (move_top) {
+        lv_obj_move_foreground(slot.img_obj);
+    }
+    if (src_changed) {
+        lv_obj_invalidate(slot.img_obj);
+    }
+}
+
+void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped_frames) {
+    uint32_t d2 = 0, d3 = 0;
+    UpdateLayer(l2_, elapsed_ms, generation, d2, false);
+    UpdateLayer(l3_, elapsed_ms, generation, d3, true);
+    out_dropped_frames = d2 + d3;
+}
+
+void GraphicsV2Compositor::CloseLayer(LayerSlot& slot, uint32_t generation, bool hard_hide) {
+    if (slot.img_obj && hard_hide) {
+        lv_obj_add_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN);
+        lv_image_set_src(slot.img_obj, nullptr);
+    }
+    ReleaseHeldFrame(slot);
+    slot.streamer.CloseClip(generation);
+    slot.active = false;
+    slot.using_fallback = false;
+    slot.dsc.data = nullptr;
+    slot.last_x = -9999;
+    slot.last_y = -9999;
+    slot.last_opa = 0;
+}
+
+void GraphicsV2Compositor::CancelScene(uint32_t generation, bool hard_hide) {
+    CloseLayer(l2_, generation, hard_hide);
+    CloseLayer(l3_, generation, hard_hide);
+}
+
+// ==============================================================================
+// GraphicsV2Runtime
+// ==============================================================================
+bool GraphicsV2Runtime::Init(DeskbotEyes* eyes, const char* pack_root_dir, void* sd_io_mutex) {
+    if (!compositor_.Init(eyes, pack_root_dir, sd_io_mutex)) {
+        return false;
+    }
+    director_.Init(eyes, &compositor_);
+    director_.RegisterBuiltinPilotTimelines();
+    initialized_ = true;
+    return true;
+}
+
+void GraphicsV2Runtime::SetEnabled(bool enabled, uint32_t now_ms) {
+    if (!initialized_) return;
+    compositor_.SetEnabledPools(enabled);
+    if (enabled && compositor_.IsPackLoaded() && compositor_.Manifest().scene_count > 0U) {
+        director_.SetSceneCatalog(compositor_.Manifest().scenes, compositor_.Manifest().scene_count);
+    }
+    director_.SetEnabled(enabled, now_ms);
+}
+
+void GraphicsV2Runtime::SetPackRoot(const char* pack_root_dir) {
+    compositor_.SetPackRoot(pack_root_dir);
+}
+
+bool GraphicsV2Runtime::Play(V2SceneId scene, uint32_t now_ms, bool loop, bool is_idle_decor) {
+    if (!initialized_) return false;
+    return director_.RequestPlay(scene, now_ms, loop, is_idle_decor);
+}
+
+void GraphicsV2Runtime::Stop(uint32_t now_ms, const char* reason) {
+    if (!initialized_) return;
+    director_.RequestStop(now_ms, reason);
+}
+
+bool GraphicsV2Runtime::EnqueueEvent(V2EventType type, V2SceneId scene, uint32_t now_ms, bool loop) {
+    if (!initialized_) return false;
+    return director_.EnqueueEvent(type, scene, now_ms, loop);
+}
+
+void GraphicsV2Runtime::Tick(uint32_t now_ms) {
+    if (!initialized_) return;
+    director_.Tick(now_ms);
+}
+
+std::string GraphicsV2Runtime::StatusJson() const {
+    const auto& st = director_.Status();
+    const auto s2 = compositor_.GetL2Stats();
+    const auto s3 = compositor_.GetL3Stats();
+    char buf[512]{};
+    std::snprintf(buf, sizeof(buf),
+                  "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
+                  "\"pack_revision\":\"%s\",\"generation\":%lu,\"dropped\":%lu,"
+                  "\"transitions\":%lu,\"preemptions\":%lu,\"stale_ignored\":%lu,"
+                  "\"l2_decoded\":%lu,\"l2_p95_us\":%lu,\"l3_decoded\":%lu,\"l3_p95_us\":%lu,"
+                  "\"last_error\":\"%s\"}",
+                  st.enabled ? "true" : "false",
+                  V2DirectorStateToName(st.state),
+                  V2SceneToName(st.active_scene),
+                  V2SourceModeToName(st.source_mode),
+                  st.pack_revision,
+                  static_cast<unsigned long>(st.scene_generation),
+                  static_cast<unsigned long>(st.dropped_frames),
+                  static_cast<unsigned long>(st.transitions_completed),
+                  static_cast<unsigned long>(st.preemptions),
+                  static_cast<unsigned long>(st.stale_callbacks_ignored),
+                  static_cast<unsigned long>(s2.frames_decoded),
+                  static_cast<unsigned long>(s2.sd_read_p95_us),
+                  static_cast<unsigned long>(s3.frames_decoded),
+                  static_cast<unsigned long>(s3.sd_read_p95_us),
+                  st.last_error);
+    return std::string(buf);
+}
+
+} // namespace deskbot
