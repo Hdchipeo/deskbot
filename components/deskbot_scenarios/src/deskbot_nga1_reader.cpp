@@ -159,6 +159,75 @@ uint32_t Nga1Crc32(const uint8_t* data, size_t len, uint32_t seed) {
 #endif
 }
 
+bool Nga1DecompressLz4Block(const uint8_t* src, size_t src_len, uint8_t* dst, size_t dst_len) {
+    if (!src || !dst || src_len == 0U || dst_len == 0U) {
+        return false;
+    }
+    const uint8_t* ip = src;
+    const uint8_t* const ip_end = src + src_len;
+    uint8_t* op = dst;
+    uint8_t* const op_end = dst + dst_len;
+
+    while (ip < ip_end) {
+        const uint8_t token = *ip++;
+        size_t lit_len = static_cast<size_t>(token >> 4U);
+        if (lit_len == 15U) {
+            uint8_t s = 0U;
+            do {
+                if (ip >= ip_end) return false;
+                s = *ip++;
+                if (lit_len > static_cast<size_t>(op_end - op)) return false;
+                lit_len += s;
+            } while (s == 255U);
+        }
+        if (lit_len > static_cast<size_t>(ip_end - ip) ||
+            lit_len > static_cast<size_t>(op_end - op)) {
+            return false;
+        }
+        if (lit_len > 0U) {
+            std::memcpy(op, ip, lit_len);
+            ip += lit_len;
+            op += lit_len;
+        }
+        // Last sequence ends immediately after literals (no offset/match).
+        if (ip == ip_end) {
+            return op == op_end;
+        }
+        if (static_cast<size_t>(ip_end - ip) < 2U) {
+            return false;
+        }
+        const size_t offset = static_cast<size_t>(ip[0]) | (static_cast<size_t>(ip[1]) << 8U);
+        ip += 2U;
+        if (offset == 0U || offset > static_cast<size_t>(op - dst)) {
+            return false;
+        }
+        size_t match_len = static_cast<size_t>(token & 0x0FU) + 4U;
+        if ((token & 0x0FU) == 15U) {
+            uint8_t s = 0U;
+            do {
+                if (ip >= ip_end) return false;
+                s = *ip++;
+                if (match_len > static_cast<size_t>(op_end - op)) return false;
+                match_len += s;
+            } while (s == 255U);
+        }
+        if (match_len > static_cast<size_t>(op_end - op)) {
+            return false;
+        }
+        const uint8_t* ref = op - offset;
+        if (offset >= match_len) {
+            std::memcpy(op, ref, match_len);
+            op += match_len;
+        } else {
+            // Byte-by-byte copy handles overlapping matches (e.g. RLE-like runs offset=1 or 2).
+            for (size_t i = 0; i < match_len; ++i) {
+                *op++ = *ref++;
+            }
+        }
+    }
+    return ip == ip_end && op == op_end;
+}
+
 bool VerifyNga1Crc32SelfTest() {
     static constexpr uint8_t kVec[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
     static constexpr uint32_t kExpected = 0xCBF43926U;
@@ -254,7 +323,9 @@ bool ValidateNga1Metadata(const uint8_t* data,
         SetErr(err, err_sz, "nga_bad_magic");
         return false;
     }
-    if (out_hdr.version != kNga1Version || out_hdr.flags != kNga1FlagRawSequential) {
+    if (out_hdr.version != kNga1Version ||
+        (out_hdr.flags != kNga1FlagRawSequential &&
+         out_hdr.flags != (kNga1FlagRawSequential | kNga1FlagAllowLz4))) {
         SetErr(err, err_sz, "nga_unsupported_version");
         return false;
     }
@@ -295,7 +366,7 @@ bool ValidateNga1Metadata(const uint8_t* data,
             SetErr(err, err_sz, "nga_invalid_timing");
             return false;
         }
-        if (e.color_format != kNga1ColorFormatRgb565A8 || e.flags != 0U) {
+        if (e.color_format != kNga1ColorFormatRgb565A8) {
             SetErr(err, err_sz, "nga_unsupported_frame_format");
             return false;
         }
@@ -312,8 +383,24 @@ bool ValidateNga1Metadata(const uint8_t* data,
             return false;
         }
         const uint64_t expected_len = static_cast<uint64_t>(e.rect_w) * static_cast<uint64_t>(e.rect_h) * 3ULL;
-        if (expected_len > kNga1MaxFrameBytes || e.data_length != expected_len) {
+        if (expected_len > kNga1MaxFrameBytes) {
             SetErr(err, err_sz, "nga_length_mismatch");
+            return false;
+        }
+        if (e.flags == kNga1FrameFlagRaw) {
+            if (e.data_length != expected_len) {
+                SetErr(err, err_sz, "nga_length_mismatch");
+                return false;
+            }
+        } else if (e.flags == kNga1FrameFlagLz4) {
+            if ((out_hdr.flags & kNga1FlagAllowLz4) == 0U ||
+                e.data_length < 1U ||
+                static_cast<uint64_t>(e.data_length) >= expected_len) {
+                SetErr(err, err_sz, "nga_invalid_lz4_frame");
+                return false;
+            }
+        } else {
+            SetErr(err, err_sz, "nga_unsupported_frame_format");
             return false;
         }
         const uint64_t f_start = static_cast<uint64_t>(e.data_offset);
@@ -341,6 +428,7 @@ void Nga1Reader::Close() {
     hdr_ = Nga1Header{};
     file_size_ = 0;
     max_frame_bytes_ = 0;
+    max_compressed_bytes_ = 0;
     cur_pos_ = UINT32_MAX;
 }
 
@@ -405,12 +493,18 @@ bool Nga1Reader::Open(const char* abs_path, bool unbuffered) {
         return false;
     }
     uint32_t max_b = 0;
+    uint32_t max_comp = 0;
     for (const auto& e : entries_) {
-        max_b = std::max(max_b, e.data_length);
+        const uint32_t raw_b = static_cast<uint32_t>(e.rect_w) * static_cast<uint32_t>(e.rect_h) * 3U;
+        max_b = std::max(max_b, raw_b);
+        if (e.flags == kNga1FrameFlagLz4) {
+            max_comp = std::max(max_comp, e.data_length);
+        }
     }
     fp_ = fp;
     file_size_ = static_cast<uint32_t>(fsz);
     max_frame_bytes_ = max_b;
+    max_compressed_bytes_ = max_comp;
     cur_pos_ = static_cast<uint32_t>(meta_bytes);
     return true;
 }
@@ -472,6 +566,36 @@ bool Nga1Reader::ReadFrameRaw(size_t idx,
     return true;
 }
 
+bool Nga1Reader::DecodeFrameLz4(size_t idx,
+                                const uint8_t* comp_src,
+                                uint32_t comp_len,
+                                uint8_t* dst_raw,
+                                size_t dst_cap,
+                                uint32_t& out_raw_len,
+                                uint32_t* out_dec_us) {
+    out_raw_len = 0U;
+    if (out_dec_us) *out_dec_us = 0U;
+    if (!fp_ || idx >= entries_.size() || !comp_src || !dst_raw) {
+        SetErr(last_err_, sizeof(last_err_), "decode_invalid_arg");
+        return false;
+    }
+    const uint32_t expected_raw = FrameDecodedBytes(idx);
+    if (expected_raw == 0U || expected_raw > dst_cap || entries_[idx].flags != kNga1FrameFlagLz4) {
+        SetErr(last_err_, sizeof(last_err_), "decode_buf_or_flag_invalid");
+        return false;
+    }
+    const uint64_t td0 = ReaderNowUs();
+    const bool ok = Nga1DecompressLz4Block(comp_src, comp_len, dst_raw, expected_raw);
+    const uint32_t dec_dt = static_cast<uint32_t>(ReaderNowUs() - td0);
+    if (out_dec_us) *out_dec_us = dec_dt;
+    if (!ok) {
+        SetErr(last_err_, sizeof(last_err_), "frame_lz4_decode_failed");
+        return false;
+    }
+    out_raw_len = expected_raw;
+    return true;
+}
+
 bool Nga1Reader::VerifyFrameCrc(const uint8_t* data, uint32_t len, uint32_t expected_crc, uint32_t* out_crc_us) {
     const uint64_t tc0 = ReaderNowUs();
     const uint32_t crc = Nga1Crc32(data, len);
@@ -486,8 +610,22 @@ bool Nga1Reader::VerifyFrameCrc(const uint8_t* data, uint32_t len, uint32_t expe
 
 bool Nga1Reader::ReadFramePayload(size_t idx, uint8_t* dst, size_t dst_cap, uint32_t& out_len, Nga1ReadTimings* timings) {
     uint32_t expected_crc = 0U;
-    if (!ReadFrameRaw(idx, dst, dst_cap, out_len, expected_crc, timings)) {
-        return false;
+    if (IsFrameCompressed(idx)) {
+        const uint32_t comp_len = entries_[idx].data_length;
+        std::vector<uint8_t> tmp(comp_len);
+        uint32_t got = 0U;
+        if (!ReadFrameRaw(idx, tmp.data(), tmp.size(), got, expected_crc, timings)) {
+            return false;
+        }
+        uint32_t* dec_us_ptr = timings ? &timings->dec_us : nullptr;
+        if (!DecodeFrameLz4(idx, tmp.data(), got, dst, dst_cap, out_len, dec_us_ptr)) {
+            out_len = 0U;
+            return false;
+        }
+    } else {
+        if (!ReadFrameRaw(idx, dst, dst_cap, out_len, expected_crc, timings)) {
+            return false;
+        }
     }
     uint32_t* crc_us_ptr = timings ? &timings->crc_us : nullptr;
     if (!VerifyFrameCrc(dst, out_len, expected_crc, crc_us_ptr)) {

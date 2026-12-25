@@ -1534,6 +1534,239 @@ bool TestPersistentWorkerStress(const std::filesystem::path& bundle_dir, lv_disp
     return true;
 }
 
+bool TestLz4CodecAndBackwardCompat(const std::filesystem::path& raw_bundle_dir,
+                                   const std::filesystem::path& lz4_bundle_dir,
+                                   lv_display_t* disp) {
+    using namespace deskbot;
+    // 1. Unit tests for Nga1DecompressLz4Block (negative/edge/overlap cases).
+    {
+        uint8_t out[64]{};
+        // Empty input/output rejected.
+        if (Nga1DecompressLz4Block(nullptr, 0, out, 1)) return false;
+        const uint8_t trunc_lit[] = {0x50, 'A', 'B'}; // claims 5 literals, only 2 present
+        if (Nga1DecompressLz4Block(trunc_lit, sizeof(trunc_lit), out, 5)) return false;
+        const uint8_t bad_off0[] = {0x10, 'A', 0x00, 0x00}; // offset == 0
+        if (Nga1DecompressLz4Block(bad_off0, sizeof(bad_off0), out, 5)) return false;
+        const uint8_t bad_off_oob[] = {0x10, 'A', 0x05, 0x00}; // offset 5 > written 1
+        if (Nga1DecompressLz4Block(bad_off_oob, sizeof(bad_off_oob), out, 5)) return false;
+        const uint8_t out_overflow[] = {0x40, 'A', 'B', 'C', 'D'}; // 4 bytes into 3-byte dst
+        if (Nga1DecompressLz4Block(out_overflow, sizeof(out_overflow), out, 3)) return false;
+        const uint8_t underflow[] = {0x20, 'A', 'B'}; // 2 bytes into 4-byte dst
+        if (Nga1DecompressLz4Block(underflow, sizeof(underflow), out, 4)) return false;
+        // Overlapping RLE-style match: literal 'X', offset=1, match_len=4+2=6 -> "XXXXXXX" (7 bytes)
+        const uint8_t overlap1[] = {0x12, 'X', 0x01, 0x00};
+        if (!Nga1DecompressLz4Block(overlap1, sizeof(overlap1), out, 7)) return false;
+        for (int i = 0; i < 7; ++i) {
+            if (out[i] != 'X') return false;
+        }
+        // Overlapping period-2 match: literals 'A','B', offset=2, match_len=4+2=6 -> "ABABABAB"
+        const uint8_t overlap2[] = {0x22, 'A', 'B', 0x02, 0x00};
+        if (!Nga1DecompressLz4Block(overlap2, sizeof(overlap2), out, 8)) return false;
+        if (std::memcmp(out, "ABABABAB", 8) != 0) return false;
+        // Trailing garbage byte after exact match end must fail.
+        const uint8_t trailing[] = {0x12, 'X', 0x01, 0x00, 0x99};
+        if (Nga1DecompressLz4Block(trailing, sizeof(trailing), out, 7)) return false;
+    }
+
+    // 2. Metadata negative tests for LZ4 header/entry flags.
+    {
+        auto load_file = [](const std::filesystem::path& p) {
+            std::ifstream in(p, std::ios::binary);
+            return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        };
+        const auto valid_lz4 = load_file(lz4_bundle_dir / "cof_l2.nga");
+        if (valid_lz4.size() < 64U) {
+            std::fprintf(stderr, "[FAIL] Missing LZ4 cof_l2.nga\n");
+            return false;
+        }
+        Nga1Header h{};
+        std::vector<Nga1Entry> es;
+        char err[96]{};
+        if (!ValidateNga1Metadata(valid_lz4.data(), valid_lz4.size(), valid_lz4.size(), h, es, err, sizeof(err))) {
+            std::fprintf(stderr, "[FAIL] Valid LZ4 metadata rejected: %s\n", err);
+            return false;
+        }
+        // Missing ALLOW_LZ4 header flag must be rejected.
+        auto no_allow = valid_lz4;
+        uint16_t old_flags = kNga1FlagRawSequential;
+        std::memcpy(no_allow.data() + 6, &old_flags, 2);
+        const uint32_t new_hcrc = Nga1Crc32(no_allow.data(), 22U);
+        std::memcpy(no_allow.data() + 22, &new_hcrc, 4);
+        if (ValidateNga1Metadata(no_allow.data(), no_allow.size(), no_allow.size(), h, es, err, sizeof(err))) {
+            std::fprintf(stderr, "[FAIL] LZ4 frame without ALLOW_LZ4 header flag was accepted\n");
+            return false;
+        }
+        // Unknown entry flag must be rejected.
+        auto bad_eflag = valid_lz4;
+        uint16_t bad_ff = 0x0002U;
+        std::memcpy(bad_eflag.data() + sizeof(Nga1Header) + 30U, &bad_ff, 2);
+        if (ValidateNga1Metadata(bad_eflag.data(), bad_eflag.size(), bad_eflag.size(), h, es, err, sizeof(err))) {
+            std::fprintf(stderr, "[FAIL] Unknown entry.flags=0x0002 was accepted\n");
+            return false;
+        }
+        // Bloated LZ4 data_length >= raw_len must be rejected.
+        auto bloated = valid_lz4;
+        uint32_t raw_sz = static_cast<uint32_t>(es[0].rect_w) * static_cast<uint32_t>(es[0].rect_h) * 3U;
+        std::memcpy(bloated.data() + sizeof(Nga1Header) + 24U, &raw_sz, 4);
+        if (ValidateNga1Metadata(bloated.data(), bloated.size(), bloated.size(), h, es, err, sizeof(err))) {
+            std::fprintf(stderr, "[FAIL] Bloated LZ4 frame length was accepted\n");
+            return false;
+        }
+    }
+
+    // 3. Full 350-frame byte-for-byte parity & native C++ decode timing benchmark across all 5 clips.
+    const char* clips[] = {"cof_l2.nga", "cof_l3.nga", "wrk_l2.nga", "art_l2.nga", "art_l3.nga"};
+    uint32_t total_frames_ok = 0U;
+    uint64_t total_raw_bytes = 0U;
+    uint64_t total_lz4_bytes = 0U;
+    std::vector<uint8_t> raw_buf(kNga1MaxFrameBytes);
+    std::vector<uint8_t> lz4_buf(kNga1MaxFrameBytes);
+    std::vector<uint8_t> comp_buf(kNga1MaxFrameBytes);
+
+    std::puts("[DATA] Native C++ LZ4 decode benchmark & byte-for-byte RGB565/Alpha/CRC32 parity:");
+    for (const char* cname : clips) {
+        Nga1Reader r_raw, r_lz4;
+        if (!r_raw.Open((raw_bundle_dir / cname).c_str(), false) ||
+            !r_lz4.Open((lz4_bundle_dir / cname).c_str(), false)) {
+            std::fprintf(stderr, "[FAIL] Failed opening clip pair %s (raw=%s lz4=%s)\n",
+                         cname, r_raw.LastError(), r_lz4.LastError());
+            return false;
+        }
+        if (r_raw.FrameCount() != r_lz4.FrameCount() || r_raw.MaxCompressedBytes() != 0U) {
+            std::fprintf(stderr, "[FAIL] Header mismatch or non-zero RAW scratch on %s\n", cname);
+            return false;
+        }
+        std::vector<uint32_t> dec_us_samples;
+        dec_us_samples.reserve(r_raw.FrameCount());
+        uint64_t clip_raw_b = 0U, clip_lz4_b = 0U;
+        for (size_t i = 0; i < r_raw.FrameCount(); ++i) {
+            uint32_t raw_len = 0U, lz4_dec_len = 0U, comp_got = 0U, exp_crc = 0U;
+            if (!r_raw.ReadFramePayload(i, raw_buf.data(), raw_buf.size(), raw_len, nullptr)) {
+                std::fprintf(stderr, "[FAIL] RAW read failed %s[%zu]: %s\n", cname, i, r_raw.LastError());
+                return false;
+            }
+            if (!r_lz4.IsFrameCompressed(i)) {
+                std::fprintf(stderr, "[FAIL] Expected LZ4 frame %s[%zu]\n", cname, i);
+                return false;
+            }
+            Nga1ReadTimings rt{};
+            if (!r_lz4.ReadFrameRaw(i, comp_buf.data(), comp_buf.size(), comp_got, exp_crc, &rt)) {
+                std::fprintf(stderr, "[FAIL] LZ4 raw read failed %s[%zu]: %s\n", cname, i, r_lz4.LastError());
+                return false;
+            }
+            if (!r_lz4.DecodeFrameLz4(i, comp_buf.data(), comp_got, lz4_buf.data(), lz4_buf.size(), lz4_dec_len, &rt.dec_us)) {
+                std::fprintf(stderr, "[FAIL] LZ4 decode failed %s[%zu]: %s\n", cname, i, r_lz4.LastError());
+                return false;
+            }
+            if (!r_lz4.VerifyFrameCrc(lz4_buf.data(), lz4_dec_len, exp_crc, &rt.crc_us)) {
+                std::fprintf(stderr, "[FAIL] LZ4 CRC failed %s[%zu]: %s\n", cname, i, r_lz4.LastError());
+                return false;
+            }
+            if (exp_crc != r_raw.Entry(i).frame_crc32 || raw_len != lz4_dec_len) {
+                std::fprintf(stderr, "[FAIL] CRC/len mismatch %s[%zu]\n", cname, i);
+                return false;
+            }
+            const size_t rgb_len = static_cast<size_t>(r_raw.Entry(i).rect_w) * static_cast<size_t>(r_raw.Entry(i).rect_h) * 2U;
+            if (std::memcmp(raw_buf.data(), lz4_buf.data(), rgb_len) != 0 ||
+                std::memcmp(raw_buf.data() + rgb_len, lz4_buf.data() + rgb_len, raw_len - rgb_len) != 0) {
+                std::fprintf(stderr, "[FAIL] RGB565 or Alpha plane mismatch %s[%zu]\n", cname, i);
+                return false;
+            }
+            // 1-bit flip in compressed stream must fail decode or CRC32!
+            if (i == 0U) {
+                auto corrupt = comp_buf;
+                corrupt[comp_got / 2U] ^= 0x01U;
+                uint32_t bad_len = 0U;
+                const bool dec_ok = r_lz4.DecodeFrameLz4(i, corrupt.data(), comp_got, lz4_buf.data(), lz4_buf.size(), bad_len, nullptr);
+                const bool crc_ok = dec_ok && r_lz4.VerifyFrameCrc(lz4_buf.data(), bad_len, exp_crc, nullptr);
+                if (crc_ok) {
+                    std::fprintf(stderr, "[FAIL] 1-bit corrupt LZ4 frame was accepted on %s[0]\n", cname);
+                    return false;
+                }
+            }
+            dec_us_samples.push_back(rt.dec_us);
+            clip_raw_b += raw_len;
+            clip_lz4_b += comp_got;
+            total_frames_ok++;
+        }
+        std::sort(dec_us_samples.begin(), dec_us_samples.end());
+        const uint32_t p50 = dec_us_samples[dec_us_samples.size() / 2U];
+        const uint32_t p95 = dec_us_samples[std::min(dec_us_samples.size() - 1U, (dec_us_samples.size() * 95U) / 100U)];
+        const uint32_t mx = dec_us_samples.back();
+        const double saved = (1.0 - double(clip_lz4_b) / double(clip_raw_b)) * 100.0;
+        std::printf("  %-11s frames=%zu saved=%.2f%% cpp_dec_us(p50/p95/max)=%u/%u/%u scratch=%uB\n",
+                    cname, r_raw.FrameCount(), saved, p50, p95, mx, r_lz4.MaxCompressedBytes());
+        total_raw_bytes += clip_raw_b;
+        total_lz4_bytes += clip_lz4_b;
+    }
+
+    // 4. Streaming integration stress on LZ4 bundle (60 transitions) + RAW backward compatibility.
+    lv_obj_t* scr = lv_display_get_screen_active(disp);
+    lv_obj_clean(scr);
+    DeskbotEyes eyes;
+    eyes.Init(scr);
+    auto run_stream = [&](const std::filesystem::path& bdir, uint32_t n_tr, uint64_t& out_bytes, uint32_t& out_dec, bool expect_lz4_json) -> bool {
+        GraphicsV2Runtime rt;
+        if (!rt.Init(&eyes, bdir.c_str(), nullptr)) return false;
+        rt.SetPropFpsCap(12U);
+        rt.SetEnabled(true, 0U);
+        const V2SceneId order[3] = {V2SceneId::kCoffee, V2SceneId::kWorkout, V2SceneId::kArtStudio};
+        uint32_t now_ms = 0U;
+        for (uint32_t i = 0U; i < n_tr; ++i) {
+            if (!rt.Play(order[i % 3U], now_ms, false)) {
+                rt.SetEnabled(false, now_ms);
+                return false;
+            }
+            for (int s = 0; s < 3; ++s) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                now_ms += 30U;
+                rt.Tick(now_ms);
+                eyes.Tick(30U);
+                lv_refr_now(disp);
+            }
+        }
+        const auto s2 = rt.Compositor().GetL2Stats();
+        const auto s3 = rt.Compositor().GetL3Stats();
+        const std::string sj = rt.StatusJson();
+        rt.SetEnabled(false, now_ms);
+        out_bytes = s2.bytes_read + s3.bytes_read;
+        out_dec = s2.frames_decoded + s3.frames_decoded;
+        if (s2.io_errors != 0U || s3.io_errors != 0U || s2.worker_starts != 1U || s3.worker_starts != 1U || out_dec == 0U) {
+            std::fprintf(stderr, "[FAIL] Stream check failed (%s): dec=%u err=%u/%u ws=%u/%u\n",
+                         bdir.c_str(), out_dec, s2.io_errors, s3.io_errors, s2.worker_starts, s3.worker_starts);
+            return false;
+        }
+        if (expect_lz4_json &&
+            (sj.find("\"l2_dec_avg_us\":") == std::string::npos || sj.find("\"l3_dec_avg_us\":") == std::string::npos)) {
+            std::fprintf(stderr, "[FAIL] StatusJson missing dec_avg_us keys: %s\n", sj.c_str());
+            return false;
+        }
+        return true;
+    };
+    uint64_t lz4_stream_b = 0U, raw_stream_b = 0U;
+    uint32_t lz4_stream_dec = 0U, raw_stream_dec = 0U;
+    if (!run_stream(lz4_bundle_dir, 60U, lz4_stream_b, lz4_stream_dec, true) ||
+        !run_stream(raw_bundle_dir, 12U, raw_stream_b, raw_stream_dec, false)) {
+        lv_obj_clean(scr);
+        return false;
+    }
+    lv_obj_clean(scr);
+
+    const double lz4_b_per_f = double(lz4_stream_b) / double(lz4_stream_dec);
+    const double raw_b_per_f = double(raw_stream_b) / double(raw_stream_dec);
+    const double stream_saved = (1.0 - lz4_b_per_f / raw_b_per_f) * 100.0;
+    if (stream_saved < 75.0) {
+        std::fprintf(stderr, "[FAIL] Streaming LZ4 savings %.2f%% < 75%%\n", stream_saved);
+        return false;
+    }
+    std::printf("[PASS] LZ4 codec parity (%u/350 byte-exact RGB565+Alpha+CRC32, total_saved=%.2f%%), "
+                "60-tr stream (%.0f vs %.0f B/frame = %.2f%% saved, ws=1/1, err=0), legacy RAW backward-compat OK\n",
+                total_frames_ok,
+                (1.0 - double(total_lz4_bytes) / double(total_raw_bytes)) * 100.0,
+                lz4_b_per_f, raw_b_per_f, stream_saved);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1565,6 +1798,9 @@ int main(int argc, char** argv) {
         if (!TestCrc32AndTimingSplit(&bdir, disp)) return 5;
         if (!TestP4BundleAndConcurrentStress(argv[2], disp)) return 4;
         if (!TestPersistentWorkerStress(bdir, disp)) return 6;
+        if (argc >= 5 && std::strcmp(argv[3], "--lz4-bundle") == 0) {
+            if (!TestLz4CodecAndBackwardCompat(bdir, argv[4], disp)) return 7;
+        }
     } else {
         if (!TestCrc32AndTimingSplit(nullptr, disp)) return 5;
     }

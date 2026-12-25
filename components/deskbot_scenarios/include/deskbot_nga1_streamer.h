@@ -33,6 +33,8 @@ struct StreamerPerfStats {
     uint32_t seek_max_us = 0;
     uint32_t read_avg_us = 0;
     uint32_t read_max_us = 0;
+    uint32_t dec_avg_us = 0;
+    uint32_t dec_max_us = 0;
     uint32_t crc_avg_us = 0;
     uint32_t crc_max_us = 0;
     uint32_t mtx_wait_avg_us = 0;
@@ -136,6 +138,8 @@ private:
     void WaitWorkerIdle();
 
     std::array<Slot, kRingSlots> slots_{};
+    uint8_t* comp_buf_ = nullptr;
+    size_t comp_cap_ = 0;
     size_t pool_cap_per_slot_ = 0;
     bool   pool_allocated_ = false;
 
@@ -160,6 +164,7 @@ private:
     size_t read_sample_count_ = 0;
     uint64_t seek_sum_us_ = 0;
     uint64_t read_sum_us_ = 0;
+    uint64_t dec_sum_us_ = 0;
     uint64_t crc_sum_us_ = 0;
     uint64_t mtx_wait_sum_us_ = 0;
     uint64_t mtx_hold_sum_us_ = 0;

@@ -43,6 +43,9 @@ static_assert(sizeof(Nga1Entry) == 36U, "Nga1Entry must match 36-byte wire forma
 
 constexpr uint16_t kNga1Version = 1U;
 constexpr uint16_t kNga1FlagRawSequential = 0x0001U;
+constexpr uint16_t kNga1FlagAllowLz4 = 0x0002U;
+constexpr uint16_t kNga1FrameFlagRaw = 0x0000U;
+constexpr uint16_t kNga1FrameFlagLz4 = 0x0001U;
 constexpr uint16_t kNga1ColorFormatRgb565A8 = 0x0014U;
 constexpr uint16_t kNga1MaxFrames = 2048U;
 constexpr uint16_t kNga1MaxCanvasDim = 466U;
@@ -60,8 +63,13 @@ struct LvglBinHeaderInfo {
 struct Nga1ReadTimings {
     uint32_t seek_us = 0;
     uint32_t read_us = 0;
+    uint32_t dec_us = 0;
     uint32_t crc_us = 0;
 };
+
+// Zero-alloc, bounds-checked standard LZ4 block decompressor.
+// Returns true ONLY when the entire input stream decodes to exactly `dst_len` bytes.
+bool Nga1DecompressLz4Block(const uint8_t* src, size_t src_len, uint8_t* dst, size_t dst_len);
 
 // Bit-by-bit software reference CRC32 (IEEE 802.3 / zlib compatible).
 uint32_t Nga1Crc32Soft(const uint8_t* data, size_t len, uint32_t seed = 0U);
@@ -103,12 +111,19 @@ public:
     const Nga1Entry& Entry(size_t idx) const { return entries_[idx]; }
     size_t FrameCount() const { return entries_.size(); }
     uint32_t MaxFrameBytes() const { return max_frame_bytes_; }
+    uint32_t MaxCompressedBytes() const { return max_compressed_bytes_; }
+    bool IsFrameCompressed(size_t idx) const { return idx < entries_.size() && entries_[idx].flags == kNga1FrameFlagLz4; }
+    uint32_t FrameDecodedBytes(size_t idx) const {
+        return (idx < entries_.size())
+                   ? (static_cast<uint32_t>(entries_[idx].rect_w) * static_cast<uint32_t>(entries_[idx].rect_h) * 3U)
+                   : 0U;
+    }
     const char* LastError() const { return last_err_; }
 
     // Finds active frame index for `elapsed_ms` (clamped at last frame for non-loop clips).
     size_t FrameIndexAtTime(uint32_t elapsed_ms) const;
 
-    // Reads frame payload into caller-owned buffer WITHOUT running CRC (allows unlocking SD mutex before CRC).
+    // Reads frame payload into caller-owned buffer WITHOUT running CRC/decompress (allows unlocking SD mutex early).
     bool ReadFrameRaw(size_t idx,
                       uint8_t* dst,
                       size_t dst_cap,
@@ -116,10 +131,19 @@ public:
                       uint32_t& out_expected_crc,
                       Nga1ReadTimings* timings = nullptr);
 
-    // Computes and verifies CRC32 on a caller-owned buffer (safe outside SD I/O mutex).
+    // Decompresses a standard LZ4 block frame into caller-owned raw buffer (safe outside SD I/O mutex).
+    bool DecodeFrameLz4(size_t idx,
+                        const uint8_t* comp_src,
+                        uint32_t comp_len,
+                        uint8_t* dst_raw,
+                        size_t dst_cap,
+                        uint32_t& out_raw_len,
+                        uint32_t* out_dec_us = nullptr);
+
+    // Computes and verifies CRC32 on a caller-owned decoded buffer (safe outside SD I/O mutex).
     bool VerifyFrameCrc(const uint8_t* data, uint32_t len, uint32_t expected_crc, uint32_t* out_crc_us = nullptr);
 
-    // Reads & CRC32-verifies frame payload into caller-owned pre-allocated buffer (zero heap alloc).
+    // Reads, optionally decompresses, & CRC32-verifies frame payload into caller-owned pre-allocated buffer.
     bool ReadFramePayload(size_t idx,
                           uint8_t* dst,
                           size_t dst_cap,
@@ -132,6 +156,7 @@ private:
     std::vector<Nga1Entry> entries_{};
     uint32_t               file_size_ = 0;
     uint32_t               max_frame_bytes_ = 0;
+    uint32_t               max_compressed_bytes_ = 0;
     uint32_t               cur_pos_ = UINT32_MAX;
     char                   last_err_[96]{};
 };

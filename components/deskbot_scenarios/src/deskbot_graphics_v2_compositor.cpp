@@ -527,6 +527,7 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   "\"l2_decoded\":%lu,\"l2_displayed\":%lu,\"l2_bytes\":%llu,\"l2_decimated\":%lu,"
                   "\"l2_underruns\":%lu,\"l2_p50_us\":%lu,\"l2_p95_us\":%lu,\"l2_max_us\":%lu,"
                   "\"l2_seek_avg_us\":%lu,\"l2_seek_max_us\":%lu,\"l2_read_avg_us\":%lu,\"l2_read_max_us\":%lu,"
+                  "\"l2_dec_avg_us\":%lu,\"l2_dec_max_us\":%lu,"
                   "\"l2_crc_avg_us\":%lu,\"l2_crc_max_us\":%lu,\"l2_mtx_wait_avg_us\":%lu,\"l2_mtx_wait_max_us\":%lu,"
                   "\"l2_mtx_hold_avg_us\":%lu,\"l2_mtx_hold_max_us\":%lu,\"l2_worker_starts\":%lu,",
                   static_cast<unsigned long>(s2.frames_decoded),
@@ -541,6 +542,8 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   static_cast<unsigned long>(s2.seek_max_us),
                   static_cast<unsigned long>(s2.read_avg_us),
                   static_cast<unsigned long>(s2.read_max_us),
+                  static_cast<unsigned long>(s2.dec_avg_us),
+                  static_cast<unsigned long>(s2.dec_max_us),
                   static_cast<unsigned long>(s2.crc_avg_us),
                   static_cast<unsigned long>(s2.crc_max_us),
                   static_cast<unsigned long>(s2.mtx_wait_avg_us),
@@ -553,6 +556,7 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   "\"l3_decoded\":%lu,\"l3_displayed\":%lu,\"l3_bytes\":%llu,\"l3_decimated\":%lu,"
                   "\"l3_underruns\":%lu,\"l3_p50_us\":%lu,\"l3_p95_us\":%lu,\"l3_max_us\":%lu,"
                   "\"l3_seek_avg_us\":%lu,\"l3_seek_max_us\":%lu,\"l3_read_avg_us\":%lu,\"l3_read_max_us\":%lu,"
+                  "\"l3_dec_avg_us\":%lu,\"l3_dec_max_us\":%lu,"
                   "\"l3_crc_avg_us\":%lu,\"l3_crc_max_us\":%lu,\"l3_mtx_wait_avg_us\":%lu,\"l3_mtx_wait_max_us\":%lu,"
                   "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"l3_worker_starts\":%lu,\"last_error\":\"%s\"}",
                   static_cast<unsigned long>(s3.frames_decoded),
@@ -567,6 +571,8 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   static_cast<unsigned long>(s3.seek_max_us),
                   static_cast<unsigned long>(s3.read_avg_us),
                   static_cast<unsigned long>(s3.read_max_us),
+                  static_cast<unsigned long>(s3.dec_avg_us),
+                  static_cast<unsigned long>(s3.dec_max_us),
                   static_cast<unsigned long>(s3.crc_avg_us),
                   static_cast<unsigned long>(s3.crc_max_us),
                   static_cast<unsigned long>(s3.mtx_wait_avg_us),

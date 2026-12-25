@@ -352,6 +352,64 @@ class GraphicsV2Tests(unittest.TestCase):
         self.assertEqual(sorted(i["id"] for i in cat["icons"] if i["review_status"] == "review_required"), HERO_IDS)
         self.assertEqual(sum(1 for i in cat["icons"] if i["review_status"] == "planned"), 95)
 
+    def test_nga1_lz4_roundtrip_fallback_and_negative_cases(self) -> None:
+        import random
+        import zlib
+        from deskbot_assets.clip_packer import (
+            NGA1_FLAG_ALLOW_LZ4,
+            NGA1_FLAG_RAW_SEQUENTIAL,
+            pack_nga1_raw_payloads,
+        )
+
+        # 1. Compressible frame round-trips identically with matching RGB565+Alpha+CRC32.
+        w, h = 64, 48
+        raw_len = w * h * 3
+        comp_frame = (b"\x1F\x00" * (w * h)) + (b"\xFF" * (w * h))
+        raw_nga = pack_nga1_raw_payloads([comp_frame], (w, h), [0], [50], compression="raw")
+        lz4_nga = pack_nga1_raw_payloads([comp_frame], (w, h), [0], [50], compression="lz4")
+        self.assertLess(len(lz4_nga), len(raw_nga) // 2)
+        raw_info = verify_nga1(raw_nga)
+        lz4_info = verify_nga1(lz4_nga)
+        self.assertEqual(lz4_info["flags"], NGA1_FLAG_RAW_SEQUENTIAL | NGA1_FLAG_ALLOW_LZ4)
+        self.assertEqual(lz4_info["codec_summary"]["lz4_frames"], 1)
+        self.assertEqual(lz4_info["codec_summary"]["raw_frames"], 0)
+        self.assertEqual(raw_info["frames"][0]["crc32"], lz4_info["frames"][0]["crc32"])
+
+        # 2. Incompressible pseudo-random frame triggers automatic RAW fallback.
+        rng = random.Random(42)
+        rand_frame = rng.randbytes(raw_len)
+        fb_nga = pack_nga1_raw_payloads([rand_frame], (w, h), [0], [50], compression="lz4")
+        fb_info = verify_nga1(fb_nga)
+        self.assertEqual(fb_info["flags"], NGA1_FLAG_RAW_SEQUENTIAL)
+        self.assertEqual(fb_info["codec_summary"]["raw_frames"], 1)
+        self.assertEqual(fb_info["codec_summary"]["lz4_frames"], 0)
+
+        # 3. Mixed clip: frame 0 LZ4, frame 1 RAW fallback.
+        mix_nga = pack_nga1_raw_payloads([comp_frame, rand_frame], (w, h), [0, 50], [50, 50], compression="lz4")
+        mix_info = verify_nga1(mix_nga)
+        self.assertEqual(mix_info["flags"], NGA1_FLAG_RAW_SEQUENTIAL | NGA1_FLAG_ALLOW_LZ4)
+        self.assertEqual(mix_info["codec_summary"]["lz4_frames"], 1)
+        self.assertEqual(mix_info["codec_summary"]["raw_frames"], 1)
+        self.assertEqual(mix_info["frames"][0]["codec"], "lz4")
+        self.assertEqual(mix_info["frames"][1]["codec"], "raw")
+
+        # 4. Negative cases: corrupt LZ4 payload, missing ALLOW_LZ4 header flag, unknown entry.flags.
+        bad_payload = bytearray(lz4_nga)
+        bad_payload[-1] ^= 0x55
+        with self.assertRaises(ValueError):
+            verify_nga1(bytes(bad_payload))
+
+        bad_hdr = bytearray(lz4_nga)
+        struct.pack_into("<H", bad_hdr, 6, NGA1_FLAG_RAW_SEQUENTIAL)
+        struct.pack_into("<I", bad_hdr, 22, zlib.crc32(bad_hdr[:22]) & 0xFFFFFFFF)
+        with self.assertRaises(ValueError):
+            verify_nga1(bytes(bad_hdr))
+
+        bad_fflag = bytearray(lz4_nga)
+        struct.pack_into("<H", bad_fflag, 26 + 30, 0x0002)
+        with self.assertRaises(ValueError):
+            verify_nga1(bytes(bad_fflag))
+
 
 if __name__ == "__main__":
     unittest.main()
