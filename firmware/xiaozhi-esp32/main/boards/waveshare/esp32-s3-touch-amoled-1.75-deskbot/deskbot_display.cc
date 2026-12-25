@@ -1428,178 +1428,208 @@ bool DeskbotLcdDisplay::PanelIoColorTransDoneCb(esp_lcd_panel_io_handle_t io,
     return false;
 }
 
-std::string DeskbotLcdDisplay::RunR12TileDmaMicrobench() {
-    if (r12_retained_inflight_buf_ != nullptr) {
-        return "{\"ok\":false,\"error\":\"inflight_buffer_retained_reboot_required\",\"buffer_retained\":true}";
+void DeskbotLcdDisplay::ReapFinishedR12WorkerIfSafe() {
+    if (r12_worker_task_ == nullptr) {
+        return;
     }
-    if (r12_bench_running_.exchange(true, std::memory_order_acq_rel)) {
-        return "{\"ok\":false,\"error\":\"bench_already_running\"}";
+    // NEVER delete a task that may still be blocked inside SPI driver (portMAX_DELAY).
+    if (!r12_ctrl_.IsWorkerExited() || r12_ctrl_.IsWorkerOrphaned()) {
+        return;
     }
+    if (eTaskGetState(r12_worker_task_) != eSuspended) {
+        return;
+    }
+    TaskHandle_t h = r12_worker_task_;
+    const bool in_psram = r12_worker_stack_psram_;
+    r12_worker_task_ = nullptr;
+    r12_worker_stack_psram_ = false;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    if (in_psram) {
+        vTaskDeleteWithCaps(h);
+    } else {
+        vTaskDelete(h);
+    }
+#else
+    (void)in_psram;
+    vTaskDelete(h);
+#endif
+}
 
-    lv_timer_t* refr_timer = nullptr;
-    bool ready = false;
-    // Scope 1: pause LVGL refresh/eyes timers under a brief DisplayLockGuard, then release BEFORE any SPI wait.
-    {
-        DisplayLockGuard lock(this);
-        if (!graphics_v2_.IsEnabled() && !graphics_v2_.IsActive() &&
-            panel_ != nullptr && panel_io_ != nullptr && display_ != nullptr && r12_done_sem_ != nullptr) {
-            refr_timer = lv_display_get_refr_timer(display_);
-            if (refr_timer != nullptr) lv_timer_pause(refr_timer);
-            if (eyes_timer_ != nullptr) lv_timer_pause(eyes_timer_);
-            r12_bench_active_.store(true, std::memory_order_release);
-            ready = true;
+void DeskbotLcdDisplay::R12SupervisorTimerCb(void* arg) {
+    auto* self = static_cast<DeskbotLcdDisplay*>(arg);
+    if (self == nullptr) {
+        return;
+    }
+    const bool tripped = self->r12_ctrl_.PollSupervisor(esp_timer_get_time());
+    if (tripped) {
+        ESP_LOGE(kTag,
+                 "R12-A supervisor tripped RECOVERY_REQUIRED (job=%lu, stuck_phase=%s, buf_retained=%d, orphaned=%d)",
+                 static_cast<unsigned long>(self->r12_ctrl_.JobId()),
+                 R12BenchPhaseName(self->r12_ctrl_.StuckPhase()),
+                 self->r12_ctrl_.IsBufferRetained() ? 1 : 0,
+                 self->r12_ctrl_.IsWorkerOrphaned() ? 1 : 0);
+        if (self->r12_sup_timer_ != nullptr) {
+            (void)esp_timer_stop(self->r12_sup_timer_);
+        }
+    } else if (self->r12_ctrl_.State() != R12BenchState::kRunning && self->r12_sup_timer_ != nullptr) {
+        (void)esp_timer_stop(self->r12_sup_timer_);
+    }
+}
+
+void DeskbotLcdDisplay::R12WorkerTaskEntry(void* arg) {
+    auto* self = static_cast<DeskbotLcdDisplay*>(arg);
+    if (self != nullptr) {
+        self->r12_ctrl_.RunWorker();
+        if (self->r12_ctrl_.State() != R12BenchState::kRunning && self->r12_sup_timer_ != nullptr) {
+            (void)esp_timer_stop(self->r12_sup_timer_);
         }
     }
-    if (!ready) {
-        r12_bench_running_.store(false, std::memory_order_release);
-        return "{\"ok\":false,\"error\":\"v2_must_be_off\"}";
+    // Never self-delete WithCaps task; caller reaps only after eSuspended && !orphaned.
+    vTaskSuspend(nullptr);
+}
+
+std::string DeskbotLcdDisplay::StartR12TileDmaMicrobench() {
+    ReapFinishedR12WorkerIfSafe();
+    if (r12_worker_task_ != nullptr) {
+        if (r12_ctrl_.IsWorkerOrphaned() || r12_ctrl_.State() == R12BenchState::kRecoveryRequired) {
+            return r12_ctrl_.StatusJson(
+                esp_timer_get_time(),
+                static_cast<uint32_t>(heap_caps_get_minimum_free_size(MALLOC_CAP_DMA)),
+                static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)),
+                static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+        }
+        return "{\"ok\":false,\"error\":\"previous_worker_still_active\"}";
     }
 
-    // Let any prior LVGL flush complete and fence the SPI driver outside DisplayLockGuard.
-    vTaskDelay(pdMS_TO_TICKS(25));
-    constexpr int kCo5300NopCmd = static_cast<int>(0x02ULL << 24);
-    (void)esp_lcd_panel_io_tx_param(panel_io_, kCo5300NopCmd, nullptr, 0);
-    (void)xSemaphoreTake(r12_done_sem_, 0);
-
-    struct TileGeom {
-        const char* name;
-        int w;
-        int h;
+    static constexpr int kCo5300NopCmd = static_cast<int>(0x02ULL << 24);
+    const R12BenchOps ops = {
+        .now_us = [](void*) -> int64_t { return esp_timer_get_time(); },
+        .sleep_ms = [](void*, uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms)); },
+        .acquire_panel = [](void* ctx) -> bool {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            DisplayLockGuard lock(self);
+            if (self->graphics_v2_.IsEnabled() || self->graphics_v2_.IsActive() ||
+                self->panel_ == nullptr || self->panel_io_ == nullptr ||
+                self->display_ == nullptr || self->r12_done_sem_ == nullptr) {
+                return false;
+            }
+            self->r12_paused_refr_timer_ = lv_display_get_refr_timer(self->display_);
+            if (self->r12_paused_refr_timer_ != nullptr) lv_timer_pause(self->r12_paused_refr_timer_);
+            if (self->eyes_timer_ != nullptr) lv_timer_pause(self->eyes_timer_);
+            self->r12_bench_active_.store(true, std::memory_order_release);
+            return true;
+        },
+        .release_panel = [](void* ctx) {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            self->r12_bench_active_.store(false, std::memory_order_release);
+            DisplayLockGuard lock(self);
+            if (self->r12_paused_refr_timer_ != nullptr) {
+                lv_timer_resume(self->r12_paused_refr_timer_);
+                self->r12_paused_refr_timer_ = nullptr;
+            }
+            if (self->eyes_timer_ != nullptr) lv_timer_resume(self->eyes_timer_);
+            if (self->display_ != nullptr) lv_obj_invalidate(lv_display_get_screen_active(self->display_));
+        },
+        .alloc_dma_buf = [](void*, size_t bytes) -> void* {
+            if (heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) < bytes + 8192U) {
+                return nullptr;
+            }
+            return heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        },
+        .free_dma_buf = [](void*, void* ptr) { heap_caps_free(ptr); },
+        .nop_fence = [](void* ctx) -> int {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            return static_cast<int>(esp_lcd_panel_io_tx_param(self->panel_io_, kCo5300NopCmd, nullptr, 0));
+        },
+        .submit_bitmap = [](void* ctx, int x1, int y1, int x2, int y2, const void* buf) -> int {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            return static_cast<int>(esp_lcd_panel_draw_bitmap(self->panel_, x1, y1, x2, y2, buf));
+        },
+        .wait_done_cb = [](void* ctx, uint32_t timeout_ms) -> bool {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            return xSemaphoreTake(self->r12_done_sem_, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+        },
+        .drain_done_cb = [](void* ctx) {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            (void)xSemaphoreTake(self->r12_done_sem_, 0);
+        },
     };
-    static constexpr TileGeom kGeoms[] = {
-        {"16x32", 16, 32},
-        {"32x32", 32, 32},
-        {"64x16", 64, 16},
-        {"192x12", 192, 12},
-    };
-    static constexpr int kIters = 32;
-    static constexpr uint32_t kFenceTimeoutMs = 500U;
-    static constexpr int64_t kTotalBudgetUs = 2000000LL;
-    static constexpr int kX1 = 132;
-    static constexpr int kY1 = 132;
 
-    std::string out;
-    out.reserve(1024);
-    char buf[384]{};
-    out += "{\"ok\":";
-    const size_t ok_pos = out.size();
-    out += "true,\"psram_dma_direct\":false,\"mode\":\"dma_sram\",\"pclk_mhz\":40,\"iters\":32,\"results\":[";
-    bool first = true;
-    bool timed_out = false;
-    bool buffer_retained = false;
-    const int64_t bench_start_us = esp_timer_get_time();
+    uint32_t job_id = 0U;
+    std::string err;
+    R12BenchConfig cfg{};
+    if (!r12_ctrl_.StartJob(ops, this, cfg, job_id, err)) {
+        char ebuf[192]{};
+        std::snprintf(ebuf, sizeof(ebuf),
+                      "{\"ok\":false,\"error\":\"%.47s\",\"state\":\"%s\",\"recovery_required\":%s}",
+                      err.c_str(),
+                      R12BenchStateName(r12_ctrl_.State()),
+                      (r12_ctrl_.State() == R12BenchState::kRecoveryRequired) ? "true" : "false");
+        return std::string(ebuf);
+    }
 
-    for (const auto& g : kGeoms) {
-        if (timed_out || (esp_timer_get_time() - bench_start_us) >= kTotalBudgetUs) {
-            break;
-        }
-        const size_t bytes = static_cast<size_t>(g.w) * static_cast<size_t>(g.h) * sizeof(uint16_t);
-        uint16_t* tile_buf = nullptr;
-        if (heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) >= bytes + 8192U) {
-            tile_buf = static_cast<uint16_t*>(
-                heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
-        }
-        if (!tile_buf) {
-            if (!first) out += ",";
-            first = false;
-            std::snprintf(buf, sizeof(buf),
-                          "{\"geom\":\"%s\",\"mode\":\"dma_sram\",\"skipped\":true,\"bytes\":%lu}",
-                          g.name, static_cast<unsigned long>(bytes));
-            out += buf;
-            continue;
-        }
-        for (size_t i = 0; i < bytes / 2U; ++i) {
-            tile_buf[i] = static_cast<uint16_t>(((i * 31U) & 0xF800U) | ((i * 7U) & 0x07E0U) | (i & 0x001FU));
-        }
-        uint32_t samples[kIters]{};
-        int completed = 0;
-        uint32_t errs = 0U;
-        const int64_t t_wall0 = esp_timer_get_time();
-        for (int it = 0; it < kIters; ++it) {
-            if ((esp_timer_get_time() - bench_start_us) >= kTotalBudgetUs) {
-                break;
-            }
-            (void)xSemaphoreTake(r12_done_sem_, 0);
-            const int64_t t0 = esp_timer_get_time();
-            const esp_err_t rc = esp_lcd_panel_draw_bitmap(
-                panel_, kX1, kY1, kX1 + g.w, kY1 + g.h, tile_buf);
-            if (rc != ESP_OK) {
-                errs++;
-            } else if (xSemaphoreTake(r12_done_sem_, pdMS_TO_TICKS(kFenceTimeoutMs)) != pdTRUE) {
-                timed_out = true;
-                buffer_retained = true;
-                r12_retained_inflight_buf_ = tile_buf;
-                errs++;
-                ESP_LOGE(kTag, "R12-A DMA fence timeout (%s, iter=%d); retaining buffer safely", g.name, it);
-                break;
-            }
-            samples[completed++] = static_cast<uint32_t>(std::max<int64_t>(0, esp_timer_get_time() - t0));
-        }
-        const int64_t wall_us = std::max<int64_t>(1, esp_timer_get_time() - t_wall0);
-
-        if (!timed_out) {
-            // Explicit SPI driver drain/fence guarantees num_trans_inflight == 0 before freeing tile_buf.
-            const esp_err_t fence_rc = esp_lcd_panel_io_tx_param(panel_io_, kCo5300NopCmd, nullptr, 0);
-            if (fence_rc != ESP_OK) {
-                timed_out = true;
-                buffer_retained = true;
-                r12_retained_inflight_buf_ = tile_buf;
-                errs++;
-                ESP_LOGE(kTag, "R12-A SPI NOP fence failed (%s: %s); retaining buffer", g.name, esp_err_to_name(fence_rc));
-            } else {
-                heap_caps_free(tile_buf);
-            }
-        }
-
-        if (completed > 0) {
-            std::sort(samples, samples + completed);
-            uint64_t sum_us = 0U;
-            for (int it = 0; it < completed; ++it) sum_us += samples[it];
-            const uint32_t avg_us = static_cast<uint32_t>(sum_us / completed);
-            const uint32_t p95_us = samples[(completed * 95) / 100];
-            const double mb_s = (static_cast<double>(bytes) * completed / (1024.0 * 1024.0)) /
-                                (static_cast<double>(wall_us) * 1e-6);
-            if (!first) out += ",";
-            first = false;
-            std::snprintf(buf, sizeof(buf),
-                          "{\"geom\":\"%s\",\"mode\":\"dma_sram\",\"bytes\":%lu,\"completed\":%d,"
-                          "\"avg_us\":%lu,\"p95_us\":%lu,\"wall_ms\":%.2f,\"mb_per_s\":%.2f,\"errors\":%lu}",
-                          g.name, static_cast<unsigned long>(bytes), completed,
-                          static_cast<unsigned long>(avg_us),
-                          static_cast<unsigned long>(p95_us),
-                          static_cast<double>(wall_us) * 0.001,
-                          mb_s, static_cast<unsigned long>(errs));
-            out += buf;
+    if (r12_sup_timer_ == nullptr) {
+        const esp_timer_create_args_t args = {
+            .callback = &DeskbotLcdDisplay::R12SupervisorTimerCb,
+            .arg = this,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "r12_sup",
+            .skip_unhandled_events = true,
+        };
+        if (esp_timer_create(&args, &r12_sup_timer_) != ESP_OK) {
+            r12_bench_active_.store(false, std::memory_order_release);
+            r12_ctrl_.AbortBeforeWorkerStart();
+            return "{\"ok\":false,\"error\":\"supervisor_timer_failed\"}";
         }
     }
 
-    const double total_wall_ms = static_cast<double>(esp_timer_get_time() - bench_start_us) * 0.001;
-    r12_bench_active_.store(false, std::memory_order_release);
-    if (timed_out) {
-        out.replace(ok_pos, 4U, "fals");
-        out.insert(ok_pos + 4U, "e");
+    BaseType_t rc = pdFAIL;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    r12_worker_stack_psram_ = true;
+    rc = xTaskCreatePinnedToCoreWithCaps(
+        &DeskbotLcdDisplay::R12WorkerTaskEntry,
+        "r12_bench",
+        4096,
+        this,
+        2,
+        &r12_worker_task_,
+        0,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (rc != pdPASS || r12_worker_task_ == nullptr) {
+        r12_worker_stack_psram_ = false;
+    }
+#endif
+    if (rc != pdPASS || r12_worker_task_ == nullptr) {
+        r12_worker_stack_psram_ = false;
+        rc = xTaskCreatePinnedToCore(
+            &DeskbotLcdDisplay::R12WorkerTaskEntry, "r12_bench", 4096, this, 2, &r12_worker_task_, 0);
+    }
+    if (rc != pdPASS || r12_worker_task_ == nullptr) {
+        r12_worker_task_ = nullptr;
+        r12_bench_active_.store(false, std::memory_order_release);
+        r12_ctrl_.AbortBeforeWorkerStart();
+        return "{\"ok\":false,\"error\":\"worker_create_failed\"}";
     }
 
-    // Scope 2: brief lock to restore LVGL refresh/eyes timers and redraw active screen.
-    if (!timed_out) {
-        DisplayLockGuard lock(this);
-        if (refr_timer != nullptr) lv_timer_resume(refr_timer);
-        if (eyes_timer_ != nullptr) lv_timer_resume(eyes_timer_);
-        lv_obj_invalidate(lv_display_get_screen_active(display_));
-    }
-    r12_bench_running_.store(false, std::memory_order_release);
+    (void)esp_timer_start_periodic(r12_sup_timer_, 100000);  // 100 ms independent supervisor
+    ESP_LOGI(kTag, "R12-A async job started (job_id=%lu, mode=dma_sram, psram_dma_direct=0)",
+             static_cast<unsigned long>(job_id));
+    return GetR12TileDmaMicrobenchStatus();
+}
 
-    std::snprintf(buf, sizeof(buf),
-                  "],\"timed_out\":%s,\"buffer_retained\":%s,\"wall_ms\":%.2f,"
-                  "\"dma_min\":%lu,\"dma_largest\":%lu,\"psram_free\":%lu}",
-                  timed_out ? "true" : "false",
-                  buffer_retained ? "true" : "false",
-                  total_wall_ms,
-                  static_cast<unsigned long>(heap_caps_get_minimum_free_size(MALLOC_CAP_DMA)),
-                  static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)),
-                  static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
-    out += buf;
+std::string DeskbotLcdDisplay::GetR12TileDmaMicrobenchStatus() {
+    std::string out = r12_ctrl_.StatusJson(
+        esp_timer_get_time(),
+        static_cast<uint32_t>(heap_caps_get_minimum_free_size(MALLOC_CAP_DMA)),
+        static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)),
+        static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    ReapFinishedR12WorkerIfSafe();
     return out;
+}
+
+std::string DeskbotLcdDisplay::CancelR12TileDmaMicrobench() {
+    r12_ctrl_.RequestCancel(esp_timer_get_time());
+    return GetR12TileDmaMicrobenchStatus();
 }
 
 void DeskbotLcdDisplay::SetAutoplaySeed(uint32_t seed) {

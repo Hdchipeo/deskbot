@@ -4,6 +4,7 @@
 #include "deskbot_nga1_reader.h"
 #include "deskbot_v2_pilot_pull_spec.h"
 #include "../../../firmware/xiaozhi-esp32/main/boards/waveshare/esp32-s3-touch-amoled-1.75-deskbot/deskbot_power_policy.h"
+#include "../../../firmware/xiaozhi-esp32/main/boards/waveshare/esp32-s3-touch-amoled-1.75-deskbot/deskbot_r12_bench.h"
 #include <lvgl.h>
 
 #include <algorithm>
@@ -2413,6 +2414,247 @@ bool TestOtaDeferController() {
     return ok;
 }
 
+bool TestR12BenchAsyncSupervisorAndFaults() {
+    using namespace deskbot_fw;
+    bool ok = true;
+    auto check = [&](bool cond, const char* msg) {
+        if (!cond) {
+            std::fprintf(stderr, "[FAIL] R12Bench: %s\n", msg);
+            ok = false;
+        }
+    };
+
+    auto now_us_fn = [](void*) -> int64_t {
+        return std::chrono::duration_cast<std::chrono::microseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    };
+    auto sleep_ms_fn = [](void*, uint32_t ms) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    };
+
+    struct MockCtx {
+        std::atomic<bool> block_submit{false};
+        std::atomic<bool> block_post_fence{false};
+        std::atomic<bool> drop_cb{false};
+        std::atomic<bool> release_blocks{false};
+        std::atomic<int> submit_count{0};
+        std::atomic<int> alloc_count{0};
+        std::atomic<int> free_count{0};
+        std::atomic<int> release_panel_count{0};
+        std::atomic<bool> cancel_after_first_submit{false};
+        R12BenchController* ctrl = nullptr;
+        std::mutex blk_mtx;
+        std::condition_variable blk_cv;
+        std::vector<void*> leaked_for_cleanup;
+        void Unblock() {
+            release_blocks.store(true, std::memory_order_release);
+            blk_cv.notify_all();
+        }
+    };
+
+    auto make_ops = [&]() -> R12BenchOps {
+        return R12BenchOps{
+            .now_us = now_us_fn,
+            .sleep_ms = sleep_ms_fn,
+            .acquire_panel = [](void*) -> bool { return true; },
+            .release_panel = [](void* c) { static_cast<MockCtx*>(c)->release_panel_count.fetch_add(1); },
+            .alloc_dma_buf = [](void* c, size_t bytes) -> void* {
+                auto* m = static_cast<MockCtx*>(c);
+                m->alloc_count.fetch_add(1);
+                void* p = std::malloc(bytes);
+                return p;
+            },
+            .free_dma_buf = [](void* c, void* ptr) {
+                auto* m = static_cast<MockCtx*>(c);
+                m->free_count.fetch_add(1);
+                std::free(ptr);
+            },
+            .nop_fence = [](void* c) -> int {
+                auto* m = static_cast<MockCtx*>(c);
+                if (m->block_post_fence.load(std::memory_order_acquire) &&
+                    m->submit_count.load(std::memory_order_acquire) > 0) {
+                    std::unique_lock<std::mutex> lk(m->blk_mtx);
+                    m->blk_cv.wait(lk, [&]() { return m->release_blocks.load(std::memory_order_acquire); });
+                }
+                return 0;
+            },
+            .submit_bitmap = [](void* c, int, int, int, int, const void*) -> int {
+                auto* m = static_cast<MockCtx*>(c);
+                const int sc = m->submit_count.fetch_add(1) + 1;
+                if (m->cancel_after_first_submit.load(std::memory_order_acquire) && sc == 1 && m->ctrl != nullptr) {
+                    const int64_t t = std::chrono::duration_cast<std::chrono::microseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count();
+                    m->ctrl->RequestCancel(t);
+                }
+                if (m->block_submit.load(std::memory_order_acquire)) {
+                    std::unique_lock<std::mutex> lk(m->blk_mtx);
+                    m->blk_cv.wait(lk, [&]() { return m->release_blocks.load(std::memory_order_acquire); });
+                }
+                return 0;
+            },
+            .wait_done_cb = [](void* c, uint32_t) -> bool {
+                auto* m = static_cast<MockCtx*>(c);
+                if (m->drop_cb.load(std::memory_order_acquire)) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                    return false;
+                }
+                return true;
+            },
+            .drain_done_cb = [](void*) {},
+        };
+    };
+
+    // 1. Happy path
+    {
+        R12BenchController ctrl;
+        MockCtx mc;
+        mc.ctrl = &ctrl;
+        R12BenchConfig cfg{};
+        cfg.iters_per_geom = 4U;
+        cfg.step_timeout_us = 100000LL;
+        cfg.total_budget_us = 1000000LL;
+        cfg.cancel_grace_us = 100000LL;
+        cfg.settle_delay_ms = 1U;
+        uint32_t jid = 0U;
+        std::string err;
+        check(ctrl.StartJob(make_ops(), &mc, cfg, jid, err) && jid == 1U, "happy StartJob");
+        std::thread thr([&]() { ctrl.RunWorker(); });
+        thr.join();
+        const auto j = ctrl.StatusJson(now_us_fn(nullptr), 6000, 11000, 400000);
+        check(ctrl.State() == R12BenchState::kCompleted, "happy state kCompleted");
+        check(mc.alloc_count == 4 && mc.free_count == 4, "happy alloc==free==4");
+        check(mc.release_panel_count == 1, "happy release_panel==1");
+        check(!ctrl.IsPanelBlocked() && !ctrl.IsBufferRetained() && !ctrl.IsWorkerOrphaned(), "happy clean flags");
+        check(j.find("\"ok\":true") != std::string::npos && j.find("\"psram_dma_direct\":false") != std::string::npos,
+              "happy JSON fields");
+    }
+
+    // 2. Missing DMA callback
+    {
+        R12BenchController ctrl;
+        MockCtx mc;
+        mc.drop_cb = true;
+        R12BenchConfig cfg{4U, 50000LL, 500000LL, 50000LL, 1U};
+        uint32_t jid = 0U;
+        std::string err;
+        check(ctrl.StartJob(make_ops(), &mc, cfg, jid, err), "drop_cb StartJob");
+        std::thread thr([&]() { ctrl.RunWorker(); });
+        thr.join();
+        void* retained = ctrl.RetainedBufferPtrForTests();
+        check(ctrl.State() == R12BenchState::kRecoveryRequired, "drop_cb -> recovery_required");
+        check(ctrl.StuckPhase() == R12BenchPhase::kWaitCb, "drop_cb stuck_phase=wait_cb");
+        check(ctrl.IsBufferRetained() && mc.free_count == 0, "drop_cb retains buffer (free==0)");
+        check(mc.release_panel_count == 0 && ctrl.IsPanelBlocked(), "drop_cb keeps LVGL panel blocked");
+        uint32_t jid2 = 0U;
+        std::string err2;
+        check(!ctrl.StartJob(make_ops(), &mc, cfg, jid2, err2) && err2 == "recovery_required_reboot",
+              "drop_cb blocks restart until reboot");
+        std::free(retained); // test harness cleanup for ASan
+    }
+
+    // 3. submit_bitmap blocked indefinitely (portMAX_DELAY simulation)
+    {
+        R12BenchController ctrl;
+        MockCtx mc;
+        mc.block_submit = true;
+        R12BenchConfig cfg{4U, 40000LL, 500000LL, 40000LL, 1U};
+        uint32_t jid = 0U;
+        std::string err;
+        check(ctrl.StartJob(make_ops(), &mc, cfg, jid, err), "block_submit StartJob");
+        std::thread thr([&]() { ctrl.RunWorker(); });
+        while (!ctrl.PollSupervisor(now_us_fn(nullptr))) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        void* retained = ctrl.RetainedBufferPtrForTests();
+        check(ctrl.State() == R12BenchState::kRecoveryRequired, "block_submit -> recovery_required");
+        check(ctrl.StuckPhase() == R12BenchPhase::kSubmit, "block_submit stuck_phase=submit");
+        check(ctrl.IsWorkerOrphaned() && ctrl.IsBufferRetained() && ctrl.IsPanelBlocked(),
+              "block_submit marks orphaned+retained+blocked");
+        check(mc.free_count == 0 && mc.release_panel_count == 0, "block_submit no free/release while stuck");
+        mc.Unblock();
+        thr.join();
+        check(mc.free_count == 0 && mc.release_panel_count == 0,
+              "block_submit late worker exit still never frees/releases");
+        std::free(retained);
+    }
+
+    // 4. post_fence NOP blocked indefinitely (portMAX_DELAY simulation)
+    {
+        R12BenchController ctrl;
+        MockCtx mc;
+        mc.block_post_fence = true;
+        R12BenchConfig cfg{2U, 40000LL, 500000LL, 40000LL, 1U};
+        uint32_t jid = 0U;
+        std::string err;
+        check(ctrl.StartJob(make_ops(), &mc, cfg, jid, err), "block_fence StartJob");
+        std::thread thr([&]() { ctrl.RunWorker(); });
+        while (!ctrl.PollSupervisor(now_us_fn(nullptr))) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        void* retained = ctrl.RetainedBufferPtrForTests();
+        check(ctrl.State() == R12BenchState::kRecoveryRequired, "block_fence -> recovery_required");
+        check(ctrl.StuckPhase() == R12BenchPhase::kPostFence, "block_fence stuck_phase=post_fence");
+        check(ctrl.IsWorkerOrphaned() && ctrl.IsBufferRetained() && ctrl.IsPanelBlocked(),
+              "block_fence marks orphaned+retained+blocked");
+        mc.Unblock();
+        thr.join();
+        check(mc.free_count == 0 && mc.release_panel_count == 0,
+              "block_fence late worker exit still never frees/releases");
+        std::free(retained);
+    }
+
+    // 5a. Responsive cancel -> clean fence, free, release, restart allowed
+    {
+        R12BenchController ctrl;
+        MockCtx mc;
+        mc.ctrl = &ctrl;
+        mc.cancel_after_first_submit = true;
+        R12BenchConfig cfg{8U, 100000LL, 500000LL, 100000LL, 1U};
+        uint32_t jid = 0U;
+        std::string err;
+        check(ctrl.StartJob(make_ops(), &mc, cfg, jid, err), "cancel StartJob");
+        std::thread thr([&]() { ctrl.RunWorker(); });
+        thr.join();
+        check(ctrl.State() == R12BenchState::kCancelled, "responsive cancel -> kCancelled");
+        check(mc.alloc_count == 1 && mc.free_count == 1, "responsive cancel frees buffer cleanly");
+        check(mc.release_panel_count == 1 && !ctrl.IsPanelBlocked(), "responsive cancel releases panel");
+    }
+
+    // 5b. Stuck cancel -> escalates to recovery_required after cancel_grace_us
+    {
+        R12BenchController ctrl;
+        MockCtx mc;
+        mc.block_submit = true;
+        R12BenchConfig cfg{4U, 500000LL, 2000000LL, 30000LL, 1U};
+        uint32_t jid = 0U;
+        std::string err;
+        check(ctrl.StartJob(make_ops(), &mc, cfg, jid, err), "stuck_cancel StartJob");
+        std::thread thr([&]() { ctrl.RunWorker(); });
+        while (ctrl.Phase() != R12BenchPhase::kSubmit) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        ctrl.RequestCancel(now_us_fn(nullptr));
+        while (!ctrl.PollSupervisor(now_us_fn(nullptr))) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        void* retained = ctrl.RetainedBufferPtrForTests();
+        check(ctrl.State() == R12BenchState::kRecoveryRequired, "stuck_cancel -> recovery_required");
+        check(ctrl.IsWorkerOrphaned() && ctrl.IsBufferRetained() && ctrl.IsPanelBlocked(),
+              "stuck_cancel marks orphaned+retained+blocked");
+        mc.Unblock();
+        thr.join();
+        check(mc.free_count == 0 && mc.release_panel_count == 0, "stuck_cancel late exit no free/release");
+        std::free(retained);
+    }
+
+    if (ok) {
+        std::puts("[PASS] R12Bench: async supervisor, missing-CB, blocked submit/fence, responsive+stuck cancel (zero unsafe free/delete)");
+    }
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2440,6 +2682,7 @@ int main(int argc, char** argv) {
     if (!TestP3DirectorMockAndPoseMixer(disp)) return 3;
     if (!TestDeskbotPowerPolicyAndBenchMode()) return 10;
     if (!TestOtaDeferController()) return 11;
+    if (!TestR12BenchAsyncSupervisorAndFaults()) return 12;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);

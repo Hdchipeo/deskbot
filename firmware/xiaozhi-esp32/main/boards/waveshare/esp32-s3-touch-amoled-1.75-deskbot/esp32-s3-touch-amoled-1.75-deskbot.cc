@@ -136,7 +136,14 @@ public:
 protected:
     void SetBrightnessImpl(uint8_t brightness) override {
         auto display = Board::GetInstance().GetDisplay();
+        auto* deskbot_disp = static_cast<deskbot_fw::DeskbotLcdDisplay*>(display);
+        if (deskbot_disp != nullptr && deskbot_disp->IsR12PanelBlocked()) {
+            return;
+        }
         DisplayLockGuard lock(display);
+        if (deskbot_disp != nullptr && deskbot_disp->IsR12PanelBlocked()) {
+            return;
+        }
         uint8_t data[1] = {static_cast<uint8_t>((255U * brightness) / 100U)};
         int lcd_cmd = 0x51;
         lcd_cmd &= 0xff;
@@ -3128,8 +3135,14 @@ private:
                 out_data = v2_pilot_puller_.StatusJson();
                 return false;
             }
-            out_data = display_->RunR12TileDmaMicrobench();
+            out_data = display_->StartR12TileDmaMicrobench();
             return out_data.find("\"ok\":true") != std::string::npos;
+        } else if (action == "r12_status") {
+            out_data = display_->GetR12TileDmaMicrobenchStatus();
+            return true;
+        } else if (action == "r12_cancel") {
+            out_data = display_->CancelR12TileDmaMicrobench();
+            return true;
         } else if (action == "stop") {
             display_->StopGraphicsV2Scene("mcp_stop");
         } else if (action == "io_buf_on") {
@@ -3666,7 +3679,7 @@ private:
             });
 
         mcp.AddTool("self.deskbot.graphics_v2",
-                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|dirty_on|dirty_off|r12_microbench|io_buf_on|io_buf_off|pack_raw|pack_lz4|pull_pilot|pull_pilot_lz4|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|dirty_on|dirty_off|r12_microbench|r12_status|r12_cancel|io_buf_on|io_buf_off|pack_raw|pack_lz4|pull_pilot|pull_pilot_lz4|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
                     PropertyList({
                         Property("action", kPropertyTypeString, std::string("status")),
                         Property("scene", kPropertyTypeString, std::string("coffee")),

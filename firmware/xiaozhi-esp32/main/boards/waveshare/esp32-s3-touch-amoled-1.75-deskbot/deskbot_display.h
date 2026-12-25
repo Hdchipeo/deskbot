@@ -8,6 +8,7 @@
 #include "deskbot_music_types.h"
 #include "deskbot_phone_ui.h"
 #include "deskbot_quick_drawer.h"
+#include "deskbot_r12_bench.h"
 #include "deskbot_scenario_engine.h"
 #include "deskbot_sd_media.h"
 #include "deskbot_sd_storage.h"
@@ -17,6 +18,7 @@
 #include "display/lcd_display.h"
 
 #include <atomic>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <functional>
@@ -161,8 +163,13 @@ public:
     void ReloadGraphicsV2Pack();
     void SetGraphicsV2PackRoot(const char* abs_root);
     std::string GraphicsV2StatusJson(uint32_t music_drops = 0U, uint32_t ota_defers = 0U);
-    // Standalone R12-A microbenchmark (CO5300 single owner, only while V2 is OFF).
-    std::string RunR12TileDmaMicrobench();
+    // Async R12-A microbenchmark (dedicated Core-0 worker + 100ms supervisor; only while V2 is OFF).
+    std::string StartR12TileDmaMicrobench();
+    std::string GetR12TileDmaMicrobenchStatus();
+    std::string CancelR12TileDmaMicrobench();
+    bool IsR12PanelBlocked() const {
+        return r12_bench_active_.load(std::memory_order_acquire) || r12_ctrl_.IsPanelBlocked();
+    }
     void SetAutoplaySeed(uint32_t seed);
     void UpdateAutoplayEnvironment(int8_t local_hour, bool charging);
     std::string AutoplayStatusJson();
@@ -409,9 +416,15 @@ private:
     StaticSemaphore_t r12_done_sem_buf_{};
     SemaphoreHandle_t r12_done_sem_ = nullptr;
     std::atomic<bool> r12_bench_active_{false};
-    std::atomic<bool> r12_bench_running_{false};
     std::atomic<uint32_t> r12_trans_done_seq_{0U};
-    void* r12_retained_inflight_buf_ = nullptr;
+    deskbot_fw::R12BenchController r12_ctrl_{};
+    TaskHandle_t r12_worker_task_ = nullptr;
+    bool r12_worker_stack_psram_ = false;
+    esp_timer_handle_t r12_sup_timer_ = nullptr;
+    lv_timer_t* r12_paused_refr_timer_ = nullptr;
+    void ReapFinishedR12WorkerIfSafe();
+    static void R12SupervisorTimerCb(void* arg);
+    static void R12WorkerTaskEntry(void* arg);
 };
 
 } // namespace deskbot_fw
