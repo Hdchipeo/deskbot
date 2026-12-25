@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "description": "Reusable motion recipes for Nemo Graphics V2 props. Simple transforms map directly to runtime LVGL keyframes; complex pose/layer changes compile to NGA1 clips.",
+  "easings": ["linear", "ease_in", "ease_out", "ease_in_out", "ease_out_back", "ease_in_out_sine", "step"],
+  "recipes": {
+    "Pop": {
+      "duration_ms": 480,
+      "loop": false,
+      "mode": "runtime_transform",
+      "description": "Scale 0 -> 1.08 -> 1.0 with crisp fade-in",
+      "beats": [
+        { "t_frac": 0.0, "scale": 0.0, "opacity": 0.0, "ease": "ease_out_back" },
+        { "t_frac": 0.65, "scale": 1.08, "opacity": 1.0, "ease": "ease_in_out" },
+        { "t_frac": 1.0, "scale": 1.0, "opacity": 1.0, "ease": "ease_out" }
+      ]
+    },
+    "Bounce": {
+      "duration_ms": 720,
+      "loop": false,
+      "mode": "runtime_transform",
+      "description": "Vertical hop with squash/stretch and settle",
+      "beats": [
+        { "t_frac": 0.0, "translate_y": 14, "scale_x": 1.08, "scale_y": 0.92, "ease": "ease_out" },
+        { "t_frac": 0.35, "translate_y": -16, "scale_x": 0.94, "scale_y": 1.06, "ease": "ease_in" },
+        { "t_frac": 0.72, "translate_y": 4, "scale_x": 1.04, "scale_y": 0.96, "ease": "ease_out" },
+        { "t_frac": 1.0, "translate_y": 0, "scale_x": 1.0, "scale_y": 1.0, "ease": "ease_out" }
+      ]
+    },
+    "Sway": {
+      "duration_ms": 1600,
+      "loop": true,
+      "mode": "runtime_transform",
+      "description": "Gentle pendulum tilt around bottom pivot",
+      "beats": [
+        { "t_frac": 0.0, "rotate_deg": 0, "ease": "ease_in_out_sine" },
+        { "t_frac": 0.25, "rotate_deg": 7, "ease": "ease_in_out_sine" },
+        { "t_frac": 0.75, "rotate_deg": -7, "ease": "ease_in_out_sine" },
+        { "t_frac": 1.0, "rotate_deg": 0, "ease": "ease_in_out_sine" }
+      ]
+    },
+    "Rotate": {
+      "duration_ms": 2400,
+      "loop": true,
+      "mode": "runtime_transform",
+      "description": "Continuous smooth rotation around center pivot",
+      "beats": [
+        { "t_frac": 0.0, "rotate_deg": 0, "ease": "linear" },
+        { "t_frac": 1.0, "rotate_deg": 360, "ease": "linear" }
+      ]
+    },
+    "Float": {
+      "duration_ms": 2000,
+      "loop": true,
+      "mode": "runtime_transform",
+      "description": "Soft vertical bobbing with subtle opacity breathe",
+      "beats": [
+        { "t_frac": 0.0, "translate_y": 0, "opacity": 0.95, "ease": "ease_in_out_sine" },
+        { "t_frac": 0.5, "translate_y": -10, "opacity": 1.0, "ease": "ease_in_out_sine" },
+        { "t_frac": 1.0, "translate_y": 0, "opacity": 0.95, "ease": "ease_in_out_sine" }
+      ]
+    },
+    "Slide": {
+      "duration_ms": 600,
+      "loop": false,
+      "mode": "runtime_transform",
+      "description": "Smooth lateral entry with gentle deceleration",
+      "beats": [
+        { "t_frac": 0.0, "translate_x": -28, "opacity": 0.0, "ease": "ease_out" },
+        { "t_frac": 1.0, "translate_x": 0, "opacity": 1.0, "ease": "ease_out" }
+      ]
+    },
+    "Pulse": {
+      "duration_ms": 1200,
+      "loop": true,
+      "mode": "layer_or_runtime",
+      "description": "Rhythmic scale/glow breathing pulse",
+      "beats": [
+        { "t_frac": 0.0, "scale": 1.0, "opacity": 0.95, "ease": "ease_in_out_sine" },
+        { "t_frac": 0.5, "scale": 1.07, "opacity": 1.0, "ease": "ease_in_out_sine" },
+        { "t_frac": 1.0, "scale": 1.0, "opacity": 0.95, "ease": "ease_in_out_sine" }
+      ]
+    },
+    "Twinkle": {
+      "duration_ms": 1000,
+      "loop": true,
+      "mode": "layer_clip",
+      "description": "Sparkle opacity and micro-scale shimmer",
+      "beats": [
+        { "t_frac": 0.0, "scale": 0.85, "opacity": 0.55, "ease": "ease_in_out_sine" },
+        { "t_frac": 0.5, "scale": 1.12, "opacity": 1.0, "ease": "ease_in_out_sine" },
+        { "t_frac": 1.0, "scale": 0.85, "opacity": 0.55, "ease": "ease_in_out_sine" }
+      ]
+    },
+    "Open": {
+      "duration_ms": 1600,
+      "loop": false,
+      "mode": "layer_clip",
+      "description": "Hinged lid or flap opening with overshoot settle",
+      "beats": [
+        { "t_frac": 0.0, "scale_y": 0.12, "opacity": 0.0, "ease": "ease_out_back" },
+        { "t_frac": 0.45, "scale_y": 1.04, "opacity": 1.0, "ease": "ease_out" },
+        { "t_frac": 1.0, "scale_y": 1.0, "opacity": 1.0, "ease": "ease_in_out" }
+      ]
+    },
+    "Flip": {
+      "duration_ms": 900,
+      "loop": false,
+      "mode": "layer_clip",
+      "description": "Page/card flip via horizontal scale foreshortening",
+      "beats": [
+        { "t_frac": 0.0, "scale_x": 1.0, "ease": "ease_in" },
+        { "t_frac": 0.5, "scale_x": 0.08, "ease": "ease_out" },
+        { "t_frac": 1.0, "scale_x": 1.0, "ease": "ease_out" }
+      ]
+    },
+    "Fill": {
+      "duration_ms": 1500,
+      "loop": false,
+      "mode": "layer_clip",
+      "description": "Fluid/bar level rise inside masked container",
+      "beats": [
+        { "t_frac": 0.0, "scale_y": 0.15, "ease": "ease_in_out" },
+        { "t_frac": 1.0, "scale_y": 1.0, "ease": "ease_out" }
+      ]
+    },
+    "Steam": {
+      "duration_ms": 1500,
+      "loop": true,
+      "mode": "layer_clip",
+      "description": "Rising translucent vapor wisps with soft fade envelope",
+      "beats": [
+        { "t_frac": 0.0, "translate_y": 6, "opacity": 0.0, "ease": "ease_out" },
+        { "t_frac": 0.25, "translate_y": 0, "opacity": 0.9, "ease": "linear" },
+        { "t_frac": 0.75, "translate_y": -10, "opacity": 0.75, "ease": "ease_in" },
+        { "t_frac": 1.0, "translate_y": -16, "opacity": 0.0, "ease": "ease_in" }
+      ]
+    },
+    "Twitch": {
+      "duration_ms": 800,
+      "loop": true,
+      "mode": "runtime_transform",
+      "description": "Short energetic jitter burst followed by brief pause",
+      "beats": [
+        { "t_frac": 0.0, "rotate_deg": 0, "ease": "step" },
+        { "t_frac": 0.12, "rotate_deg": -8, "ease": "linear" },
+        { "t_frac": 0.24, "rotate_deg": 8, "ease": "linear" },
+        { "t_frac": 0.36, "rotate_deg": -5, "ease": "linear" },
+        { "t_frac": 0.48, "rotate_deg": 0, "ease": "ease_out" },
+        { "t_frac": 1.0, "rotate_deg": 0, "ease": "linear" }
+      ]
+    }
+  }
+}

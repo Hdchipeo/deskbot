@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "Nemo Asset Factory Catalog",
   "version": "1.0",
-  "status": "design_spec_with_p0_import",
+  "status": "p1_5_concepts_review_required",
   "source_branch": "feat/nemo-voice-gateway",
   "base_commit": "8d169d75c9d935c65fd12be522c83d16fedc941a",
   "counts": {
@@ -27,13 +27,16 @@
         256
       ],
       "native_size_px": 128,
-      "pivot_normalized": null,
+      "pivot_normalized": [
+        0.5,
+        0.72
+      ],
       "legacy_aliases": [
         "coffee_cup",
         "kCoffeeCup",
         "kPixCoffee"
       ],
-      "review_status": "planned",
+      "review_status": "review_required",
       "color_mode": "full_color",
       "provenance": "original_nemo"
     },
@@ -253,13 +256,16 @@
         256
       ],
       "native_size_px": 160,
-      "pivot_normalized": null,
+      "pivot_normalized": [
+        0.5,
+        0.7
+      ],
       "legacy_aliases": [
         "laptop",
         "kLaptop",
         "kPixLaptop"
       ],
-      "review_status": "planned",
+      "review_status": "review_required",
       "color_mode": "full_color",
       "provenance": "original_nemo"
     },
@@ -469,13 +475,16 @@
         256
       ],
       "native_size_px": 128,
-      "pivot_normalized": null,
+      "pivot_normalized": [
+        0.5,
+        0.5
+      ],
       "legacy_aliases": [
         "sun",
         "kSun",
         "kPixSun"
       ],
-      "review_status": "planned",
+      "review_status": "review_required",
       "color_mode": "full_color",
       "provenance": "original_nemo"
     },
@@ -1354,13 +1363,16 @@
         256
       ],
       "native_size_px": 128,
-      "pivot_normalized": null,
+      "pivot_normalized": [
+        0.5,
+        0.54
+      ],
       "legacy_aliases": [
         "heart",
         "kNeonHeart",
         "kPixHeart"
       ],
-      "review_status": "planned",
+      "review_status": "review_required",
       "color_mode": "full_color",
       "provenance": "original_nemo"
     },
@@ -2020,13 +2032,16 @@
         256
       ],
       "native_size_px": 128,
-      "pivot_normalized": null,
+      "pivot_normalized": [
+        0.5,
+        0.68
+      ],
       "legacy_aliases": [
         "cat",
         "kMiniCat",
         "kPixCat"
       ],
-      "review_status": "planned",
+      "review_status": "review_required",
       "color_mode": "full_color",
       "provenance": "original_nemo"
     },

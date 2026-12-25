@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "p011_open",
+  "icon_id": "p011",
+  "recipe": "Open",
+  "fps": 20,
+  "duration_ms": 1600,
+  "loop": false,
+  "canvas_px": 160,
+  "pivot_normalized": [0.5, 0.70],
+  "layer_pivots": {
+    "lid": [128, 158],
+    "screen_code": [128, 108],
+    "highlight": [128, 158],
+    "base": [128, 180]
+  },
+  "tracks": [
+    {
+      "layer": "lid",
+      "property": "scale_y",
+      "keys": [
+        { "ms": 0, "value": 0.14, "ease": "ease_out_back" },
+        { "ms": 500, "value": 1.05, "ease": "ease_out" },
+        { "ms": 720, "value": 1.0, "ease": "linear" },
+        { "ms": 1600, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "highlight",
+      "property": "scale_y",
+      "keys": [
+        { "ms": 0, "value": 0.14, "ease": "ease_out_back" },
+        { "ms": 500, "value": 1.05, "ease": "ease_out" },
+        { "ms": 720, "value": 1.0, "ease": "linear" },
+        { "ms": 1600, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "screen_code",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.0, "ease": "step" },
+        { "ms": 480, "value": 0.25, "ease": "ease_out" },
+        { "ms": 720, "value": 1.0, "ease": "linear" },
+        { "ms": 1000, "value": 0.72, "ease": "ease_in_out_sine" },
+        { "ms": 1220, "value": 1.0, "ease": "ease_in_out_sine" },
+        { "ms": 1600, "value": 0.92, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "screen_code",
+      "property": "translate_y",
+      "unit": "master_px",
+      "keys": [
+        { "ms": 0, "value": 10, "ease": "ease_out" },
+        { "ms": 700, "value": 0, "ease": "linear" },
+        { "ms": 1600, "value": 0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "base",
+      "property": "translate_y",
+      "unit": "master_px",
+      "keys": [
+        { "ms": 0, "value": 4, "ease": "ease_out" },
+        { "ms": 380, "value": 0, "ease": "ease_out" },
+        { "ms": 1600, "value": 0, "ease": "linear" }
+      ]
+    }
+  ]
+}

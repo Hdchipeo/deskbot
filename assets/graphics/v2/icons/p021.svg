@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="p021_glow_grad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFE46B" stop-opacity="0.34"/>
+      <stop offset="56%" stop-color="#FF9B26" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p021_sun_body" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FFF7BA"/>
+      <stop offset="32%" stop-color="#FFD94D"/>
+      <stop offset="72%" stop-color="#FF981F"/>
+      <stop offset="100%" stop-color="#DE5D14"/>
+    </radialGradient>
+    <linearGradient id="p021_ray_grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFE873"/>
+      <stop offset="100%" stop-color="#FF9421"/>
+    </linearGradient>
+  </defs>
+
+  <g id="glow">
+    <circle cx="128" cy="128" r="108" fill="url(#p021_glow_grad)"/>
+  </g>
+
+  <g id="rays">
+    <rect x="117" y="24" width="22" height="34" rx="11" fill="url(#p021_ray_grad)"/>
+    <rect x="117" y="198" width="22" height="34" rx="11" fill="url(#p021_ray_grad)"/>
+    <rect x="24" y="117" width="34" height="22" rx="11" fill="url(#p021_ray_grad)"/>
+    <rect x="198" y="117" width="34" height="22" rx="11" fill="url(#p021_ray_grad)"/>
+
+    <g transform="rotate(45 128 128)">
+      <rect x="117" y="26" width="22" height="32" rx="11" fill="#FFB938"/>
+      <rect x="117" y="198" width="22" height="32" rx="11" fill="#FFB938"/>
+      <rect x="26" y="117" width="32" height="22" rx="11" fill="#FFB938"/>
+      <rect x="198" y="117" width="32" height="22" rx="11" fill="#FFB938"/>
+    </g>
+  </g>
+
+  <g id="body">
+    <circle cx="128" cy="128" r="59" fill="url(#p021_sun_body)" stroke="#FFF0A3" stroke-width="3.5"/>
+  </g>
+
+  <g id="accent">
+    <circle cx="128" cy="128" r="46" fill="none" stroke="#FFF4BE" stroke-width="2.5" opacity="0.32"/>
+    <ellipse cx="97" cy="138" rx="9" ry="5.5" fill="#FF6B57" opacity="0.48"/>
+    <ellipse cx="159" cy="138" rx="9" ry="5.5" fill="#FF6B57" opacity="0.48"/>
+  </g>
+
+  <g id="highlight">
+    <path d="M90 100 C98 83, 114 76, 132 77"
+          fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" opacity="0.62"/>
+    <circle cx="84" cy="116" r="5.5" fill="#FFFFFF" opacity="0.68"/>
+  </g>
+</svg>
