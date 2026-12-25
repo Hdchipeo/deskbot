@@ -268,6 +268,26 @@ class GraphicsV2Tests(unittest.TestCase):
         self.assertEqual(sorted(i["id"] for i in cat["icons"] if i["review_status"] == "review_required"), HERO_IDS)
         self.assertEqual(sum(1 for i in cat["icons"] if i["review_status"] == "planned"), 95)
 
+    def test_stage_25d_rev3_art_studio_specs(self) -> None:
+        import ast
+
+        rev3_root = GRAPHICS_ROOT / "stage_25d_rev3"
+        tokens = json.loads((rev3_root / "design_tokens.json").read_text(encoding="utf-8"))
+        self.assertEqual(tokens["revision"], "rev3")
+        self.assertEqual(tokens["scene_scope"], "stage_s03_art_studio_only")
+        self.assertFalse(tokens["display"]["hud_rings_in_main_preview"])
+        self.assertEqual(set(tokens["layer_contract"].keys()), {"L0", "L1", "L2", "L3"})
+        self.assertFalse(tokens["occlusion_target"]["bake_eyes_into_prop"])
+
+        builder_src = (rev3_root / "blender" / "art_studio_rev3_builder.py").read_text(encoding="utf-8")
+        ast.parse(builder_src)
+
+        sc = json.loads((rev3_root / "scenes" / "art_studio_rev3.json").read_text(encoding="utf-8"))
+        self.assertFalse(sc["hud_rings"])
+        self.assertEqual(sc["eye_fps"], 30)
+        self.assertEqual(sc["prop_fps"], 20)
+        self.assertEqual(len(sc["storyboard"]), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

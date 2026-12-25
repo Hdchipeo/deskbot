@@ -220,12 +220,25 @@ struct SceneSpec {
     int exit_start = 74;
     int exit_end = 84;
     int clip_start = 8;
+    int l2_slide_dx = 0;
+    int l2_slide_dy = 20;
     uint32_t bg_fx_hex = 0;
     int bg_fx_opa = 0;
     int prop_motion_start = 0;
     int prop_motion_end = 0;
     int prop_motion_dx = 0;
     int prop_motion_dy = 0;
+    std::string l3_nga_path;
+    int l3_cx = 233;
+    int l3_cy = 340;
+    int l3_enter_start = 0;
+    int l3_enter_end = 0;
+    int l3_exit_start = 0;
+    int l3_exit_end = 0;
+    int l3_clip_start = 0;
+    int l3_slide_dx = 0;
+    int l3_slide_dy = 18;
+    int hide_props = 0;
     std::vector<EyeCue> eye_cues;
 };
 
@@ -244,8 +257,16 @@ bool LoadSceneSpec(const char* path, SceneSpec& out) {
         else if (key == "ENTER_F") iss >> out.enter_start >> out.enter_end;
         else if (key == "EXIT_F") iss >> out.exit_start >> out.exit_end;
         else if (key == "CLIP_START") iss >> out.clip_start;
+        else if (key == "L2_SLIDE") iss >> out.l2_slide_dx >> out.l2_slide_dy;
         else if (key == "BG_FX_HEX") iss >> std::hex >> out.bg_fx_hex >> std::dec >> out.bg_fx_opa;
         else if (key == "PROP_MOTION") iss >> out.prop_motion_start >> out.prop_motion_end >> out.prop_motion_dx >> out.prop_motion_dy;
+        else if (key == "L3_NGA") iss >> out.l3_nga_path;
+        else if (key == "L3_XY") iss >> out.l3_cx >> out.l3_cy;
+        else if (key == "L3_ENTER_F") iss >> out.l3_enter_start >> out.l3_enter_end;
+        else if (key == "L3_EXIT_F") iss >> out.l3_exit_start >> out.l3_exit_end;
+        else if (key == "L3_CLIP_START") iss >> out.l3_clip_start;
+        else if (key == "L3_SLIDE") iss >> out.l3_slide_dx >> out.l3_slide_dy;
+        else if (key == "HIDE_PROPS") iss >> out.hide_props;
         else if (key == "EYE") {
             EyeCue c{};
             iss >> c.frame >> c.emotion >> c.variant >> c.gaze_x >> c.gaze_y >> c.blink;
@@ -254,6 +275,30 @@ bool LoadSceneSpec(const char* path, SceneSpec& out) {
     }
     return out.fps > 0 && out.frames > 0;
 }
+
+struct LoadedNga {
+    std::vector<uint8_t> bytes;
+    Nga1Header hdr{};
+    std::vector<Nga1Entry> entries;
+    bool Load(const char* path) {
+        bytes = ReadFileBytes(path);
+        if (bytes.size() < sizeof(Nga1Header)) return false;
+        std::memcpy(&hdr, bytes.data(), sizeof(hdr));
+        if (std::memcmp(hdr.magic, "NGA1", 4) != 0 || hdr.version != 1 || hdr.frame_count == 0) return false;
+        const size_t index_end = sizeof(Nga1Header) + static_cast<size_t>(hdr.frame_count) * sizeof(Nga1Entry);
+        if (bytes.size() < index_end) return false;
+        entries.resize(hdr.frame_count);
+        std::memcpy(entries.data(), bytes.data() + sizeof(Nga1Header), hdr.frame_count * sizeof(Nga1Entry));
+        for (const auto& e : entries) {
+            if (e.color_format != 0x14 || e.stride != e.rect_w * 2U ||
+                e.data_length != static_cast<uint32_t>(e.rect_w) * e.rect_h * 3U ||
+                e.data_offset < index_end || e.data_offset + e.data_length > bytes.size()) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
 
 float SmoothStep01(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
@@ -267,33 +312,20 @@ int RenderScene(const char* spec_path, const char* nga_path, const char* out_rgb
         return 1;
     }
 
-    const auto nga = ReadFileBytes(nga_path);
-    if (nga.size() < sizeof(Nga1Header)) {
-        std::fprintf(stderr, "[FAIL] Truncated NGA1 file: %s\n", nga_path);
+    LoadedNga l2_nga;
+    if (!l2_nga.Load(nga_path)) {
+        std::fprintf(stderr, "[FAIL] Invalid NGA1 L2 file: %s\n", nga_path);
         return 2;
     }
-    Nga1Header hdr{};
-    std::memcpy(&hdr, nga.data(), sizeof(hdr));
-    if (std::memcmp(hdr.magic, "NGA1", 4) != 0 || hdr.version != 1 || hdr.frame_count == 0) {
-        std::fprintf(stderr, "[FAIL] Invalid NGA1 header in %s\n", nga_path);
+    LoadedNga l3_nga;
+    const bool has_l3 = !spec.l3_nga_path.empty();
+    if (has_l3 && !l3_nga.Load(spec.l3_nga_path.c_str())) {
+        std::fprintf(stderr, "[FAIL] Invalid NGA1 L3 file: %s\n", spec.l3_nga_path.c_str());
         return 3;
     }
-    const size_t index_end = sizeof(Nga1Header) + static_cast<size_t>(hdr.frame_count) * sizeof(Nga1Entry);
-    if (nga.size() < index_end) {
-        std::fprintf(stderr, "[FAIL] Truncated NGA1 frame table\n");
-        return 4;
-    }
-    std::vector<Nga1Entry> entries(hdr.frame_count);
-    std::memcpy(entries.data(), nga.data() + sizeof(Nga1Header), hdr.frame_count * sizeof(Nga1Entry));
-    for (size_t i = 0; i < entries.size(); ++i) {
-        const auto& e = entries[i];
-        if (e.color_format != 0x14 || e.stride != e.rect_w * 2U ||
-            e.data_length != static_cast<uint32_t>(e.rect_w) * e.rect_h * 3U ||
-            e.data_offset < index_end || e.data_offset + e.data_length > nga.size()) {
-            std::fprintf(stderr, "[FAIL] Invalid NGA1 frame entry %zu\n", i);
-            return 5;
-        }
-    }
+    const auto& hdr = l2_nga.hdr;
+    const auto& entries = l2_nga.entries;
+    const auto& nga = l2_nga.bytes;
 
     std::ofstream out(out_rgb24_path, std::ios::binary);
     if (!out) {
@@ -347,6 +379,25 @@ int RenderScene(const char* spec_path, const char* nga_path, const char* out_rgb
     lv_image_set_src(prop_img, &prop_dsc);
     lv_obj_add_flag(prop_img, LV_OBJ_FLAG_HIDDEN);
 
+    // Optional L3 foreground layer (e.g., robot hand + brush) rendered strictly ABOVE L2.
+    lv_image_dsc_t l3_dsc{};
+    lv_obj_t* l3_img = nullptr;
+    if (has_l3) {
+        l3_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        l3_dsc.header.cf = LV_COLOR_FORMAT_RGB565A8;
+        l3_dsc.header.w = l3_nga.hdr.canvas_w;
+        l3_dsc.header.h = l3_nga.hdr.canvas_h;
+        l3_dsc.header.stride = l3_nga.hdr.canvas_w * 2;
+        l3_dsc.data_size = static_cast<uint32_t>(l3_nga.hdr.canvas_w) * l3_nga.hdr.canvas_h * 3U;
+        l3_dsc.data = l3_nga.bytes.data() + l3_nga.entries[0].data_offset;
+        l3_img = lv_image_create(eyes.GetForegroundLayer());
+        lv_obj_remove_style_all(l3_img);
+        lv_obj_clear_flag(l3_img, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(l3_img, LV_OBJ_FLAG_SCROLLABLE);
+        lv_image_set_src(l3_img, &l3_dsc);
+        lv_obj_add_flag(l3_img, LV_OBJ_FLAG_HIDDEN);
+    }
+
     // Optional subtle background FX ring/glow on background_layer (3-layer stage proof).
     lv_obj_t* bg_fx = nullptr;
     if (spec.bg_fx_opa > 0) {
@@ -381,21 +432,23 @@ int RenderScene(const char* spec_path, const char* nga_path, const char* out_rgb
         }
         eyes.Tick(static_cast<uint32_t>(dt_ms));
 
-        // Prop visibility + soft entry/exit fade and optional stage translation offset
+        // Prop visibility + soft entry/exit fade and directional slide vector
         float opa = 0.0f;
         int x_off = 0;
         int y_off = 0;
-        if (f >= spec.enter_start && f <= spec.exit_end) {
+        if (!spec.hide_props && f >= spec.enter_start && f <= spec.exit_end) {
             if (f < spec.enter_end) {
                 const float u = static_cast<float>(f - spec.enter_start) / std::max(1, spec.enter_end - spec.enter_start);
                 const float s = SmoothStep01(u);
                 opa = s;
-                y_off = static_cast<int>(std::lround((1.0f - s) * 20.0f));
+                x_off = static_cast<int>(std::lround((1.0f - s) * spec.l2_slide_dx));
+                y_off = static_cast<int>(std::lround((1.0f - s) * spec.l2_slide_dy));
             } else if (f > spec.exit_start) {
                 const float u = static_cast<float>(f - spec.exit_start) / std::max(1, spec.exit_end - spec.exit_start);
                 const float s = SmoothStep01(u);
                 opa = 1.0f - s;
-                y_off = static_cast<int>(std::lround(s * 16.0f));
+                x_off = static_cast<int>(std::lround(s * spec.l2_slide_dx));
+                y_off = static_cast<int>(std::lround(s * spec.l2_slide_dy));
             } else {
                 opa = 1.0f;
             }
@@ -419,7 +472,6 @@ int RenderScene(const char* spec_path, const char* nga_path, const char* out_rgb
         if (opa <= 0.01f) {
             lv_obj_add_flag(prop_img, LV_OBJ_FLAG_HIDDEN);
         } else {
-            // Independent prop cadence: match elapsed ms against NGA1 frame timestamps.
             const uint32_t prop_elapsed_ms = (f > spec.clip_start)
                 ? static_cast<uint32_t>(std::lround((f - spec.clip_start) * 1000.0 / spec.fps))
                 : 0U;
@@ -435,6 +487,50 @@ int RenderScene(const char* spec_path, const char* nga_path, const char* out_rgb
             lv_obj_set_style_image_opa(prop_img, static_cast<lv_opa_t>(std::lround(opa * 255.0f)), 0);
             lv_obj_clear_flag(prop_img, LV_OBJ_FLAG_HIDDEN);
             lv_obj_invalidate(prop_img);
+        }
+
+        // L3 foreground layer (hand + brush) strictly above L2
+        if (l3_img) {
+            float l3_opa = 0.0f;
+            int l3_xo = 0;
+            int l3_yo = 0;
+            if (!spec.hide_props && f >= spec.l3_enter_start && f <= spec.l3_exit_end) {
+                if (f < spec.l3_enter_end) {
+                    const float u = static_cast<float>(f - spec.l3_enter_start) / std::max(1, spec.l3_enter_end - spec.l3_enter_start);
+                    const float s = SmoothStep01(u);
+                    l3_opa = s;
+                    l3_xo = static_cast<int>(std::lround((1.0f - s) * spec.l3_slide_dx));
+                    l3_yo = static_cast<int>(std::lround((1.0f - s) * spec.l3_slide_dy));
+                } else if (f > spec.l3_exit_start) {
+                    const float u = static_cast<float>(f - spec.l3_exit_start) / std::max(1, spec.l3_exit_end - spec.l3_exit_start);
+                    const float s = SmoothStep01(u);
+                    l3_opa = 1.0f - s;
+                    l3_xo = static_cast<int>(std::lround(s * spec.l3_slide_dx));
+                    l3_yo = static_cast<int>(std::lround(s * spec.l3_slide_dy));
+                } else {
+                    l3_opa = 1.0f;
+                }
+            }
+            if (l3_opa <= 0.01f) {
+                lv_obj_add_flag(l3_img, LV_OBJ_FLAG_HIDDEN);
+            } else {
+                const uint32_t el = (f > spec.l3_clip_start)
+                    ? static_cast<uint32_t>(std::lround((f - spec.l3_clip_start) * 1000.0 / spec.fps))
+                    : 0U;
+                size_t ci = 0;
+                for (size_t k = 0; k < l3_nga.entries.size(); ++k) {
+                    if (l3_nga.entries[k].timestamp_ms <= el) ci = k;
+                    else break;
+                }
+                const auto& e3 = l3_nga.entries[ci];
+                l3_dsc.data = l3_nga.bytes.data() + e3.data_offset;
+                lv_image_set_src(l3_img, &l3_dsc);
+                lv_obj_set_pos(l3_img, spec.l3_cx - l3_nga.hdr.canvas_w / 2 + l3_xo, spec.l3_cy - l3_nga.hdr.canvas_h / 2 + l3_yo);
+                lv_obj_set_style_image_opa(l3_img, static_cast<lv_opa_t>(std::lround(l3_opa * 255.0f)), 0);
+                lv_obj_clear_flag(l3_img, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_move_foreground(l3_img);
+                lv_obj_invalidate(l3_img);
+            }
         }
 
         lv_refr_now(disp);
