@@ -22,10 +22,12 @@ from deskbot_assets.clip_packer import (
 )
 from deskbot_assets.motion_compiler import evaluate_motion_clip
 from deskbot_assets.qa_graphics import check_icon_qa
+from deskbot_assets.sprite_pipeline import decode_lvgl9_bin_header, encode_lvgl9_bin
 from deskbot_assets.vector_renderer import rasterize_svg, roundtrip_rgb565a8_image, sanitize_svg
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 GRAPHICS_ROOT = REPO_ROOT / "assets" / "graphics" / "v2"
+E2D_ROOT = GRAPHICS_ROOT / "expressive_2d"
 HERO_IDS = ["p001", "p011", "p021", "p061", "p092"]
 
 
@@ -189,6 +191,54 @@ class GraphicsV2Tests(unittest.TestCase):
             ok_bad, errs_bad = verify_staging_bundle(staging)
             self.assertFalse(ok_bad)
             self.assertTrue(len(errs_bad) > 0)
+
+    def test_lvgl9_strict_stride_validation_and_4x2_alpha_fixture(self) -> None:
+        pixels = [
+            (53, 220, 255, 0),    (255, 183, 43, 64),   (255, 92, 141, 128),  (44, 229, 155, 192),
+            (53, 220, 255, 255),  (255, 183, 43, 192),  (255, 92, 141, 128),  (240, 248, 255, 64),
+        ]
+        im = Image.new("RGBA", (4, 2))
+        im.putdata(pixels)
+        good = encode_lvgl9_bin(im, with_alpha=True)
+        hdr = decode_lvgl9_bin_header(good)
+        self.assertEqual(hdr["stride"], 8)
+        self.assertEqual(hdr["width"], 4)
+        self.assertEqual(hdr["height"], 2)
+        for bad_stride in (0, 4, 10, 16):
+            bad = bytearray(good)
+            struct.pack_into("<H", bad, 8, bad_stride)
+            with self.assertRaises(ValueError, msg=f"Should reject stride={bad_stride}"):
+                decode_lvgl9_bin_header(bytes(bad))
+
+    def test_expressive_2d_five_heroes_and_clips(self) -> None:
+        cat = {i["id"]: i for i in load_catalog(GRAPHICS_ROOT)["icons"]}
+        for name in ("p001_flat.svg", "p001_soft_toon.svg"):
+            sanitize_svg((E2D_ROOT / "icons" / name).read_text(encoding="utf-8"), source_name=name)
+        for iid in HERO_IDS:
+            svg_path = E2D_ROOT / "icons" / f"{iid}.svg"
+            svg_text = svg_path.read_text(encoding="utf-8")
+            size = int(cat[iid]["native_size_px"])
+            im1 = rasterize_svg(svg_text, size, supersample=2, source_name=svg_path.name)
+            im2 = rasterize_svg(svg_text, size, supersample=2, source_name=svg_path.name)
+            _, b1 = roundtrip_rgb565a8_image(im1)
+            _, b2 = roundtrip_rgb565a8_image(im2)
+            self.assertEqual(hashlib.sha256(b1).hexdigest(), hashlib.sha256(b2).hexdigest())
+            qa = check_icon_qa(im1, icon_id=iid, native_size_px=size)
+            self.assertTrue(qa["ok"], qa["issues"])
+            self.assertEqual(qa["edge_opaque_px"], 0)
+            self.assertTrue(qa["safe_circle_ok"])
+
+        clip_files = sorted((E2D_ROOT / "motion" / "clips").glob("*.json"))
+        self.assertEqual(len(clip_files), 5)
+        for cp in clip_files:
+            spec = json.loads(cp.read_text(encoding="utf-8"))
+            svg_path = E2D_ROOT / "icons" / f"{spec['icon_id']}.svg"
+            frames, ts_ms, dur_ms, _ = evaluate_motion_clip(spec, svg_path, supersample=1)
+            expected = round(spec["duration_ms"] * spec["fps"] / 1000.0)
+            self.assertEqual(len(frames), expected, cp.name)
+            nga = pack_nga1(frames, ts_ms, dur_ms, pivot_norm=spec["pivot_normalized"])
+            info = verify_nga1(nga)
+            self.assertEqual(info["frame_count"], expected)
 
 
 if __name__ == "__main__":
