@@ -9,6 +9,21 @@
 
 namespace deskbot {
 
+struct DisplayRenderTelemetry {
+    float    lvgl_fps = 0.0f;
+    float    tick_avg_ms = 0.0f;
+    float    v2_tick_avg_ms = 0.0f;
+    float    eyes_tick_avg_ms = 0.0f;
+    float    render_avg_ms = 0.0f;
+    float    render_p95_ms = 0.0f;
+    float    render_max_ms = 0.0f;
+    float    flush_wait_avg_ms = 0.0f;
+    float    flush_wait_p95_ms = 0.0f;
+    uint32_t inv_px_avg = 0U;
+    uint32_t dma_bytes_avg = 0U;
+    uint32_t ota_defers = 0U;
+};
+
 // 4-Layer LVGL 9.5 Compositor (L0 optional bg FX -> L1 live SDF eyes -> L2 prop -> L3 hand/tool/steam).
 // Strictly allocates bulk PSRAM streaming pools ONLY when Graphics V2 is enabled.
 // Enforces CO5300 2px even alignment, pure #000000 canvas, zero HUD rings, and strict buffer lifetime.
@@ -45,9 +60,20 @@ public:
     uint8_t GetWorkerPriority() const { return l2_.streamer.GetWorkerPriority(); }
     void SetSteadyBenchMode(bool steady) { steady_bench_mode_ = steady; }
     bool IsSteadyBenchMode() const { return steady_bench_mode_; }
+    void SetDirtyRectEnabled(bool enabled) { dirty_rect_enabled_ = enabled; }
+    bool IsDirtyRectEnabled() const { return dirty_rect_enabled_; }
     void SetIoUnbuffered(bool unbuffered);
     bool IsIoUnbuffered() const { return l2_.streamer.GetIoUnbuffered(); }
     void SetSyncPrimeForTests(bool sync_prime) { sync_prime_ = sync_prime; }
+    uint32_t GetCompInvPxAvg() const {
+        return (comp_inv_count_ > 0U)
+                   ? static_cast<uint32_t>(comp_inv_px_total_ / comp_inv_count_)
+                   : 0U;
+    }
+    void ResetCompInvStats() {
+        comp_inv_px_total_ = 0U;
+        comp_inv_count_ = 0U;
+    }
 
     struct SteadySummary {
         bool     steady_mode = false;
@@ -101,37 +127,61 @@ private:
     };
 
     struct LayerSlot {
-        lv_obj_t*         img_obj = nullptr;
-        lv_image_dsc_t    dsc{};
-        Nga1ClipStreamer  streamer{};
+        lv_image_dsc_t              dsc{}; // Used only on non-RGB565 fallback layers (e.g. snapshot)
+        Nga1ClipStreamer            streamer{};
         Nga1ClipStreamer::FrameView held_view{};
-        uint8_t*          fallback_buf = nullptr;
-        size_t            fallback_cap = 0;
-        LvglBinHeaderInfo fallback_info{};
-        bool              using_fallback = false;
-        V2LayerTiming     timing{};
-        bool              active = false;
-        int32_t           last_x = -9999;
-        int32_t           last_y = -9999;
-        uint8_t           last_opa = 0;
+        uint8_t*                    fallback_buf = nullptr;
+        size_t                      fallback_cap = 0;
+        LvglBinHeaderInfo           fallback_info{};
+        uint16_t                    fallback_nz_x1 = 0;
+        uint16_t                    fallback_nz_y1 = 0;
+        uint16_t                    fallback_nz_x2 = 0;
+        uint16_t                    fallback_nz_y2 = 0;
+        bool                        fallback_nz_valid = false;
+        bool                        using_fallback = false;
+        V2LayerTiming               timing{};
+        bool                        active = false;
+        bool                        visible = false;
+        const uint8_t*              draw_data = nullptr;
+        uint32_t                    draw_data_len = 0;
+        uint16_t                    draw_w = 0;
+        uint16_t                    draw_h = 0;
+        uint16_t                    draw_stride = 0;
+        int32_t                     draw_x = -9999;
+        int32_t                     draw_y = -9999;
+        uint8_t                     draw_opa = 0;
+        uint16_t                    nz_x1 = 0;
+        uint16_t                    nz_y1 = 0;
+        uint16_t                    nz_x2 = 0;
+        uint16_t                    nz_y2 = 0;
+        bool                        nz_valid = false;
+        lv_area_t                   prev_drawn_rect{};
+        bool                        prev_drawn_valid = false;
     };
 
+    static void DrawV2LayersCb(lv_event_t* e);
+    void RenderLayersToLvgl(lv_layer_t* layer) const;
+    void InvalidateScreenArea(const lv_area_t& area);
     bool CheckScenePsramAdmission(const V2SceneTimeline& scene, char* err, size_t err_sz);
     bool OpenLayer(LayerSlot& slot, const V2LayerTiming& cfg, uint32_t generation, bool& used_fallback);
-    void UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool move_top, bool& out_displayed);
+    void UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool& out_displayed);
     void CloseLayer(LayerSlot& slot, uint32_t generation, bool hard_hide);
     bool LoadFallbackBin(LayerSlot& slot, const char* abs_path);
     void ReleaseHeldFrame(LayerSlot& slot);
     void EnsurePackLoaded();
 
     DeskbotEyes*    eyes_ = nullptr;
+    lv_obj_t*       v2_canvas_ = nullptr;
     std::string     pack_root_{};
     NgaPackManifest manifest_{};
     bool            pack_loaded_ = false;
     bool            pools_enabled_ = false;
     bool            sync_prime_ = false;
     bool            steady_bench_mode_ = false;
+    bool            dirty_rect_enabled_ = true;
     void*           sd_io_mutex_ = nullptr;
+    uint64_t        comp_inv_px_total_ = 0U;
+    uint32_t        comp_inv_count_ = 0U;
 
     LayerSlot        l2_{};
     LayerSlot        l3_{};
@@ -154,6 +204,8 @@ public:
     uint8_t GetWorkerPriority() const { return compositor_.GetWorkerPriority(); }
     void SetIoUnbuffered(bool unbuffered);
     bool IsIoUnbuffered() const { return compositor_.IsIoUnbuffered(); }
+    void SetDirtyRectEnabled(bool enabled) { compositor_.SetDirtyRectEnabled(enabled); }
+    bool IsDirtyRectEnabled() const { return compositor_.IsDirtyRectEnabled(); }
     bool IsCrcSelfTestOk() const { return crc_selftest_ok_; }
     void SetSyncPrimeForTests(bool sync_prime) { compositor_.SetSyncPrimeForTests(sync_prime); }
 
@@ -167,7 +219,7 @@ public:
     const GraphicsV2Status& Status() const { return director_.Status(); }
     GraphicsV2Director& Director() { return director_; }
     GraphicsV2Compositor& Compositor() { return compositor_; }
-    std::string StatusJson(uint32_t music_drops = 0U) const;
+    std::string StatusJson(uint32_t music_drops = 0U, const DisplayRenderTelemetry* disp_perf = nullptr) const;
 
 private:
     GraphicsV2Compositor compositor_{};

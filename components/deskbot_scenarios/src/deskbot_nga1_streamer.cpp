@@ -55,6 +55,64 @@ void FreeBulk(uint8_t* p) {
 
 } // namespace
 
+bool ComputeAlphaOpaqueBbox(const uint8_t* alpha,
+                            uint16_t w,
+                            uint16_t h,
+                            uint16_t& x1,
+                            uint16_t& y1,
+                            uint16_t& x2,
+                            uint16_t& y2) {
+    x1 = 0U; y1 = 0U; x2 = 0U; y2 = 0U;
+    if (alpha == nullptr || w == 0U || h == 0U) {
+        return false;
+    }
+    uint16_t min_x = w;
+    uint16_t min_y = h;
+    uint16_t max_x = 0U;
+    uint16_t max_y = 0U;
+    bool found = false;
+
+    for (uint16_t y = 0U; y < h; ++y) {
+        const uint8_t* row = alpha + static_cast<size_t>(y) * w;
+        uint16_t x = 0U;
+        uint16_t row_min = w;
+        uint16_t row_max = 0U;
+        bool row_has = false;
+        while (x + 4U <= w) {
+            uint32_t word = 0U;
+            std::memcpy(&word, row + x, 4U);
+            if (word != 0U) {
+                for (uint16_t k = 0U; k < 4U; ++k) {
+                    if (row[x + k] != 0U) {
+                        if (!row_has) { row_min = static_cast<uint16_t>(x + k); row_has = true; }
+                        row_max = static_cast<uint16_t>(x + k);
+                    }
+                }
+            }
+            x = static_cast<uint16_t>(x + 4U);
+        }
+        while (x < w) {
+            if (row[x] != 0U) {
+                if (!row_has) { row_min = x; row_has = true; }
+                row_max = x;
+            }
+            ++x;
+        }
+        if (row_has) {
+            if (!found) { min_y = y; found = true; }
+            max_y = y;
+            if (row_min < min_x) min_x = row_min;
+            if (row_max > max_x) max_x = row_max;
+        }
+    }
+    if (!found) return false;
+    x1 = min_x;
+    y1 = min_y;
+    x2 = max_x;
+    y2 = max_y;
+    return true;
+}
+
 void Nga1ClipStreamer::QueryPsramHeadroom(size_t& out_free, size_t& out_largest) {
 #ifdef ESP_PLATFORM
     out_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
@@ -415,6 +473,16 @@ bool Nga1ClipStreamer::PrimeFirstFrame(uint32_t generation) {
     if (ok) {
         ok = reader_.VerifyFrameCrc(s.buf, raw_len, expected_crc, &rt.crc_us);
     }
+    uint16_t nz_x1 = 0U, nz_y1 = 0U, nz_x2 = 0U, nz_y2 = 0U;
+    bool nz_valid = false;
+    if (ok) {
+        const auto& e0 = reader_.Entry(0U);
+        const size_t rgb_bytes = static_cast<size_t>(e0.rect_w) * static_cast<size_t>(e0.rect_h) * 2U;
+        if (raw_len >= rgb_bytes + static_cast<size_t>(e0.rect_w) * static_cast<size_t>(e0.rect_h)) {
+            nz_valid = ComputeAlphaOpaqueBbox(s.buf + rgb_bytes, e0.rect_w, e0.rect_h,
+                                              nz_x1, nz_y1, nz_x2, nz_y2);
+        }
+    }
     const uint32_t dt_us = static_cast<uint32_t>(NowUs() - t_wait0);
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
@@ -437,6 +505,11 @@ bool Nga1ClipStreamer::PrimeFirstFrame(uint32_t generation) {
     s.timestamp_ms = reader_.Entry(0U).timestamp_ms;
     s.display_due_ms = 0U;
     s.display_seq = 0U;
+    s.nz_x1 = nz_x1;
+    s.nz_y1 = nz_y1;
+    s.nz_x2 = nz_x2;
+    s.nz_y2 = nz_y2;
+    s.nz_valid = nz_valid;
     s.generation = generation;
     s.state = SlotState::kReady;
     stats_.bytes_read += got;
@@ -709,6 +782,16 @@ void Nga1ClipStreamer::WorkerLoop() {
             crc_ok = reader_.VerifyFrameCrc(s.buf, raw_len, expected_crc, &rt.crc_us);
         }
         const bool all_ok = ok && crc_ok;
+        uint16_t nz_x1 = 0U, nz_y1 = 0U, nz_x2 = 0U, nz_y2 = 0U;
+        bool nz_valid = false;
+        if (all_ok) {
+            const auto& ew = reader_.Entry(idx);
+            const size_t rgb_bytes = static_cast<size_t>(ew.rect_w) * static_cast<size_t>(ew.rect_h) * 2U;
+            if (raw_len >= rgb_bytes + static_cast<size_t>(ew.rect_w) * static_cast<size_t>(ew.rect_h)) {
+                nz_valid = ComputeAlphaOpaqueBbox(s.buf + rgb_bytes, ew.rect_w, ew.rect_h,
+                                                  nz_x1, nz_y1, nz_x2, nz_y2);
+            }
+        }
         const uint32_t dt_us = static_cast<uint32_t>(NowUs() - t_wait0);
 
 #ifdef ESP_PLATFORM
@@ -728,6 +811,11 @@ void Nga1ClipStreamer::WorkerLoop() {
                 s.timestamp_ms = reader_.Entry(idx).timestamp_ms;
                 s.display_due_ms = cur_due;
                 s.display_seq = cur_seq;
+                s.nz_x1 = nz_x1;
+                s.nz_y1 = nz_y1;
+                s.nz_x2 = nz_x2;
+                s.nz_y2 = nz_y2;
+                s.nz_valid = nz_valid;
                 s.generation = gen;
                 s.state = SlotState::kReady;
                 stats_.bytes_read += got;
@@ -821,6 +909,11 @@ bool Nga1ClipStreamer::AcquireFrameForTime(uint32_t elapsed_ms, uint32_t generat
         out.width = e.rect_w;
         out.height = e.rect_h;
         out.stride = static_cast<uint16_t>(e.stride);
+        out.nz_x1 = s.nz_x1;
+        out.nz_y1 = s.nz_y1;
+        out.nz_x2 = s.nz_x2;
+        out.nz_y2 = s.nz_y2;
+        out.nz_valid = s.nz_valid;
         out.frame_idx = s.frame_idx;
         out.slot_idx = best_slot;
         out.generation = generation;

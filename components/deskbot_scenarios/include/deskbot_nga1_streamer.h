@@ -17,6 +17,16 @@
 
 namespace deskbot {
 
+// Computes tight bounding box of pixels with alpha > 0 inside an A8 plane.
+// Returns true if at least one non-zero pixel exists; false if frame is fully transparent.
+bool ComputeAlphaOpaqueBbox(const uint8_t* alpha,
+                            uint16_t w,
+                            uint16_t h,
+                            uint16_t& x1,
+                            uint16_t& y1,
+                            uint16_t& x2,
+                            uint16_t& y2);
+
 struct StreamerPerfStats {
     uint32_t frames_decoded = 0;
     uint32_t frames_displayed = 0;
@@ -72,6 +82,11 @@ public:
         uint16_t       width = 0;
         uint16_t       height = 0;
         uint16_t       stride = 0;
+        uint16_t       nz_x1 = 0;
+        uint16_t       nz_y1 = 0;
+        uint16_t       nz_x2 = 0;
+        uint16_t       nz_y2 = 0;
+        bool           nz_valid = false;
         size_t         frame_idx = 0;
         int            slot_idx = -1;
         uint32_t       generation = 0;
@@ -136,6 +151,11 @@ private:
         uint32_t   timestamp_ms = 0;
         uint32_t   display_due_ms = 0;
         uint32_t   display_seq = 0;
+        uint16_t   nz_x1 = 0;
+        uint16_t   nz_y1 = 0;
+        uint16_t   nz_x2 = 0;
+        uint16_t   nz_y2 = 0;
+        bool       nz_valid = false;
         size_t     frame_idx = 0;
         uint32_t   generation = 0;
         SlotState  state = SlotState::kFree;

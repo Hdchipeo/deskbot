@@ -1389,7 +1389,7 @@ private:
                 const auto sd_info = sd_storage_.GetInfo();
                 ESP_LOGI(TAG,
                          "Health | FreeHeap=%lu MinHeap=%lu DMAFree=%lu PSRAM=%lu PSRAMLargest=%lu MotionStackFree=%u SfxStackFree=%u MusicStackFree=%u | "
-                         "FPS=%.1f TAvg=%.1fms RAvg=%.1fms RMax=%.1fms FWait=%.1fms (dbl=%d,lines=%u) | "
+                         "FPS=%.1f TAvg=%.1fms RAvg=%.1fms RP95=%.1fms RMax=%.1fms FWait=%.1fms InvPx=%lu (dbl=%d,lines=%u) | "
                          "Pan=%.1f(%u,%s) Tilt=%.1f(%u,%s) | SD=%s(%lluMB,sc=%u,pack=%s,mdl=%s,fnt=%s) | Music=%s(%.1fbpm,meter=%s,bar=%u/%u,sub=%s,vibe=%s,sc=%.2f,mic=%.3f,nf=%.5f,ref=%.3f,agc=%.0fx,per=%.2f,ton=%.2f,bas=%.2f,dsp=%lu/%luus,drops=%lu,psram=%d,therm=%.2f)",
                          static_cast<unsigned long>(esp_get_free_heap_size()),
                          static_cast<unsigned long>(esp_get_minimum_free_heap_size()),
@@ -1402,8 +1402,10 @@ private:
                          static_cast<double>(pstats.fps),
                          static_cast<double>(pstats.tick_avg_ms),
                          static_cast<double>(pstats.render_avg_ms),
+                         static_cast<double>(pstats.render_p95_ms),
                          static_cast<double>(pstats.render_max_ms),
                          static_cast<double>(pstats.flush_wait_avg_ms),
+                         static_cast<unsigned long>(pstats.inv_px_per_frame),
                          pstats.double_buffered ? 1 : 0,
                          static_cast<unsigned>(pstats.buf_lines),
                          static_cast<double>(tel.pan_deg), tel.pan_pulse_us, tel.pan_attached ? "ON" : "OFF",
@@ -2984,7 +2986,7 @@ private:
             }
             display_->SetGraphicsV2PackRoot(
                 action == "pack_lz4" ? "/sdcard/media/v2_pilot_lz4" : "/sdcard/media/v2_pilot");
-            out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount());
+            out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
             return true;
         }
         if (action == "pull_status") {
@@ -3005,6 +3007,9 @@ private:
                 out_data = v2_pilot_puller_.StatusJson();
                 return false;
             }
+            if (power_save_timer_ != nullptr) {
+                power_save_timer_->WakeUp();
+            }
             display_->SetGraphicsV2Enabled(true, true);
         } else if (action == "disable") {
             display_->SetGraphicsV2Enabled(false, true);
@@ -3014,9 +3019,12 @@ private:
                 out_data = v2_pilot_puller_.StatusJson();
                 return false;
             }
+            if (power_save_timer_ != nullptr) {
+                power_save_timer_->WakeUp();
+            }
             if (!display_->PlayGraphicsV2Scene(scene.c_str(), false)) {
                 out_err = "play_rejected";
-                out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount());
+                out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
                 return false;
             }
         } else if (action == "play_steady") {
@@ -3025,15 +3033,22 @@ private:
                 out_data = v2_pilot_puller_.StatusJson();
                 return false;
             }
+            if (power_save_timer_ != nullptr) {
+                power_save_timer_->WakeUp();
+            }
             if (!display_->PlayGraphicsV2SceneSteady(scene.c_str())) {
                 out_err = "play_rejected";
-                out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount());
+                out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
                 return false;
             }
         } else if (action == "prio_1") {
             display_->SetGraphicsV2WorkerPriority(1U);
         } else if (action == "prio_3") {
             display_->SetGraphicsV2WorkerPriority(3U);
+        } else if (action == "dirty_on") {
+            display_->SetGraphicsV2DirtyRect(true);
+        } else if (action == "dirty_off") {
+            display_->SetGraphicsV2DirtyRect(false);
         } else if (action == "stop") {
             display_->StopGraphicsV2Scene("mcp_stop");
         } else if (action == "io_buf_on") {
@@ -3041,7 +3056,7 @@ private:
         } else if (action == "io_buf_off") {
             display_->SetGraphicsV2IoUnbuffered(true);
         }
-        out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount());
+        out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
         return true;
     }
 
@@ -3156,6 +3171,8 @@ private:
             ota_hold_.store(false,std::memory_order_release);
         }, [this](deskbot_fw::OtaUiPhase phase, uint8_t progress) {
             if (display_) display_->SetOtaProgress(phase,progress);
+        }, [this]() {
+            return display_ != nullptr && display_->IsGraphicsV2Active();
         });
         cloud_bridge_.SetTranslateCallback([this](uint32_t req_id, const std::string& translated) {
             if (display_ != nullptr) {
@@ -3425,7 +3442,7 @@ private:
             });
 
         mcp.AddTool("self.deskbot.graphics_v2",
-                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|io_buf_on|io_buf_off|pack_raw|pack_lz4|pull_pilot|pull_pilot_lz4|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|dirty_on|dirty_off|io_buf_on|io_buf_off|pack_raw|pack_lz4|pull_pilot|pull_pilot_lz4|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
                     PropertyList({
                         Property("action", kPropertyTypeString, std::string("status")),
                         Property("scene", kPropertyTypeString, std::string("coffee")),

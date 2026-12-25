@@ -1964,6 +1964,272 @@ bool TestSteadyStateLoopAndPriorityApi(const std::filesystem::path& lz4_bundle_d
     return ok;
 }
 
+bool TestRev11DirectBlenderZeroGhostingAndDirtyArea(const std::filesystem::path& lz4_bundle_dir, lv_display_t* orig_disp) {
+    using namespace deskbot;
+
+    // 1. Dedicated PARTIAL-mode 12-line strip display matching DB-001's CO5300 render buffer.
+    TestFb pfb{kW, kH, std::vector<uint16_t>(static_cast<size_t>(kW) * kH, 0)};
+    static uint16_t strip_buf[kW * 12]{};
+    lv_display_t* pdisp = lv_display_create(kW, kH);
+    lv_display_set_color_format(pdisp, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(pdisp, strip_buf, nullptr, sizeof(strip_buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_user_data(pdisp, &pfb);
+    lv_display_set_flush_cb(pdisp, FlushFb);
+    lv_display_set_default(pdisp);
+
+    bool ok = true;
+
+    // 2. Verify direct RGB565A8 strip blender alpha parity via real GraphicsV2Compositor fallback .bin path
+    //    on both #000000 and #204080 at opa=255 and opa=128.
+    const std::filesystem::path tmp_pack = "/tmp/deskbot_rev11_alpha_pack";
+    std::filesystem::remove_all(tmp_pack);
+    std::filesystem::create_directories(tmp_pack);
+    const uint16_t colors[8] = {0x36FF, 0xFDA5, 0xFAF1, 0x2F33, 0x36FF, 0xFDA5, 0xFAF1, 0xF7DF};
+    const uint8_t alphas[8]  = {0, 64, 128, 192, 255, 192, 128, 64};
+    {
+        uint8_t bin4x2[12 + 24]{};
+        bin4x2[0] = 0x19; bin4x2[1] = 0x14;
+        uint16_t w = 4, h = 2, s = 8;
+        std::memcpy(bin4x2 + 4, &w, 2);
+        std::memcpy(bin4x2 + 6, &h, 2);
+        std::memcpy(bin4x2 + 8, &s, 2);
+        std::memcpy(bin4x2 + 12, colors, sizeof(colors));
+        std::memcpy(bin4x2 + 28, alphas, sizeof(alphas));
+        std::ofstream bf(tmp_pack / "alpha4x2.bin", std::ios::binary);
+        bf.write(reinterpret_cast<const char*>(bin4x2), sizeof(bin4x2));
+        std::ofstream mf(tmp_pack / "manifest.json");
+        mf << "{\"schema_version\":1,\"min_firmware_build\":0,\"pack_revision\":\"rev11-alpha\","
+           << "\"scenes\":[{\"id\":\"coffee\",\"duration_ms\":2000,"
+           << "\"l2\":{\"asset_nga\":\"missing.nga\",\"fallback_bin\":\"alpha4x2.bin\","
+           << "\"encoded_w\":4,\"encoded_h\":2,\"anchor_xy\":[102,101],"
+           << "\"enter_ms\":0,\"enter_end_ms\":1000,\"exit_ms\":1500,\"exit_end_ms\":2000,"
+           << "\"clip_start_ms\":0,\"slide_xy\":[0,0]}}]}";
+    }
+    for (uint32_t bg_hex : {0x000000U, 0x204080U}) {
+        if (!ok) break;
+        lv_obj_t* scr = lv_display_get_screen_active(pdisp);
+        lv_obj_clean(scr);
+        lv_obj_remove_style_all(scr);
+        lv_obj_set_style_bg_color(scr, lv_color_hex(bg_hex), 0);
+        lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+        const uint16_t bg565 = Rgb565((bg_hex >> 16) & 0xFF, (bg_hex >> 8) & 0xFF, bg_hex & 0xFF);
+        {
+            DeskbotEyes eyes;
+            EyesConfig cfg{};
+            cfg.enable_auto_blink = false;
+            cfg.enable_idle_saccade = false;
+            if (!eyes.Init(scr, cfg)) { ok = false; break; }
+            // DeskbotEyes creates an opaque black root_ over scr; paint it to test non-black blending.
+            if (lv_obj_t* eye_root = lv_obj_get_child(scr, 0); eye_root != nullptr) {
+                lv_obj_set_style_bg_color(eye_root, lv_color_hex(bg_hex), 0);
+                lv_obj_set_style_bg_opa(eye_root, LV_OPA_COVER, 0);
+            }
+            GraphicsV2Runtime rt;
+            if (!rt.Init(&eyes, tmp_pack.c_str(), nullptr)) { ok = false; break; }
+            rt.SetEnabled(true, 0U);
+            rt.Play(V2SceneId::kCoffee, 0U, false);
+            // t=500 -> smoothstep(0.5) = 0.5 -> opa = 128; t=1000 -> opa = 255
+            for (uint32_t t_check : {500U, 1000U}) {
+                rt.Tick(t_check);
+                lv_refr_now(pdisp);
+                const uint8_t layer_opa = (t_check == 1000U) ? 255U : 128U;
+                for (int y = 0; y < 2; ++y) {
+                    for (int x = 0; x < 4; ++x) {
+                        const int idx = y * 4 + x;
+                        const uint8_t ea = static_cast<uint8_t>((static_cast<uint32_t>(alphas[idx]) * layer_opa + 127U) / 255U);
+                        const uint16_t exp = ExpectedBlend(colors[idx], ea, bg565);
+                        const uint16_t act = pfb.px[static_cast<size_t>(100 + y) * kW + (100 + x)];
+                        if (!Close565(act, exp, 1)) {
+                            std::fprintf(stderr, "[FAIL] Rev11 alpha mismatch bg=%06X opa=%u (%d,%d) act=%04X exp=%04X\n",
+                                         bg_hex, layer_opa, x, y, act, exp);
+                            ok = false;
+                        }
+                    }
+                }
+            }
+            rt.SetEnabled(false, 2500U);
+        }
+        lv_obj_clean(scr);
+    }
+    std::filesystem::remove_all(tmp_pack);
+    if (!ok) {
+        lv_display_set_default(orig_disp);
+        lv_display_delete(pdisp);
+        return false;
+    }
+
+    // 3. Zero-ghosting pixel-exact equivalence (dirty_on vs dirty_off) in PARTIAL 12-line mode
+    //    across full art_studio lifecycle (enter slide/fade -> steady -> exit fade -> hide)
+    //    and coffee mid-scene voice preemption (kListening).
+    auto capture_scene = [&](V2SceneId sid, bool dirty_on, const std::vector<uint32_t>& ts,
+                             uint32_t preempt_t, std::vector<std::vector<uint16_t>>& out_snaps,
+                             uint32_t& out_inv_avg, uint32_t& out_disp_l2, uint32_t& out_disp_l3,
+                             std::string& out_json) -> bool {
+        out_snaps.clear();
+        std::fill(pfb.px.begin(), pfb.px.end(), 0);
+        lv_obj_t* scr = lv_display_get_screen_active(pdisp);
+        lv_obj_clean(scr);
+        lv_obj_remove_style_all(scr);
+        lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
+        lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+        DeskbotEyes eyes;
+        EyesConfig cfg{};
+        cfg.enable_auto_blink = false;
+        cfg.enable_idle_saccade = false;
+        if (!eyes.Init(scr, cfg)) return false;
+        GraphicsV2Runtime rt;
+        if (!rt.Init(&eyes, lz4_bundle_dir.c_str(), nullptr)) return false;
+        rt.SetPropFpsCap(12U);
+        rt.SetDirtyRectEnabled(dirty_on);
+        rt.SetEnabled(true, 0U);
+        lv_refr_now(pdisp);
+        if (!rt.Play(sid, 0U, false)) return false;
+        bool preempted = false;
+        for (uint32_t t : ts) {
+            // Give worker plenty of time on host (~0.05 ms decode) so both runs show identical frames.
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            if (preempt_t > 0U && !preempted && t >= preempt_t) {
+                preempted = true;
+                rt.EnqueueEvent(V2EventType::kListening, V2SceneId::kNone, t);
+            }
+            rt.Tick(t);
+            eyes.Tick(33U);
+            lv_refr_now(pdisp);
+            out_snaps.push_back(pfb.px);
+        }
+        out_inv_avg = rt.Compositor().GetCompInvPxAvg();
+        out_disp_l2 = rt.Compositor().GetL2Stats().frames_displayed;
+        out_disp_l3 = rt.Compositor().GetL3Stats().frames_displayed;
+        DisplayRenderTelemetry dp{};
+        dp.render_p95_ms = 22.5f;
+        dp.ota_defers = 3U;
+        out_json = rt.StatusJson(0U, &dp);
+        rt.SetEnabled(false, 9000U);
+        lv_obj_clean(scr);
+        return true;
+    };
+
+    // Art Studio full lifecycle (0..4900ms, 100ms steps -> enter, dual-layer steady, exit, hidden)
+    std::vector<uint32_t> art_ts;
+    for (uint32_t t = 0U; t <= 4900U; t += 100U) art_ts.push_back(t);
+    std::vector<std::vector<uint16_t>> art_off, art_on;
+    uint32_t art_inv_off = 0, art_inv_on = 0, l2_off = 0, l3_off = 0, l2_on = 0, l3_on = 0;
+    std::string j_off, j_on;
+    if (!capture_scene(V2SceneId::kArtStudio, false, art_ts, 0U, art_off, art_inv_off, l2_off, l3_off, j_off) ||
+        !capture_scene(V2SceneId::kArtStudio, true, art_ts, 0U, art_on, art_inv_on, l2_on, l3_on, j_on)) {
+        ok = false;
+    } else {
+        size_t total_mismatch = 0;
+        for (size_t s = 0; s < art_ts.size(); ++s) {
+            for (size_t p = 0; p < art_off[s].size(); ++p) {
+                if (art_off[s][p] != art_on[s][p]) {
+                    if (total_mismatch < 8) {
+                        std::fprintf(stderr, "[FAIL] Ghost/diff art_studio t=%u px=(%zu,%zu) off=%04X on=%04X\n",
+                                     art_ts[s], p % kW, p / kW, art_off[s][p], art_on[s][p]);
+                    }
+                    total_mismatch++;
+                }
+            }
+        }
+        const double saved_pct = (art_inv_off > 0U) ? (100.0 * (1.0 - double(art_inv_on) / double(art_inv_off))) : 0.0;
+        std::printf("[DATA] Rev11 dirty-rect art_studio full lifecycle (PARTIAL 12-line): inv_px_avg=%u vs %u (-%.1f%%), disp=(%u,%u)/(%u,%u), mismatches=%zu\n",
+                    art_inv_on, art_inv_off, saved_pct, l2_on, l3_on, l2_off, l3_off, total_mismatch);
+        if (total_mismatch != 0U || saved_pct < 40.0) {
+            std::fprintf(stderr, "[FAIL] art_studio dirty-rect gate failed: mismatch=%zu saved=%.1f%%\n",
+                         total_mismatch, saved_pct);
+            ok = false;
+        }
+        if (j_on.find("\"dirty_rect\":true") == std::string::npos ||
+            j_on.find("\"comp_inv_px_avg\":") == std::string::npos ||
+            j_on.find("\"render_p95_ms\":22.50") == std::string::npos ||
+            j_on.find("\"ota_defers\":3") == std::string::npos) {
+            std::fprintf(stderr, "[FAIL] StatusJson missing Rev11 telemetry keys: %s\n", j_on.c_str());
+            ok = false;
+        }
+    }
+
+    // Art Studio steady-state (pure frame-diff bbox without enter/exit fade)
+    if (ok) {
+        auto capture_steady = [&](bool dirty_on, uint32_t& out_inv_avg, uint32_t& out_disp_l2, uint32_t& out_disp_l3) -> bool {
+            std::fill(pfb.px.begin(), pfb.px.end(), 0);
+            lv_obj_t* scr = lv_display_get_screen_active(pdisp);
+            lv_obj_clean(scr);
+            lv_obj_remove_style_all(scr);
+            lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
+            lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+            DeskbotEyes eyes;
+            EyesConfig cfg{};
+            cfg.enable_auto_blink = false;
+            cfg.enable_idle_saccade = false;
+            if (!eyes.Init(scr, cfg)) return false;
+            GraphicsV2Runtime rt;
+            if (!rt.Init(&eyes, lz4_bundle_dir.c_str(), nullptr)) return false;
+            rt.SetPropFpsCap(12U);
+            rt.SetDirtyRectEnabled(dirty_on);
+            rt.SetEnabled(true, 0U);
+            lv_refr_now(pdisp);
+            if (!rt.PlaySteady(V2SceneId::kArtStudio, 0U)) return false;
+            for (uint32_t t = 0U; t <= 4500U; t += 100U) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                rt.Tick(t);
+                lv_refr_now(pdisp);
+            }
+            out_inv_avg = rt.Compositor().GetCompInvPxAvg();
+            out_disp_l2 = rt.Compositor().GetL2Stats().frames_displayed;
+            out_disp_l3 = rt.Compositor().GetL3Stats().frames_displayed;
+            rt.SetEnabled(false, 5000U);
+            lv_obj_clean(scr);
+            return true;
+        };
+        uint32_t st_off = 0, st_on = 0, sl2_off = 0, sl3_off = 0, sl2_on = 0, sl3_on = 0;
+        if (!capture_steady(false, st_off, sl2_off, sl3_off) ||
+            !capture_steady(true, st_on, sl2_on, sl3_on)) {
+            ok = false;
+        } else {
+            const double st_saved = (st_off > 0U) ? (100.0 * (1.0 - double(st_on) / double(st_off))) : 0.0;
+            std::printf("[DATA] Rev11 dirty-rect art_studio steady-state: inv_px_avg=%u vs %u (-%.1f%%), disp=(%u,%u)/(%u,%u)\n",
+                        st_on, st_off, st_saved, sl2_on, sl3_on, sl2_off, sl3_off);
+            if (st_saved < 50.0) {
+                std::fprintf(stderr, "[FAIL] art_studio steady-state dirty-rect cut %.1f%% < 50%%\n", st_saved);
+                ok = false;
+            }
+        }
+    }
+
+    // Coffee mid-scene voice preemption (preempt at t=1400ms, verify zero ghosting through t=1900ms)
+    if (ok) {
+        std::vector<uint32_t> cof_ts;
+        for (uint32_t t = 0U; t <= 1900U; t += 100U) cof_ts.push_back(t);
+        std::vector<std::vector<uint16_t>> cof_off, cof_on;
+        uint32_t ci_off = 0, ci_on = 0, cl2_off = 0, cl3_off = 0, cl2_on = 0, cl3_on = 0;
+        std::string cj_off, cj_on;
+        if (!capture_scene(V2SceneId::kCoffee, false, cof_ts, 1400U, cof_off, ci_off, cl2_off, cl3_off, cj_off) ||
+            !capture_scene(V2SceneId::kCoffee, true, cof_ts, 1400U, cof_on, ci_on, cl2_on, cl3_on, cj_on)) {
+            ok = false;
+        } else {
+            size_t total_mismatch = 0;
+            for (size_t s = 0; s < cof_ts.size(); ++s) {
+                for (size_t p = 0; p < cof_off[s].size(); ++p) {
+                    if (cof_off[s][p] != cof_on[s][p]) total_mismatch++;
+                }
+            }
+            std::printf("[DATA] Rev11 dirty-rect coffee+voice_preempt: inv_px_avg=%u vs %u, mismatches=%zu\n",
+                        ci_on, ci_off, total_mismatch);
+            if (total_mismatch != 0U) {
+                std::fprintf(stderr, "[FAIL] coffee+voice_preempt ghost/diff mismatches=%zu\n", total_mismatch);
+                ok = false;
+            }
+        }
+    }
+
+    lv_display_set_default(orig_disp);
+    lv_display_delete(pdisp);
+    if (ok) {
+        std::puts("[PASS] Rev11 direct RGB565A8 blender (16/16), PARTIAL 12-line zero-ghosting parity, >=50% dirty-rect cut, & telemetry JSON");
+    }
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1998,6 +2264,7 @@ int main(int argc, char** argv) {
         if (argc >= 5 && std::strcmp(argv[3], "--lz4-bundle") == 0) {
             if (!TestLz4CodecAndBackwardCompat(bdir, argv[4], disp)) return 7;
             if (!TestSteadyStateLoopAndPriorityApi(argv[4], disp)) return 8;
+            if (!TestRev11DirectBlenderZeroGhostingAndDirtyArea(argv[4], disp)) return 9;
         }
     } else {
         if (!TestCrc32AndTimingSplit(nullptr, disp)) return 5;

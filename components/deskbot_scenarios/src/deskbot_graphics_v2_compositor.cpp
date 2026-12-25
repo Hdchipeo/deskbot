@@ -35,8 +35,182 @@ float SmoothStep01(float t) {
     return t * t * (3.0f - 2.0f * t);
 }
 
+constexpr int32_t kCanvasSize = 466;
+
 int32_t AlignEven(int32_t v) {
     return v & ~1;
+}
+
+lv_area_t UnionArea(const lv_area_t& a, const lv_area_t& b) {
+    return lv_area_t{
+        std::min(a.x1, b.x1),
+        std::min(a.y1, b.y1),
+        std::max(a.x2, b.x2),
+        std::max(a.y2, b.y2),
+    };
+}
+
+// Fast RGB565A8 row-diff over the union of old and new opaque rects (both slots owned by UI thread).
+// Returns true if at least one visible pixel differs; writes tight local diff bbox [dx1..dx2, dy1..dy2].
+bool ComputeRgb565A8DiffBbox(const uint8_t* old_data,
+                            const uint8_t* new_data,
+                            uint16_t w,
+                            uint16_t h,
+                            int32_t ux1,
+                            int32_t uy1,
+                            int32_t ux2,
+                            int32_t uy2,
+                            int32_t& dx1,
+                            int32_t& dy1,
+                            int32_t& dx2,
+                            int32_t& dy2) {
+    dx1 = 0; dy1 = 0; dx2 = 0; dy2 = 0;
+    if (!old_data || !new_data || w == 0U || h == 0U || ux1 > ux2 || uy1 > uy2) {
+        return false;
+    }
+    ux1 = std::max<int32_t>(0, ux1);
+    uy1 = std::max<int32_t>(0, uy1);
+    ux2 = std::min<int32_t>(static_cast<int32_t>(w) - 1, ux2);
+    uy2 = std::min<int32_t>(static_cast<int32_t>(h) - 1, uy2);
+    if (ux1 > ux2 || uy1 > uy2) return false;
+
+    const size_t rgb_plane = static_cast<size_t>(w) * static_cast<size_t>(h) * 2U;
+    const auto* old_rgb = reinterpret_cast<const uint16_t*>(old_data);
+    const auto* new_rgb = reinterpret_cast<const uint16_t*>(new_data);
+    const uint8_t* old_alp = old_data + rgb_plane;
+    const uint8_t* new_alp = new_data + rgb_plane;
+    const size_t span_px = static_cast<size_t>(ux2 - ux1 + 1);
+
+    int32_t min_x = w, min_y = h, max_x = 0, max_y = 0;
+    bool found = false;
+    for (int32_t y = uy1; y <= uy2; ++y) {
+        const size_t off = static_cast<size_t>(y) * w + static_cast<size_t>(ux1);
+        const bool alp_same = (std::memcmp(old_alp + off, new_alp + off, span_px) == 0);
+        const bool rgb_same = (std::memcmp(old_rgb + off, new_rgb + off, span_px * 2U) == 0);
+        if (alp_same && rgb_same) {
+            continue;
+        }
+        const size_t row = static_cast<size_t>(y) * w;
+        int32_t row_min = w;
+        int32_t row_max = -1;
+        for (int32_t x = ux1; x <= ux2; ++x) {
+            const uint8_t oa = old_alp[row + x];
+            const uint8_t na = new_alp[row + x];
+            if (oa != na || (na != 0U && old_rgb[row + x] != new_rgb[row + x])) {
+                if (row_max < 0) row_min = x;
+                row_max = x;
+            }
+        }
+        if (row_max >= 0) {
+            if (!found) { min_y = y; found = true; }
+            max_y = y;
+            if (row_min < min_x) min_x = row_min;
+            if (row_max > max_x) max_x = row_max;
+        }
+    }
+    if (!found) return false;
+    dx1 = min_x;
+    dy1 = min_y;
+    dx2 = max_x;
+    dy2 = max_y;
+    return true;
+}
+
+// Direct strip-buffer RGB565A8 alpha blender (zero LVGL task/descriptor overhead).
+void BlitRgb565A8ToStrip(uint8_t* dst_base,
+                         int32_t dst_stride,
+                         int32_t buf_x1,
+                         int32_t buf_y1,
+                         int32_t clip_x1,
+                         int32_t clip_y1,
+                         int32_t clip_x2,
+                         int32_t clip_y2,
+                         const uint8_t* src_data,
+                         uint16_t src_w,
+                         uint16_t src_h,
+                         int32_t draw_x,
+                         int32_t draw_y,
+                         uint8_t layer_opa,
+                         uint16_t nz_x1,
+                         uint16_t nz_y1,
+                         uint16_t nz_x2,
+                         uint16_t nz_y2,
+                         bool nz_valid) {
+    if (!src_data || src_w == 0U || src_h == 0U || layer_opa == 0U || !nz_valid) {
+        return;
+    }
+    const int32_t sx1 = draw_x + static_cast<int32_t>(nz_x1);
+    const int32_t sy1 = draw_y + static_cast<int32_t>(nz_y1);
+    const int32_t sx2 = draw_x + static_cast<int32_t>(nz_x2);
+    const int32_t sy2 = draw_y + static_cast<int32_t>(nz_y2);
+
+    const int32_t ix1 = std::max(sx1, clip_x1);
+    const int32_t iy1 = std::max(sy1, clip_y1);
+    const int32_t ix2 = std::min(sx2, clip_x2);
+    const int32_t iy2 = std::min(sy2, clip_y2);
+    if (ix1 > ix2 || iy1 > iy2) {
+        return;
+    }
+
+    const size_t rgb_plane = static_cast<size_t>(src_w) * static_cast<size_t>(src_h) * 2U;
+    const auto* src_rgb_base = reinterpret_cast<const uint16_t*>(src_data);
+    const uint8_t* src_alp_base = src_data + rgb_plane;
+    const int32_t count = ix2 - ix1 + 1;
+    const int32_t local_x0 = ix1 - draw_x;
+
+    for (int32_t y = iy1; y <= iy2; ++y) {
+        const size_t src_row_off = static_cast<size_t>(y - draw_y) * src_w + static_cast<size_t>(local_x0);
+        const uint16_t* srgb = src_rgb_base + src_row_off;
+        const uint8_t* salp = src_alp_base + src_row_off;
+        uint16_t* dst = reinterpret_cast<uint16_t*>(dst_base + (y - buf_y1) * dst_stride) + (ix1 - buf_x1);
+        if (layer_opa == 255U) {
+            for (int32_t x = 0; x < count; ++x) {
+                const uint8_t a = salp[x];
+                if (a == 0U) continue;
+                if (a == 255U) {
+                    dst[x] = srgb[x];
+                    continue;
+                }
+                const uint16_t sp = srgb[x];
+                const uint16_t dp = dst[x];
+                const uint32_t inv = 255U - a;
+                const uint32_t sr = (sp >> 11U) & 0x1FU;
+                const uint32_t sg = (sp >> 5U) & 0x3FU;
+                const uint32_t sb = sp & 0x1FU;
+                const uint32_t dr = (dp >> 11U) & 0x1FU;
+                const uint32_t dg = (dp >> 5U) & 0x3FU;
+                const uint32_t db = dp & 0x1FU;
+                const uint32_t rr = (sr * a + dr * inv + 127U) / 255U;
+                const uint32_t rg = (sg * a + dg * inv + 127U) / 255U;
+                const uint32_t rb = (sb * a + db * inv + 127U) / 255U;
+                dst[x] = static_cast<uint16_t>((rr << 11U) | (rg << 5U) | rb);
+            }
+        } else {
+            for (int32_t x = 0; x < count; ++x) {
+                const uint8_t a = salp[x];
+                if (a == 0U) continue;
+                const uint32_t ea = (static_cast<uint32_t>(a) * layer_opa + 127U) / 255U;
+                if (ea == 0U) continue;
+                if (ea == 255U) {
+                    dst[x] = srgb[x];
+                    continue;
+                }
+                const uint16_t sp = srgb[x];
+                const uint16_t dp = dst[x];
+                const uint32_t inv = 255U - ea;
+                const uint32_t sr = (sp >> 11U) & 0x1FU;
+                const uint32_t sg = (sp >> 5U) & 0x3FU;
+                const uint32_t sb = sp & 0x1FU;
+                const uint32_t dr = (dp >> 11U) & 0x1FU;
+                const uint32_t dg = (dp >> 5U) & 0x3FU;
+                const uint32_t db = dp & 0x1FU;
+                const uint32_t rr = (sr * ea + dr * inv + 127U) / 255U;
+                const uint32_t rg = (sg * ea + dg * inv + 127U) / 255U;
+                const uint32_t rb = (sb * ea + db * inv + 127U) / 255U;
+                dst[x] = static_cast<uint16_t>((rr << 11U) | (rg << 5U) | rb);
+            }
+        }
+    }
 }
 
 uint8_t* AllocFallbackBuf(size_t bytes) {
@@ -70,8 +244,7 @@ void FreeFallbackBuf(uint8_t* p) {
 GraphicsV2Compositor::~GraphicsV2Compositor() {
     // Pass hard_hide=false in destructor: parent LVGL screen may already be destroyed.
     CancelScene(0U, false);
-    l2_.img_obj = nullptr;
-    l3_.img_obj = nullptr;
+    v2_canvas_ = nullptr;
     FreeFallbackBuf(l2_.fallback_buf);
     FreeFallbackBuf(l3_.fallback_buf);
     l2_.fallback_buf = nullptr;
@@ -91,18 +264,100 @@ bool GraphicsV2Compositor::Init(DeskbotEyes* eyes, const char* pack_root_dir, vo
         return false;
     }
 
-    auto make_img = [this](LayerSlot& slot) {
-        if (slot.img_obj) return;
-        slot.img_obj = lv_image_create(eyes_->GetForegroundLayer());
-        lv_obj_remove_style_all(slot.img_obj);
-        lv_obj_clear_flag(slot.img_obj, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_clear_flag(slot.img_obj, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN);
-    };
-    make_img(l2_);
-    make_img(l3_);
+    if (!v2_canvas_) {
+        v2_canvas_ = lv_obj_create(eyes_->GetForegroundLayer());
+        lv_obj_remove_style_all(v2_canvas_);
+        lv_obj_set_size(v2_canvas_, kCanvasSize, kCanvasSize);
+        lv_obj_set_pos(v2_canvas_, 0, 0);
+        lv_obj_set_style_bg_opa(v2_canvas_, LV_OPA_TRANSP, 0);
+        lv_obj_clear_flag(v2_canvas_, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(v2_canvas_, LV_OBJ_FLAG_SCROLLABLE);
+        // Remain hidden while V2 is OFF (zero draw callbacks); toggled only in SetEnabledPools().
+        lv_obj_add_flag(v2_canvas_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_event_cb(v2_canvas_, DrawV2LayersCb, LV_EVENT_DRAW_MAIN, this);
+    }
     // Note: Streaming PSRAM pools remain UNALLOCATED until SetEnabledPools(true)!
     return true;
+}
+
+void GraphicsV2Compositor::DrawV2LayersCb(lv_event_t* e) {
+    auto* self = static_cast<GraphicsV2Compositor*>(lv_event_get_user_data(e));
+    if (self != nullptr) {
+        self->RenderLayersToLvgl(lv_event_get_layer(e));
+    }
+}
+
+void GraphicsV2Compositor::RenderLayersToLvgl(lv_layer_t* layer) const {
+    if (!layer || (!l2_.visible && !l3_.visible)) {
+        return;
+    }
+    if (layer->draw_buf != nullptr && layer->draw_buf->header.cf == LV_COLOR_FORMAT_RGB565) {
+        // Flush prior draw tasks (eyes/background) into this strip before direct RGB565A8 blend.
+        if (v2_canvas_ != nullptr) {
+            if (lv_display_t* disp = lv_obj_get_display(v2_canvas_); disp != nullptr) {
+                for (int iter = 0; iter < 512 && layer->draw_task_head != nullptr; ++iter) {
+                    if (!lv_draw_dispatch_layer(disp, layer)) {
+                        break;
+                    }
+                }
+            }
+        }
+        const int32_t cx1 = std::max<int32_t>(layer->buf_area.x1, layer->_clip_area.x1);
+        const int32_t cy1 = std::max<int32_t>(layer->buf_area.y1, layer->_clip_area.y1);
+        const int32_t cx2 = std::min<int32_t>(layer->buf_area.x2, layer->_clip_area.x2);
+        const int32_t cy2 = std::min<int32_t>(layer->buf_area.y2, layer->_clip_area.y2);
+        if (cx1 > cx2 || cy1 > cy2) {
+            return;
+        }
+        uint8_t* base = layer->draw_buf->data;
+        const int32_t stride = static_cast<int32_t>(layer->draw_buf->header.stride);
+        const int32_t bx1 = layer->buf_area.x1;
+        const int32_t by1 = layer->buf_area.y1;
+
+        auto draw_slot = [&](const LayerSlot& s) {
+            if (!s.visible || !s.draw_data) return;
+            BlitRgb565A8ToStrip(base, stride, bx1, by1, cx1, cy1, cx2, cy2,
+                                s.draw_data, s.draw_w, s.draw_h, s.draw_x, s.draw_y,
+                                s.draw_opa, s.nz_x1, s.nz_y1, s.nz_x2, s.nz_y2, s.nz_valid);
+        };
+        draw_slot(l2_);
+        draw_slot(l3_);
+        return;
+    }
+
+    // Fallback for non-RGB565 layers (e.g. simulator snapshots).
+    auto draw_fallback = [layer](const LayerSlot& s) {
+        if (!s.visible || !s.draw_data || s.draw_opa == 0U) return;
+        lv_draw_image_dsc_t dsc;
+        lv_draw_image_dsc_init(&dsc);
+        dsc.src = &s.dsc;
+        dsc.opa = s.draw_opa;
+        lv_area_t coords{s.draw_x, s.draw_y,
+                         s.draw_x + static_cast<int32_t>(s.draw_w) - 1,
+                         s.draw_y + static_cast<int32_t>(s.draw_h) - 1};
+        lv_draw_image(layer, &dsc, &coords);
+    };
+    draw_fallback(l2_);
+    draw_fallback(l3_);
+}
+
+void GraphicsV2Compositor::InvalidateScreenArea(const lv_area_t& area) {
+    if (!v2_canvas_) return;
+    int32_t x1 = std::max<int32_t>(0, area.x1);
+    int32_t y1 = std::max<int32_t>(0, area.y1);
+    int32_t x2 = std::min<int32_t>(kCanvasSize - 1, area.x2);
+    int32_t y2 = std::min<int32_t>(kCanvasSize - 1, area.y2);
+    if (x1 > x2 || y1 > y2) return;
+    // CO5300 even start / odd end rounding.
+    x1 = (x1 >> 1) << 1;
+    y1 = (y1 >> 1) << 1;
+    x2 = std::min<int32_t>(kCanvasSize - 1, ((x2 >> 1) << 1) + 1);
+    y2 = std::min<int32_t>(kCanvasSize - 1, ((y2 >> 1) << 1) + 1);
+    const uint64_t px = static_cast<uint64_t>(x2 - x1 + 1) * static_cast<uint64_t>(y2 - y1 + 1);
+    comp_inv_px_total_ += px;
+    comp_inv_count_++;
+    lv_area_t clamped{x1, y1, x2, y2};
+    lv_obj_invalidate_area(v2_canvas_, &clamped);
 }
 
 void GraphicsV2Compositor::SetPackRoot(const char* pack_root_dir) {
@@ -126,8 +381,17 @@ void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
     pools_enabled_ = enabled;
     if (enabled) {
         EnsurePackLoaded();
+        if (v2_canvas_) {
+            // Keep v2_canvas_ visible (transparent) for the whole V2-enabled session so
+            // per-scene close never triggers a full 466x466 LVGL invalidation.
+            lv_obj_clear_flag(v2_canvas_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_foreground(v2_canvas_);
+        }
     } else {
         CancelScene(0U, true);
+        if (v2_canvas_) {
+            lv_obj_add_flag(v2_canvas_, LV_OBJ_FLAG_HIDDEN);
+        }
         l2_.streamer.FreePool();
         l3_.streamer.FreePool();
     }
@@ -249,6 +513,16 @@ bool GraphicsV2Compositor::LoadFallbackBin(LayerSlot& slot, const char* abs_path
         std::snprintf(last_err_, sizeof(last_err_), "%s", err);
         return false;
     }
+    const size_t rgb_bytes = static_cast<size_t>(slot.fallback_info.width) *
+                             static_cast<size_t>(slot.fallback_info.height) * 2U;
+    slot.fallback_nz_valid = ComputeAlphaOpaqueBbox(
+        slot.fallback_buf + 12U + rgb_bytes,
+        slot.fallback_info.width,
+        slot.fallback_info.height,
+        slot.fallback_nz_x1,
+        slot.fallback_nz_y1,
+        slot.fallback_nz_x2,
+        slot.fallback_nz_y2);
     return true;
 }
 
@@ -360,6 +634,15 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
 
     l2_.streamer.SetContinuousLoop(steady_bench_mode_);
     l3_.streamer.SetContinuousLoop(steady_bench_mode_);
+    ResetCompInvStats();
+
+    if (v2_canvas_ && eyes_ && eyes_->GetForegroundLayer()) {
+        lv_obj_t* fg = eyes_->GetForegroundLayer();
+        const uint32_t cnt = lv_obj_get_child_count(fg);
+        if (cnt > 0U && lv_obj_get_child(fg, static_cast<int32_t>(cnt - 1U)) != v2_canvas_) {
+            lv_obj_move_foreground(v2_canvas_);
+        }
+    }
 
     bool fb2 = false, fb3 = false;
     if (!OpenLayer(l2_, scene.l2, generation, fb2)) {
@@ -393,9 +676,9 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
     return true;
 }
 
-void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool move_top, bool& out_displayed) {
+void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool& out_displayed) {
     out_displayed = false;
-    if (!slot.active || !slot.img_obj) return;
+    if (!slot.active || !v2_canvas_) return;
     const auto& c = slot.timing;
 
     float opa = 0.0f;
@@ -423,9 +706,12 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
     }
 
     if (opa <= 0.01f) {
-        if (!lv_obj_has_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN)) {
-            lv_obj_add_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_invalidate(slot.img_obj);
+        if (slot.visible || slot.prev_drawn_valid) {
+            slot.visible = false;
+            if (slot.prev_drawn_valid) {
+                InvalidateScreenArea(slot.prev_drawn_rect);
+                slot.prev_drawn_valid = false;
+            }
         }
         return;
     }
@@ -433,7 +719,11 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
     uint16_t w = 0, h = 0, stride = 0;
     const uint8_t* data_ptr = nullptr;
     uint32_t data_len = 0;
+    uint16_t nz_x1 = 0, nz_y1 = 0, nz_x2 = 0, nz_y2 = 0;
+    bool nz_valid = false;
     bool src_changed = false;
+    bool acquired_new = false;
+    Nga1ClipStreamer::FrameView next_view{};
 
     if (slot.using_fallback) {
         w = slot.fallback_info.width;
@@ -441,28 +731,141 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
         stride = slot.fallback_info.stride;
         data_ptr = slot.fallback_buf + 12U;
         data_len = slot.fallback_info.payload_bytes;
-        src_changed = (slot.dsc.data != data_ptr);
+        nz_x1 = slot.fallback_nz_x1;
+        nz_y1 = slot.fallback_nz_y1;
+        nz_x2 = slot.fallback_nz_x2;
+        nz_y2 = slot.fallback_nz_y2;
+        nz_valid = slot.fallback_nz_valid;
+        src_changed = (slot.draw_data != data_ptr);
     } else {
         const uint32_t clip_t = steady_bench_mode_
                                     ? elapsed_ms
                                     : ((elapsed_ms > c.clip_start_ms) ? (elapsed_ms - c.clip_start_ms) : 0U);
-        Nga1ClipStreamer::FrameView next_view{};
         if (slot.streamer.AcquireFrameForTime(clip_t, generation, next_view, out_dropped)) {
-            ReleaseHeldFrame(slot);
-            slot.held_view = next_view;
+            acquired_new = true;
             src_changed = true;
             out_displayed = true;
-        }
-        if (slot.held_view.data != nullptr) {
+            w = next_view.width;
+            h = next_view.height;
+            stride = next_view.stride;
+            data_ptr = next_view.data;
+            data_len = next_view.data_len;
+            nz_x1 = next_view.nz_x1;
+            nz_y1 = next_view.nz_y1;
+            nz_x2 = next_view.nz_x2;
+            nz_y2 = next_view.nz_y2;
+            nz_valid = next_view.nz_valid;
+        } else if (slot.held_view.data != nullptr) {
             w = slot.held_view.width;
             h = slot.held_view.height;
             stride = slot.held_view.stride;
             data_ptr = slot.held_view.data;
             data_len = slot.held_view.data_len;
+            nz_x1 = slot.held_view.nz_x1;
+            nz_y1 = slot.held_view.nz_y1;
+            nz_x2 = slot.held_view.nz_x2;
+            nz_y2 = slot.held_view.nz_y2;
+            nz_valid = slot.held_view.nz_valid;
         } else {
             return;
         }
     }
+
+    const int32_t px = AlignEven(c.anchor_x - static_cast<int32_t>(w / 2U) + xo);
+    const int32_t py = AlignEven(c.anchor_y - static_cast<int32_t>(h / 2U) + yo);
+    const uint8_t opa_u8 = static_cast<uint8_t>(std::lround(opa * 255.0f));
+    const bool pos_changed = (px != slot.draw_x || py != slot.draw_y);
+    const bool opa_changed = (opa_u8 != slot.draw_opa);
+    const bool became_visible = !slot.visible;
+
+    lv_area_t cur_rect{};
+    bool cur_rect_valid = false;
+    if (dirty_rect_enabled_) {
+        if (nz_valid) {
+            cur_rect = lv_area_t{
+                px + static_cast<int32_t>(nz_x1),
+                py + static_cast<int32_t>(nz_y1),
+                px + static_cast<int32_t>(nz_x2),
+                py + static_cast<int32_t>(nz_y2),
+            };
+            cur_rect_valid = true;
+        }
+    } else {
+        cur_rect = lv_area_t{
+            px,
+            py,
+            px + static_cast<int32_t>(w) - 1,
+            py + static_cast<int32_t>(h) - 1,
+        };
+        cur_rect_valid = true;
+    }
+
+    // Exact frame-diff fast path when steady-state swaps frames at identical position/opacity/size.
+    const bool can_diff = dirty_rect_enabled_ &&
+                          acquired_new &&
+                          slot.visible &&
+                          slot.prev_drawn_valid &&
+                          !slot.using_fallback &&
+                          !pos_changed &&
+                          !opa_changed &&
+                          w == slot.draw_w &&
+                          h == slot.draw_h &&
+                          slot.held_view.data != nullptr;
+
+    lv_area_t dirty_to_inv{};
+    bool need_inv = false;
+
+    if (can_diff) {
+        if (slot.nz_valid || nz_valid) {
+            const int32_t ux1 = (slot.nz_valid && nz_valid) ? std::min<int32_t>(slot.nz_x1, nz_x1)
+                                : (slot.nz_valid ? static_cast<int32_t>(slot.nz_x1) : static_cast<int32_t>(nz_x1));
+            const int32_t uy1 = (slot.nz_valid && nz_valid) ? std::min<int32_t>(slot.nz_y1, nz_y1)
+                                : (slot.nz_valid ? static_cast<int32_t>(slot.nz_y1) : static_cast<int32_t>(nz_y1));
+            const int32_t ux2 = (slot.nz_valid && nz_valid) ? std::max<int32_t>(slot.nz_x2, nz_x2)
+                                : (slot.nz_valid ? static_cast<int32_t>(slot.nz_x2) : static_cast<int32_t>(nz_x2));
+            const int32_t uy2 = (slot.nz_valid && nz_valid) ? std::max<int32_t>(slot.nz_y2, nz_y2)
+                                : (slot.nz_valid ? static_cast<int32_t>(slot.nz_y2) : static_cast<int32_t>(nz_y2));
+            int32_t dx1 = 0, dy1 = 0, dx2 = 0, dy2 = 0;
+            if (ComputeRgb565A8DiffBbox(slot.held_view.data, next_view.data, w, h,
+                                        ux1, uy1, ux2, uy2, dx1, dy1, dx2, dy2)) {
+                dirty_to_inv = lv_area_t{px + dx1, py + dy1, px + dx2, py + dy2};
+                need_inv = true;
+            }
+        }
+    } else if (src_changed || pos_changed || opa_changed || became_visible) {
+        if (slot.prev_drawn_valid && cur_rect_valid) {
+            dirty_to_inv = UnionArea(slot.prev_drawn_rect, cur_rect);
+            need_inv = true;
+        } else if (cur_rect_valid) {
+            dirty_to_inv = cur_rect;
+            need_inv = true;
+        } else if (slot.prev_drawn_valid) {
+            dirty_to_inv = slot.prev_drawn_rect;
+            need_inv = true;
+        }
+    }
+
+    if (acquired_new) {
+        ReleaseHeldFrame(slot);
+        slot.held_view = next_view;
+    }
+
+    slot.draw_data = data_ptr;
+    slot.draw_data_len = data_len;
+    slot.draw_w = w;
+    slot.draw_h = h;
+    slot.draw_stride = stride;
+    slot.draw_x = px;
+    slot.draw_y = py;
+    slot.draw_opa = opa_u8;
+    slot.nz_x1 = nz_x1;
+    slot.nz_y1 = nz_y1;
+    slot.nz_x2 = nz_x2;
+    slot.nz_y2 = nz_y2;
+    slot.nz_valid = nz_valid;
+    slot.visible = true;
+    slot.prev_drawn_rect = cur_rect;
+    slot.prev_drawn_valid = cur_rect_valid;
 
     if (src_changed) {
         slot.dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -473,41 +876,18 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
         slot.dsc.header.stride = stride;
         slot.dsc.data_size = data_len;
         slot.dsc.data = data_ptr;
-#if LV_CACHE_DEF_SIZE > 0
-        lv_image_cache_drop(&slot.dsc);
-#endif
-        lv_image_set_src(slot.img_obj, &slot.dsc);
     }
 
-    const int32_t px = AlignEven(c.anchor_x - static_cast<int32_t>(w / 2U) + xo);
-    const int32_t py = AlignEven(c.anchor_y - static_cast<int32_t>(h / 2U) + yo);
-    const uint8_t opa_u8 = static_cast<uint8_t>(std::lround(opa * 255.0f));
-
-    if (px != slot.last_x || py != slot.last_y) {
-        lv_obj_set_pos(slot.img_obj, px, py);
-        slot.last_x = px;
-        slot.last_y = py;
-    }
-    if (opa_u8 != slot.last_opa) {
-        lv_obj_set_style_image_opa(slot.img_obj, opa_u8, 0);
-        slot.last_opa = opa_u8;
-    }
-    if (lv_obj_has_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN)) {
-        lv_obj_clear_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN);
-    }
-    if (move_top) {
-        lv_obj_move_foreground(slot.img_obj);
-    }
-    if (src_changed) {
-        lv_obj_invalidate(slot.img_obj);
+    if (need_inv) {
+        InvalidateScreenArea(dirty_to_inv);
     }
 }
 
 void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped_frames) {
     uint32_t d2 = 0, d3 = 0;
     bool l2_disp = false, l3_disp = false;
-    UpdateLayer(l2_, elapsed_ms, generation, d2, false, l2_disp);
-    UpdateLayer(l3_, elapsed_ms, generation, d3, true, l3_disp);
+    UpdateLayer(l2_, elapsed_ms, generation, d2, l2_disp);
+    UpdateLayer(l3_, elapsed_ms, generation, d3, l3_disp);
     out_dropped_frames = d2 + d3;
 
     if (steady_.active) {
@@ -526,6 +906,7 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                 steady_.l3_unpaired = false;
                 l2_.streamer.ResetStats();
                 l3_.streamer.ResetStats();
+                ResetCompInvStats();
             }
         } else {
             steady_.last_tick_us = now_us;
@@ -571,18 +952,25 @@ void GraphicsV2Compositor::RewindScene(uint32_t generation) {
 }
 
 void GraphicsV2Compositor::CloseLayer(LayerSlot& slot, uint32_t generation, bool hard_hide) {
-    if (slot.img_obj && hard_hide) {
-        lv_obj_add_flag(slot.img_obj, LV_OBJ_FLAG_HIDDEN);
-        lv_image_set_src(slot.img_obj, nullptr);
+    slot.visible = false;
+    slot.draw_data = nullptr;
+    if (v2_canvas_ && hard_hide && slot.prev_drawn_valid) {
+        InvalidateScreenArea(slot.prev_drawn_rect);
     }
+    slot.prev_drawn_valid = false;
     ReleaseHeldFrame(slot);
     slot.streamer.CloseClip(generation);
     slot.active = false;
     slot.using_fallback = false;
     slot.dsc.data = nullptr;
-    slot.last_x = -9999;
-    slot.last_y = -9999;
-    slot.last_opa = 0;
+    slot.draw_w = 0U;
+    slot.draw_h = 0U;
+    slot.draw_stride = 0U;
+    slot.draw_data_len = 0U;
+    slot.draw_x = -9999;
+    slot.draw_y = -9999;
+    slot.draw_opa = 0U;
+    slot.nz_valid = false;
 }
 
 void GraphicsV2Compositor::CancelScene(uint32_t generation, bool hard_hide) {
@@ -666,11 +1054,12 @@ void GraphicsV2Runtime::Tick(uint32_t now_ms) {
     director_.Tick(now_ms);
 }
 
-std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops) const {
+std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRenderTelemetry* disp_perf) const {
     const auto& st = director_.Status();
     const auto s2 = compositor_.GetL2Stats();
     const auto s3 = compositor_.GetL3Stats();
     const auto ss = compositor_.GetSteadySummary();
+    const DisplayRenderTelemetry dp = disp_perf ? *disp_perf : DisplayRenderTelemetry{};
     size_t psram_free = 0U, psram_largest = 0U;
     Nga1ClipStreamer::QueryPsramHeadroom(psram_free, psram_largest);
     size_t dma_free = 0U, dma_min = 0U, dma_largest = 0U;
@@ -682,10 +1071,11 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops) const {
     // Reuse one small buffer so task stack frame stays well under -Werror=frame-larger-than=1536.
     char buf[720]{};
     std::string out;
-    out.reserve(1792);
+    out.reserve(2176);
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
                   "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"fps_cap\":%lu,\"worker_prio\":%lu,\"ring_slots\":%lu,"
+                  "\"dirty_rect\":%s,\"comp_inv_px_avg\":%lu,\"ota_defers\":%lu,"
                   "\"io_unbuffered\":%s,\"crc_selftest_ok\":%s,\"music_drops\":%lu,"
                   "\"psram_free\":%lu,\"psram_largest\":%lu,"
                   "\"dma_free\":%lu,\"dma_min\":%lu,\"dma_largest\":%lu,"
@@ -699,6 +1089,9 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops) const {
                   static_cast<unsigned long>(s2.fps_cap),
                   static_cast<unsigned long>(s2.worker_prio),
                   static_cast<unsigned long>(Nga1ClipStreamer::kRingSlots),
+                  compositor_.IsDirtyRectEnabled() ? "true" : "false",
+                  static_cast<unsigned long>(compositor_.GetCompInvPxAvg()),
+                  static_cast<unsigned long>(dp.ota_defers),
                   compositor_.IsIoUnbuffered() ? "true" : "false",
                   crc_selftest_ok_ ? "true" : "false",
                   static_cast<unsigned long>(music_drops),
@@ -712,6 +1105,22 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops) const {
                   static_cast<unsigned long>(st.transitions_completed),
                   static_cast<unsigned long>(st.preemptions),
                   static_cast<unsigned long>(st.stale_callbacks_ignored));
+    out += buf;
+    std::snprintf(buf, sizeof(buf),
+                  "\"lvgl_fps\":%.1f,\"tick_avg_ms\":%.2f,\"v2_tick_avg_ms\":%.2f,\"eyes_tick_avg_ms\":%.2f,"
+                  "\"render_avg_ms\":%.2f,\"render_p95_ms\":%.2f,\"render_max_ms\":%.2f,"
+                  "\"flush_wait_avg_ms\":%.2f,\"flush_wait_p95_ms\":%.2f,\"inv_px_avg\":%lu,\"dma_bytes_avg\":%lu,",
+                  static_cast<double>(dp.lvgl_fps),
+                  static_cast<double>(dp.tick_avg_ms),
+                  static_cast<double>(dp.v2_tick_avg_ms),
+                  static_cast<double>(dp.eyes_tick_avg_ms),
+                  static_cast<double>(dp.render_avg_ms),
+                  static_cast<double>(dp.render_p95_ms),
+                  static_cast<double>(dp.render_max_ms),
+                  static_cast<double>(dp.flush_wait_avg_ms),
+                  static_cast<double>(dp.flush_wait_p95_ms),
+                  static_cast<unsigned long>(dp.inv_px_avg),
+                  static_cast<unsigned long>(dp.dma_bytes_avg));
     out += buf;
     std::snprintf(buf, sizeof(buf),
                   "\"steady_mode\":%s,\"steady_dual\":%s,\"steady_ms\":%lu,"

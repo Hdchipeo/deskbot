@@ -27,9 +27,15 @@ namespace deskbot_fw {
 struct DisplayPerfStats {
     float fps = 0.0f;
     float tick_avg_ms = 0.0f;
+    float v2_tick_avg_ms = 0.0f;
+    float eyes_tick_avg_ms = 0.0f;
     float render_avg_ms = 0.0f;
+    float render_p95_ms = 0.0f;
     float render_max_ms = 0.0f;
     float flush_wait_avg_ms = 0.0f;
+    float flush_wait_p95_ms = 0.0f;
+    uint32_t inv_px_per_frame = 0;
+    uint32_t dma_bytes_per_frame = 0;
     uint32_t frames_in_window = 0;
     bool double_buffered = false;
     uint16_t buf_lines = 0;
@@ -137,16 +143,18 @@ public:
     // P3/P4 Graphics V2 runtime controls (default OFF; zero PSRAM stream pools when OFF).
     void SetGraphicsV2Enabled(bool enabled, bool persist = true);
     bool IsGraphicsV2Enabled();
+    bool IsGraphicsV2Active() const { return v2_scene_active_.load(std::memory_order_acquire); }
     void SetGraphicsV2FpsCap(uint8_t fps_cap);
     uint8_t GetGraphicsV2FpsCap();
     void SetGraphicsV2WorkerPriority(uint8_t prio);
+    void SetGraphicsV2DirtyRect(bool enabled);
     void SetGraphicsV2IoUnbuffered(bool unbuffered);
     bool PlayGraphicsV2Scene(const char* scene_name, bool loop = false);
     bool PlayGraphicsV2SceneSteady(const char* scene_name);
     void StopGraphicsV2Scene(const char* reason = "stop");
     void ReloadGraphicsV2Pack();
     void SetGraphicsV2PackRoot(const char* abs_root);
-    std::string GraphicsV2StatusJson(uint32_t music_drops = 0U);
+    std::string GraphicsV2StatusJson(uint32_t music_drops = 0U, uint32_t ota_defers = 0U);
     void SetAutoplaySeed(uint32_t seed);
     void UpdateAutoplayEnvironment(int8_t local_hour, bool charging);
     std::string AutoplayStatusJson();
@@ -329,6 +337,7 @@ private:
     int32_t top_swipe_start_y_ = 0;
     bool transitioning_overlay_ = false;
     std::atomic<bool> imu_monitor_open_{false};
+    std::atomic<bool> v2_scene_active_{false};
 
     lv_font_t* ui_font_16_ = nullptr;
     uint8_t* ui_font_16_buf_ = nullptr;
@@ -369,6 +378,15 @@ private:
     int64_t win_render_max_us_ = 0;
     int64_t win_flush_wait_us_ = 0;
     int64_t win_tick_us_ = 0;
+    int64_t win_v2_tick_us_ = 0;
+    int64_t win_eyes_tick_us_ = 0;
+    uint64_t win_inv_px_ = 0;
+    uint32_t render_samples_us_[64]{};
+    uint32_t flush_samples_us_[64]{};
+    uint8_t render_sample_head_ = 0;
+    uint8_t render_sample_count_ = 0;
+    uint8_t flush_sample_head_ = 0;
+    uint8_t flush_sample_count_ = 0;
     uint32_t win_ticks_ = 0;
     uint32_t win_frames_ = 0;
     int64_t last_perf_log_us_ = 0;
