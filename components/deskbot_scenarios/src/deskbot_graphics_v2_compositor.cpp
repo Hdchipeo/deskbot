@@ -116,6 +116,11 @@ void GraphicsV2Compositor::SetPropFpsCap(uint8_t fps_cap) {
     l3_.streamer.SetFpsCap(fps_cap);
 }
 
+void GraphicsV2Compositor::SetIoUnbuffered(bool unbuffered) {
+    l2_.streamer.SetIoUnbuffered(unbuffered);
+    l3_.streamer.SetIoUnbuffered(unbuffered);
+}
+
 void GraphicsV2Compositor::EnsurePackLoaded() {
     if (pack_loaded_ || pack_root_.empty()) return;
     char manifest_path[256]{};
@@ -424,6 +429,10 @@ bool GraphicsV2Runtime::Init(DeskbotEyes* eyes, const char* pack_root_dir, void*
     if (!compositor_.Init(eyes, pack_root_dir, sd_io_mutex)) {
         return false;
     }
+    crc_selftest_ok_ = VerifyNga1Crc32SelfTest();
+#ifdef ESP_PLATFORM
+    ESP_LOGI(kGfxV2Tag, "CRC32 self-test: %s", crc_selftest_ok_ ? "PASS" : "FAIL");
+#endif
     director_.Init(eyes, &compositor_);
     director_.RegisterBuiltinPilotTimelines();
     initialized_ = true;
@@ -445,6 +454,10 @@ void GraphicsV2Runtime::SetPackRoot(const char* pack_root_dir) {
 
 void GraphicsV2Runtime::SetPropFpsCap(uint8_t fps_cap) {
     compositor_.SetPropFpsCap(fps_cap);
+}
+
+void GraphicsV2Runtime::SetIoUnbuffered(bool unbuffered) {
+    compositor_.SetIoUnbuffered(unbuffered);
 }
 
 bool GraphicsV2Runtime::Play(V2SceneId scene, uint32_t now_ms, bool loop, bool is_idle_decor) {
@@ -473,17 +486,23 @@ std::string GraphicsV2Runtime::StatusJson() const {
     const auto s3 = compositor_.GetL3Stats();
     size_t psram_free = 0U, psram_largest = 0U;
     Nga1ClipStreamer::QueryPsramHeadroom(psram_free, psram_largest);
-    char buf[864]{};
+    size_t dma_free = 0U, dma_min = 0U, dma_largest = 0U;
+#ifdef ESP_PLATFORM
+    dma_free = heap_caps_get_free_size(MALLOC_CAP_DMA);
+    dma_min = heap_caps_get_minimum_free_size(MALLOC_CAP_DMA);
+    dma_largest = heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
+#endif
+    // Reuse one small buffer so task stack frame stays well under -Werror=frame-larger-than=1536.
+    char buf[720]{};
+    std::string out;
+    out.reserve(1280);
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
                   "\"pack_revision\":\"%s\",\"fps_cap\":%lu,\"ring_slots\":%lu,"
-                  "\"psram_free\":%lu,\"psram_largest\":%lu,\"generation\":%lu,\"dropped\":%lu,"
-                  "\"transitions\":%lu,\"preemptions\":%lu,\"stale_ignored\":%lu,"
-                  "\"l2_decoded\":%lu,\"l2_displayed\":%lu,\"l2_bytes\":%llu,\"l2_decimated\":%lu,"
-                  "\"l2_underruns\":%lu,\"l2_p50_us\":%lu,\"l2_p95_us\":%lu,\"l2_max_us\":%lu,"
-                  "\"l3_decoded\":%lu,\"l3_displayed\":%lu,\"l3_bytes\":%llu,\"l3_decimated\":%lu,"
-                  "\"l3_underruns\":%lu,\"l3_p50_us\":%lu,\"l3_p95_us\":%lu,\"l3_max_us\":%lu,"
-                  "\"last_error\":\"%s\"}",
+                  "\"io_unbuffered\":%s,\"crc_selftest_ok\":%s,"
+                  "\"psram_free\":%lu,\"psram_largest\":%lu,"
+                  "\"dma_free\":%lu,\"dma_min\":%lu,\"dma_largest\":%lu,"
+                  "\"generation\":%lu,\"dropped\":%lu,\"transitions\":%lu,\"preemptions\":%lu,\"stale_ignored\":%lu,",
                   st.enabled ? "true" : "false",
                   V2DirectorStateToName(st.state),
                   V2SceneToName(st.active_scene),
@@ -491,13 +510,25 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   st.pack_revision,
                   static_cast<unsigned long>(s2.fps_cap),
                   static_cast<unsigned long>(Nga1ClipStreamer::kRingSlots),
+                  compositor_.IsIoUnbuffered() ? "true" : "false",
+                  crc_selftest_ok_ ? "true" : "false",
                   static_cast<unsigned long>(psram_free),
                   static_cast<unsigned long>(psram_largest),
+                  static_cast<unsigned long>(dma_free),
+                  static_cast<unsigned long>(dma_min),
+                  static_cast<unsigned long>(dma_largest),
                   static_cast<unsigned long>(st.scene_generation),
                   static_cast<unsigned long>(st.dropped_frames),
                   static_cast<unsigned long>(st.transitions_completed),
                   static_cast<unsigned long>(st.preemptions),
-                  static_cast<unsigned long>(st.stale_callbacks_ignored),
+                  static_cast<unsigned long>(st.stale_callbacks_ignored));
+    out += buf;
+    std::snprintf(buf, sizeof(buf),
+                  "\"l2_decoded\":%lu,\"l2_displayed\":%lu,\"l2_bytes\":%llu,\"l2_decimated\":%lu,"
+                  "\"l2_underruns\":%lu,\"l2_p50_us\":%lu,\"l2_p95_us\":%lu,\"l2_max_us\":%lu,"
+                  "\"l2_seek_avg_us\":%lu,\"l2_seek_max_us\":%lu,\"l2_read_avg_us\":%lu,\"l2_read_max_us\":%lu,"
+                  "\"l2_crc_avg_us\":%lu,\"l2_crc_max_us\":%lu,\"l2_mtx_wait_avg_us\":%lu,\"l2_mtx_wait_max_us\":%lu,"
+                  "\"l2_mtx_hold_avg_us\":%lu,\"l2_mtx_hold_max_us\":%lu,",
                   static_cast<unsigned long>(s2.frames_decoded),
                   static_cast<unsigned long>(s2.frames_displayed),
                   static_cast<unsigned long long>(s2.bytes_read),
@@ -506,6 +537,23 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   static_cast<unsigned long>(s2.sd_read_p50_us),
                   static_cast<unsigned long>(s2.sd_read_p95_us),
                   static_cast<unsigned long>(s2.sd_read_max_us),
+                  static_cast<unsigned long>(s2.seek_avg_us),
+                  static_cast<unsigned long>(s2.seek_max_us),
+                  static_cast<unsigned long>(s2.read_avg_us),
+                  static_cast<unsigned long>(s2.read_max_us),
+                  static_cast<unsigned long>(s2.crc_avg_us),
+                  static_cast<unsigned long>(s2.crc_max_us),
+                  static_cast<unsigned long>(s2.mtx_wait_avg_us),
+                  static_cast<unsigned long>(s2.mtx_wait_max_us),
+                  static_cast<unsigned long>(s2.mtx_hold_avg_us),
+                  static_cast<unsigned long>(s2.mtx_hold_max_us));
+    out += buf;
+    std::snprintf(buf, sizeof(buf),
+                  "\"l3_decoded\":%lu,\"l3_displayed\":%lu,\"l3_bytes\":%llu,\"l3_decimated\":%lu,"
+                  "\"l3_underruns\":%lu,\"l3_p50_us\":%lu,\"l3_p95_us\":%lu,\"l3_max_us\":%lu,"
+                  "\"l3_seek_avg_us\":%lu,\"l3_seek_max_us\":%lu,\"l3_read_avg_us\":%lu,\"l3_read_max_us\":%lu,"
+                  "\"l3_crc_avg_us\":%lu,\"l3_crc_max_us\":%lu,\"l3_mtx_wait_avg_us\":%lu,\"l3_mtx_wait_max_us\":%lu,"
+                  "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"last_error\":\"%s\"}",
                   static_cast<unsigned long>(s3.frames_decoded),
                   static_cast<unsigned long>(s3.frames_displayed),
                   static_cast<unsigned long long>(s3.bytes_read),
@@ -514,8 +562,19 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   static_cast<unsigned long>(s3.sd_read_p50_us),
                   static_cast<unsigned long>(s3.sd_read_p95_us),
                   static_cast<unsigned long>(s3.sd_read_max_us),
+                  static_cast<unsigned long>(s3.seek_avg_us),
+                  static_cast<unsigned long>(s3.seek_max_us),
+                  static_cast<unsigned long>(s3.read_avg_us),
+                  static_cast<unsigned long>(s3.read_max_us),
+                  static_cast<unsigned long>(s3.crc_avg_us),
+                  static_cast<unsigned long>(s3.crc_max_us),
+                  static_cast<unsigned long>(s3.mtx_wait_avg_us),
+                  static_cast<unsigned long>(s3.mtx_wait_max_us),
+                  static_cast<unsigned long>(s3.mtx_hold_avg_us),
+                  static_cast<unsigned long>(s3.mtx_hold_max_us),
                   st.last_error);
-    return std::string(buf);
+    out += buf;
+    return out;
 }
 
 } // namespace deskbot

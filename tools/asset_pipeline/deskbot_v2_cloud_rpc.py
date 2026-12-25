@@ -220,6 +220,8 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("enable", help="Call graphics_v2(action=enable)")
     sub.add_parser("disable", help="Call graphics_v2(action=disable)")
     sub.add_parser("stop", help="Call graphics_v2(action=stop)")
+    sub.add_parser("io-buf-on", help="Call graphics_v2(action=io_buf_on)")
+    sub.add_parser("io-buf-off", help="Call graphics_v2(action=io_buf_off)")
 
     play_p = sub.add_parser("play", help="Call graphics_v2(action=play)")
     play_p.add_argument("--scene", required=True, choices=("coffee", "workout", "art_studio"))
@@ -259,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             _emit(reply)
             return 0 if reply.get("ok") else 1
 
-        if cmd in ("status", "pull-status", "pull-cancel", "enable", "disable", "stop"):
+        if cmd in ("status", "pull-status", "pull-cancel", "enable", "disable", "stop", "io-buf-on", "io-buf-off"):
             action = cmd.replace("-", "_")
             reply = _rpc_call(ws, args.device, "graphics_v2", {"action": action}, timeout=args.timeout)
             _emit(reply)

@@ -101,6 +101,8 @@ bool DeskbotSdStorage::Init() {
 
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
     host.max_freq_khz = SDMMC_FREQ_DEFAULT; // 20 MHz conservative default for 24/7 stability
+    // Bound transient DMA bounce allocation for PSRAM reads/writes to 4 KiB (8 sectors, matching FATFS sector size).
+    host.unaligned_multi_block_rw_max_chunk_size = 8;
 
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.width = 1;

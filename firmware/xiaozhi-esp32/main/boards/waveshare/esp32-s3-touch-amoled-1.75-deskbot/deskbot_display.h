@@ -139,6 +139,7 @@ public:
     bool IsGraphicsV2Enabled();
     void SetGraphicsV2FpsCap(uint8_t fps_cap);
     uint8_t GetGraphicsV2FpsCap();
+    void SetGraphicsV2IoUnbuffered(bool unbuffered);
     bool PlayGraphicsV2Scene(const char* scene_name, bool loop = false);
     void StopGraphicsV2Scene(const char* reason = "stop");
     void ReloadGraphicsV2Pack();

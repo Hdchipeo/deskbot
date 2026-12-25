@@ -2998,6 +2998,10 @@ private:
             }
         } else if (action == "stop") {
             display_->StopGraphicsV2Scene("mcp_stop");
+        } else if (action == "io_buf_on") {
+            display_->SetGraphicsV2IoUnbuffered(false);
+        } else if (action == "io_buf_off") {
+            display_->SetGraphicsV2IoUnbuffered(true);
         }
         out_data = display_->GraphicsV2StatusJson();
         return true;
@@ -3383,7 +3387,7 @@ private:
             });
 
         mcp.AddTool("self.deskbot.graphics_v2",
-                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|stop|pull_pilot|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL for pull_pilot).",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|stop|io_buf_on|io_buf_off|pull_pilot|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL for pull_pilot).",
                     PropertyList({
                         Property("action", kPropertyTypeString, std::string("status")),
                         Property("scene", kPropertyTypeString, std::string("coffee")),

@@ -1318,6 +1318,102 @@ int RunHostAbAudio(const std::filesystem::path& bundle_dir,
     return 0;
 }
 
+bool TestCrc32AndTimingSplit(const std::filesystem::path* bundle_dir, lv_display_t* disp) {
+    using namespace deskbot;
+    if (!VerifyNga1Crc32SelfTest()) {
+        std::fprintf(stderr, "[FAIL] VerifyNga1Crc32SelfTest() failed\n");
+        return false;
+    }
+    static constexpr uint8_t kVec[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    if (Nga1Crc32(kVec, sizeof(kVec)) != 0xCBF43926U) {
+        std::fprintf(stderr, "[FAIL] CRC32 vector mismatch\n");
+        return false;
+    }
+
+    if (bundle_dir != nullptr) {
+        const std::filesystem::path cof_path = *bundle_dir / "cof_l2.nga";
+        Nga1Reader reader;
+        if (!reader.Open(cof_path.c_str(), true)) {
+            std::fprintf(stderr, "[FAIL] Open(unbuffered=true) failed: %s\n", reader.LastError());
+            return false;
+        }
+        std::vector<uint8_t> buf(kNga1MaxFrameBytes);
+        uint32_t got = 0U, expected_crc = 0U;
+        Nga1ReadTimings rt{};
+        if (!reader.ReadFrameRaw(0U, buf.data(), buf.size(), got, expected_crc, &rt) || got == 0U) {
+            std::fprintf(stderr, "[FAIL] ReadFrameRaw failed: %s\n", reader.LastError());
+            return false;
+        }
+        if (!reader.VerifyFrameCrc(buf.data(), got, expected_crc, &rt.crc_us)) {
+            std::fprintf(stderr, "[FAIL] VerifyFrameCrc valid frame failed: %s\n", reader.LastError());
+            return false;
+        }
+        // 1-bit flip MUST be rejected with frame_crc_mismatch
+        buf[got / 2U] ^= 0x01U;
+        if (reader.VerifyFrameCrc(buf.data(), got, expected_crc, &rt.crc_us) ||
+            std::strcmp(reader.LastError(), "frame_crc_mismatch") != 0) {
+            std::fprintf(stderr, "[FAIL] VerifyFrameCrc failed to reject 1-bit flip (err=%s)\n", reader.LastError());
+            return false;
+        }
+        reader.Close();
+
+        for (bool unbuf : {false, true}) {
+            Nga1ClipStreamer st;
+            st.SetIoUnbuffered(unbuf);
+            st.SetFpsCap(12U);
+            if (!st.AllocatePool(kNga1MaxFrameBytes) || !st.OpenClip(cof_path.c_str(), 1U, true)) {
+                std::fprintf(stderr, "[FAIL] Streamer open failed (unbuf=%d)\n", unbuf ? 1 : 0);
+                return false;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            Nga1ClipStreamer::FrameView fv{};
+            uint32_t dropped = 0U;
+            if (st.AcquireFrameForTime(0U, 1U, fv, dropped)) {
+                st.ReleaseFrame(fv.slot_idx);
+            }
+            const auto stats = st.GetStats();
+            st.CloseClip(1U);
+            if (stats.io_errors != 0U || stats.frames_decoded == 0U || stats.crc_max_us < stats.crc_avg_us ||
+                stats.read_max_us < stats.read_avg_us || stats.mtx_hold_max_us < stats.mtx_hold_avg_us) {
+                std::fprintf(stderr, "[FAIL] Streamer timing stats invalid (unbuf=%d dec=%u err=%u)\n",
+                             unbuf ? 1 : 0, stats.frames_decoded, stats.io_errors);
+                return false;
+            }
+        }
+
+        // Verify StatusJson exports all new diagnostic keys
+        lv_obj_t* scr = lv_display_get_screen_active(disp);
+        lv_obj_clean(scr);
+        DeskbotEyes eyes;
+        eyes.Init(scr);
+        GraphicsV2Runtime rt_v2;
+        if (!rt_v2.Init(&eyes, bundle_dir->c_str(), nullptr)) {
+            std::fprintf(stderr, "[FAIL] GraphicsV2Runtime::Init failed\n");
+            return false;
+        }
+        rt_v2.SetIoUnbuffered(true);
+        const std::string sj = rt_v2.StatusJson();
+        const char* keys[] = {
+            "\"io_unbuffered\":true",
+            "\"crc_selftest_ok\":true",
+            "\"dma_min\":",
+            "\"l2_seek_avg_us\":",
+            "\"l2_read_avg_us\":",
+            "\"l2_crc_avg_us\":",
+            "\"l2_mtx_hold_avg_us\":",
+        };
+        for (const char* k : keys) {
+            if (sj.find(k) == std::string::npos) {
+                std::fprintf(stderr, "[FAIL] StatusJson missing key %s: %s\n", k, sj.c_str());
+                return false;
+            }
+        }
+        lv_obj_clean(scr);
+    }
+    std::puts("[PASS] CRC32 self-test (0xCBF43926 + incremental + 256B ramp), Raw+CRC split, 1-bit flip, buffering ON/OFF & StatusJson");
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1345,7 +1441,11 @@ int main(int argc, char** argv) {
     if (!TestP3DirectorMockAndPoseMixer(disp)) return 3;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
+        const std::filesystem::path bdir(argv[2]);
+        if (!TestCrc32AndTimingSplit(&bdir, disp)) return 5;
         if (!TestP4BundleAndConcurrentStress(argv[2], disp)) return 4;
+    } else {
+        if (!TestCrc32AndTimingSplit(nullptr, disp)) return 5;
     }
     std::puts("[ALL PASS] deskbot_graphics_v2_test");
     return 0;

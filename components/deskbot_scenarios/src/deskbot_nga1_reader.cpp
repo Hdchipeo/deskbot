@@ -1,10 +1,16 @@
 #include "deskbot_nga1_reader.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string>
+
+#ifdef ESP_PLATFORM
+#include <esp_rom_crc.h>
+#include <esp_timer.h>
+#endif
 
 namespace deskbot {
 
@@ -118,9 +124,19 @@ bool ParseLayerBlock(const std::string& block, V2LayerTiming& out) {
     return true;
 }
 
+uint64_t ReaderNowUs() {
+#ifdef ESP_PLATFORM
+    return static_cast<uint64_t>(esp_timer_get_time());
+#else
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+#endif
+}
+
 } // namespace
 
-uint32_t Nga1Crc32(const uint8_t* data, size_t len, uint32_t seed) {
+uint32_t Nga1Crc32Soft(const uint8_t* data, size_t len, uint32_t seed) {
     uint32_t crc = ~seed;
     for (size_t i = 0; i < len; ++i) {
         crc ^= data[i];
@@ -130,6 +146,34 @@ uint32_t Nga1Crc32(const uint8_t* data, size_t len, uint32_t seed) {
         }
     }
     return ~crc;
+}
+
+uint32_t Nga1Crc32(const uint8_t* data, size_t len, uint32_t seed) {
+#ifdef ESP_PLATFORM
+    if (data == nullptr || len == 0U) {
+        return seed;
+    }
+    return esp_rom_crc32_le(seed, data, static_cast<uint32_t>(len));
+#else
+    return Nga1Crc32Soft(data, len, seed);
+#endif
+}
+
+bool VerifyNga1Crc32SelfTest() {
+    static constexpr uint8_t kVec[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    static constexpr uint32_t kExpected = 0xCBF43926U;
+    if (Nga1Crc32Soft(kVec, sizeof(kVec)) != kExpected) return false;
+    if (Nga1Crc32(kVec, sizeof(kVec)) != kExpected) return false;
+
+    const uint32_t inc_soft = Nga1Crc32Soft(kVec + 4U, 5U, Nga1Crc32Soft(kVec, 4U));
+    const uint32_t inc_fast = Nga1Crc32(kVec + 4U, 5U, Nga1Crc32(kVec, 4U));
+    if (inc_soft != kExpected || inc_fast != kExpected) return false;
+
+    uint8_t ramp[256]{};
+    for (size_t i = 0; i < sizeof(ramp); ++i) {
+        ramp[i] = static_cast<uint8_t>(i);
+    }
+    return Nga1Crc32(ramp, sizeof(ramp)) == Nga1Crc32Soft(ramp, sizeof(ramp));
 }
 
 bool ValidateSafeAssetName(const char* rel_name) {
@@ -297,9 +341,10 @@ void Nga1Reader::Close() {
     hdr_ = Nga1Header{};
     file_size_ = 0;
     max_frame_bytes_ = 0;
+    cur_pos_ = UINT32_MAX;
 }
 
-bool Nga1Reader::Open(const char* abs_path) {
+bool Nga1Reader::Open(const char* abs_path, bool unbuffered) {
     Close();
     last_err_[0] = '\0';
     if (!abs_path || abs_path[0] == '\0') {
@@ -310,6 +355,9 @@ bool Nga1Reader::Open(const char* abs_path) {
     if (!fp) {
         SetErr(last_err_, sizeof(last_err_), "fopen_failed");
         return false;
+    }
+    if (unbuffered) {
+        std::setvbuf(fp, nullptr, _IONBF, 0);
     }
     if (std::fseek(fp, 0, SEEK_END) != 0) {
         std::fclose(fp);
@@ -363,6 +411,7 @@ bool Nga1Reader::Open(const char* abs_path) {
     fp_ = fp;
     file_size_ = static_cast<uint32_t>(fsz);
     max_frame_bytes_ = max_b;
+    cur_pos_ = static_cast<uint32_t>(meta_bytes);
     return true;
 }
 
@@ -378,8 +427,15 @@ size_t Nga1Reader::FrameIndexAtTime(uint32_t elapsed_ms) const {
     return lo;
 }
 
-bool Nga1Reader::ReadFramePayload(size_t idx, uint8_t* dst, size_t dst_cap, uint32_t& out_len) {
+bool Nga1Reader::ReadFrameRaw(size_t idx,
+                              uint8_t* dst,
+                              size_t dst_cap,
+                              uint32_t& out_len,
+                              uint32_t& out_expected_crc,
+                              Nga1ReadTimings* timings) {
     out_len = 0;
+    out_expected_crc = 0;
+    if (timings) *timings = Nga1ReadTimings{};
     if (!fp_ || idx >= entries_.size() || !dst) {
         SetErr(last_err_, sizeof(last_err_), "read_invalid_arg");
         return false;
@@ -389,20 +445,55 @@ bool Nga1Reader::ReadFramePayload(size_t idx, uint8_t* dst, size_t dst_cap, uint
         SetErr(last_err_, sizeof(last_err_), "read_buf_too_small");
         return false;
     }
-    if (std::fseek(fp_, static_cast<long>(e.data_offset), SEEK_SET) != 0) {
-        SetErr(last_err_, sizeof(last_err_), "read_seek_failed");
-        return false;
+    if (cur_pos_ != e.data_offset) {
+        const uint64_t ts0 = ReaderNowUs();
+        const int seek_rc = std::fseek(fp_, static_cast<long>(e.data_offset), SEEK_SET);
+        const uint32_t seek_dt = static_cast<uint32_t>(ReaderNowUs() - ts0);
+        if (timings) timings->seek_us = seek_dt;
+        if (seek_rc != 0) {
+            cur_pos_ = UINT32_MAX;
+            SetErr(last_err_, sizeof(last_err_), "read_seek_failed");
+            return false;
+        }
+        cur_pos_ = e.data_offset;
     }
-    if (std::fread(dst, 1, e.data_length, fp_) != e.data_length) {
+    const uint64_t tr0 = ReaderNowUs();
+    const size_t nread = std::fread(dst, 1, e.data_length, fp_);
+    const uint32_t read_dt = static_cast<uint32_t>(ReaderNowUs() - tr0);
+    if (timings) timings->read_us = read_dt;
+    if (nread != e.data_length) {
+        cur_pos_ = UINT32_MAX;
         SetErr(last_err_, sizeof(last_err_), "read_payload_eof");
         return false;
     }
-    const uint32_t crc = Nga1Crc32(dst, e.data_length);
-    if (crc != e.frame_crc32) {
+    cur_pos_ = e.data_offset + e.data_length;
+    out_len = e.data_length;
+    out_expected_crc = e.frame_crc32;
+    return true;
+}
+
+bool Nga1Reader::VerifyFrameCrc(const uint8_t* data, uint32_t len, uint32_t expected_crc, uint32_t* out_crc_us) {
+    const uint64_t tc0 = ReaderNowUs();
+    const uint32_t crc = Nga1Crc32(data, len);
+    const uint32_t crc_dt = static_cast<uint32_t>(ReaderNowUs() - tc0);
+    if (out_crc_us) *out_crc_us = crc_dt;
+    if (crc != expected_crc) {
         SetErr(last_err_, sizeof(last_err_), "frame_crc_mismatch");
         return false;
     }
-    out_len = e.data_length;
+    return true;
+}
+
+bool Nga1Reader::ReadFramePayload(size_t idx, uint8_t* dst, size_t dst_cap, uint32_t& out_len, Nga1ReadTimings* timings) {
+    uint32_t expected_crc = 0U;
+    if (!ReadFrameRaw(idx, dst, dst_cap, out_len, expected_crc, timings)) {
+        return false;
+    }
+    uint32_t* crc_us_ptr = timings ? &timings->crc_us : nullptr;
+    if (!VerifyFrameCrc(dst, out_len, expected_crc, crc_us_ptr)) {
+        out_len = 0U;
+        return false;
+    }
     return true;
 }
 

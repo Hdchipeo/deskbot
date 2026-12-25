@@ -29,6 +29,16 @@ struct StreamerPerfStats {
     uint32_t sd_read_p50_us = 0;
     uint32_t sd_read_p95_us = 0;
     uint32_t sd_read_max_us = 0;
+    uint32_t seek_avg_us = 0;
+    uint32_t seek_max_us = 0;
+    uint32_t read_avg_us = 0;
+    uint32_t read_max_us = 0;
+    uint32_t crc_avg_us = 0;
+    uint32_t crc_max_us = 0;
+    uint32_t mtx_wait_avg_us = 0;
+    uint32_t mtx_wait_max_us = 0;
+    uint32_t mtx_hold_avg_us = 0;
+    uint32_t mtx_hold_max_us = 0;
     uint8_t  fps_cap = 12U;
 };
 
@@ -88,6 +98,8 @@ public:
     StreamerPerfStats GetStats() const;
     void SetFpsCap(uint8_t fps_cap);
     uint8_t GetFpsCap() const { return fps_cap_.load(std::memory_order_acquire); }
+    void SetIoUnbuffered(bool unbuffered) { io_unbuffered_.store(unbuffered, std::memory_order_release); }
+    bool GetIoUnbuffered() const { return io_unbuffered_.load(std::memory_order_acquire); }
     void ResetStats();
 
     // Optional external mutex hook for ESP32-S3 shared SDMMC serialization.
@@ -113,6 +125,7 @@ private:
 
     void WorkerLoop();
     void RecordReadUs(uint32_t us);
+    void RecordFrameTimings(const Nga1ReadTimings& rt, uint32_t mtx_wait_us, uint32_t mtx_hold_us);
     void StartWorker();
     void StopWorker();
 
@@ -123,6 +136,7 @@ private:
     Nga1Reader reader_{};
     std::atomic<bool> open_{false};
     std::atomic<bool> stop_worker_{false};
+    std::atomic<bool> io_unbuffered_{false};
     std::atomic<uint32_t> active_gen_{0};
     std::atomic<uint8_t> fps_cap_{kDefaultFpsCap};
     std::atomic<size_t> next_read_idx_{0};
@@ -135,12 +149,19 @@ private:
     std::array<uint32_t, 64> read_samples_us_{};
     size_t read_sample_head_ = 0;
     size_t read_sample_count_ = 0;
+    uint64_t seek_sum_us_ = 0;
+    uint64_t read_sum_us_ = 0;
+    uint64_t crc_sum_us_ = 0;
+    uint64_t mtx_wait_sum_us_ = 0;
+    uint64_t mtx_hold_sum_us_ = 0;
+    uint32_t timing_count_ = 0;
     StreamerPerfStats stats_{};
     char last_err_[96]{};
 
 #ifdef ESP_PLATFORM
     mutable SemaphoreHandle_t lock_ = nullptr;
     TaskHandle_t task_ = nullptr;
+    bool stack_in_psram_ = false;
 #else
     mutable std::mutex mutex_{};
     std::condition_variable cv_{};

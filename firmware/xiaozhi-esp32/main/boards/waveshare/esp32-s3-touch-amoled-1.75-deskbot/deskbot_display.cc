@@ -1207,6 +1207,11 @@ void DeskbotLcdDisplay::SetGraphicsV2FpsCap(uint8_t fps_cap) {
     graphics_v2_.SetPropFpsCap(fps_cap);
 }
 
+void DeskbotLcdDisplay::SetGraphicsV2IoUnbuffered(bool unbuffered) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetIoUnbuffered(unbuffered);
+}
+
 uint8_t DeskbotLcdDisplay::GetGraphicsV2FpsCap() {
     DisplayLockGuard lock(this);
     return graphics_v2_.GetPropFpsCap();

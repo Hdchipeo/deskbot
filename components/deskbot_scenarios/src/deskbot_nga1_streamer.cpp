@@ -138,7 +138,7 @@ bool Nga1ClipStreamer::OpenClip(const char* abs_path, uint32_t generation, bool 
     if (!pool_allocated_) {
         if (!AllocatePool(kNga1MaxFrameBytes)) return false;
     }
-    if (!reader_.Open(abs_path)) {
+    if (!reader_.Open(abs_path, io_unbuffered_.load(std::memory_order_acquire))) {
         std::snprintf(last_err_, sizeof(last_err_), "%s", reader_.LastError());
         stats_.io_errors++;
         return false;
@@ -208,6 +208,12 @@ void Nga1ClipStreamer::ResetStats() {
     read_samples_us_.fill(0U);
     read_sample_head_ = 0U;
     read_sample_count_ = 0U;
+    seek_sum_us_ = 0U;
+    read_sum_us_ = 0U;
+    crc_sum_us_ = 0U;
+    mtx_wait_sum_us_ = 0U;
+    mtx_hold_sum_us_ = 0U;
+    timing_count_ = 0U;
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreGive(lock_);
 #endif
@@ -219,24 +225,40 @@ bool Nga1ClipStreamer::PrimeFirstFrame(uint32_t generation) {
     }
     Slot& s = slots_[0];
     if (s.state == SlotState::kDisplaying) return false;
-    const uint64_t t0 = NowUs();
+    s.state = SlotState::kLoading;
+    const uint64_t t_wait0 = NowUs();
     uint32_t got = 0;
+    uint32_t expected_crc = 0;
+    Nga1ReadTimings rt{};
+    uint32_t mtx_wait_us = 0;
+    uint32_t mtx_hold_us = 0;
     bool ok = false;
 #ifdef ESP_PLATFORM
     if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
-    ok = reader_.ReadFramePayload(0U, s.buf, s.cap, got);
+    const uint64_t t_hold0 = NowUs();
+    mtx_wait_us = static_cast<uint32_t>(t_hold0 - t_wait0);
+    ok = reader_.ReadFrameRaw(0U, s.buf, s.cap, got, expected_crc, &rt);
+    mtx_hold_us = static_cast<uint32_t>(NowUs() - t_hold0);
     if (ext_io_mutex_) xSemaphoreGive(static_cast<SemaphoreHandle_t>(ext_io_mutex_));
 #else
-    ok = reader_.ReadFramePayload(0U, s.buf, s.cap, got);
+    const uint64_t t_hold0 = NowUs();
+    ok = reader_.ReadFrameRaw(0U, s.buf, s.cap, got, expected_crc, &rt);
+    mtx_hold_us = static_cast<uint32_t>(NowUs() - t_hold0);
 #endif
-    const uint32_t dt_us = static_cast<uint32_t>(NowUs() - t0);
+    // CRC32 verification runs strictly OUTSIDE ext_io_mutex_ while slot is owned (kLoading).
+    if (ok) {
+        ok = reader_.VerifyFrameCrc(s.buf, got, expected_crc, &rt.crc_us);
+    }
+    const uint32_t dt_us = static_cast<uint32_t>(NowUs() - t_wait0);
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
 #else
     std::lock_guard<std::mutex> g(mutex_);
 #endif
     RecordReadUs(dt_us);
+    RecordFrameTimings(rt, mtx_wait_us, mtx_hold_us);
     if (!ok) {
+        s.state = SlotState::kFree;
         stats_.io_errors++;
         std::snprintf(last_err_, sizeof(last_err_), "%s", reader_.LastError());
 #ifdef ESP_PLATFORM
@@ -273,16 +295,41 @@ void Nga1ClipStreamer::StartWorker() {
     StopWorker();
     stop_worker_.store(false, std::memory_order_release);
 #ifdef ESP_PLATFORM
-    xTaskCreate(
-        [](void* arg) {
-            static_cast<Nga1ClipStreamer*>(arg)->WorkerLoop();
+    stack_in_psram_ = false;
+    auto entry = [](void* arg) {
+        auto* self = static_cast<Nga1ClipStreamer*>(arg);
+        const bool psram_stack = self->stack_in_psram_;
+        self->WorkerLoop();
+        self->task_ = nullptr;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+        if (psram_stack) {
+            vTaskDeleteWithCaps(nullptr);
+        } else {
             vTaskDelete(nullptr);
-        },
+        }
+#else
+        (void)psram_stack;
+        vTaskDelete(nullptr);
+#endif
+    };
+    BaseType_t rc = pdFAIL;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    rc = xTaskCreatePinnedToCoreWithCaps(
+        entry,
         "nga1_stream",
         4096,
         this,
         3, // Strictly below Audio/LVGL priority so voice & eyes never stall
-        &task_);
+        &task_,
+        0,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (rc == pdPASS && task_ != nullptr) {
+        stack_in_psram_ = true;
+    }
+#endif
+    if (rc != pdPASS || task_ == nullptr) {
+        xTaskCreatePinnedToCore(entry, "nga1_stream", 4096, this, 3, &task_, 0);
+    }
 #else
     worker_ = std::thread([this]() { WorkerLoop(); });
 #endif
@@ -360,17 +407,32 @@ void Nga1ClipStreamer::WorkerLoop() {
         }
 
         Slot& s = slots_[slot_idx];
-        const uint64_t t0 = NowUs();
+        const uint64_t t_wait0 = NowUs();
         uint32_t got = 0;
+        uint32_t expected_crc = 0;
+        Nga1ReadTimings rt{};
+        uint32_t mtx_wait_us = 0;
+        uint32_t mtx_hold_us = 0;
         bool ok = false;
 #ifdef ESP_PLATFORM
         if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
-        ok = reader_.ReadFramePayload(idx, s.buf, s.cap, got);
+        const uint64_t t_hold0 = NowUs();
+        mtx_wait_us = static_cast<uint32_t>(t_hold0 - t_wait0);
+        ok = reader_.ReadFrameRaw(idx, s.buf, s.cap, got, expected_crc, &rt);
+        mtx_hold_us = static_cast<uint32_t>(NowUs() - t_hold0);
         if (ext_io_mutex_) xSemaphoreGive(static_cast<SemaphoreHandle_t>(ext_io_mutex_));
 #else
-        ok = reader_.ReadFramePayload(idx, s.buf, s.cap, got);
+        const uint64_t t_hold0 = NowUs();
+        ok = reader_.ReadFrameRaw(idx, s.buf, s.cap, got, expected_crc, &rt);
+        mtx_hold_us = static_cast<uint32_t>(NowUs() - t_hold0);
 #endif
-        const uint32_t dt_us = static_cast<uint32_t>(NowUs() - t0);
+        // Verify CRC32 strictly OUTSIDE ext_io_mutex_ while slot remains exclusively owned (kLoading).
+        bool crc_ok = false;
+        if (ok) {
+            crc_ok = reader_.VerifyFrameCrc(s.buf, got, expected_crc, &rt.crc_us);
+        }
+        const bool all_ok = ok && crc_ok;
+        const uint32_t dt_us = static_cast<uint32_t>(NowUs() - t_wait0);
 
         const bool still_valid = (!stop_worker_.load(std::memory_order_acquire) &&
                                   open_.load(std::memory_order_acquire) &&
@@ -381,7 +443,8 @@ void Nga1ClipStreamer::WorkerLoop() {
         std::lock_guard<std::mutex> g(mutex_);
 #endif
         RecordReadUs(dt_us);
-        if (ok && still_valid) {
+        RecordFrameTimings(rt, mtx_wait_us, mtx_hold_us);
+        if (all_ok && still_valid) {
             s.data_len = got;
             s.frame_idx = idx;
             s.timestamp_ms = reader_.Entry(idx).timestamp_ms;
@@ -406,7 +469,7 @@ void Nga1ClipStreamer::WorkerLoop() {
             }
         } else {
             s.state = SlotState::kFree;
-            if (!ok && still_valid) {
+            if (!all_ok && still_valid) {
                 stats_.io_errors++;
                 std::snprintf(last_err_, sizeof(last_err_), "%s", reader_.LastError());
             }
@@ -415,9 +478,6 @@ void Nga1ClipStreamer::WorkerLoop() {
         if (lock_) xSemaphoreGive(lock_);
 #endif
     }
-#ifdef ESP_PLATFORM
-    task_ = nullptr;
-#endif
 }
 
 bool Nga1ClipStreamer::AcquireFrameForTime(uint32_t elapsed_ms, uint32_t generation, FrameView& out, uint32_t& out_dropped) {
@@ -516,6 +576,26 @@ void Nga1ClipStreamer::RecordReadUs(uint32_t us) {
     if (read_sample_count_ < read_samples_us_.size()) {
         read_sample_count_++;
     }
+}
+
+void Nga1ClipStreamer::RecordFrameTimings(const Nga1ReadTimings& rt, uint32_t mtx_wait_us, uint32_t mtx_hold_us) {
+    // Caller must hold lock_/mutex_.
+    timing_count_++;
+    seek_sum_us_ += rt.seek_us;
+    read_sum_us_ += rt.read_us;
+    crc_sum_us_ += rt.crc_us;
+    mtx_wait_sum_us_ += mtx_wait_us;
+    mtx_hold_sum_us_ += mtx_hold_us;
+    if (rt.seek_us > stats_.seek_max_us) stats_.seek_max_us = rt.seek_us;
+    if (rt.read_us > stats_.read_max_us) stats_.read_max_us = rt.read_us;
+    if (rt.crc_us > stats_.crc_max_us) stats_.crc_max_us = rt.crc_us;
+    if (mtx_wait_us > stats_.mtx_wait_max_us) stats_.mtx_wait_max_us = mtx_wait_us;
+    if (mtx_hold_us > stats_.mtx_hold_max_us) stats_.mtx_hold_max_us = mtx_hold_us;
+    stats_.seek_avg_us = static_cast<uint32_t>(seek_sum_us_ / timing_count_);
+    stats_.read_avg_us = static_cast<uint32_t>(read_sum_us_ / timing_count_);
+    stats_.crc_avg_us = static_cast<uint32_t>(crc_sum_us_ / timing_count_);
+    stats_.mtx_wait_avg_us = static_cast<uint32_t>(mtx_wait_sum_us_ / timing_count_);
+    stats_.mtx_hold_avg_us = static_cast<uint32_t>(mtx_hold_sum_us_ / timing_count_);
 }
 
 StreamerPerfStats Nga1ClipStreamer::GetStats() const {

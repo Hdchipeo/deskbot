@@ -39,6 +39,8 @@ public:
     StreamerPerfStats GetL3Stats() const { return l3_.streamer.GetStats(); }
     void SetPropFpsCap(uint8_t fps_cap);
     uint8_t GetPropFpsCap() const { return l2_.streamer.GetFpsCap(); }
+    void SetIoUnbuffered(bool unbuffered);
+    bool IsIoUnbuffered() const { return l2_.streamer.GetIoUnbuffered(); }
     void SetSyncPrimeForTests(bool sync_prime) { sync_prime_ = sync_prime; }
 
 private:
@@ -90,6 +92,9 @@ public:
     void SetPackRoot(const char* pack_root_dir);
     void SetPropFpsCap(uint8_t fps_cap);
     uint8_t GetPropFpsCap() const { return compositor_.GetPropFpsCap(); }
+    void SetIoUnbuffered(bool unbuffered);
+    bool IsIoUnbuffered() const { return compositor_.IsIoUnbuffered(); }
+    bool IsCrcSelfTestOk() const { return crc_selftest_ok_; }
     void SetSyncPrimeForTests(bool sync_prime) { compositor_.SetSyncPrimeForTests(sync_prime); }
 
     bool Play(V2SceneId scene, uint32_t now_ms, bool loop = false, bool is_idle_decor = false);
@@ -107,6 +112,7 @@ private:
     GraphicsV2Compositor compositor_{};
     GraphicsV2Director   director_{};
     bool                 initialized_ = false;
+    bool                 crc_selftest_ok_ = false;
 };
 
 } // namespace deskbot

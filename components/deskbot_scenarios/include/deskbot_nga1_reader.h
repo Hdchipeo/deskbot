@@ -57,7 +57,18 @@ struct LvglBinHeaderInfo {
     uint32_t payload_bytes = 0;
 };
 
+struct Nga1ReadTimings {
+    uint32_t seek_us = 0;
+    uint32_t read_us = 0;
+    uint32_t crc_us = 0;
+};
+
+// Bit-by-bit software reference CRC32 (IEEE 802.3 / zlib compatible).
+uint32_t Nga1Crc32Soft(const uint8_t* data, size_t len, uint32_t seed = 0U);
+// Uses ESP32-S3 ROM table-accelerated esp_rom_crc32_le() on ESP_PLATFORM, soft ref on host.
 uint32_t Nga1Crc32(const uint8_t* data, size_t len, uint32_t seed = 0U);
+// Verifies Nga1Crc32 matches Nga1Crc32Soft & standard vectors (0xCBF43926, incremental, 256B ramp).
+bool VerifyNga1Crc32SelfTest();
 
 // Strictly rejects absolute paths, '..', '\\', NUL, or empty/overlong relative asset names.
 bool ValidateSafeAssetName(const char* rel_name);
@@ -84,7 +95,7 @@ public:
     Nga1Reader(const Nga1Reader&) = delete;
     Nga1Reader& operator=(const Nga1Reader&) = delete;
 
-    bool Open(const char* abs_path);
+    bool Open(const char* abs_path, bool unbuffered = false);
     void Close();
 
     bool IsOpen() const { return fp_ != nullptr; }
@@ -97,8 +108,23 @@ public:
     // Finds active frame index for `elapsed_ms` (clamped at last frame for non-loop clips).
     size_t FrameIndexAtTime(uint32_t elapsed_ms) const;
 
+    // Reads frame payload into caller-owned buffer WITHOUT running CRC (allows unlocking SD mutex before CRC).
+    bool ReadFrameRaw(size_t idx,
+                      uint8_t* dst,
+                      size_t dst_cap,
+                      uint32_t& out_len,
+                      uint32_t& out_expected_crc,
+                      Nga1ReadTimings* timings = nullptr);
+
+    // Computes and verifies CRC32 on a caller-owned buffer (safe outside SD I/O mutex).
+    bool VerifyFrameCrc(const uint8_t* data, uint32_t len, uint32_t expected_crc, uint32_t* out_crc_us = nullptr);
+
     // Reads & CRC32-verifies frame payload into caller-owned pre-allocated buffer (zero heap alloc).
-    bool ReadFramePayload(size_t idx, uint8_t* dst, size_t dst_cap, uint32_t& out_len);
+    bool ReadFramePayload(size_t idx,
+                          uint8_t* dst,
+                          size_t dst_cap,
+                          uint32_t& out_len,
+                          Nga1ReadTimings* timings = nullptr);
 
 private:
     FILE*                  fp_ = nullptr;
@@ -106,6 +132,7 @@ private:
     std::vector<Nga1Entry> entries_{};
     uint32_t               file_size_ = 0;
     uint32_t               max_frame_bytes_ = 0;
+    uint32_t               cur_pos_ = UINT32_MAX;
     char                   last_err_[96]{};
 };
 
