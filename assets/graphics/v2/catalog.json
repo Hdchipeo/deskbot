@@ -1,0 +1,2209 @@
+{
+  "schema_version": 1,
+  "name": "Nemo Asset Factory Catalog",
+  "version": "1.0",
+  "status": "design_spec_with_p0_import",
+  "source_branch": "feat/nemo-voice-gateway",
+  "base_commit": "8d169d75c9d935c65fd12be522c83d16fedc941a",
+  "counts": {
+    "icons": 100,
+    "icons_p0": 20,
+    "icons_p1": 80
+  },
+  "notes": "Imported from Nemo_Asset_Factory_Catalog_v1.0.json. Legacy aliases cross-referenced against media_designer.SPRITE_MOTIFS, IconType, and PixelSpriteId. Do not mark approved without human art review.",
+  "icons": [
+    {
+      "id": "p001",
+      "slug": "coffee_mug",
+      "title_vi": "Ly cà phê",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P0",
+      "default_motion": "Steam",
+      "source_svg": "icons/p001.svg",
+      "runtime_filename": "p001.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "coffee_cup",
+        "kCoffeeCup",
+        "kPixCoffee"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p002",
+      "slug": "water_glass",
+      "title_vi": "Ly nước",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P0",
+      "default_motion": "Fill",
+      "source_svg": "icons/p002.svg",
+      "runtime_filename": "p002.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p003",
+      "slug": "boba_tea",
+      "title_vi": "Trà sữa",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P1",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p003.svg",
+      "runtime_filename": "p003.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "boba_tea"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p004",
+      "slug": "ramen_bowl",
+      "title_vi": "Tô mì ramen",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P1",
+      "default_motion": "Steam",
+      "source_svg": "icons/p004.svg",
+      "runtime_filename": "p004.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "ramen_bowl",
+        "kFoodBowl",
+        "kPixRamen"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p005",
+      "slug": "pizza_slice",
+      "title_vi": "Miếng pizza",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p005.svg",
+      "runtime_filename": "p005.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "pizza_slice"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p006",
+      "slug": "cake_slice",
+      "title_vi": "Bánh ngọt",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p006.svg",
+      "runtime_filename": "p006.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "cake_slice",
+        "kBirthdayCake",
+        "kPixCake"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p007",
+      "slug": "donut",
+      "title_vi": "Bánh donut",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P1",
+      "default_motion": "Rotate",
+      "source_svg": "icons/p007.svg",
+      "runtime_filename": "p007.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p008",
+      "slug": "ice_cream",
+      "title_vi": "Kem ốc quế",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P1",
+      "default_motion": "Sway",
+      "source_svg": "icons/p008.svg",
+      "runtime_filename": "p008.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p009",
+      "slug": "apple",
+      "title_vi": "Quả táo",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P1",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p009.svg",
+      "runtime_filename": "p009.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p010",
+      "slug": "juice_box",
+      "title_vi": "Hộp nước ép",
+      "category": "food_drink",
+      "category_vi": "Đồ ăn & thức uống",
+      "priority": "P1",
+      "default_motion": "Fill",
+      "source_svg": "icons/p010.svg",
+      "runtime_filename": "p010.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p011",
+      "slug": "laptop",
+      "title_vi": "Laptop",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P0",
+      "default_motion": "Open",
+      "source_svg": "icons/p011.svg",
+      "runtime_filename": "p011.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 160,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "laptop",
+        "kLaptop",
+        "kPixLaptop"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p012",
+      "slug": "keyboard",
+      "title_vi": "Bàn phím",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P0",
+      "default_motion": "Twinkle",
+      "source_svg": "icons/p012.svg",
+      "runtime_filename": "p012.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p013",
+      "slug": "mouse",
+      "title_vi": "Chuột máy tính",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P1",
+      "default_motion": "Sway",
+      "source_svg": "icons/p013.svg",
+      "runtime_filename": "p013.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p014",
+      "slug": "code_window",
+      "title_vi": "Cửa sổ code",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P1",
+      "default_motion": "Custom",
+      "source_svg": "icons/p014.svg",
+      "runtime_filename": "p014.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p015",
+      "slug": "code_bug",
+      "title_vi": "Bug lập trình",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P1",
+      "default_motion": "Twitch",
+      "source_svg": "icons/p015.svg",
+      "runtime_filename": "p015.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "code_bug"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p016",
+      "slug": "terminal",
+      "title_vi": "Terminal",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P1",
+      "default_motion": "Twinkle",
+      "source_svg": "icons/p016.svg",
+      "runtime_filename": "p016.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p017",
+      "slug": "gear",
+      "title_vi": "Bánh răng",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P1",
+      "default_motion": "Rotate",
+      "source_svg": "icons/p017.svg",
+      "runtime_filename": "p017.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p018",
+      "slug": "wrench",
+      "title_vi": "Cờ lê",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P1",
+      "default_motion": "Sway",
+      "source_svg": "icons/p018.svg",
+      "runtime_filename": "p018.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p019",
+      "slug": "usb_c",
+      "title_vi": "Đầu USB-C",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P1",
+      "default_motion": "Slide",
+      "source_svg": "icons/p019.svg",
+      "runtime_filename": "p019.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p020",
+      "slug": "toolbox",
+      "title_vi": "Hộp dụng cụ",
+      "category": "work_technology",
+      "category_vi": "Công việc & công nghệ",
+      "priority": "P1",
+      "default_motion": "Open",
+      "source_svg": "icons/p020.svg",
+      "runtime_filename": "p020.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 160,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p021",
+      "slug": "sun",
+      "title_vi": "Mặt trời",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P0",
+      "default_motion": "Pulse",
+      "source_svg": "icons/p021.svg",
+      "runtime_filename": "p021.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "sun",
+        "kSun",
+        "kPixSun"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p022",
+      "slug": "cloud",
+      "title_vi": "Đám mây",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P0",
+      "default_motion": "Float",
+      "source_svg": "icons/p022.svg",
+      "runtime_filename": "p022.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "cloud",
+        "kCloud"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p023",
+      "slug": "rain_cloud",
+      "title_vi": "Mây mưa",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P1",
+      "default_motion": "Custom",
+      "source_svg": "icons/p023.svg",
+      "runtime_filename": "p023.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "rain_cloud",
+        "kPixRainCloud"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p024",
+      "slug": "lightning",
+      "title_vi": "Tia chớp",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P1",
+      "default_motion": "Twinkle",
+      "source_svg": "icons/p024.svg",
+      "runtime_filename": "p024.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "lightning",
+        "kLightning",
+        "kNeonBolt"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p025",
+      "slug": "snowflake",
+      "title_vi": "Bông tuyết",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P1",
+      "default_motion": "Float",
+      "source_svg": "icons/p025.svg",
+      "runtime_filename": "p025.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p026",
+      "slug": "wind",
+      "title_vi": "Gió",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P1",
+      "default_motion": "Slide",
+      "source_svg": "icons/p026.svg",
+      "runtime_filename": "p026.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p027",
+      "slug": "moon",
+      "title_vi": "Trăng lưỡi liềm",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P1",
+      "default_motion": "Float",
+      "source_svg": "icons/p027.svg",
+      "runtime_filename": "p027.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "moon",
+        "kNeonMoon"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p028",
+      "slug": "planet",
+      "title_vi": "Hành tinh",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P1",
+      "default_motion": "Rotate",
+      "source_svg": "icons/p028.svg",
+      "runtime_filename": "p028.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "planet"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p029",
+      "slug": "rocket",
+      "title_vi": "Tên lửa khám phá",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P1",
+      "default_motion": "Slide",
+      "source_svg": "icons/p029.svg",
+      "runtime_filename": "p029.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "rocket"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p030",
+      "slug": "rainbow",
+      "title_vi": "Cầu vồng",
+      "category": "weather_space",
+      "category_vi": "Thời tiết & không gian",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p030.svg",
+      "runtime_filename": "p030.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p031",
+      "slug": "alarm_clock",
+      "title_vi": "Đồng hồ báo thức",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P0",
+      "default_motion": "Sway",
+      "source_svg": "icons/p031.svg",
+      "runtime_filename": "p031.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "alarm_clock"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p032",
+      "slug": "bell",
+      "title_vi": "Chuông",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P0",
+      "default_motion": "Sway",
+      "source_svg": "icons/p032.svg",
+      "runtime_filename": "p032.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p033",
+      "slug": "calendar",
+      "title_vi": "Lịch",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P1",
+      "default_motion": "Flip",
+      "source_svg": "icons/p033.svg",
+      "runtime_filename": "p033.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p034",
+      "slug": "hourglass",
+      "title_vi": "Đồng hồ cát",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P1",
+      "default_motion": "Flip",
+      "source_svg": "icons/p034.svg",
+      "runtime_filename": "p034.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kHourglass"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p035",
+      "slug": "checkmark",
+      "title_vi": "Dấu hoàn thành",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p035.svg",
+      "runtime_filename": "p035.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p036",
+      "slug": "clipboard",
+      "title_vi": "Bảng checklist",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P1",
+      "default_motion": "Custom",
+      "source_svg": "icons/p036.svg",
+      "runtime_filename": "p036.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p037",
+      "slug": "focus_timer",
+      "title_vi": "Bộ đếm tập trung",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P1",
+      "default_motion": "Custom",
+      "source_svg": "icons/p037.svg",
+      "runtime_filename": "p037.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p038",
+      "slug": "hour_clock",
+      "title_vi": "Đồng hồ analog",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P1",
+      "default_motion": "Rotate",
+      "source_svg": "icons/p038.svg",
+      "runtime_filename": "p038.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p039",
+      "slug": "flag",
+      "title_vi": "Cờ mốc tiến độ",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p039.svg",
+      "runtime_filename": "p039.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p040",
+      "slug": "gift_box",
+      "title_vi": "Hộp quà",
+      "category": "reminders_time",
+      "category_vi": "Nhắc việc & thời gian",
+      "priority": "P1",
+      "default_motion": "Open",
+      "source_svg": "icons/p040.svg",
+      "runtime_filename": "p040.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "gift_box"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p041",
+      "slug": "open_book",
+      "title_vi": "Quyển sách mở",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P0",
+      "default_motion": "Flip",
+      "source_svg": "icons/p041.svg",
+      "runtime_filename": "p041.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 160,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "book"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p042",
+      "slug": "pencil",
+      "title_vi": "Bút chì",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P0",
+      "default_motion": "Slide",
+      "source_svg": "icons/p042.svg",
+      "runtime_filename": "p042.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p043",
+      "slug": "notebook",
+      "title_vi": "Sổ tay",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P1",
+      "default_motion": "Open",
+      "source_svg": "icons/p043.svg",
+      "runtime_filename": "p043.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p044",
+      "slug": "paint_brush",
+      "title_vi": "Cọ vẽ",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P1",
+      "default_motion": "Sway",
+      "source_svg": "icons/p044.svg",
+      "runtime_filename": "p044.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p045",
+      "slug": "palette",
+      "title_vi": "Bảng pha màu",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p045.svg",
+      "runtime_filename": "p045.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p046",
+      "slug": "magnifier",
+      "title_vi": "Kính lúp",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P1",
+      "default_motion": "Slide",
+      "source_svg": "icons/p046.svg",
+      "runtime_filename": "p046.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kMagnifier",
+        "kPixMagnifier"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p047",
+      "slug": "lightbulb",
+      "title_vi": "Bóng đèn ý tưởng",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P1",
+      "default_motion": "Twinkle",
+      "source_svg": "icons/p047.svg",
+      "runtime_filename": "p047.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kLightbulb"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p048",
+      "slug": "globe",
+      "title_vi": "Quả địa cầu",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P1",
+      "default_motion": "Rotate",
+      "source_svg": "icons/p048.svg",
+      "runtime_filename": "p048.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p049",
+      "slug": "chat_bubble",
+      "title_vi": "Bong bóng hội thoại",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p049.svg",
+      "runtime_filename": "p049.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p050",
+      "slug": "graduation_cap",
+      "title_vi": "Mũ tốt nghiệp",
+      "category": "learning_art",
+      "category_vi": "Học tập & sáng tạo",
+      "priority": "P1",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p050.svg",
+      "runtime_filename": "p050.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p051",
+      "slug": "gamepad",
+      "title_vi": "Tay cầm game",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P0",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p051.svg",
+      "runtime_filename": "p051.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "gamepad",
+        "kPixGamePad"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p052",
+      "slug": "dice",
+      "title_vi": "Xúc xắc",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P0",
+      "default_motion": "Custom",
+      "source_svg": "icons/p052.svg",
+      "runtime_filename": "p052.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p053",
+      "slug": "playing_card",
+      "title_vi": "Lá bài",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P1",
+      "default_motion": "Flip",
+      "source_svg": "icons/p053.svg",
+      "runtime_filename": "p053.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p054",
+      "slug": "puzzle_piece",
+      "title_vi": "Mảnh ghép",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P1",
+      "default_motion": "Slide",
+      "source_svg": "icons/p054.svg",
+      "runtime_filename": "p054.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p055",
+      "slug": "chess_knight",
+      "title_vi": "Quân mã cờ vua",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P1",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p055.svg",
+      "runtime_filename": "p055.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p056",
+      "slug": "headphones",
+      "title_vi": "Tai nghe",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P1",
+      "default_motion": "Pulse",
+      "source_svg": "icons/p056.svg",
+      "runtime_filename": "p056.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "headphones",
+        "kHeadphones"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p057",
+      "slug": "vinyl_disc",
+      "title_vi": "Đĩa vinyl",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P1",
+      "default_motion": "Rotate",
+      "source_svg": "icons/p057.svg",
+      "runtime_filename": "p057.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kVinylDisc",
+        "kPixVinyl"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p058",
+      "slug": "microphone",
+      "title_vi": "Micro",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P1",
+      "default_motion": "Sway",
+      "source_svg": "icons/p058.svg",
+      "runtime_filename": "p058.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p059",
+      "slug": "camera",
+      "title_vi": "Máy ảnh",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P1",
+      "default_motion": "Twinkle",
+      "source_svg": "icons/p059.svg",
+      "runtime_filename": "p059.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p060",
+      "slug": "trophy",
+      "title_vi": "Cúp chiến thắng",
+      "category": "games_entertainment",
+      "category_vi": "Giải trí & trò chơi",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p060.svg",
+      "runtime_filename": "p060.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "trophy"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p061",
+      "slug": "heart",
+      "title_vi": "Trái tim",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P0",
+      "default_motion": "Pulse",
+      "source_svg": "icons/p061.svg",
+      "runtime_filename": "p061.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "heart",
+        "kNeonHeart",
+        "kPixHeart"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p062",
+      "slug": "star",
+      "title_vi": "Ngôi sao",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P0",
+      "default_motion": "Twinkle",
+      "source_svg": "icons/p062.svg",
+      "runtime_filename": "p062.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "star",
+        "kNeonStar"
+      ],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p063",
+      "slug": "sparkle",
+      "title_vi": "Cụm lấp lánh",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P1",
+      "default_motion": "Twinkle",
+      "source_svg": "icons/p063.svg",
+      "runtime_filename": "p063.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p064",
+      "slug": "blush",
+      "title_vi": "Má hồng",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P1",
+      "default_motion": "Pulse",
+      "source_svg": "icons/p064.svg",
+      "runtime_filename": "p064.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p065",
+      "slug": "tear",
+      "title_vi": "Giọt nước mắt",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P1",
+      "default_motion": "Float",
+      "source_svg": "icons/p065.svg",
+      "runtime_filename": "p065.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p066",
+      "slug": "sweat_drop",
+      "title_vi": "Giọt mồ hôi",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P1",
+      "default_motion": "Float",
+      "source_svg": "icons/p066.svg",
+      "runtime_filename": "p066.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p067",
+      "slug": "question_mark",
+      "title_vi": "Dấu hỏi",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P1",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p067.svg",
+      "runtime_filename": "p067.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p068",
+      "slug": "exclamation",
+      "title_vi": "Dấu cảm thán",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p068.svg",
+      "runtime_filename": "p068.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p069",
+      "slug": "glasses",
+      "title_vi": "Kính đeo mắt",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P1",
+      "default_motion": "Slide",
+      "source_svg": "icons/p069.svg",
+      "runtime_filename": "p069.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p070",
+      "slug": "party_hat",
+      "title_vi": "Mũ sinh nhật",
+      "category": "emotion_accessories",
+      "category_vi": "Cảm xúc & phụ kiện",
+      "priority": "P1",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p070.svg",
+      "runtime_filename": "p070.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p071",
+      "slug": "battery",
+      "title_vi": "Pin",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P0",
+      "default_motion": "Fill",
+      "source_svg": "icons/p071.svg",
+      "runtime_filename": "p071.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kBatteryBolt"
+      ],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p072",
+      "slug": "wifi",
+      "title_vi": "Wi-Fi",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P0",
+      "default_motion": "Pulse",
+      "source_svg": "icons/p072.svg",
+      "runtime_filename": "p072.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kNeonWifi"
+      ],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p073",
+      "slug": "charging_plug",
+      "title_vi": "Đầu sạc",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P1",
+      "default_motion": "Slide",
+      "source_svg": "icons/p073.svg",
+      "runtime_filename": "p073.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p074",
+      "slug": "bluetooth",
+      "title_vi": "Bluetooth",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P1",
+      "default_motion": "Pulse",
+      "source_svg": "icons/p074.svg",
+      "runtime_filename": "p074.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p075",
+      "slug": "sd_card",
+      "title_vi": "Thẻ microSD",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P1",
+      "default_motion": "Slide",
+      "source_svg": "icons/p075.svg",
+      "runtime_filename": "p075.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p076",
+      "slug": "muted_mic",
+      "title_vi": "Mic tắt",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P1",
+      "default_motion": "Pop",
+      "source_svg": "icons/p076.svg",
+      "runtime_filename": "p076.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p077",
+      "slug": "speaker",
+      "title_vi": "Loa",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P1",
+      "default_motion": "Pulse",
+      "source_svg": "icons/p077.svg",
+      "runtime_filename": "p077.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kSpeakerSub"
+      ],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p078",
+      "slug": "cloud_sync",
+      "title_vi": "Đám mây đồng bộ",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P1",
+      "default_motion": "Rotate",
+      "source_svg": "icons/p078.svg",
+      "runtime_filename": "p078.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p079",
+      "slug": "temperature",
+      "title_vi": "Nhiệt kế",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P1",
+      "default_motion": "Fill",
+      "source_svg": "icons/p079.svg",
+      "runtime_filename": "p079.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p080",
+      "slug": "sleep_zzz",
+      "title_vi": "Ký hiệu Zzz",
+      "category": "robot_status",
+      "category_vi": "Robot & trạng thái hệ thống",
+      "priority": "P1",
+      "default_motion": "Float",
+      "source_svg": "icons/p080.svg",
+      "runtime_filename": "p080.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 80,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "themeable_mask",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p081",
+      "slug": "bed",
+      "title_vi": "Giường ngủ",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P0",
+      "default_motion": "Slide",
+      "source_svg": "icons/p081.svg",
+      "runtime_filename": "p081.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 160,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p082",
+      "slug": "pillow",
+      "title_vi": "Gối",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P0",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p082.svg",
+      "runtime_filename": "p082.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p083",
+      "slug": "blanket",
+      "title_vi": "Chăn",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P1",
+      "default_motion": "Slide",
+      "source_svg": "icons/p083.svg",
+      "runtime_filename": "p083.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p084",
+      "slug": "toothbrush",
+      "title_vi": "Bàn chải",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P1",
+      "default_motion": "Sway",
+      "source_svg": "icons/p084.svg",
+      "runtime_filename": "p084.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p085",
+      "slug": "soap_bubble",
+      "title_vi": "Bọt xà phòng",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P1",
+      "default_motion": "Float",
+      "source_svg": "icons/p085.svg",
+      "runtime_filename": "p085.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p086",
+      "slug": "towel",
+      "title_vi": "Khăn lau",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P1",
+      "default_motion": "Sway",
+      "source_svg": "icons/p086.svg",
+      "runtime_filename": "p086.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p087",
+      "slug": "desk_lamp",
+      "title_vi": "Đèn bàn",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P1",
+      "default_motion": "Twinkle",
+      "source_svg": "icons/p087.svg",
+      "runtime_filename": "p087.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p088",
+      "slug": "fan",
+      "title_vi": "Quạt",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P1",
+      "default_motion": "Rotate",
+      "source_svg": "icons/p088.svg",
+      "runtime_filename": "p088.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kFan"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p089",
+      "slug": "exercise_weight",
+      "title_vi": "Tạ tập thể dục",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P1",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p089.svg",
+      "runtime_filename": "p089.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p090",
+      "slug": "first_aid_box",
+      "title_vi": "Hộp sơ cứu",
+      "category": "daily_care",
+      "category_vi": "Sinh hoạt & chăm sóc",
+      "priority": "P1",
+      "default_motion": "Open",
+      "source_svg": "icons/p090.svg",
+      "runtime_filename": "p090.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p091",
+      "slug": "potted_plant",
+      "title_vi": "Chậu cây",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P0",
+      "default_motion": "Sway",
+      "source_svg": "icons/p091.svg",
+      "runtime_filename": "p091.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p092",
+      "slug": "cat",
+      "title_vi": "Mèo",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P0",
+      "default_motion": "Custom",
+      "source_svg": "icons/p092.svg",
+      "runtime_filename": "p092.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "cat",
+        "kMiniCat",
+        "kPixCat"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p093",
+      "slug": "dog",
+      "title_vi": "Chó",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P1",
+      "default_motion": "Custom",
+      "source_svg": "icons/p093.svg",
+      "runtime_filename": "p093.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kPixDog"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p094",
+      "slug": "butterfly",
+      "title_vi": "Bướm",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P1",
+      "default_motion": "Custom",
+      "source_svg": "icons/p094.svg",
+      "runtime_filename": "p094.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kButterfly",
+        "kPixButterfly"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p095",
+      "slug": "fish",
+      "title_vi": "Cá",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P1",
+      "default_motion": "Custom",
+      "source_svg": "icons/p095.svg",
+      "runtime_filename": "p095.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [
+        "kPixFish"
+      ],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p096",
+      "slug": "bird",
+      "title_vi": "Chim",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P1",
+      "default_motion": "Custom",
+      "source_svg": "icons/p096.svg",
+      "runtime_filename": "p096.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p097",
+      "slug": "flower",
+      "title_vi": "Hoa",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P1",
+      "default_motion": "Pulse",
+      "source_svg": "icons/p097.svg",
+      "runtime_filename": "p097.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p098",
+      "slug": "leaf",
+      "title_vi": "Lá cây",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P1",
+      "default_motion": "Float",
+      "source_svg": "icons/p098.svg",
+      "runtime_filename": "p098.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p099",
+      "slug": "mushroom",
+      "title_vi": "Nấm",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P1",
+      "default_motion": "Bounce",
+      "source_svg": "icons/p099.svg",
+      "runtime_filename": "p099.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    },
+    {
+      "id": "p100",
+      "slug": "paper_boat",
+      "title_vi": "Thuyền giấy",
+      "category": "nature_animals",
+      "category_vi": "Thiên nhiên & thú nhỏ",
+      "priority": "P1",
+      "default_motion": "Sway",
+      "source_svg": "icons/p100.svg",
+      "runtime_filename": "p100.bin",
+      "canvas_master": [
+        256,
+        256
+      ],
+      "native_size_px": 128,
+      "pivot_normalized": null,
+      "legacy_aliases": [],
+      "review_status": "planned",
+      "color_mode": "full_color",
+      "provenance": "original_nemo"
+    }
+  ]
+}
