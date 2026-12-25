@@ -288,6 +288,38 @@ class GraphicsV2Tests(unittest.TestCase):
         self.assertEqual(sc["prop_fps"], 20)
         self.assertEqual(len(sc["storyboard"]), 5)
 
+    def test_stage_25d_rev4_pilot_specs_and_catalog_untouched(self) -> None:
+        import ast
+
+        rev4_root = GRAPHICS_ROOT / "stage_25d_rev4"
+        tokens = json.loads((rev4_root / "design_tokens.json").read_text(encoding="utf-8"))
+        self.assertEqual(tokens["revision"], "rev4")
+        self.assertEqual(tokens["status"], "review_required")
+        self.assertFalse(tokens["display"]["hud_rings_in_main_preview"])
+        self.assertEqual(tokens["display"]["safe_circle_qa_only_radius_px"], 200)
+        self.assertEqual(set(tokens["layer_contract"].keys()), {"L0", "L1", "L2", "L3"})
+        self.assertFalse(tokens["occlusion_target"]["bake_eyes_into_prop"])
+        self.assertEqual(tokens["shared_hand_rig"]["builder"], "build_nemo_robot_hand")
+
+        builder_src = (rev4_root / "blender" / "nemo_stage_rev4_builder.py").read_text(encoding="utf-8")
+        ast.parse(builder_src)
+        self.assertIn("def build_nemo_robot_hand(", builder_src)
+
+        scene_files = sorted((rev4_root / "scenes").glob("*.json"))
+        self.assertEqual(len(scene_files), 3)
+        for sf in scene_files:
+            sc = json.loads(sf.read_text(encoding="utf-8"))
+            self.assertEqual(sc["status"], "review_required")
+            self.assertFalse(sc["hud_rings"])
+            self.assertEqual(sc["eye_fps"], 30)
+            self.assertEqual(sc["prop_fps"], 20)
+            self.assertEqual(len(sc["storyboard"]), 6)
+
+        # Canonical catalog stays untouched at 5 review_required, 95 planned
+        cat = load_catalog(GRAPHICS_ROOT)
+        self.assertEqual(sorted(i["id"] for i in cat["icons"] if i["review_status"] == "review_required"), HERO_IDS)
+        self.assertEqual(sum(1 for i in cat["icons"] if i["review_status"] == "planned"), 95)
+
 
 if __name__ == "__main__":
     unittest.main()

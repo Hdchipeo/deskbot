@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "revision": "rev4",
+  "scene_scope": "pilot_3scenes_art_studio_coffee_workout",
+  "status": "review_required",
+  "style_name": "Nemo Stylized 2.5D Stage — Pilot Polish & Cohesion (rev. 4)",
+  "display": {
+    "width_px": 466,
+    "height_px": 466,
+    "background_hex": "#000000",
+    "hud_rings_in_main_preview": false,
+    "safe_circle_qa_only_radius_px": 200
+  },
+  "layer_contract": {
+    "L0": "pure_black_background_no_hud",
+    "L1": "deskbot_eyes_sdf_independent_30fps",
+    "L2": "foreground_prop_20fps_nga1_or_static_bin",
+    "L3": "foreground_hand_tool_or_fx_20fps_nga1"
+  },
+  "occlusion_target": {
+    "art_studio_primary_eye": "left",
+    "art_studio_left_eye_occluded_pct_range": [10, 25],
+    "art_studio_right_eye_min_visible_pct": 95,
+    "bake_eyes_into_prop": false
+  },
+  "camera": {
+    "type": "ORTHO",
+    "dist": 6.5,
+    "pitch_deg": 12.0,
+    "yaw_deg": 14.0,
+    "view_transform": "Standard",
+    "look": "None",
+    "film_transparent": true,
+    "seed": 42
+  },
+  "lighting": {
+    "key": { "hex": "#FFF7EB", "energy": 265.0, "size": 3.0, "loc": [-3.2, -3.5, 4.1] },
+    "fill": { "hex": "#C8EEFC", "energy": 122.0, "size": 4.0, "loc": [3.6, -2.5, 2.0] },
+    "rim": { "hex": "#35DCFF", "energy": 135.0, "size": 2.2, "loc": [2.2, 3.0, 2.8] },
+    "world_strength": 0.56
+  },
+  "palette": {
+    "nemo_cyan": "#35DCFF",
+    "slate_teal_main": "#2B6076",
+    "slate_teal_mid": "#234E61",
+    "slate_teal_deep": "#183B4A",
+    "mug_ceramic": "#24667E",
+    "robot_hand": "#DFF2FA",
+    "robot_cuff": "#185E78",
+    "cream_matte": "#F2ECE0",
+    "canvas_sky": "#DCEEF5",
+    "sun_gold": "#F4B63D",
+    "amber_accent": "#EAA236",
+    "coral_accent": "#EA5E76",
+    "wave_teal": "#2B8CA8",
+    "brushed_metal": "#5C7382",
+    "weight_dark": "#2B3B46",
+    "weight_deep": "#1E2C36",
+    "espresso": "#56311E",
+    "crema": "#D8A878",
+    "steam_mist": "#E6F6FC",
+    "brush_handle": "#2589A8"
+  },
+  "shared_hand_rig": {
+    "builder": "build_nemo_robot_hand",
+    "palm_material": "hand",
+    "cuff_material": "cuff",
+    "accent_ring_material": "cyan_subtle",
+    "fingers": 3,
+    "thumb": true
+  }
+}

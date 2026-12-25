@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "art_studio_rev4",
+  "prop_id": "stage_s03_art_studio",
+  "status": "review_required",
+  "title": "Scene 01 — Mini Art Studio (rev. 4: Sleek Slate-Teal Easel + 3D Brush Contact + Final Artwork Reveal)",
+  "eye_fps": 30,
+  "prop_fps": 20,
+  "frames": 144,
+  "duration_ms": 4800,
+  "hud_rings": false,
+  "storyboard": [
+    { "beat": "1. Idle",         "range_ms": [0, 350],     "note": "Neutral cyan eyes on pure #000000 looking toward easel zone" },
+    { "beat": "2. Anticipation", "range_ms": [350, 750],   "note": "Eyes glance down-left BEFORE easel enters foreground" },
+    { "beat": "3. Paint",        "range_ms": [750, 2650],  "note": "Sleek matte easel holds 3/4 back pose; robot hand makes 2 crisp brush strokes with true 3D surface contact" },
+    { "beat": "4. Admire",       "range_ms": [2650, 3150], "note": "Brush & hand pull away; Nemo smiles warmly admiring the painting" },
+    { "beat": "5. Reveal",       "range_ms": [3150, 4250], "note": "Easel rotates smoothly to reveal original painted sun/wave/heart artwork inside r=200" },
+    { "beat": "6. Recovery",     "range_ms": [4250, 4800], "note": "Easel withdraws; natural blink back to neutral idle" }
+  ],
+  "l2_easel": {
+    "xy": [204, 326],
+    "enter_frames": [10, 22],
+    "exit_frames": [126, 138],
+    "clip_start_frame": 16,
+    "slide_in_out_px": [-8, 10]
+  },
+  "l3_hand_brush": {
+    "xy": [204, 326],
+    "enter_frames": [16, 22],
+    "exit_frames": [72, 80],
+    "clip_start_frame": 16,
+    "slide_in_out_px": [8, -6]
+  },
+  "beat_frames": {
+    "idle": 4,
+    "anticipation": 14,
+    "stroke1": 40,
+    "stroke2": 58,
+    "admire": 82,
+    "reveal": 116,
+    "recovery": 140
+  },
+  "eye_cues": [
+    { "frame": 0,   "emotion": 0,  "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.0,  "blink": 0 },
+    { "frame": 8,   "emotion": 0,  "variant": 0, "gaze_x": -0.38, "gaze_y": 0.34, "blink": 0 },
+    { "frame": 24,  "emotion": 11, "variant": 0, "gaze_x": -0.26, "gaze_y": 0.30, "blink": 0 },
+    { "frame": 42,  "emotion": 11, "variant": 0, "gaze_x": -0.14, "gaze_y": 0.24, "blink": 0 },
+    { "frame": 60,  "emotion": 11, "variant": 0, "gaze_x": -0.24, "gaze_y": 0.28, "blink": 0 },
+    { "frame": 80,  "emotion": 1,  "variant": 1, "gaze_x": -0.18, "gaze_y": 0.20, "blink": 0 },
+    { "frame": 100, "emotion": 1,  "variant": 2, "gaze_x": -0.06, "gaze_y": 0.26, "blink": 0 },
+    { "frame": 126, "emotion": 0,  "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.0,  "blink": 1 }
+  ]
+}
