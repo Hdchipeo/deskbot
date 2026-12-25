@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "style_name": "Nemo Stylized 2.5D Stage (Miniature Character Stage)",
+  "revision": "rev2",
+  "status": "review_required",
+  "blender_version_tested": "5.3.1",
+  "render_engine": "CYCLES",
+  "view_transform": "Standard",
+  "seed": 42,
+  "camera": {
+    "type": "ORTHO",
+    "pitch_deg": 14.0,
+    "yaw_deg": 16.0,
+    "ortho_scale_default": 3.4,
+    "film_transparent": true
+  },
+  "lighting": {
+    "key_light": { "type": "AREA", "color_hex": "#FFF6E8", "energy": 145, "size": 3.2 },
+    "fill_light": { "type": "AREA", "color_hex": "#B7E4F5", "energy": 55, "size": 4.0 },
+    "rim_light": { "type": "AREA", "color_hex": "#35DCFF", "energy": 68, "size": 2.4 }
+  },
+  "materials": {
+    "finish": "matte_satin",
+    "roughness_range": [0.60, 0.80],
+    "specular_ior_level_range": [0.22, 0.36],
+    "metallic_range": [0.0, 0.25],
+    "glossy_plastic_allowed": false,
+    "neon_outline_allowed": false
+  },
+  "palette": {
+    "amoled_black": "#000000",
+    "nemo_cyan": "#35DCFF",
+    "matte_teal": "#1E7E9C",
+    "deep_teal": "#114E66",
+    "warm_cream": "#EDE6D8",
+    "espresso": "#4E2914",
+    "crema_amber": "#D9923B",
+    "beechwood": "#C79563",
+    "beechwood_dark": "#8F633B",
+    "muted_coral": "#E85D75",
+    "matte_amber": "#F0A830",
+    "slate_bar": "#4B5D6B",
+    "mint_accent": "#38C994"
+  },
+  "stage_layers": [
+    "background_fx",
+    "eye_layer",
+    "foreground_prop"
+  ],
+  "composition": {
+    "display_px": [466, 466],
+    "safe_circle_radius_px": 200,
+    "allow_intentional_lower_eye_occlusion": true,
+    "max_recommended_eye_occlusion_pct": 30,
+    "bake_eyes_into_prop_asset": false
+  },
+  "motion": {
+    "eye_preview_fps": 30,
+    "prop_clip_fps": 20,
+    "duration_range_ms": [2600, 3800],
+    "beats": ["anticipation", "action", "settle_hold", "recovery"]
+  },
+  "pilot_scenes": [
+    { "id": "stage_s01_coffee", "prop_id": "p001", "native_px": 128, "pivot": [0.5, 0.72] },
+    { "id": "stage_s02_workout", "prop_id": "p089", "native_px": 160, "pivot": [0.5, 0.56] },
+    { "id": "stage_s03_art_studio", "prop_id": "stage_s03_art_studio", "catalog_refs": ["p044", "p045"], "native_px": 160, "pivot": [0.5, 0.70] }
+  ]
+}
