@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Nemo Expressive 2D (Soft Toon): p061 Heart. Plump flat silhouette, single cel crescent, crisp specular pill. -->
+  <g id="body">
+    <path d="M128 218
+             C122 218, 36 160, 36 98
+             C36 62, 64 38, 94 38
+             C112 38, 122 46, 128 60
+             C134 46, 144 38, 162 38
+             C192 38, 220 62, 220 98
+             C220 160, 134 218, 128 218 Z"
+          fill="#FF5C8D"/>
+    <!-- Single crisp cel-shade crescent along lower-right curve -->
+    <path d="M188 54
+             C208 66, 220 82, 220 98
+             C220 160, 134 218, 128 218
+             C132 204, 186 154, 186 98
+             C186 78, 188 64, 188 54 Z"
+          fill="#D6336C"/>
+  </g>
+  <g id="highlight">
+    <path d="M64 92 C66 72, 82 60, 100 63"
+          fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" opacity="0.92"/>
+    <circle cx="64" cy="116" r="7" fill="#FFFFFF" opacity="0.92"/>
+  </g>
+</svg>

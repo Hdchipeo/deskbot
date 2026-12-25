@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Variant A: Flat Expressive (pure flat planes, zero shading, zero glow, robot-face graphic) -->
+  <g id="mug">
+    <path d="M172 118 C214 118, 214 182, 170 182"
+          fill="none" stroke="#1582A8" stroke-width="22" stroke-linecap="round"/>
+    <path d="M52 104 L180 104 L177 168 C176 202, 152 220, 116 220 C80 220, 56 202, 55 168 Z"
+          fill="#1582A8"/>
+    <rect x="52" y="98" width="128" height="18" rx="9" fill="#35DCFF"/>
+    <ellipse cx="116" cy="108" rx="50" ry="12" fill="#5E2F14"/>
+  </g>
+  <g id="steam">
+    <path d="M88 82 C78 66, 98 56, 88 40"
+          fill="none" stroke="#EAF9FF" stroke-width="13" stroke-linecap="round"/>
+    <path d="M118 78 C108 60, 128 48, 118 32"
+          fill="none" stroke="#EAF9FF" stroke-width="14" stroke-linecap="round"/>
+    <path d="M148 82 C138 66, 158 56, 148 40"
+          fill="none" stroke="#EAF9FF" stroke-width="13" stroke-linecap="round"/>
+  </g>
+</svg>

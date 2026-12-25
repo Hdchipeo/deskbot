@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "scene_p021_sun",
+  "clip_id": "p021_sun_e2d",
+  "title": "Sunny Hello — Eyes brighten, rays bounce/pulse, soft blink, idle",
+  "fps": 20,
+  "frames": 60,
+  "duration_ms": 3000,
+  "prop_xy": [326, 98],
+  "enter_frames": [4, 10],
+  "exit_frames": [48, 56],
+  "clip_start_frame": 6,
+  "eye_cues": [
+    { "frame": 0,  "emotion": 0, "variant": 0, "gaze_x": 0.0,  "gaze_y": 0.0,   "blink": 0 },
+    { "frame": 6,  "emotion": 1, "variant": 3, "gaze_x": 0.38, "gaze_y": -0.35, "blink": 0 },
+    { "frame": 34, "emotion": 1, "variant": 3, "gaze_x": 0.15, "gaze_y": -0.10, "blink": 1 },
+    { "frame": 48, "emotion": 0, "variant": 0, "gaze_x": 0.0,  "gaze_y": 0.0,   "blink": 0 }
+  ]
+}

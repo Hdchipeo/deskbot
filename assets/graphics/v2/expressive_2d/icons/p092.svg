@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Nemo Expressive 2D (Soft Toon): p092 Cat. Expressive 2D silhouette, articulated ears/tail/blink. -->
+  <g id="tail">
+    <path d="M164 190 C206 192, 222 162, 210 132"
+          fill="none" stroke="#35DCFF" stroke-width="22" stroke-linecap="round"/>
+    <path d="M210 132 C206 124, 198 122, 192 126"
+          fill="none" stroke="#EAF9FF" stroke-width="12" stroke-linecap="round"/>
+  </g>
+  <g id="ear_left">
+    <path d="M66 106 L62 42 Q62 32 72 38 L112 68 Z" fill="#EAF9FF"/>
+    <path d="M74 90 L72 56 L98 74 Z" fill="#FF5C8D"/>
+  </g>
+  <g id="ear_right">
+    <path d="M178 106 L182 42 Q182 32 172 38 L132 68 Z" fill="#EAF9FF"/>
+    <path d="M170 90 L172 56 L146 74 Z" fill="#FF5C8D"/>
+  </g>
+  <g id="body">
+    <!-- Seated chunky body -->
+    <path d="M68 182 C68 148, 90 136, 122 136 C154 136, 176 148, 176 182 C176 208, 156 220, 122 220 C88 220, 68 208, 68 182 Z"
+          fill="#EAF9FF"/>
+    <!-- Flat cyan-blue cel shade strip on right flank -->
+    <path d="M148 144 C166 150, 176 164, 176 182 C176 208, 156 220, 126 220 C148 210, 152 192, 152 174 Z"
+          fill="#BCEEFF"/>
+    <!-- Plump round head -->
+    <ellipse cx="122" cy="112" rx="64" ry="50" fill="#EAF9FF"/>
+    <path d="M160 72 C178 82, 186 96, 186 112 C186 138, 162 158, 130 161 C156 150, 164 130, 164 108 Z"
+          fill="#BCEEFF"/>
+    <!-- Two bold tucked front paws -->
+    <ellipse cx="98" cy="214" rx="18" ry="10" fill="#FFFFFF"/>
+    <ellipse cx="146" cy="214" rx="18" ry="10" fill="#FFFFFF"/>
+    <!-- Minimal robot-palette collar & amber bell -->
+    <path d="M84 152 Q122 166 160 152" fill="none" stroke="#1582A8" stroke-width="10" stroke-linecap="round"/>
+    <circle cx="122" cy="166" r="10" fill="#FFB72B"/>
+  </g>
+  <g id="eyes_open">
+    <ellipse cx="98" cy="112" rx="12" ry="15" fill="#071520"/>
+    <circle cx="94" cy="106" r="4.5" fill="#35DCFF"/>
+    <ellipse cx="146" cy="112" rx="12" ry="15" fill="#071520"/>
+    <circle cx="142" cy="106" r="4.5" fill="#35DCFF"/>
+  </g>
+  <g id="eyes_blink" opacity="0">
+    <path d="M84 115 Q98 100 112 115" fill="none" stroke="#071520" stroke-width="7" stroke-linecap="round"/>
+    <path d="M132 115 Q146 100 160 115" fill="none" stroke="#071520" stroke-width="7" stroke-linecap="round"/>
+  </g>
+  <g id="accent">
+    <path d="M116 122 L128 122 L122 130 Z" fill="#FF5C8D"/>
+    <path d="M110 133 Q116 139 122 132 Q128 139 134 133"
+          fill="none" stroke="#071520" stroke-width="4" stroke-linecap="round"/>
+    <rect x="86" y="76" width="26" height="8" rx="4" fill="#FFFFFF" opacity="0.9"/>
+  </g>
+</svg>

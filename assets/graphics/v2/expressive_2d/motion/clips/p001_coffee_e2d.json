@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "p001_coffee_e2d",
+  "icon_id": "p001",
+  "style": "expressive_2d_soft_toon",
+  "fps": 20,
+  "duration_ms": 2200,
+  "loop": false,
+  "canvas_px": 128,
+  "pivot_normalized": [0.5, 0.78],
+  "layer_pivots": {
+    "mug": [116, 206],
+    "steam": [118, 76]
+  },
+  "tracks": [
+    {
+      "layer": "mug",
+      "property": "scale_y",
+      "keys": [
+        { "ms": 0, "value": 0.94, "ease": "ease_out_back" },
+        { "ms": 260, "value": 1.05, "ease": "ease_in_out_sine" },
+        { "ms": 480, "value": 0.98, "ease": "ease_in_out_sine" },
+        { "ms": 700, "value": 1.0, "ease": "linear" },
+        { "ms": 2200, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "mug",
+      "property": "scale_x",
+      "keys": [
+        { "ms": 0, "value": 1.05, "ease": "ease_out_back" },
+        { "ms": 260, "value": 0.96, "ease": "ease_in_out_sine" },
+        { "ms": 480, "value": 1.02, "ease": "ease_in_out_sine" },
+        { "ms": 700, "value": 1.0, "ease": "linear" },
+        { "ms": 2200, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "steam",
+      "property": "translate_y",
+      "unit": "master_px",
+      "keys": [
+        { "ms": 0, "value": 14, "ease": "ease_out" },
+        { "ms": 1100, "value": -10, "ease": "ease_in_out_sine" },
+        { "ms": 1700, "value": -16, "ease": "ease_in" },
+        { "ms": 2200, "value": -18, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "steam",
+      "property": "translate_x",
+      "unit": "master_px",
+      "keys": [
+        { "ms": 0, "value": 0, "ease": "ease_in_out_sine" },
+        { "ms": 600, "value": 5, "ease": "ease_in_out_sine" },
+        { "ms": 1200, "value": -4, "ease": "ease_in_out_sine" },
+        { "ms": 1800, "value": 2, "ease": "ease_in_out_sine" },
+        { "ms": 2200, "value": 0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "steam",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.0, "ease": "ease_out" },
+        { "ms": 380, "value": 0.95, "ease": "linear" },
+        { "ms": 1250, "value": 0.95, "ease": "ease_in_out_sine" },
+        { "ms": 1800, "value": 0.35, "ease": "ease_in" },
+        { "ms": 2200, "value": 0.0, "ease": "linear" }
+      ]
+    }
+  ]
+}

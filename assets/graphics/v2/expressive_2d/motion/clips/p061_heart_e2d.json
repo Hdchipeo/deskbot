@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "p061_heart_e2d",
+  "icon_id": "p061",
+  "style": "expressive_2d_soft_toon",
+  "fps": 20,
+  "duration_ms": 1800,
+  "loop": false,
+  "canvas_px": 128,
+  "pivot_normalized": [0.5, 0.56],
+  "layer_pivots": {
+    "body": [128, 134],
+    "highlight": [128, 134]
+  },
+  "tracks": [
+    {
+      "layer": "body",
+      "property": "scale_x",
+      "keys": [
+        { "ms": 0, "value": 1.0, "ease": "ease_in" },
+        { "ms": 160, "value": 1.07, "ease": "ease_out_back" },
+        { "ms": 380, "value": 0.93, "ease": "ease_in_out" },
+        { "ms": 560, "value": 1.06, "ease": "ease_in_out_sine" },
+        { "ms": 780, "value": 0.95, "ease": "ease_out_back" },
+        { "ms": 980, "value": 1.04, "ease": "ease_in_out_sine" },
+        { "ms": 1260, "value": 1.0, "ease": "linear" },
+        { "ms": 1800, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "body",
+      "property": "scale_y",
+      "keys": [
+        { "ms": 0, "value": 1.0, "ease": "ease_in" },
+        { "ms": 160, "value": 0.92, "ease": "ease_out_back" },
+        { "ms": 380, "value": 1.10, "ease": "ease_in_out" },
+        { "ms": 560, "value": 0.95, "ease": "ease_in_out_sine" },
+        { "ms": 780, "value": 1.06, "ease": "ease_out_back" },
+        { "ms": 980, "value": 0.97, "ease": "ease_in_out_sine" },
+        { "ms": 1260, "value": 1.0, "ease": "linear" },
+        { "ms": 1800, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "highlight",
+      "property": "scale_x",
+      "keys": [
+        { "ms": 0, "value": 1.0, "ease": "ease_in" },
+        { "ms": 160, "value": 1.07, "ease": "ease_out_back" },
+        { "ms": 380, "value": 0.93, "ease": "ease_in_out" },
+        { "ms": 560, "value": 1.06, "ease": "ease_in_out_sine" },
+        { "ms": 780, "value": 0.95, "ease": "ease_out_back" },
+        { "ms": 980, "value": 1.04, "ease": "ease_in_out_sine" },
+        { "ms": 1260, "value": 1.0, "ease": "linear" },
+        { "ms": 1800, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "highlight",
+      "property": "scale_y",
+      "keys": [
+        { "ms": 0, "value": 1.0, "ease": "ease_in" },
+        { "ms": 160, "value": 0.92, "ease": "ease_out_back" },
+        { "ms": 380, "value": 1.10, "ease": "ease_in_out" },
+        { "ms": 560, "value": 0.95, "ease": "ease_in_out_sine" },
+        { "ms": 780, "value": 1.06, "ease": "ease_out_back" },
+        { "ms": 980, "value": 0.97, "ease": "ease_in_out_sine" },
+        { "ms": 1260, "value": 1.0, "ease": "linear" },
+        { "ms": 1800, "value": 1.0, "ease": "linear" }
+      ]
+    }
+  ]
+}
