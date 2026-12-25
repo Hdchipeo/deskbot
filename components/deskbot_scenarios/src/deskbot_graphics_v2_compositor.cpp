@@ -99,6 +99,11 @@ void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
     }
 }
 
+void GraphicsV2Compositor::SetPropFpsCap(uint8_t fps_cap) {
+    l2_.streamer.SetFpsCap(fps_cap);
+    l3_.streamer.SetFpsCap(fps_cap);
+}
+
 void GraphicsV2Compositor::EnsurePackLoaded() {
     if (pack_loaded_ || pack_root_.empty()) return;
     char manifest_path[256]{};
@@ -384,6 +389,10 @@ void GraphicsV2Runtime::SetPackRoot(const char* pack_root_dir) {
     compositor_.SetPackRoot(pack_root_dir);
 }
 
+void GraphicsV2Runtime::SetPropFpsCap(uint8_t fps_cap) {
+    compositor_.SetPropFpsCap(fps_cap);
+}
+
 bool GraphicsV2Runtime::Play(V2SceneId scene, uint32_t now_ms, bool loop, bool is_idle_decor) {
     if (!initialized_) return false;
     return director_.RequestPlay(scene, now_ms, loop, is_idle_decor);
@@ -408,27 +417,43 @@ std::string GraphicsV2Runtime::StatusJson() const {
     const auto& st = director_.Status();
     const auto s2 = compositor_.GetL2Stats();
     const auto s3 = compositor_.GetL3Stats();
-    char buf[512]{};
+    char buf[768]{};
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
-                  "\"pack_revision\":\"%s\",\"generation\":%lu,\"dropped\":%lu,"
+                  "\"pack_revision\":\"%s\",\"fps_cap\":%lu,\"generation\":%lu,\"dropped\":%lu,"
                   "\"transitions\":%lu,\"preemptions\":%lu,\"stale_ignored\":%lu,"
-                  "\"l2_decoded\":%lu,\"l2_p95_us\":%lu,\"l3_decoded\":%lu,\"l3_p95_us\":%lu,"
+                  "\"l2_decoded\":%lu,\"l2_displayed\":%lu,\"l2_bytes\":%llu,\"l2_decimated\":%lu,"
+                  "\"l2_underruns\":%lu,\"l2_p50_us\":%lu,\"l2_p95_us\":%lu,\"l2_max_us\":%lu,"
+                  "\"l3_decoded\":%lu,\"l3_displayed\":%lu,\"l3_bytes\":%llu,\"l3_decimated\":%lu,"
+                  "\"l3_underruns\":%lu,\"l3_p50_us\":%lu,\"l3_p95_us\":%lu,\"l3_max_us\":%lu,"
                   "\"last_error\":\"%s\"}",
                   st.enabled ? "true" : "false",
                   V2DirectorStateToName(st.state),
                   V2SceneToName(st.active_scene),
                   V2SourceModeToName(st.source_mode),
                   st.pack_revision,
+                  static_cast<unsigned long>(s2.fps_cap),
                   static_cast<unsigned long>(st.scene_generation),
                   static_cast<unsigned long>(st.dropped_frames),
                   static_cast<unsigned long>(st.transitions_completed),
                   static_cast<unsigned long>(st.preemptions),
                   static_cast<unsigned long>(st.stale_callbacks_ignored),
                   static_cast<unsigned long>(s2.frames_decoded),
+                  static_cast<unsigned long>(s2.frames_displayed),
+                  static_cast<unsigned long long>(s2.bytes_read),
+                  static_cast<unsigned long>(s2.frames_decimated_pre_read),
+                  static_cast<unsigned long>(s2.underruns),
+                  static_cast<unsigned long>(s2.sd_read_p50_us),
                   static_cast<unsigned long>(s2.sd_read_p95_us),
+                  static_cast<unsigned long>(s2.sd_read_max_us),
                   static_cast<unsigned long>(s3.frames_decoded),
+                  static_cast<unsigned long>(s3.frames_displayed),
+                  static_cast<unsigned long long>(s3.bytes_read),
+                  static_cast<unsigned long>(s3.frames_decimated_pre_read),
+                  static_cast<unsigned long>(s3.underruns),
+                  static_cast<unsigned long>(s3.sd_read_p50_us),
                   static_cast<unsigned long>(s3.sd_read_p95_us),
+                  static_cast<unsigned long>(s3.sd_read_max_us),
                   st.last_error);
     return std::string(buf);
 }

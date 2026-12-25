@@ -342,6 +342,104 @@ bool TestP3DirectorMockAndPoseMixer(lv_display_t* /*disp*/) {
     return true;
 }
 
+bool TestPreReadFpsDecimation(const std::filesystem::path& bundle_dir) {
+    using namespace deskbot;
+    const char* layers[2] = {"art_l2.nga", "art_l3.nga"};
+    struct RunRes {
+        uint64_t bytes = 0;
+        uint32_t decoded = 0;
+        uint32_t displayed = 0;
+        uint32_t decimated = 0;
+        uint32_t io_errors = 0;
+        bool saw_final_all = true;
+    };
+    auto run_at_cap = [&](uint8_t fps_cap, RunRes& res) -> bool {
+        res = RunRes{};
+        for (const char* name : layers) {
+            const std::filesystem::path p = bundle_dir / name;
+            Nga1ClipStreamer st;
+            st.SetFpsCap(fps_cap);
+            if (!st.AllocatePool(kNga1MaxFrameBytes)) return false;
+            if (!st.OpenClip(p.c_str(), 1U, true)) return false;
+            const size_t fcount = st.Header().frame_count;
+            if (fcount == 0U) return false;
+            const uint32_t dur_ms = (static_cast<uint32_t>(fcount) * 50U) + 250U;
+            size_t max_frame_seen = 0U;
+            int held_slot = -1;
+            for (uint32_t t = 0; t <= dur_ms; t += 33U) {
+                Nga1ClipStreamer::FrameView fv{};
+                uint32_t dropped = 0U;
+                // Wait briefly so worker thread keeps up cleanly with the simulated 33 ms frame clock
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                if (st.AcquireFrameForTime(t, 1U, fv, dropped)) {
+                    if (held_slot >= 0) st.ReleaseFrame(held_slot);
+                    held_slot = fv.slot_idx;
+                    if (fv.frame_idx > max_frame_seen) max_frame_seen = fv.frame_idx;
+                }
+            }
+            // Give worker one final short tick to deliver final reveal frame if still in flight
+            for (int r = 0; r < 10 && max_frame_seen + 1U < fcount; ++r) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                Nga1ClipStreamer::FrameView fv{};
+                uint32_t dropped = 0U;
+                if (st.AcquireFrameForTime(dur_ms + 100U, 1U, fv, dropped)) {
+                    if (held_slot >= 0) st.ReleaseFrame(held_slot);
+                    held_slot = fv.slot_idx;
+                    if (fv.frame_idx > max_frame_seen) max_frame_seen = fv.frame_idx;
+                }
+            }
+            if (held_slot >= 0) st.ReleaseFrame(held_slot);
+            const auto stats = st.GetStats();
+            st.CloseClip(1U);
+            res.bytes += stats.bytes_read;
+            res.decoded += stats.frames_decoded;
+            res.displayed += stats.frames_displayed;
+            res.decimated += stats.frames_decimated_pre_read;
+            res.io_errors += stats.io_errors;
+            if (max_frame_seen != fcount - 1U) {
+                std::fprintf(stderr, "[FAIL] cap=%u layer=%s missed final reveal frame (got %zu / %zu)\n",
+                             fps_cap, name, max_frame_seen, fcount - 1U);
+                res.saw_final_all = false;
+            }
+        }
+        return res.io_errors == 0U && res.saw_final_all;
+    };
+
+    RunRes r20{}, r15{}, r12{};
+    if (!run_at_cap(20U, r20)) return false;
+    if (!run_at_cap(15U, r15)) return false;
+    if (!run_at_cap(12U, r12)) return false;
+
+    const double pct_15 = (r20.bytes > 0) ? (100.0 * (1.0 - double(r15.bytes) / double(r20.bytes))) : 0.0;
+    const double pct_12 = (r20.bytes > 0) ? (100.0 * (1.0 - double(r12.bytes) / double(r20.bytes))) : 0.0;
+    std::printf("[DATA] Pre-read decimation art_l2+art_l3:\n"
+                "  20 FPS: bytes=%llu decoded=%u displayed=%u decimated=%u\n"
+                "  15 FPS: bytes=%llu decoded=%u displayed=%u decimated=%u (-%.1f%% bytes)\n"
+                "  12 FPS: bytes=%llu decoded=%u displayed=%u decimated=%u (-%.1f%% bytes)\n",
+                static_cast<unsigned long long>(r20.bytes), r20.decoded, r20.displayed, r20.decimated,
+                static_cast<unsigned long long>(r15.bytes), r15.decoded, r15.displayed, r15.decimated, pct_15,
+                static_cast<unsigned long long>(r12.bytes), r12.decoded, r12.displayed, r12.decimated, pct_12);
+
+    if (r20.decimated != 0U) {
+        std::fprintf(stderr, "[FAIL] Expected 0 pre-read decimated frames at 20 FPS, got %u\n", r20.decimated);
+        return false;
+    }
+    if (r12.decimated == 0U) {
+        std::fprintf(stderr, "[FAIL] Expected >0 pre-read decimated frames at 12 FPS\n");
+        return false;
+    }
+    if (r15.bytes > (r20.bytes * 82ULL) / 100ULL) {
+        std::fprintf(stderr, "[FAIL] 15 FPS bytes not reduced by >=18%% vs 20 FPS\n");
+        return false;
+    }
+    if (r12.bytes > (r20.bytes * 70ULL) / 100ULL || r12.decoded > (r20.decoded * 70U) / 100U) {
+        std::fprintf(stderr, "[FAIL] 12 FPS bytes/decoded not reduced by >=30%% vs 20 FPS\n");
+        return false;
+    }
+    std::puts("[PASS] Pre-read SD FPS decimation (12/15 vs 20 FPS) preserves final reveal frame and cuts bytes");
+    return true;
+}
+
 bool TestP4BundleAndConcurrentStress(const std::filesystem::path& bundle_dir, lv_display_t* disp) {
     using namespace deskbot;
     lv_obj_t* scr = lv_screen_active();
@@ -410,7 +508,7 @@ bool TestP4BundleAndConcurrentStress(const std::filesystem::path& bundle_dir, lv
                     audio_ticks.load(), rt.StatusJson().c_str());
     }
     lv_obj_clean(scr);
-    return true;
+    return TestPreReadFpsDecimation(bundle_dir);
 }
 
 int RenderRuntimePreviews(const std::filesystem::path& bundle_dir,
@@ -855,6 +953,218 @@ int RunWallClockSoak(const std::filesystem::path& bundle_dir,
     return pass ? 0 : 10;
 }
 
+int RunHostAbAudio(const std::filesystem::path& bundle_dir,
+                   uint32_t per_phase_sec,
+                   const std::filesystem::path& csv_out,
+                   const std::filesystem::path& json_out,
+                   lv_display_t* disp) {
+    using namespace deskbot;
+    using Clock = std::chrono::steady_clock;
+
+    std::filesystem::create_directories(csv_out.parent_path());
+    std::ofstream csv(csv_out);
+    if (!csv) {
+        std::fprintf(stderr, "[FAIL] Cannot open AB CSV: %s\n", csv_out.c_str());
+        return 1;
+    }
+    csv << "phase,window_idx,elapsed_s,rss_kib,ui_frames,ui_p95_us,audio_frames,audio_misses,win_audio_misses,sd_bytes_total,l2_p95_us,l3_p95_us\n";
+
+    struct PhaseRes {
+        const char* name = "";
+        double wall_s = 0.0;
+        uint64_t ui_frames = 0;
+        uint32_t ui_p50_us = 0, ui_p95_us = 0, ui_max_us = 0;
+        uint64_t audio_frames = 0, audio_misses = 0;
+        uint32_t a_p50_us = 0, a_p95_us = 0, a_max_us = 0;
+        size_t rss_start_kib = 0, rss_end_kib = 0;
+        uint64_t sd_bytes = 0;
+        uint32_t l2_decoded = 0, l3_decoded = 0, l2_p95_us = 0, l3_p95_us = 0, l2_max_us = 0, l3_max_us = 0;
+        uint32_t transitions = 0;
+    };
+
+    auto run_phase = [&](const char* name, bool enable_v2, PhaseRes& out) -> bool {
+        out = PhaseRes{};
+        out.name = name;
+        out.rss_start_kib = GetProcessRssKiB();
+
+        lv_obj_t* scr = lv_screen_active();
+        lv_obj_clean(scr);
+        lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
+        lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+
+        DeskbotEyes eyes;
+        EyesConfig cfg{};
+        cfg.enable_auto_blink = true;
+        cfg.enable_idle_saccade = true;
+        if (!eyes.Init(scr, cfg)) return false;
+
+        GraphicsV2Runtime rt;
+        if (!rt.Init(&eyes, bundle_dir.c_str())) return false;
+        rt.SetPropFpsCap(12U);
+        rt.SetEnabled(enable_v2, 0U);
+        if (enable_v2 && !rt.Compositor().IsPackLoaded()) return false;
+
+        std::atomic<bool> stop_audio{false};
+        std::atomic<uint64_t> a_frames{0}, a_misses{0};
+        std::atomic<uint32_t> a_max_us{0};
+        std::vector<uint32_t> a_ring(2048, 0U);
+        std::atomic<size_t> a_idx{0};
+
+        std::thread audio_thr([&]() {
+            auto next_tick = Clock::now() + std::chrono::milliseconds(20);
+            auto prev_tick = Clock::now();
+            while (!stop_audio.load(std::memory_order_acquire)) {
+                std::this_thread::sleep_until(next_tick);
+                const auto now = Clock::now();
+                const uint32_t per_us = static_cast<uint32_t>(
+                    std::chrono::duration_cast<std::chrono::microseconds>(now - prev_tick).count());
+                prev_tick = now;
+                next_tick += std::chrono::milliseconds(20);
+                if (next_tick < now) next_tick = now + std::chrono::milliseconds(20);
+                a_frames.fetch_add(1U, std::memory_order_relaxed);
+                if (per_us > 25000U) a_misses.fetch_add(1U, std::memory_order_relaxed);
+                uint32_t cm = a_max_us.load(std::memory_order_relaxed);
+                while (per_us > cm && !a_max_us.compare_exchange_weak(cm, per_us, std::memory_order_relaxed)) {}
+                a_ring[a_idx.fetch_add(1U, std::memory_order_relaxed) % a_ring.size()] = per_us;
+            }
+        });
+
+        const auto t0 = Clock::now();
+        const auto t_end = t0 + std::chrono::seconds(per_phase_sec);
+        const V2SceneId order[3] = {V2SceneId::kArtStudio, V2SceneId::kCoffee, V2SceneId::kWorkout};
+        uint32_t step = 0U, next_scene_ms = 0U, next_win_s = 30U, win_idx = 0U;
+        uint64_t prev_misses = 0U;
+        std::vector<uint32_t> ui_us, win_ui_us;
+        ui_us.reserve(4096);
+        win_ui_us.reserve(1024);
+
+        while (Clock::now() < t_end) {
+            const auto ft0 = Clock::now();
+            const uint32_t now_ms = static_cast<uint32_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(ft0 - t0).count());
+            if (now_ms >= next_scene_ms) {
+                eyes.SetAudioRms(0.25f);
+                if (enable_v2) {
+                    if (rt.Play(order[step % 3U], now_ms, false)) out.transitions++;
+                    next_scene_ms = now_ms + 5000U;
+                } else {
+                    eyes.SetEmotion((step % 3U == 0U) ? EmotionId::kHappy : ((step % 3U == 1U) ? EmotionId::kNeutral : EmotionId::kLaughing));
+                    next_scene_ms = now_ms + 5000U;
+                }
+                step++;
+            }
+            if (enable_v2) rt.Tick(now_ms);
+            eyes.Tick(33U);
+            lv_refr_now(disp);
+            out.ui_frames++;
+            const uint32_t dt_us = static_cast<uint32_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - ft0).count());
+            if (ui_us.size() < 4096U) ui_us.push_back(dt_us);
+            else ui_us[out.ui_frames % 4096U] = dt_us;
+            win_ui_us.push_back(dt_us);
+
+            const uint32_t el_s = now_ms / 1000U;
+            if (el_s >= next_win_s) {
+                std::sort(win_ui_us.begin(), win_ui_us.end());
+                const uint32_t wp95 = win_ui_us.empty() ? 0U : win_ui_us[std::min(win_ui_us.size() - 1U, (win_ui_us.size() * 95U) / 100U)];
+                win_ui_us.clear();
+                const uint64_t cm = a_misses.load(std::memory_order_relaxed);
+                const auto s2 = rt.Compositor().GetL2Stats();
+                const auto s3 = rt.Compositor().GetL3Stats();
+                csv << name << "," << win_idx++ << "," << el_s << "," << GetProcessRssKiB() << ","
+                    << out.ui_frames << "," << wp95 << "," << a_frames.load() << "," << cm << ","
+                    << (cm - prev_misses) << "," << (s2.bytes_read + s3.bytes_read) << ","
+                    << s2.sd_read_p95_us << "," << s3.sd_read_p95_us << "\n";
+                csv.flush();
+                prev_misses = cm;
+                next_win_s += 30U;
+            }
+            const auto tn = ft0 + std::chrono::milliseconds(33);
+            if (Clock::now() < tn) std::this_thread::sleep_until(tn);
+        }
+
+        stop_audio.store(true);
+        audio_thr.join();
+        out.wall_s = std::chrono::duration<double>(Clock::now() - t0).count();
+        out.rss_end_kib = GetProcessRssKiB();
+        out.audio_frames = a_frames.load();
+        out.audio_misses = a_misses.load();
+        out.a_max_us = a_max_us.load();
+        const auto s2 = rt.Compositor().GetL2Stats();
+        const auto s3 = rt.Compositor().GetL3Stats();
+        out.sd_bytes = s2.bytes_read + s3.bytes_read;
+        out.l2_decoded = s2.frames_decoded;
+        out.l3_decoded = s3.frames_decoded;
+        out.l2_p95_us = s2.sd_read_p95_us;
+        out.l3_p95_us = s3.sd_read_p95_us;
+        out.l2_max_us = s2.sd_read_max_us;
+        out.l3_max_us = s3.sd_read_max_us;
+        if (!win_ui_us.empty()) {
+            std::sort(win_ui_us.begin(), win_ui_us.end());
+            const uint32_t wp95 = win_ui_us[std::min(win_ui_us.size() - 1U, (win_ui_us.size() * 95U) / 100U)];
+            csv << name << "," << win_idx++ << "," << static_cast<uint32_t>(out.wall_s) << "," << out.rss_end_kib << ","
+                << out.ui_frames << "," << wp95 << "," << out.audio_frames << "," << out.audio_misses << ","
+                << (out.audio_misses - prev_misses) << "," << out.sd_bytes << ","
+                << out.l2_p95_us << "," << out.l3_p95_us << "\n";
+        }
+
+        std::sort(ui_us.begin(), ui_us.end());
+        out.ui_p50_us = ui_us.empty() ? 0U : ui_us[ui_us.size() / 2U];
+        out.ui_p95_us = ui_us.empty() ? 0U : ui_us[std::min(ui_us.size() - 1U, (ui_us.size() * 95U) / 100U)];
+        out.ui_max_us = ui_us.empty() ? 0U : ui_us.back();
+
+        std::vector<uint32_t> as;
+        const size_t n_as = std::min(a_ring.size(), a_idx.load());
+        as.reserve(n_as);
+        for (size_t i = 0; i < n_as; ++i) as.push_back(a_ring[i]);
+        std::sort(as.begin(), as.end());
+        out.a_p50_us = as.empty() ? 0U : as[as.size() / 2U];
+        out.a_p95_us = as.empty() ? 0U : as[std::min(as.size() - 1U, (as.size() * 95U) / 100U)];
+
+        rt.Stop(static_cast<uint32_t>(out.wall_s * 1000.0), "ab_done");
+        rt.SetEnabled(false, static_cast<uint32_t>(out.wall_s * 1000.0));
+        lv_obj_clean(scr);
+        return true;
+    };
+
+    PhaseRes off{}, on{};
+    if (!run_phase("v2_off", false, off)) return 2;
+    if (!run_phase("v2_on_12fps", true, on)) return 3;
+
+    const double sd_mbps = (on.wall_s > 0.0) ? (double(on.sd_bytes) / (1024.0 * 1024.0) / on.wall_s) : 0.0;
+    std::ofstream js(json_out);
+    js << "{\n"
+       << "  \"per_phase_target_sec\": " << per_phase_sec << ",\n"
+       << "  \"note\": \"Short host A/B comparison (macOS); full 30m OFF/ON NOT_RUN; prioritize ESP32-S3 FreeRTOS Gate C\",\n"
+       << "  \"v2_off\": {\n"
+       << "    \"wall_sec\": " << off.wall_s << ", \"ui_frames\": " << off.ui_frames
+       << ", \"ui_p50_us\": " << off.ui_p50_us << ", \"ui_p95_us\": " << off.ui_p95_us << ", \"ui_max_us\": " << off.ui_max_us
+       << ", \"audio_frames\": " << off.audio_frames << ", \"audio_misses_gt25ms\": " << off.audio_misses
+       << ", \"audio_p50_us\": " << off.a_p50_us << ", \"audio_p95_us\": " << off.a_p95_us << ", \"audio_max_us\": " << off.a_max_us
+       << ", \"rss_start_kib\": " << off.rss_start_kib << ", \"rss_end_kib\": " << off.rss_end_kib << "\n  },\n"
+       << "  \"v2_on_12fps\": {\n"
+       << "    \"wall_sec\": " << on.wall_s << ", \"transitions\": " << on.transitions << ", \"ui_frames\": " << on.ui_frames
+       << ", \"ui_p50_us\": " << on.ui_p50_us << ", \"ui_p95_us\": " << on.ui_p95_us << ", \"ui_max_us\": " << on.ui_max_us
+       << ", \"audio_frames\": " << on.audio_frames << ", \"audio_misses_gt25ms\": " << on.audio_misses
+       << ", \"audio_p50_us\": " << on.a_p50_us << ", \"audio_p95_us\": " << on.a_p95_us << ", \"audio_max_us\": " << on.a_max_us
+       << ", \"sd_bytes_total\": " << on.sd_bytes << ", \"sd_avg_mb_per_s\": " << sd_mbps
+       << ", \"l2_decoded\": " << on.l2_decoded << ", \"l3_decoded\": " << on.l3_decoded
+       << ", \"l2_p95_us\": " << on.l2_p95_us << ", \"l3_p95_us\": " << on.l3_p95_us
+       << ", \"l2_max_us\": " << on.l2_max_us << ", \"l3_max_us\": " << on.l3_max_us
+       << ", \"rss_start_kib\": " << on.rss_start_kib << ", \"rss_end_kib\": " << on.rss_end_kib << "\n  }\n}\n";
+
+    std::printf("[PASS] Host A/B audio (%us each):\n"
+                "  OFF : wall=%.1fs ui_p95=%uus audio=%llu misses=%llu (p95=%uus max=%uus)\n"
+                "  ON12: wall=%.1fs ui_p95=%uus audio=%llu misses=%llu (p95=%uus max=%uus) sd=%.3f MB/s (%llu B)\n",
+                per_phase_sec,
+                off.wall_s, off.ui_p95_us, static_cast<unsigned long long>(off.audio_frames),
+                static_cast<unsigned long long>(off.audio_misses), off.a_p95_us, off.a_max_us,
+                on.wall_s, on.ui_p95_us, static_cast<unsigned long long>(on.audio_frames),
+                static_cast<unsigned long long>(on.audio_misses), on.a_p95_us, on.a_max_us,
+                sd_mbps, static_cast<unsigned long long>(on.sd_bytes));
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -872,6 +1182,9 @@ int main(int argc, char** argv) {
     }
     if (argc == 6 && std::strcmp(argv[1], "--soak") == 0) {
         return RunWallClockSoak(argv[2], static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 10)), argv[4], argv[5], disp);
+    }
+    if (argc == 6 && std::strcmp(argv[1], "--ab-audio") == 0) {
+        return RunHostAbAudio(argv[2], static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 10)), argv[4], argv[5], disp);
     }
 
     if (!TestNga1ValidationAndNegativeCases()) return 1;

@@ -19,19 +19,28 @@ namespace deskbot {
 
 struct StreamerPerfStats {
     uint32_t frames_decoded = 0;
+    uint32_t frames_displayed = 0;
     uint32_t frames_skipped = 0;
+    uint32_t frames_decimated_pre_read = 0;
     uint32_t underruns = 0;
     uint32_t io_errors = 0;
+    uint64_t bytes_read = 0;
     uint32_t last_sd_read_us = 0;
     uint32_t sd_read_p50_us = 0;
     uint32_t sd_read_p95_us = 0;
+    uint32_t sd_read_max_us = 0;
+    uint8_t  fps_cap = 12U;
 };
 
 // Bounded 3-slot PSRAM prefetch ring for one NGA1 clip layer.
 // Zero per-frame malloc/free; zero SD I/O on the LVGL UI thread.
+// Enforces pre-read timestamp decimation so unneeded frames never touch SD I/O.
 class Nga1ClipStreamer {
 public:
     static constexpr size_t kRingSlots = 3U;
+    static constexpr uint8_t kDefaultFpsCap = 12U;
+    static constexpr uint8_t kMinFpsCap = 6U;
+    static constexpr uint8_t kMaxFpsCap = 20U;
 
     struct FrameView {
         const uint8_t* data = nullptr;
@@ -70,6 +79,9 @@ public:
     bool IsOpen() const { return open_.load(std::memory_order_acquire); }
     const char* LastError() const { return last_err_; }
     StreamerPerfStats GetStats() const;
+    void SetFpsCap(uint8_t fps_cap);
+    uint8_t GetFpsCap() const { return fps_cap_.load(std::memory_order_acquire); }
+    void ResetStats();
 
     // Optional external mutex hook for ESP32-S3 shared SDMMC serialization.
     void SetExternalIoMutex(void* mutex_handle) { ext_io_mutex_ = mutex_handle; }
@@ -105,8 +117,12 @@ private:
     std::atomic<bool> open_{false};
     std::atomic<bool> stop_worker_{false};
     std::atomic<uint32_t> active_gen_{0};
+    std::atomic<uint8_t> fps_cap_{kDefaultFpsCap};
     std::atomic<size_t> next_read_idx_{0};
+    std::atomic<uint32_t> next_read_time_ms_{0};
     std::atomic<uint32_t> desired_elapsed_ms_{0};
+    size_t last_acquired_frame_idx_ = SIZE_MAX;
+    uint32_t next_expected_display_ms_ = 0;
     void* ext_io_mutex_ = nullptr;
 
     std::array<uint32_t, 64> read_samples_us_{};
@@ -116,10 +132,10 @@ private:
     char last_err_[96]{};
 
 #ifdef ESP_PLATFORM
-    SemaphoreHandle_t lock_ = nullptr;
+    mutable SemaphoreHandle_t lock_ = nullptr;
     TaskHandle_t task_ = nullptr;
 #else
-    std::mutex mutex_{};
+    mutable std::mutex mutex_{};
     std::condition_variable cv_{};
     std::thread worker_{};
 #endif

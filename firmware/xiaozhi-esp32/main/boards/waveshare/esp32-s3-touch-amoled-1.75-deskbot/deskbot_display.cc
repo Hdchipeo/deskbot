@@ -1202,6 +1202,16 @@ bool DeskbotLcdDisplay::IsGraphicsV2Enabled() {
     return graphics_v2_.IsEnabled();
 }
 
+void DeskbotLcdDisplay::SetGraphicsV2FpsCap(uint8_t fps_cap) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetPropFpsCap(fps_cap);
+}
+
+uint8_t DeskbotLcdDisplay::GetGraphicsV2FpsCap() {
+    DisplayLockGuard lock(this);
+    return graphics_v2_.GetPropFpsCap();
+}
+
 bool DeskbotLcdDisplay::PlayGraphicsV2Scene(const char* scene_name, bool loop) {
     const auto sid = deskbot::V2SceneFromName(scene_name);
     if (sid == deskbot::V2SceneId::kNone) return false;

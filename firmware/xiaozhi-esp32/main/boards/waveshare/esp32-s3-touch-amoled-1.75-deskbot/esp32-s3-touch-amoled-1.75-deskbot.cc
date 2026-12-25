@@ -3272,15 +3272,20 @@ private:
             });
 
         mcp.AddTool("self.deskbot.graphics_v2",
-                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|stop, scene: art_studio|coffee|workout).",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|stop, scene: art_studio|coffee|workout, fps: 0=keep or 6..20 pre-read prop cap).",
                     PropertyList({
                         Property("action", kPropertyTypeString, std::string("status")),
                         Property("scene", kPropertyTypeString, std::string("art_studio")),
+                        Property("fps", kPropertyTypeInteger, 0, 0, 20),
                     }),
                     [this](const PropertyList& props) -> ReturnValue {
                         if (display_ == nullptr) return std::string("{\"error\":\"no_display\"}");
                         const std::string action = props["action"].value<std::string>();
                         const std::string scene = props["scene"].value<std::string>();
+                        const int fps = props["fps"].value<int>();
+                        if (fps >= 6 && fps <= 20) {
+                            display_->SetGraphicsV2FpsCap(static_cast<uint8_t>(fps));
+                        }
                         if (action == "enable") {
                             display_->SetGraphicsV2Enabled(true, true);
                         } else if (action == "disable") {

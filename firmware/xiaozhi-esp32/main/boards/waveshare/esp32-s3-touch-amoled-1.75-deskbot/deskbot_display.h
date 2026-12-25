@@ -137,6 +137,8 @@ public:
     // P3/P4 Graphics V2 runtime controls (default OFF; zero PSRAM stream pools when OFF).
     void SetGraphicsV2Enabled(bool enabled, bool persist = true);
     bool IsGraphicsV2Enabled();
+    void SetGraphicsV2FpsCap(uint8_t fps_cap);
+    uint8_t GetGraphicsV2FpsCap();
     bool PlayGraphicsV2Scene(const char* scene_name, bool loop = false);
     void StopGraphicsV2Scene(const char* reason = "stop");
     std::string GraphicsV2StatusJson();

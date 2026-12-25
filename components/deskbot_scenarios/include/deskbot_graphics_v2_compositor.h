@@ -34,6 +34,8 @@ public:
     bool IsPackLoaded() const { return pack_loaded_; }
     StreamerPerfStats GetL2Stats() const { return l2_.streamer.GetStats(); }
     StreamerPerfStats GetL3Stats() const { return l3_.streamer.GetStats(); }
+    void SetPropFpsCap(uint8_t fps_cap);
+    uint8_t GetPropFpsCap() const { return l2_.streamer.GetFpsCap(); }
     void SetSyncPrimeForTests(bool sync_prime) { sync_prime_ = sync_prime; }
 
 private:
@@ -82,6 +84,8 @@ public:
     void SetEnabled(bool enabled, uint32_t now_ms);
     bool IsEnabled() const { return director_.IsEnabled(); }
     void SetPackRoot(const char* pack_root_dir);
+    void SetPropFpsCap(uint8_t fps_cap);
+    uint8_t GetPropFpsCap() const { return compositor_.GetPropFpsCap(); }
     void SetSyncPrimeForTests(bool sync_prime) { compositor_.SetSyncPrimeForTests(sync_prime); }
 
     bool Play(V2SceneId scene, uint32_t now_ms, bool loop = false, bool is_idle_decor = false);
