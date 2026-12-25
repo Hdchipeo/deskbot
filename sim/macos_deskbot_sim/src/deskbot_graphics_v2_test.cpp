@@ -4,6 +4,7 @@
 #include "deskbot_nga1_reader.h"
 #include <lvgl.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>
@@ -12,11 +13,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
 
 namespace {
 
@@ -516,6 +522,339 @@ int RenderRuntimePreviews(const std::filesystem::path& bundle_dir,
     return 0;
 }
 
+size_t GetProcessRssKiB() {
+#ifdef __APPLE__
+    mach_task_basic_info_data_t info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS) {
+        return static_cast<size_t>(info.resident_size / 1024ULL);
+    }
+#endif
+    return 0U;
+}
+
+std::string UtcNowIso() {
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    std::tm utc{};
+    gmtime_r(&tt, &utc);
+    char buf[32]{};
+    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    return std::string(buf);
+}
+
+int RunWallClockSoak(const std::filesystem::path& bundle_dir,
+                     uint32_t duration_sec,
+                     const std::filesystem::path& csv_out,
+                     const std::filesystem::path& summary_json_out,
+                     lv_display_t* disp) {
+    using namespace deskbot;
+    using Clock = std::chrono::steady_clock;
+
+    std::filesystem::create_directories(csv_out.parent_path());
+    std::ofstream csv(csv_out);
+    if (!csv) {
+        std::fprintf(stderr, "[FAIL] Cannot open soak CSV: %s\n", csv_out.c_str());
+        return 1;
+    }
+    csv << "elapsed_s,rss_kib,transitions,voice_preempts,stale_ignored,flag_toggles,fallback_checks,failures,ui_frames,dropped,l2_p95_us,l3_p95_us,audio_frames,audio_misses\n";
+
+    // Create isolated corrupt temp pack for periodic fallback checks (never touches live pack).
+    const std::filesystem::path corrupt_dir = std::filesystem::temp_directory_path() / "deskbot_soak_corrupt_pack";
+    std::filesystem::create_directories(corrupt_dir);
+    {
+        std::ofstream mf(corrupt_dir / "manifest.json");
+        mf << "{\"schema_version\":1,\"pack_revision\":\"corrupt-soak\",\"scenes\":[{\"id\":\"art_studio\",\"duration_ms\":1000,\"l2\":{\"asset_nga\":\"art_l2.nga\",\"fallback_bin\":\"art_l2.bin\",\"encoded_w\":8,\"encoded_h\":8,\"anchor_xy\":[233,320],\"enter_ms\":0,\"enter_end_ms\":100,\"exit_ms\":900,\"exit_end_ms\":1000,\"clip_start_ms\":0,\"slide_xy\":[0,0]}}]}\n";
+        std::ofstream bad_nga(corrupt_dir / "art_l2.nga", std::ios::binary);
+        const char junk[32] = "BAD_NGA_CORRUPT_HEADER_DATA_123";
+        bad_nga.write(junk, sizeof(junk));
+    }
+
+    const std::string start_utc = UtcNowIso();
+    const auto t_start = Clock::now();
+    const auto t_end_target = t_start + std::chrono::seconds(duration_sec);
+
+    std::atomic<bool> stop_audio{false};
+    std::atomic<uint64_t> audio_frames{0};
+    std::atomic<uint64_t> audio_misses{0};
+    std::atomic<uint32_t> audio_max_period_us{0};
+    std::vector<uint32_t> audio_sample_ring(2048, 0U);
+    std::atomic<size_t> audio_sample_idx{0};
+
+    // Real-time 50 Hz (20 ms deadline) synthetic audio workload thread
+    std::thread audio_thr([&]() {
+        auto next_tick = Clock::now() + std::chrono::milliseconds(20);
+        auto prev_tick = Clock::now();
+        while (!stop_audio.load(std::memory_order_acquire)) {
+            std::this_thread::sleep_until(next_tick);
+            const auto now = Clock::now();
+            const uint32_t period_us = static_cast<uint32_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(now - prev_tick).count());
+            prev_tick = now;
+            next_tick += std::chrono::milliseconds(20);
+            if (next_tick < now) next_tick = now + std::chrono::milliseconds(20);
+
+            audio_frames.fetch_add(1U, std::memory_order_relaxed);
+            if (period_us > 25000U) {
+                audio_misses.fetch_add(1U, std::memory_order_relaxed);
+            }
+            uint32_t cur_max = audio_max_period_us.load(std::memory_order_relaxed);
+            while (period_us > cur_max && !audio_max_period_us.compare_exchange_weak(cur_max, period_us, std::memory_order_relaxed)) {}
+            const size_t si = audio_sample_idx.fetch_add(1U, std::memory_order_relaxed) % audio_sample_ring.size();
+            audio_sample_ring[si] = period_us;
+        }
+    });
+
+    uint64_t transitions = 0;
+    uint64_t voice_preempts = 0;
+    uint64_t stale_injected = 0;
+    uint64_t stale_ignored_total = 0;
+    uint64_t flag_toggles = 0;
+    uint64_t fallback_checks = 0;
+    uint64_t failures = 0;
+    uint64_t ui_frames = 0;
+    uint32_t total_dropped = 0;
+    uint32_t l2_p95_last = 0;
+    uint32_t l3_p95_last = 0;
+    size_t rss_warmup_kib = 0;
+    size_t rss_peak_kib = 0;
+    size_t rss_end_kib = 0;
+
+    std::vector<uint32_t> ui_frame_us;
+    ui_frame_us.reserve(4096);
+
+    lv_obj_t* scr = lv_screen_active();
+    lv_obj_clean(scr);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+
+    {
+        DeskbotEyes eyes;
+        EyesConfig cfg{};
+        cfg.enable_auto_blink = true;
+        cfg.enable_idle_saccade = true;
+        if (!eyes.Init(scr, cfg)) {
+            stop_audio.store(true);
+            audio_thr.join();
+            return 2;
+        }
+        GraphicsV2Runtime rt;
+        if (!rt.Init(&eyes, bundle_dir.c_str())) {
+            stop_audio.store(true);
+            audio_thr.join();
+            return 3;
+        }
+        rt.SetEnabled(true, 0U);
+        if (!rt.Compositor().IsPackLoaded()) {
+            stop_audio.store(true);
+            audio_thr.join();
+            return 4;
+        }
+
+        const V2SceneId order[3] = {V2SceneId::kArtStudio, V2SceneId::kCoffee, V2SceneId::kWorkout};
+        uint32_t scene_step = 0U;
+        uint32_t next_event_ms = 0U;
+        uint32_t next_csv_s = 0U;
+        uint32_t prev_stale = 0U;
+        uint32_t prev_gen = 0U;
+
+        auto elapsed_ms_fn = [&]() -> uint32_t {
+            return static_cast<uint32_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t_start).count());
+        };
+
+        auto log_row = [&](uint32_t el_s) {
+            const size_t rss = GetProcessRssKiB();
+            if (rss > rss_peak_kib) rss_peak_kib = rss;
+            if (el_s >= 120U && rss_warmup_kib == 0U) rss_warmup_kib = rss;
+            rss_end_kib = rss;
+            const auto s2 = rt.Compositor().GetL2Stats();
+            const auto s3 = rt.Compositor().GetL3Stats();
+            l2_p95_last = s2.sd_read_p95_us;
+            l3_p95_last = s3.sd_read_p95_us;
+            total_dropped = rt.Status().dropped_frames;
+            csv << el_s << "," << rss << "," << transitions << "," << voice_preempts << ","
+                << stale_ignored_total << "," << flag_toggles << "," << fallback_checks << ","
+                << failures << "," << ui_frames << "," << total_dropped << ","
+                << l2_p95_last << "," << l3_p95_last << ","
+                << audio_frames.load(std::memory_order_relaxed) << ","
+                << audio_misses.load(std::memory_order_relaxed) << "\n";
+            csv.flush();
+        };
+
+        log_row(0U);
+        next_csv_s = (duration_sec >= 120U) ? 30U : 10U;
+
+        while (Clock::now() < t_end_target) {
+            const auto ft0 = Clock::now();
+            const uint32_t now_ms = elapsed_ms_fn();
+
+            if (now_ms >= next_event_ms) {
+                const uint32_t phase = scene_step % 12U;
+                const V2SceneId sid = order[scene_step % 3U];
+                if (phase == 4U) {
+                    // Voice preemption mid-scene + stale callback injection
+                    if (rt.Play(sid, now_ms, false)) {
+                        transitions++;
+                        prev_gen = rt.Director().Generation();
+                    } else {
+                        failures++;
+                    }
+                    rt.EnqueueEvent(V2EventType::kBargeIn, V2SceneId::kNone, now_ms + 10U);
+                    voice_preempts++;
+                    if (rt.IsActive()) failures++;
+                    stale_injected++;
+                    if (rt.Director().OnAsyncPropReady(prev_gen, true)) failures++;
+                    next_event_ms = now_ms + 450U;
+                } else if (phase == 7U) {
+                    // Feature flag OFF -> verify legacy -> ON
+                    rt.SetEnabled(false, now_ms);
+                    flag_toggles++;
+                    if (rt.IsActive() || rt.Status().source_mode != V2SourceMode::kLegacy) failures++;
+                    rt.SetEnabled(true, now_ms + 20U);
+                    next_event_ms = now_ms + 300U;
+                } else if (phase == 10U) {
+                    // Corrupt temp pack fallback check (never modifies live pack)
+                    rt.SetEnabled(false, now_ms);
+                    rt.SetPackRoot(corrupt_dir.c_str());
+                    rt.SetEnabled(true, now_ms + 5U);
+                    rt.Play(V2SceneId::kArtStudio, now_ms + 10U, false);
+                    fallback_checks++;
+                    if (rt.IsActive()) failures++;
+                    rt.SetEnabled(false, now_ms + 20U);
+                    rt.SetPackRoot(bundle_dir.c_str());
+                    rt.SetEnabled(true, now_ms + 25U);
+                    if (!rt.Compositor().IsPackLoaded()) failures++;
+                    next_event_ms = now_ms + 300U;
+                } else if (phase == 11U) {
+                    // Idle recovery + music-reactive eye check
+                    rt.Stop(now_ms, "idle_gap");
+                    eyes.SetMusicReactive(true, 0.45f, 0.5f, 0.3f, 0.5f);
+                    next_event_ms = now_ms + 700U;
+                } else {
+                    // Normal real NGA1 playback with concurrent voice RMS reactivity
+                    eyes.SetMusicReactive(false, 0.0f, 0.0f, 0.0f, 0.0f);
+                    eyes.SetAudioRms(0.25f);
+                    if (rt.Play(sid, now_ms, false)) {
+                        transitions++;
+                        // Occasional mid-stream stale callback check
+                        if (phase == 2U) {
+                            const uint32_t old_g = rt.Director().Generation();
+                            rt.EnqueueEvent(V2EventType::kListening, V2SceneId::kNone, now_ms + 5U);
+                            voice_preempts++;
+                            stale_injected++;
+                            if (rt.Director().OnAsyncPropReady(old_g, true)) failures++;
+                            if (rt.Play(order[(scene_step + 1U) % 3U], now_ms + 10U, false)) transitions++;
+                        }
+                    } else {
+                        failures++;
+                    }
+                    next_event_ms = now_ms + 1800U;
+                }
+                const uint32_t cur_stale = rt.Status().stale_callbacks_ignored;
+                if (cur_stale >= prev_stale) stale_ignored_total += (cur_stale - prev_stale);
+                prev_stale = cur_stale;
+                scene_step++;
+            }
+
+            rt.Tick(now_ms);
+            eyes.Tick(33U);
+            lv_refr_now(disp);
+            ui_frames++;
+
+            const uint32_t ft_us = static_cast<uint32_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - ft0).count());
+            if (ui_frame_us.size() < 4096U) ui_frame_us.push_back(ft_us);
+            else ui_frame_us[ui_frames % 4096U] = ft_us;
+
+            const uint32_t el_s = now_ms / 1000U;
+            if (el_s >= next_csv_s) {
+                log_row(el_s);
+                next_csv_s += (duration_sec >= 120U) ? 30U : 10U;
+            }
+
+            // Pace to ~30 Hz UI loop
+            const auto target_next = ft0 + std::chrono::milliseconds(33);
+            if (Clock::now() < target_next) std::this_thread::sleep_until(target_next);
+        }
+
+        const uint32_t final_s = elapsed_ms_fn() / 1000U;
+        log_row(final_s);
+        rt.Stop(elapsed_ms_fn(), "soak_complete");
+        rt.SetEnabled(false, elapsed_ms_fn());
+    }
+    lv_obj_clean(scr);
+
+    stop_audio.store(true);
+    audio_thr.join();
+    std::filesystem::remove_all(corrupt_dir);
+
+    const std::string end_utc = UtcNowIso();
+    const double actual_wall_s = std::chrono::duration<double>(Clock::now() - t_start).count();
+
+    std::sort(ui_frame_us.begin(), ui_frame_us.end());
+    const uint32_t ui_p50_us = ui_frame_us.empty() ? 0U : ui_frame_us[ui_frame_us.size() / 2U];
+    const uint32_t ui_p95_us = ui_frame_us.empty() ? 0U : ui_frame_us[std::min(ui_frame_us.size() - 1U, (ui_frame_us.size() * 95U) / 100U)];
+    const uint32_t ui_max_us = ui_frame_us.empty() ? 0U : ui_frame_us.back();
+
+    std::vector<uint32_t> a_samples;
+    const size_t n_as = std::min(audio_sample_ring.size(), audio_sample_idx.load());
+    a_samples.reserve(n_as);
+    for (size_t i = 0; i < n_as; ++i) a_samples.push_back(audio_sample_ring[i]);
+    std::sort(a_samples.begin(), a_samples.end());
+    const uint32_t a_p50_us = a_samples.empty() ? 0U : a_samples[a_samples.size() / 2U];
+    const uint32_t a_p95_us = a_samples.empty() ? 0U : a_samples[std::min(a_samples.size() - 1U, (a_samples.size() * 95U) / 100U)];
+
+    const long long rss_delta_kib = (rss_warmup_kib > 0U) ? (static_cast<long long>(rss_end_kib) - static_cast<long long>(rss_warmup_kib)) : 0LL;
+    const bool pass = (failures == 0U && actual_wall_s >= static_cast<double>(duration_sec - 1U) && stale_ignored_total >= stale_injected);
+
+    std::ofstream js(summary_json_out);
+    js << "{\n"
+       << "  \"pass\": " << (pass ? "true" : "false") << ",\n"
+       << "  \"start_utc\": \"" << start_utc << "\",\n"
+       << "  \"end_utc\": \"" << end_utc << "\",\n"
+       << "  \"target_duration_sec\": " << duration_sec << ",\n"
+       << "  \"actual_wall_sec\": " << actual_wall_s << ",\n"
+       << "  \"transitions\": " << transitions << ",\n"
+       << "  \"voice_preempts\": " << voice_preempts << ",\n"
+       << "  \"stale_injected\": " << stale_injected << ",\n"
+       << "  \"stale_ignored\": " << stale_ignored_total << ",\n"
+       << "  \"flag_toggles\": " << flag_toggles << ",\n"
+       << "  \"fallback_checks\": " << fallback_checks << ",\n"
+       << "  \"failures\": " << failures << ",\n"
+       << "  \"ui_frames\": " << ui_frames << ",\n"
+       << "  \"ui_frame_p50_us\": " << ui_p50_us << ",\n"
+       << "  \"ui_frame_p95_us\": " << ui_p95_us << ",\n"
+       << "  \"ui_frame_max_us\": " << ui_max_us << ",\n"
+       << "  \"dropped_frames\": " << total_dropped << ",\n"
+       << "  \"l2_read_p95_us\": " << l2_p95_last << ",\n"
+       << "  \"l3_read_p95_us\": " << l3_p95_last << ",\n"
+       << "  \"rss_warmup_kib\": " << rss_warmup_kib << ",\n"
+       << "  \"rss_peak_kib\": " << rss_peak_kib << ",\n"
+       << "  \"rss_end_kib\": " << rss_end_kib << ",\n"
+       << "  \"rss_post_warmup_delta_kib\": " << rss_delta_kib << ",\n"
+       << "  \"audio_frames\": " << audio_frames.load() << ",\n"
+       << "  \"audio_deadline_misses_gt25ms\": " << audio_misses.load() << ",\n"
+       << "  \"audio_period_p50_us\": " << a_p50_us << ",\n"
+       << "  \"audio_period_p95_us\": " << a_p95_us << ",\n"
+       << "  \"audio_period_max_us\": " << audio_max_period_us.load() << "\n"
+       << "}\n";
+
+    std::printf("[%s] Host soak %.1fs | transitions=%llu voice=%llu stale=%llu/%llu toggles=%llu fallback=%llu fail=%llu rss_delta=%lldKiB audio=%llu misses=%llu\n",
+                pass ? "PASS" : "FAIL", actual_wall_s,
+                static_cast<unsigned long long>(transitions),
+                static_cast<unsigned long long>(voice_preempts),
+                static_cast<unsigned long long>(stale_ignored_total),
+                static_cast<unsigned long long>(stale_injected),
+                static_cast<unsigned long long>(flag_toggles),
+                static_cast<unsigned long long>(fallback_checks),
+                static_cast<unsigned long long>(failures),
+                rss_delta_kib,
+                static_cast<unsigned long long>(audio_frames.load()),
+                static_cast<unsigned long long>(audio_misses.load()));
+    return pass ? 0 : 10;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -530,6 +869,9 @@ int main(int argc, char** argv) {
 
     if (argc == 4 && std::strcmp(argv[1], "--render-previews") == 0) {
         return RenderRuntimePreviews(argv[2], argv[3], disp, fb);
+    }
+    if (argc == 6 && std::strcmp(argv[1], "--soak") == 0) {
+        return RunWallClockSoak(argv[2], static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 10)), argv[4], argv[5], disp);
     }
 
     if (!TestNga1ValidationAndNegativeCases()) return 1;
