@@ -71,10 +71,14 @@ void FormatSha256Hex(const uint8_t digest[32], char out[65]) {
 
 }  // namespace
 
-void DeskbotV2PilotPuller::Init(DeskbotSdStorage* sd, IdleGuardFn idle_guard, OnActivatedFn on_activated) {
+void DeskbotV2PilotPuller::Init(DeskbotSdStorage* sd,
+                                IdleGuardFn idle_guard,
+                                OnActivatedFn on_activated,
+                                OnRunningChangeFn on_running_change) {
     sd_ = sd;
     idle_guard_ = std::move(idle_guard);
     on_activated_ = std::move(on_activated);
+    on_running_change_ = std::move(on_running_change);
 }
 
 void DeskbotV2PilotPuller::SetState(const char* state, const char* err, const char* current_file) {
@@ -163,6 +167,9 @@ bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err)
 
     cancel_requested_.store(false, std::memory_order_release);
     running_.store(true, std::memory_order_release);
+    if (on_running_change_) {
+        on_running_change_(true);
+    }
     TaskHandle_t task = nullptr;
     BaseType_t rc = pdFAIL;
     stack_in_psram_ = false;
@@ -185,6 +192,9 @@ bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err)
     }
     if (rc != pdPASS || task == nullptr) {
         running_.store(false, std::memory_order_release);
+        if (on_running_change_) {
+            on_running_change_(false);
+        }
         out_err = "task_create_failed";
         SetState("failed", out_err.c_str());
         return false;
@@ -426,6 +436,15 @@ void DeskbotV2PilotPuller::CleanupStagingDir() {
 }
 
 void DeskbotV2PilotPuller::RunWorker() {
+    struct RunningGuard {
+        DeskbotV2PilotPuller* self;
+        ~RunningGuard() {
+            if (self->on_running_change_) {
+                self->on_running_change_(false);
+            }
+        }
+    } running_guard{this};
+
     struct WorkScratch {
         char base[196]{};
         char url[280]{};

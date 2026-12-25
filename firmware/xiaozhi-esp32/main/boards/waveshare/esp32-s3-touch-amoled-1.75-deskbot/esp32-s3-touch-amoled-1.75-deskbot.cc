@@ -3011,13 +3011,18 @@ private:
                     reason = "v2_must_be_off";
                     return false;
                 }
-                if (audio_mgr_.IsPlaying() || jukebox_.IsPlaying() || mic_recorder_.IsRecording()) {
+                if (audio_mgr_.IsBgmPlaying() || jukebox_.IsPlaying() || mic_recorder_.IsRecording() ||
+                    rtc_scheduler_.IsRinging() ||
+                    (audio_codec_ != nullptr && audio_codec_->HasRecentTts(250000LL))) {
                     reason = "audio_busy";
                     return false;
                 }
-                if (display_ != nullptr && !display_->ActiveScenarioName().empty()) {
-                    reason = "scenario_busy";
-                    return false;
+                if (display_ != nullptr) {
+                    const std::string sc = display_->ActiveScenarioName();
+                    if (!sc.empty() && sc != "none") {
+                        reason = "scenario_busy";
+                        return false;
+                    }
                 }
                 if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) {
                     reason = "device_not_idle";
@@ -3028,6 +3033,11 @@ private:
             [this]() {
                 if (display_ != nullptr) {
                     display_->ReloadGraphicsV2Pack();
+                }
+            },
+            [this](bool pull_running) {
+                if (display_ != nullptr) {
+                    display_->SetIdleAutoPlay(!pull_running);
                 }
             });
         music_search_ = Settings("deskbot_cfg").GetBool("music_search", false);

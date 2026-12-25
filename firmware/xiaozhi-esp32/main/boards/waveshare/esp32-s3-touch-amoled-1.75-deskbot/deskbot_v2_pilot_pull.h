@@ -21,6 +21,7 @@ class DeskbotV2PilotPuller {
 public:
     using IdleGuardFn = std::function<bool(std::string& out_reason)>;
     using OnActivatedFn = std::function<void()>;
+    using OnRunningChangeFn = std::function<void(bool)>;
 
     DeskbotV2PilotPuller() = default;
     ~DeskbotV2PilotPuller() = default;
@@ -28,7 +29,10 @@ public:
     DeskbotV2PilotPuller(const DeskbotV2PilotPuller&) = delete;
     DeskbotV2PilotPuller& operator=(const DeskbotV2PilotPuller&) = delete;
 
-    void Init(DeskbotSdStorage* sd, IdleGuardFn idle_guard, OnActivatedFn on_activated);
+    void Init(DeskbotSdStorage* sd,
+              IdleGuardFn idle_guard,
+              OnActivatedFn on_activated,
+              OnRunningChangeFn on_running_change = {});
     bool StartPull(const char* base_url, std::string& out_err);
     void RequestCancel();
     bool IsRunning() const { return running_.load(std::memory_order_acquire); }
@@ -50,6 +54,7 @@ private:
     DeskbotSdStorage* sd_ = nullptr;
     IdleGuardFn idle_guard_{};
     OnActivatedFn on_activated_{};
+    OnRunningChangeFn on_running_change_{};
 
     std::atomic<bool> running_{false};
     std::atomic<bool> cancel_requested_{false};
