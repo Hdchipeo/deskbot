@@ -3,6 +3,7 @@
 #include "deskbot_graphics_v2_director.h"
 #include "deskbot_nga1_reader.h"
 #include "deskbot_v2_pilot_pull_spec.h"
+#include "../../../firmware/xiaozhi-esp32/main/boards/waveshare/esp32-s3-touch-amoled-1.75-deskbot/deskbot_power_policy.h"
 #include <lvgl.h>
 
 #include <algorithm>
@@ -2244,6 +2245,100 @@ bool TestRev11DirectBlenderZeroGhostingAndDirtyArea(const std::filesystem::path&
     return ok;
 }
 
+bool TestDeskbotPowerPolicyAndBenchMode() {
+    using namespace deskbot_fw;
+    bool ok = true;
+    auto check = [&](bool cond, const char* msg) {
+        if (!cond) {
+            std::fprintf(stderr, "[FAIL] PowerPolicy: %s\n", msg);
+            ok = false;
+        }
+    };
+
+    // ParseAxp2101ExternalPowerGood
+    check(ParseAxp2101ExternalPowerGood(0x20U, 0x00U), "USB-only (0x20, 0x00) must be true");
+    check(ParseAxp2101ExternalPowerGood(0x20U, 0x20U), "USB+charging (0x20, 0x20) must be true");
+    check(!ParseAxp2101ExternalPowerGood(0x00U, 0x40U), "Battery discharging (0x00, 0x40) must be false");
+    check(!ParseAxp2101ExternalPowerGood(0x20U, 0x40U), "VBUS good + discharging anomaly (0x20, 0x40) must be false");
+    check(!ParseAxp2101ExternalPowerGood(0x20U, 0x08U), "VBUS fault (0x20, 0x08) must be false");
+    check(!ParseAxp2101ExternalPowerGood(0x00U, 0x00U), "I2C read error (0x00, 0x00) must be fail-safe false");
+
+    // EvaluatePowerSavePolicy
+    {
+        const auto d = EvaluatePowerSavePolicy({true, false, false, false, false});
+        check(!d.timer_enabled && !d.allow_idle_shutdown && !d.effective_bench_mode,
+              "USB-only must disable timer and suppress idle shutdown");
+    }
+    {
+        const auto d = EvaluatePowerSavePolicy({false, false, true, false, false});
+        check(d.timer_enabled && d.allow_idle_shutdown && !d.effective_bench_mode,
+              "Battery-only must keep timer enabled and allow idle shutdown");
+    }
+    {
+        const auto d = EvaluatePowerSavePolicy({false, false, true, true, false});
+        check(!d.timer_enabled && d.allow_idle_shutdown && !d.effective_bench_mode,
+              "Battery+overlay must pause timer but keep idle shutdown allowed");
+    }
+    {
+        const auto d = EvaluatePowerSavePolicy({false, false, true, false, false});
+        check(d.timer_enabled && d.allow_idle_shutdown,
+              "Battery+overlay closed must re-enable timer and allow idle shutdown");
+    }
+    {
+        const auto d = EvaluatePowerSavePolicy({false, false, true, false, true});
+        check(d.timer_enabled && d.allow_idle_shutdown && !d.effective_bench_mode,
+              "Battery+stale bench flag must ignore bench mode and allow idle shutdown");
+    }
+    {
+        const auto d = EvaluatePowerSavePolicy({true, true, false, false, true});
+        check(!d.timer_enabled && !d.allow_idle_shutdown && d.effective_bench_mode,
+              "USB+bench active must disable timer and suppress idle shutdown");
+    }
+
+    // BenchModeState
+    {
+        BenchModeState bm;
+        const int64_t t0 = 1000000000LL;
+        check(!bm.Enable(t0, 60, false), "Enable on battery must be rejected");
+        check(!bm.IsActive() && bm.RemainingSeconds(t0) == 0, "Rejected enable must stay inactive");
+
+        check(bm.Enable(t0, 999, true), "Enable on USB with >max duration must succeed");
+        check(bm.IsActive() && bm.DurationMinutes() == 240, "Duration must clamp to 240 min");
+        check(bm.RemainingSeconds(t0) == 14400LL, "Clamped remaining seconds must be 14400");
+
+        check(bm.Enable(t0, 0, true), "Enable with 0 duration must default");
+        check(bm.DurationMinutes() == 60 && bm.RemainingSeconds(t0) == 3600LL,
+              "Default duration must be 60 min (3600 s)");
+
+        bool expired = false;
+        bool vbus_lost = false;
+        check(bm.RefreshAndIsActive(t0 + 3599LL * 1000000LL, true, &expired, &vbus_lost),
+              "Must stay active 1s before expiry");
+        check(!expired && !vbus_lost, "Flags must remain false before expiry");
+
+        check(!bm.RefreshAndIsActive(t0 + 3600LL * 1000000LL, true, &expired, &vbus_lost),
+              "Must expire at exact until_us");
+        check(expired && !vbus_lost && !bm.IsActive() && bm.RemainingSeconds(t0) == 0,
+              "Expiry must clear state and set expired=true");
+
+        check(bm.Enable(t0, 30, true), "Re-enable on USB must succeed");
+        check(!bm.RefreshAndIsActive(t0 + 10LL * 1000000LL, false, &expired, &vbus_lost),
+              "VBUS loss mid-session must clear bench mode");
+        check(!expired && vbus_lost && !bm.IsActive(),
+              "VBUS loss must set vbus_lost=true and deactivate");
+
+        check(bm.Enable(t0, 30, true), "Re-enable before explicit Disable must succeed");
+        bm.Disable();
+        check(!bm.IsActive() && bm.DurationMinutes() == 0 && bm.RemainingSeconds(t0) == 0,
+              "Disable must clear bench mode cleanly");
+    }
+
+    if (ok) {
+        std::puts("[PASS] PowerPolicy: AXP2101 VBUS parsing, battery protection, and BenchModeState TTL/VBUS-loss");
+    }
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2269,6 +2364,7 @@ int main(int argc, char** argv) {
     if (!TestNga1ValidationAndNegativeCases()) return 1;
     if (!TestNativeLvglAlpha4x2(disp, fb)) return 2;
     if (!TestP3DirectorMockAndPoseMixer(disp)) return 3;
+    if (!TestDeskbotPowerPolicyAndBenchMode()) return 10;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);

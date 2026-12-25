@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 
 #include <esp_pm.h>
@@ -23,22 +24,28 @@ public:
     // Reset the idle countdown and shutdown request, and exit sleep mode if active.
     void WakeUp();
 
+    bool IsEnabled() const { return enabled_.load(std::memory_order_acquire); }
+    bool IsInSleepMode() const { return in_sleep_mode_.load(std::memory_order_acquire); }
+    int GetIdleTicks() const { return ticks_.load(std::memory_order_relaxed); }
+    int GetEffectiveSleepSeconds() const { return seconds_to_sleep_.load(std::memory_order_relaxed); }
+    int GetEffectiveShutdownSeconds() const { return seconds_to_shutdown_.load(std::memory_order_relaxed); }
+
 private:
     void PowerSaveCheck();
     void ApplySettings();
     void ExitSleepMode();
 
     esp_timer_handle_t power_save_timer_ = nullptr;
-    bool enabled_ = false;
-    bool in_sleep_mode_ = false;
+    std::atomic<bool> enabled_{false};
+    std::atomic<bool> in_sleep_mode_{false};
     bool is_wake_word_running_ = false;
     bool shutdown_requested_ = false;
-    int ticks_ = 0;
+    std::atomic<int> ticks_{0};
     int cpu_max_freq_;
     int default_seconds_to_sleep_;
     int default_seconds_to_shutdown_;
-    int seconds_to_sleep_;
-    int seconds_to_shutdown_;
+    std::atomic<int> seconds_to_sleep_;
+    std::atomic<int> seconds_to_shutdown_;
 
     std::function<void()> on_enter_sleep_mode_;
     std::function<void()> on_exit_sleep_mode_;

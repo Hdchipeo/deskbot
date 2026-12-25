@@ -32,20 +32,22 @@ PowerSaveTimer::~PowerSaveTimer() {
 }
 
 void PowerSaveTimer::SetEnabled(bool enabled) {
-    if (enabled && !enabled_) {
-        ticks_ = 0;
+    const bool currently_enabled = enabled_.load(std::memory_order_acquire);
+    if (enabled && !currently_enabled) {
+        ticks_.store(0, std::memory_order_relaxed);
         shutdown_requested_ = false;
-        enabled_ = enabled;
+        enabled_.store(true, std::memory_order_release);
         // With sleep_mode off this leaves both steps disabled (-1), but the
         // timer still runs so enabling it later in the web config applies
         // without a reboot.
         ApplySettings();
         ESP_ERROR_CHECK(esp_timer_start_periodic(power_save_timer_, 1000000));
-        ESP_LOGI(TAG, "Power save timer enabled (sleep=%d s, shutdown=%d s)", seconds_to_sleep_,
-                 seconds_to_shutdown_);
-    } else if (!enabled && enabled_) {
+        ESP_LOGI(TAG, "Power save timer enabled (sleep=%d s, shutdown=%d s)",
+                 seconds_to_sleep_.load(std::memory_order_relaxed),
+                 seconds_to_shutdown_.load(std::memory_order_relaxed));
+    } else if (!enabled && currently_enabled) {
         ESP_ERROR_CHECK(esp_timer_stop(power_save_timer_));
-        enabled_ = enabled;
+        enabled_.store(false, std::memory_order_release);
         WakeUp();
         ESP_LOGI(TAG, "Power save timer disabled");
     }
@@ -73,10 +75,12 @@ void PowerSaveTimer::ApplySettings() {
         eff_shutdown = seconds_from_minutes(settings.GetInt("sleep_off_min", -1),
                                             default_seconds_to_shutdown_);
     }
-    if (eff_sleep != seconds_to_sleep_ || eff_shutdown != seconds_to_shutdown_) {
+    const int cur_sleep = seconds_to_sleep_.load(std::memory_order_relaxed);
+    const int cur_shutdown = seconds_to_shutdown_.load(std::memory_order_relaxed);
+    if (eff_sleep != cur_sleep || eff_shutdown != cur_shutdown) {
         ESP_LOGI(TAG, "Sleep timers updated: sleep=%d s, shutdown=%d s", eff_sleep, eff_shutdown);
-        seconds_to_sleep_ = eff_sleep;
-        seconds_to_shutdown_ = eff_shutdown;
+        seconds_to_sleep_.store(eff_sleep, std::memory_order_relaxed);
+        seconds_to_shutdown_.store(eff_shutdown, std::memory_order_relaxed);
     }
     if (!sleep_enabled) {
         WakeUp();
@@ -102,28 +106,30 @@ void PowerSaveTimer::PowerSaveCheck() {
     // Pick up sleep timer changes saved through the web config without a reboot.
     ApplySettings();
 
-    if (seconds_to_sleep_ == -1 && seconds_to_shutdown_ == -1) {
+    const int sleep_sec = seconds_to_sleep_.load(std::memory_order_relaxed);
+    const int shutdown_sec = seconds_to_shutdown_.load(std::memory_order_relaxed);
+    if (sleep_sec == -1 && shutdown_sec == -1) {
         // Continue polling settings, but enabling a step must start a fresh idle cycle.
-        ticks_ = 0;
+        ticks_.store(0, std::memory_order_relaxed);
         shutdown_requested_ = false;
         return;
     }
 
     auto& app = Application::GetInstance();
-    if (!in_sleep_mode_ && !app.CanEnterSleepMode()) {
-        if (ticks_ > 0) {
+    if (!in_sleep_mode_.load(std::memory_order_acquire) && !app.CanEnterSleepMode()) {
+        if (ticks_.load(std::memory_order_relaxed) > 0) {
             ESP_LOGI(TAG, "Activity detected, power save timer reset");
         }
-        ticks_ = 0;
+        ticks_.store(0, std::memory_order_relaxed);
         shutdown_requested_ = false;
         return;
     }
 
-    ticks_++;
-    if (seconds_to_sleep_ != -1 && ticks_ >= seconds_to_sleep_) {
-        if (!in_sleep_mode_) {
+    const int cur_ticks = ticks_.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (sleep_sec != -1 && cur_ticks >= sleep_sec) {
+        if (!in_sleep_mode_.load(std::memory_order_acquire)) {
             ESP_LOGI(TAG, "Enabling power save mode");
-            in_sleep_mode_ = true;
+            in_sleep_mode_.store(true, std::memory_order_release);
             if (on_enter_sleep_mode_) {
                 on_enter_sleep_mode_();
             }
@@ -152,7 +158,7 @@ void PowerSaveTimer::PowerSaveCheck() {
         }
     }
     // Latch before invoking the callback so it can rearm the request with WakeUp().
-    if (seconds_to_shutdown_ != -1 && ticks_ >= seconds_to_shutdown_ && on_shutdown_request_ &&
+    if (shutdown_sec != -1 && cur_ticks >= shutdown_sec && on_shutdown_request_ &&
         !shutdown_requested_) {
         shutdown_requested_ = true;
         on_shutdown_request_();
@@ -160,15 +166,15 @@ void PowerSaveTimer::PowerSaveCheck() {
 }
 
 void PowerSaveTimer::WakeUp() {
-    ticks_ = 0;
+    ticks_.store(0, std::memory_order_relaxed);
     shutdown_requested_ = false;
     ExitSleepMode();
 }
 
 void PowerSaveTimer::ExitSleepMode() {
-    if (in_sleep_mode_) {
+    if (in_sleep_mode_.load(std::memory_order_acquire)) {
         ESP_LOGI(TAG, "Exiting power save mode");
-        in_sleep_mode_ = false;
+        in_sleep_mode_.store(false, std::memory_order_release);
 
         if (cpu_max_freq_ != -1) {
             esp_pm_config_t pm_config = {
