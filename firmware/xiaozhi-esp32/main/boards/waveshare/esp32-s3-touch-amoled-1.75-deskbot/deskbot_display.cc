@@ -405,6 +405,18 @@ void DeskbotLcdDisplay::SetupUI() {
     idle_director_.Attach(scenarios_);
     idle_director_.SetIntervalRange(20.0f, 45.0f);
 
+    // Initialize Graphics V2 runtime strictly OFF by default (zero PSRAM ring alloc when OFF).
+    const bool gfx_v2_default =
+#ifdef DESKBOT_GRAPHICS_V2_DEFAULT_ON
+        (DESKBOT_GRAPHICS_V2_DEFAULT_ON != 0);
+#else
+        false;
+#endif
+    const bool gfx_v2_en = Settings("deskbot_cfg").GetBool("gfx_v2_en", gfx_v2_default);
+    graphics_v2_.Init(&eyes_, "/sdcard/media/v2_pilot",
+                      sd_storage_ ? static_cast<void*>(sd_storage_->GetIoMutex()) : nullptr);
+    graphics_v2_.SetEnabled(gfx_v2_en, lv_tick_get());
+
     // Dialogue/status/wake text intentionally disabled on AMOLED (clean procedural eyes & scenarios only)
 
     // Run procedural eye animation at 16 ms (~60 Hz target) with single dirty-rect scenario rasterizer.
@@ -503,6 +515,9 @@ void DeskbotLcdDisplay::EyesTimerCb(lv_timer_t* timer) {
             self->HandleTouchGestureLocked(gesture_ev);
         }
         self->scenarios_.Tick(dt_ms, self->eyes_.GetDeviceState());
+        if (self->graphics_v2_.IsEnabled()) {
+            self->graphics_v2_.Tick(now_ms);
+        }
         const uint32_t eyes_dt_ms = std::clamp<uint32_t>(wall_dt_ms, 1U, 1000U);
         self->eyes_.SetCovered(self->phone_ui_.IsMediaVisible());
         self->eyes_.Tick(eyes_dt_ms);
@@ -830,7 +845,11 @@ void DeskbotLcdDisplay::HandleTouchGestureLocked(const deskbot::TouchGestureEven
 
 bool DeskbotLcdDisplay::StopActiveScenarioOrMedia() {
     DisplayLockGuard lock(this);
-    const bool was_active = scenarios_.IsActive() || sd_media_.IsVisible(MediaLayer::kForeground);
+    const bool v2_active = graphics_v2_.IsActive();
+    if (v2_active) {
+        graphics_v2_.Stop(lv_tick_get(), "stop");
+    }
+    const bool was_active = v2_active || scenarios_.IsActive() || sd_media_.IsVisible(MediaLayer::kForeground);
     if (was_active) {
         scenarios_.StopScenario(true);
         sd_media_.HideAll();
@@ -1027,6 +1046,14 @@ void DeskbotLcdDisplay::SetDeviceUiState(deskbot::DeviceUiState state) {
     DisplayLockGuard lock(this);
     if (state != deskbot::DeviceUiState::kIdle) {
         idle_director_.NotifyUserActivity();
+        if (graphics_v2_.IsActive()) {
+            const auto ev = (state == deskbot::DeviceUiState::kListening) ? deskbot::V2EventType::kListening
+                          : (state == deskbot::DeviceUiState::kSpeaking)  ? deskbot::V2EventType::kSpeaking
+                          : (state == deskbot::DeviceUiState::kThinking)  ? deskbot::V2EventType::kThinking
+                          : (state == deskbot::DeviceUiState::kSleepy)    ? deskbot::V2EventType::kSleep
+                                                                          : deskbot::V2EventType::kError;
+            graphics_v2_.EnqueueEvent(ev, deskbot::V2SceneId::kNone, lv_tick_get());
+        }
     }
     if (state == deskbot::DeviceUiState::kListening && !scenarios_.IsActive() &&
         sd_media_.IsVisible(MediaLayer::kForeground)) {
@@ -1080,6 +1107,9 @@ void DeskbotLcdDisplay::SetMusicFrame(const deskbot::MusicFrame& frame, bool sho
 void DeskbotLcdDisplay::OnTouchInput(int32_t x, int32_t y, bool pressed) {
     {
         DisplayLockGuard lock(this);
+        if (pressed && graphics_v2_.IsActive()) {
+            graphics_v2_.EnqueueEvent(deskbot::V2EventType::kTouch, deskbot::V2SceneId::kNone, lv_tick_get());
+        }
         scenarios_.OnUserActivity();
         idle_director_.NotifyUserActivity();
         eyes_.OnTouch(x, y, pressed);
@@ -1135,6 +1165,9 @@ bool DeskbotLcdDisplay::PlayEyeMotion(const char* name) {
 
 bool DeskbotLcdDisplay::PlayScenario(const char* name, uint32_t duration_ms) {
     DisplayLockGuard lock(this);
+    if (graphics_v2_.IsActive()) {
+        graphics_v2_.EnqueueEvent(deskbot::V2EventType::kLegacyScenario, deskbot::V2SceneId::kNone, lv_tick_get());
+    }
     idle_director_.NotifyUserActivity();
     const auto id = deskbot::ScenarioFromName(name);
     if (id != deskbot::ScenarioId::kNone)
@@ -1148,8 +1181,45 @@ bool DeskbotLcdDisplay::PlayCustomScenario(const deskbot::ScenarioDef& def,
                                            uint32_t duration_ms,
                                            uint8_t priority) {
     DisplayLockGuard lock(this);
+    if (graphics_v2_.IsActive()) {
+        graphics_v2_.EnqueueEvent(deskbot::V2EventType::kLegacyScenario, deskbot::V2SceneId::kNone, lv_tick_get());
+    }
     idle_director_.NotifyUserActivity();
     return scenarios_.PlayCustomScenario(def, priority, duration_ms);
+}
+
+void DeskbotLcdDisplay::SetGraphicsV2Enabled(bool enabled, bool persist) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetEnabled(enabled, lv_tick_get());
+    if (persist) {
+        Settings cfg("deskbot_cfg", true);
+        cfg.SetBool("gfx_v2_en", enabled);
+    }
+}
+
+bool DeskbotLcdDisplay::IsGraphicsV2Enabled() {
+    DisplayLockGuard lock(this);
+    return graphics_v2_.IsEnabled();
+}
+
+bool DeskbotLcdDisplay::PlayGraphicsV2Scene(const char* scene_name, bool loop) {
+    const auto sid = deskbot::V2SceneFromName(scene_name);
+    if (sid == deskbot::V2SceneId::kNone) return false;
+    DisplayLockGuard lock(this);
+    if (!graphics_v2_.IsEnabled()) return false;
+    if (scenarios_.IsActive()) scenarios_.StopScenario(false);
+    idle_director_.NotifyUserActivity();
+    return graphics_v2_.Play(sid, lv_tick_get(), loop, false);
+}
+
+void DeskbotLcdDisplay::StopGraphicsV2Scene(const char* reason) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.Stop(lv_tick_get(), reason ? reason : "stop");
+}
+
+std::string DeskbotLcdDisplay::GraphicsV2StatusJson() {
+    DisplayLockGuard lock(this);
+    return graphics_v2_.StatusJson();
 }
 
 void DeskbotLcdDisplay::SetAutoplaySeed(uint32_t seed) {

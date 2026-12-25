@@ -3271,6 +3271,30 @@ private:
                           : (std::string("Unknown scenario: ") + name);
             });
 
+        mcp.AddTool("self.deskbot.graphics_v2",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|stop, scene: art_studio|coffee|workout).",
+                    PropertyList({
+                        Property("action", kPropertyTypeString, std::string("status")),
+                        Property("scene", kPropertyTypeString, std::string("art_studio")),
+                    }),
+                    [this](const PropertyList& props) -> ReturnValue {
+                        if (display_ == nullptr) return std::string("{\"error\":\"no_display\"}");
+                        const std::string action = props["action"].value<std::string>();
+                        const std::string scene = props["scene"].value<std::string>();
+                        if (action == "enable") {
+                            display_->SetGraphicsV2Enabled(true, true);
+                        } else if (action == "disable") {
+                            display_->SetGraphicsV2Enabled(false, true);
+                        } else if (action == "play") {
+                            if (!display_->PlayGraphicsV2Scene(scene.c_str(), false)) {
+                                return display_->GraphicsV2StatusJson();
+                            }
+                        } else if (action == "stop") {
+                            display_->StopGraphicsV2Scene("mcp_stop");
+                        }
+                        return display_->GraphicsV2StatusJson();
+                    });
+
         mcp.AddTool("self.deskbot.sd_status",
                     "Inspect or manage Deskbot-2 microSD storage (action: 'status', 'rescan', 'backup_nvs').",
                     PropertyList({

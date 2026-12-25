@@ -2,6 +2,7 @@
 
 #include "deskbot_audio_types.h"
 #include "deskbot_eyes.h"
+#include "deskbot_graphics_v2_compositor.h"
 #include "deskbot_idle_director.h"
 #include "deskbot_imu_monitor_ui.h"
 #include "deskbot_music_types.h"
@@ -132,6 +133,13 @@ public:
     bool PlayCustomScenario(const deskbot::ScenarioDef& def,
                             uint32_t duration_ms = 0,
                             uint8_t priority = 25);
+
+    // P3/P4 Graphics V2 runtime controls (default OFF; zero PSRAM stream pools when OFF).
+    void SetGraphicsV2Enabled(bool enabled, bool persist = true);
+    bool IsGraphicsV2Enabled();
+    bool PlayGraphicsV2Scene(const char* scene_name, bool loop = false);
+    void StopGraphicsV2Scene(const char* reason = "stop");
+    std::string GraphicsV2StatusJson();
     void SetAutoplaySeed(uint32_t seed);
     void UpdateAutoplayEnvironment(int8_t local_hour, bool charging);
     std::string AutoplayStatusJson();
@@ -260,6 +268,7 @@ private:
     static void BlinkBridge(deskbot::BlinkKind kind, void* user_data);
 
     deskbot::DeskbotEyes eyes_{};
+    deskbot::GraphicsV2Runtime graphics_v2_{};
     deskbot::ScenarioDef library_load_tmp_{};
     deskbot::ScenarioEngine scenarios_{};
     deskbot::IdleDirector idle_director_{};
