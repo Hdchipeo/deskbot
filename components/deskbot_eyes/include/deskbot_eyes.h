@@ -54,6 +54,8 @@ public:
     // Mouth-only audio activity in Idle; never changes user config or device/servo state.
     void SetSceneVoiceActive(bool active) { scene_voice_active_=active; }
     void SetSceneSparklesSuppressed(bool suppress) { scene_sparkles_suppressed_ = suppress; }
+    // R12-B: suppresses sub-2px eye micro-jitter & quantizes eye coords to CO5300 2px grid while V2 prop plays.
+    void SetV2SceneActive(bool active) { v2_scene_active_ = active; }
 
     // Music-reactive eye beat-thump & sing-along mouth bounce (active only in kIdle).
     void SetMusicReactive(bool active, float bass_pulse, float beat_phase,
@@ -98,13 +100,35 @@ public:
     const EyePose& GetCurrentPose() const { return current_pose_; }
     const EyesConfig& GetConfig() const { return cfg_; }
     void ConsumeSdfPerf(uint32_t& out_calls, uint64_t& out_total_us, uint32_t& out_max_us) {
+        uint32_t hits = 0U, misses = 0U, inv_px = 0U, inv_cnt = 0U;
+        ConsumeSdfPerf(out_calls, out_total_us, out_max_us, hits, misses, inv_px, inv_cnt);
+    }
+    void ConsumeSdfPerf(uint32_t& out_calls,
+                        uint64_t& out_total_us,
+                        uint32_t& out_max_us,
+                        uint32_t& out_cache_hits,
+                        uint32_t& out_cache_misses,
+                        uint32_t& out_inv_px_sum,
+                        uint32_t& out_inv_count) {
         out_calls = sdf_calls_;
         out_total_us = sdf_total_us_;
         out_max_us = sdf_max_us_;
+        out_cache_hits = sdf_cache_hits_;
+        out_cache_misses = sdf_cache_misses_;
+        out_inv_px_sum = eye_inv_px_sum_;
+        out_inv_count = eye_inv_count_;
         sdf_calls_ = 0U;
         sdf_total_us_ = 0U;
         sdf_max_us_ = 0U;
+        sdf_cache_hits_ = 0U;
+        sdf_cache_misses_ = 0U;
+        eye_inv_px_sum_ = 0U;
+        eye_inv_count_ = 0U;
     }
+    uint32_t GetEyeInvPxAvg() const {
+        return (eye_inv_count_ > 0U) ? (eye_inv_px_sum_ / eye_inv_count_) : 0U;
+    }
+    const EyeSdfCache& GetSdfCache() const { return sdf_cache_; }
     // Keep scene timing running underneath an opaque media panel without
     // invalidating the display on every eye animation frame.
     void SetCovered(bool covered) {
@@ -131,6 +155,12 @@ private:
         uint8_t blush_opa = 0;
     };
 
+    static constexpr int32_t kEyeTileW = 32;
+    static constexpr int32_t kEyeTileH = 16;
+    static constexpr int32_t kEyeTileCols = (kEyeBufW + kEyeTileW - 1) / kEyeTileW; // 4
+    static constexpr int32_t kEyeTileRows = (kEyeBufH + kEyeTileH - 1) / kEyeTileH; // 10
+    static constexpr size_t kEyeTileCount = static_cast<size_t>(kEyeTileCols * kEyeTileRows); // 40
+
     struct SingleEyeWidgets {
         lv_image_dsc_t img_dsc{};
         alignas(4) uint16_t pixels[kEyeBufPixels]{};
@@ -142,6 +172,8 @@ private:
         int32_t draw_x = 0;
         int32_t draw_y = 0;
         int32_t prev_x1 = 466, prev_y1 = 466, prev_x2 = -1, prev_y2 = -1;
+        uint32_t tile_hash[kEyeTileCount]{};
+        bool tile_hash_valid = false;
         bool sdf_valid = false;
         bool pixels_dirty = false;
 
@@ -300,6 +332,7 @@ private:
     float audio_rms_ = 0.0f;
     bool scene_voice_active_ = false;
     bool scene_sparkles_suppressed_ = false;
+    bool v2_scene_active_ = false;
     float smooth_audio_rms_ = 0.0f;
     bool  music_reactive_active_ = false;
     float music_bass_pulse_ = 0.0f;
@@ -343,9 +376,14 @@ private:
     float pose_v2_tgt_w_ = 0.0f;
     float pose_v2_blend_s_ = 0.12f;
 
+    EyeSdfCache sdf_cache_{};
     uint32_t sdf_calls_ = 0U;
     uint64_t sdf_total_us_ = 0U;
     uint32_t sdf_max_us_ = 0U;
+    uint32_t sdf_cache_hits_ = 0U;
+    uint32_t sdf_cache_misses_ = 0U;
+    uint32_t eye_inv_px_sum_ = 0U;
+    uint32_t eye_inv_count_ = 0U;
 };
 
 } // namespace deskbot

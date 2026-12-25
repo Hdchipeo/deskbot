@@ -308,6 +308,10 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
             const uint32_t sdf_calls_s = (win_s > 0.0f)
                                              ? static_cast<uint32_t>(static_cast<float>(self->win_sdf_calls_) / win_s)
                                              : 0U;
+            const float eye_fps = (win_s > 0.0f) ? (static_cast<float>(self->win_eye_ticks_) / win_s) : 0.0f;
+            const uint32_t eye_inv_avg = (self->win_eye_inv_cnt_ > 0U)
+                                             ? (self->win_eye_inv_px_ / self->win_eye_inv_cnt_)
+                                             : 0U;
             const uint32_t inv_px_avg = (self->win_frames_ > 0U)
                                             ? static_cast<uint32_t>(self->win_inv_px_ / self->win_frames_)
                                             : 0U;
@@ -315,12 +319,16 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
 
             taskENTER_CRITICAL(&self->perf_mux_);
             self->perf_stats_.fps = fps;
+            self->perf_stats_.eye_fps = eye_fps;
             self->perf_stats_.tick_avg_ms = tick_ms;
             self->perf_stats_.v2_tick_avg_ms = v2_tick_ms;
             self->perf_stats_.eyes_tick_avg_ms = eyes_tick_ms;
             self->perf_stats_.sdf_avg_ms = sdf_avg_ms;
             self->perf_stats_.sdf_max_ms = sdf_max_ms;
             self->perf_stats_.sdf_calls_per_s = sdf_calls_s;
+            self->perf_stats_.sdf_hits = self->win_sdf_hits_;
+            self->perf_stats_.sdf_misses = self->win_sdf_misses_;
+            self->perf_stats_.eye_inv_px_avg = eye_inv_avg;
             self->perf_stats_.render_avg_ms = avg_ms;
             self->perf_stats_.render_p95_ms = p95_ms;
             self->perf_stats_.render_p99_ms = p99_ms;
@@ -362,6 +370,11 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
             self->win_sdf_calls_ = 0;
             self->win_sdf_us_ = 0;
             self->win_sdf_max_us_ = 0;
+            self->win_sdf_hits_ = 0;
+            self->win_sdf_misses_ = 0;
+            self->win_eye_inv_px_ = 0;
+            self->win_eye_inv_cnt_ = 0;
+            self->win_eye_ticks_ = 0;
             self->win_inv_px_ = 0;
             self->render_sample_head_ = 0U;
             self->render_sample_count_ = 0U;
@@ -615,18 +628,36 @@ void DeskbotLcdDisplay::EyesTimerCb(lv_timer_t* timer) {
         } else {
             self->v2_scene_active_.store(false, std::memory_order_release);
         }
+        const bool v2_active = self->graphics_v2_.IsActive();
         const uint32_t eyes_dt_ms = std::clamp<uint32_t>(wall_dt_ms, 1U, 1000U);
+        self->eyes_.SetV2SceneActive(v2_active);
         self->eyes_.SetCovered(self->phone_ui_.IsMediaVisible());
-        const int64_t te0 = esp_timer_get_time();
-        self->eyes_.Tick(eyes_dt_ms);
-        const int64_t te1 = esp_timer_get_time();
-        if (te1 > te0) self->win_eyes_tick_us_ += (te1 - te0);
-        uint32_t sdf_calls = 0U, sdf_max_us = 0U;
-        uint64_t sdf_total_us = 0U;
-        self->eyes_.ConsumeSdfPerf(sdf_calls, sdf_total_us, sdf_max_us);
-        self->win_sdf_calls_ += sdf_calls;
-        self->win_sdf_us_ += sdf_total_us;
-        if (sdf_max_us > self->win_sdf_max_us_) self->win_sdf_max_us_ = sdf_max_us;
+        self->eyes_accum_dt_ms_ += eyes_dt_ms;
+        // R12-B: Decouple Eye Engine cadence (default 30 Hz = 33 ms, tunable 25|30|60) while V2 prop plays.
+        const uint32_t eye_period_ms = (v2_active && self->v2_eye_fps_cap_ > 0U && self->v2_eye_fps_cap_ < 60U)
+                                           ? (1000U / static_cast<uint32_t>(self->v2_eye_fps_cap_))
+                                           : 0U;
+        if (eye_period_ms == 0U || self->eyes_accum_dt_ms_ >= eye_period_ms) {
+            const uint32_t step_ms = std::clamp<uint32_t>(self->eyes_accum_dt_ms_, 1U, 1000U);
+            self->eyes_accum_dt_ms_ = 0U;
+            const int64_t te0 = esp_timer_get_time();
+            self->eyes_.Tick(step_ms);
+            const int64_t te1 = esp_timer_get_time();
+            if (te1 > te0) self->win_eyes_tick_us_ += (te1 - te0);
+            self->win_eye_ticks_++;
+            uint32_t sdf_calls = 0U, sdf_max_us = 0U, sdf_hits = 0U, sdf_misses = 0U;
+            uint32_t eye_inv_px = 0U, eye_inv_cnt = 0U;
+            uint64_t sdf_total_us = 0U;
+            self->eyes_.ConsumeSdfPerf(sdf_calls, sdf_total_us, sdf_max_us,
+                                       sdf_hits, sdf_misses, eye_inv_px, eye_inv_cnt);
+            self->win_sdf_calls_ += sdf_calls;
+            self->win_sdf_us_ += sdf_total_us;
+            self->win_sdf_hits_ += sdf_hits;
+            self->win_sdf_misses_ += sdf_misses;
+            self->win_eye_inv_px_ += eye_inv_px;
+            self->win_eye_inv_cnt_ += eye_inv_cnt;
+            if (sdf_max_us > self->win_sdf_max_us_) self->win_sdf_max_us_ = sdf_max_us;
+        }
         self->sd_media_.Tick(now_ms);
         self->subtitle_.Tick(now_ms, self->eyes_.GetDeviceState());
         self->phone_ui_.SetVoiceMicActive(self->pending_voice_mic_active_.load(std::memory_order_acquire));
@@ -1324,6 +1355,14 @@ void DeskbotLcdDisplay::SetGraphicsV2DirtyRect(bool enabled) {
     graphics_v2_.SetDirtyRectEnabled(enabled);
 }
 
+void DeskbotLcdDisplay::SetGraphicsV2EyeFpsCap(uint8_t fps_cap) {
+    DisplayLockGuard lock(this);
+    if (fps_cap == 25U || fps_cap == 30U || fps_cap == 60U) {
+        v2_eye_fps_cap_ = fps_cap;
+        eyes_accum_dt_ms_ = 0U;
+    }
+}
+
 void DeskbotLcdDisplay::SetGraphicsV2IoUnbuffered(bool unbuffered) {
     DisplayLockGuard lock(this);
     graphics_v2_.SetIoUnbuffered(unbuffered);
@@ -1383,12 +1422,16 @@ std::string DeskbotLcdDisplay::GraphicsV2StatusJson(uint32_t music_drops, uint32
     const DisplayPerfStats ps = GetPerfStats();
     deskbot::DisplayRenderTelemetry dp{};
     dp.lvgl_fps = ps.fps;
+    dp.eye_fps = ps.eye_fps;
     dp.tick_avg_ms = ps.tick_avg_ms;
     dp.v2_tick_avg_ms = ps.v2_tick_avg_ms;
     dp.eyes_tick_avg_ms = ps.eyes_tick_avg_ms;
     dp.sdf_avg_ms = ps.sdf_avg_ms;
     dp.sdf_max_ms = ps.sdf_max_ms;
     dp.sdf_calls_s = ps.sdf_calls_per_s;
+    dp.sdf_hits = ps.sdf_hits;
+    dp.sdf_misses = ps.sdf_misses;
+    dp.eye_inv_px_avg = ps.eye_inv_px_avg;
     dp.render_avg_ms = ps.render_avg_ms;
     dp.render_p95_ms = ps.render_p95_ms;
     dp.render_p99_ms = ps.render_p99_ms;

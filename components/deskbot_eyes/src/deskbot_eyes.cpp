@@ -1402,13 +1402,81 @@ void DeskbotEyes::ApplyEyePositionAndBlush(SingleEyeWidgets& eye,
     const int32_t cur_x2 = new_x + eye.vis_w - 1;
     const int32_t cur_y2 = new_y + eye.vis_h - 1;
 
-    if (eye.pixels_dirty || force ||
-        cur_x1 != eye.prev_x1 || cur_y1 != eye.prev_y1 ||
-        cur_x2 != eye.prev_x2 || cur_y2 != eye.prev_y2) {
-        const int32_t ux1 = std::max<int32_t>(0, std::min(eye.prev_x1, cur_x1));
-        const int32_t uy1 = std::max<int32_t>(0, std::min(eye.prev_y1, cur_y1));
-        const int32_t ux2 = std::min<int32_t>(cfg_.screen_size_px - 1, std::max(eye.prev_x2, cur_x2));
-        const int32_t uy2 = std::min<int32_t>(cfg_.screen_size_px - 1, std::max(eye.prev_y2, cur_y2));
+    const bool pos_changed = force ||
+                             cur_x1 != eye.prev_x1 || cur_y1 != eye.prev_y1 ||
+                             cur_x2 != eye.prev_x2 || cur_y2 != eye.prev_y2;
+
+    if (eye.pixels_dirty || pos_changed) {
+        auto hash_tile = [&eye](int32_t tx, int32_t ty) -> uint32_t {
+            const int32_t x0 = tx * kEyeTileW;
+            const int32_t x1 = std::min<int32_t>(x0 + kEyeTileW, kEyeBufW);
+            const int32_t y0 = ty * kEyeTileH;
+            const int32_t y1 = std::min<int32_t>(y0 + kEyeTileH, kEyeBufH);
+            const int32_t vy0 = eye.vis_y0;
+            const int32_t vy1 = eye.vis_y0 + eye.vis_h;
+            uint32_t h_fnv = 2166136261U;
+            for (int32_t y = y0; y < y1; ++y) {
+                const bool in_v = (y >= vy0 && y < vy1);
+                if (!in_v) {
+                    h_fnv = (h_fnv ^ 0U) * 16777619U;
+                    continue;
+                }
+                const uint16_t* row = eye.pixels + y * kEyeBufW;
+                for (int32_t x = x0; x < x1; x += 2) {
+                    uint32_t w32 = static_cast<uint32_t>(row[x]);
+                    if (x + 1 < x1) {
+                        w32 |= (static_cast<uint32_t>(row[x + 1]) << 16U);
+                    }
+                    h_fnv = (h_fnv ^ w32) * 16777619U;
+                }
+            }
+            return h_fnv;
+        };
+
+        int32_t inv_x1 = 0, inv_y1 = 0, inv_x2 = -1, inv_y2 = -1;
+        if (!pos_changed && eye.tile_hash_valid && eye.pixels_dirty) {
+            // Dirty-tile fast path: invalidate ONLY the bounding box of 32x16 tiles whose hash changed.
+            int32_t min_dx = cfg_.screen_size_px, min_dy = cfg_.screen_size_px;
+            int32_t max_dx = -1, max_dy = -1;
+            const int32_t eye_orig_x = cx - kEyeBufW / 2;
+            const int32_t eye_orig_y = cy - kEyeBufH / 2;
+            for (int32_t ty = 0; ty < kEyeTileRows; ++ty) {
+                for (int32_t tx = 0; tx < kEyeTileCols; ++tx) {
+                    const size_t tidx = static_cast<size_t>(ty * kEyeTileCols + tx);
+                    const uint32_t nh = hash_tile(tx, ty);
+                    if (nh != eye.tile_hash[tidx]) {
+                        eye.tile_hash[tidx] = nh;
+                        const int32_t tx1 = eye_orig_x + tx * kEyeTileW;
+                        const int32_t ty1 = eye_orig_y + ty * kEyeTileH;
+                        const int32_t tx2 = eye_orig_x + std::min<int32_t>((tx + 1) * kEyeTileW, kEyeBufW) - 1;
+                        const int32_t ty2 = eye_orig_y + std::min<int32_t>((ty + 1) * kEyeTileH, kEyeBufH) - 1;
+                        if (tx1 < min_dx) min_dx = tx1;
+                        if (ty1 < min_dy) min_dy = ty1;
+                        if (tx2 > max_dx) max_dx = tx2;
+                        if (ty2 > max_dy) max_dy = ty2;
+                    }
+                }
+            }
+            if (max_dx >= min_dx && max_dy >= min_dy) {
+                inv_x1 = std::max<int32_t>(cur_x1, min_dx);
+                inv_y1 = std::max<int32_t>(cur_y1, min_dy);
+                inv_x2 = std::min<int32_t>(cur_x2, max_dx);
+                inv_y2 = std::min<int32_t>(cur_y2, max_dy);
+            }
+        } else {
+            // Position changed or first paint: invalidate full old U new union (zero ghosting) and refresh tile hashes.
+            for (int32_t ty = 0; ty < kEyeTileRows; ++ty) {
+                for (int32_t tx = 0; tx < kEyeTileCols; ++tx) {
+                    eye.tile_hash[static_cast<size_t>(ty * kEyeTileCols + tx)] = hash_tile(tx, ty);
+                }
+            }
+            eye.tile_hash_valid = true;
+            inv_x1 = std::max<int32_t>(0, std::min(eye.prev_x1, cur_x1));
+            inv_y1 = std::max<int32_t>(0, std::min(eye.prev_y1, cur_y1));
+            inv_x2 = std::min<int32_t>(cfg_.screen_size_px - 1, std::max(eye.prev_x2, cur_x2));
+            inv_y2 = std::min<int32_t>(cfg_.screen_size_px - 1, std::max(eye.prev_y2, cur_y2));
+        }
+
         eye.draw_x = new_x;
         eye.draw_y = new_y;
         eye.prev_x1 = cur_x1;
@@ -1416,8 +1484,15 @@ void DeskbotEyes::ApplyEyePositionAndBlush(SingleEyeWidgets& eye,
         eye.prev_x2 = cur_x2;
         eye.prev_y2 = cur_y2;
         eye.pixels_dirty = false;
-        if (eyes_canvas_ != nullptr && ux1 <= ux2 && uy1 <= uy2) {
-            lv_area_t dirty{ux1, uy1, ux2, uy2};
+        if (eyes_canvas_ != nullptr && inv_x1 <= inv_x2 && inv_y1 <= inv_y2) {
+            // CO5300 2-px even start / odd end rounding
+            inv_x1 = std::max<int32_t>(0, (inv_x1 >> 1) << 1);
+            inv_y1 = std::max<int32_t>(0, (inv_y1 >> 1) << 1);
+            inv_x2 = std::min<int32_t>(cfg_.screen_size_px - 1, ((inv_x2 >> 1) << 1) + 1);
+            inv_y2 = std::min<int32_t>(cfg_.screen_size_px - 1, ((inv_y2 >> 1) << 1) + 1);
+            eye_inv_px_sum_ += static_cast<uint32_t>((inv_x2 - inv_x1 + 1) * (inv_y2 - inv_y1 + 1));
+            eye_inv_count_++;
+            lv_area_t dirty{inv_x1, inv_y1, inv_x2, inv_y2};
             lv_obj_invalidate_area(eyes_canvas_, &dirty);
         }
     }
@@ -1711,8 +1786,10 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
     const bool music_idle_active = (music_reactive_active_ && device_state_ == DeviceUiState::kIdle);
     if (music_idle_active) {
 #ifdef ESP_PLATFORM
-        // Elastic vertical beat-bounce without per-frame software SDF re-rasterization
-        extra_y -= music_bass_pulse_ * 7.5f;
+        // Elastic vertical beat-bounce without per-frame software SDF re-rasterization.
+        // Dampen micro-jitter during active V2 prop scenes to prevent continuous ~22k px eye invalidations.
+        extra_y -= v2_scene_active_ ? (std::floor(music_bass_pulse_ * 3.0f) * 2.0f)
+                                    : (music_bass_pulse_ * 7.5f);
 #else
         extra_y -= music_bass_pulse_ * 5.0f;
 #endif
@@ -1936,7 +2013,13 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
             int32_t vis_y0 = 0;
             int32_t vis_h = kEyeBufH;
             const uint64_t sdf_t0 = EyesNowUs();
-            RenderEyeSdfRgb565(left_sdf, left_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
+            if (sdf_cache_.Lookup(left_sdf, left_eye_.pixels, vis_y0, vis_h, vis_x0, vis_w)) {
+                sdf_cache_hits_++;
+            } else {
+                sdf_cache_misses_++;
+                RenderEyeSdfRgb565(left_sdf, left_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
+                sdf_cache_.Store(left_sdf, left_eye_.pixels, vis_y0, vis_h, vis_x0, vis_w);
+            }
             const uint64_t sdf_dt = EyesNowUs() - sdf_t0;
             sdf_calls_++;
             sdf_total_us_ += sdf_dt;
@@ -1963,7 +2046,13 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
             int32_t vis_y0 = 0;
             int32_t vis_h = kEyeBufH;
             const uint64_t sdf_t0 = EyesNowUs();
-            RenderEyeSdfRgb565(right_sdf, right_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
+            if (sdf_cache_.Lookup(right_sdf, right_eye_.pixels, vis_y0, vis_h, vis_x0, vis_w)) {
+                sdf_cache_hits_++;
+            } else {
+                sdf_cache_misses_++;
+                RenderEyeSdfRgb565(right_sdf, right_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
+                sdf_cache_.Store(right_sdf, right_eye_.pixels, vis_y0, vis_h, vis_x0, vis_w);
+            }
             const uint64_t sdf_dt = EyesNowUs() - sdf_t0;
             sdf_calls_++;
             sdf_total_us_ += sdf_dt;
@@ -1981,11 +2070,19 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
         : static_cast<uint8_t>(
               ClampF(current_pose_.cheek_blush_alpha + touch_happy_boost_ * 0.45f, 0.0f, 1.0f) * 190.0f);
 
-    const int32_t lcx_i = static_cast<int32_t>(std::lround(left_cx_f));
-    const int32_t rcx_i = static_cast<int32_t>(std::lround(right_cx_f));
-    const int32_t ecy_i = static_cast<int32_t>(std::lround(eye_cy_f));
-    const int32_t lcy_i = static_cast<int32_t>(std::lround(left_cy_f));
-    const int32_t rcy_i = static_cast<int32_t>(std::lround(right_cy_f));
+    int32_t lcx_i = static_cast<int32_t>(std::lround(left_cx_f));
+    int32_t rcx_i = static_cast<int32_t>(std::lround(right_cx_f));
+    int32_t ecy_i = static_cast<int32_t>(std::lround(eye_cy_f));
+    int32_t lcy_i = static_cast<int32_t>(std::lround(left_cy_f));
+    int32_t rcy_i = static_cast<int32_t>(std::lround(right_cy_f));
+    if (v2_scene_active_) {
+        // Quantize to CO5300 2-px even grid to suppress 1-px micro-jitter invalidations during V2 scenes.
+        lcx_i &= ~1;
+        rcx_i &= ~1;
+        ecy_i &= ~1;
+        lcy_i &= ~1;
+        rcy_i &= ~1;
+    }
     const int32_t lw_i  = static_cast<int32_t>(std::lround(left_w));
     const int32_t lh_i  = static_cast<int32_t>(std::lround(left_h));
     const int32_t rw_i  = static_cast<int32_t>(std::lround(right_w));

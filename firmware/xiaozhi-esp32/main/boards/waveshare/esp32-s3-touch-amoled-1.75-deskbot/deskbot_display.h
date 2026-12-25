@@ -29,6 +29,7 @@ namespace deskbot_fw {
 
 struct DisplayPerfStats {
     float fps = 0.0f;
+    float eye_fps = 0.0f;
     float tick_avg_ms = 0.0f;
     float v2_tick_avg_ms = 0.0f;
     float eyes_tick_avg_ms = 0.0f;
@@ -42,6 +43,9 @@ struct DisplayPerfStats {
     float sdf_avg_ms = 0.0f;
     float sdf_max_ms = 0.0f;
     uint32_t sdf_calls_per_s = 0U;
+    uint32_t sdf_hits = 0U;
+    uint32_t sdf_misses = 0U;
+    uint32_t eye_inv_px_avg = 0U;
     uint32_t inv_px_per_frame = 0;
     uint32_t dma_bytes_per_frame = 0;
     uint32_t frames_in_window = 0;
@@ -156,6 +160,7 @@ public:
     uint8_t GetGraphicsV2FpsCap();
     void SetGraphicsV2WorkerPriority(uint8_t prio);
     void SetGraphicsV2DirtyRect(bool enabled);
+    void SetGraphicsV2EyeFpsCap(uint8_t fps_cap);
     void SetGraphicsV2IoUnbuffered(bool unbuffered);
     bool PlayGraphicsV2Scene(const char* scene_name, bool loop = false);
     bool PlayGraphicsV2SceneSteady(const char* scene_name);
@@ -411,6 +416,13 @@ private:
     uint32_t win_sdf_calls_ = 0;
     uint64_t win_sdf_us_ = 0;
     uint32_t win_sdf_max_us_ = 0;
+    uint32_t win_sdf_hits_ = 0;
+    uint32_t win_sdf_misses_ = 0;
+    uint32_t win_eye_inv_px_ = 0;
+    uint32_t win_eye_inv_cnt_ = 0;
+    uint32_t win_eye_ticks_ = 0;
+    uint32_t eyes_accum_dt_ms_ = 0;
+    uint8_t  v2_eye_fps_cap_ = 30U; // Decoupled R12-B eye cadence during active V2 scenes (25|30|60)
     int64_t last_perf_log_us_ = 0;
 
     StaticSemaphore_t r12_done_sem_buf_{};
