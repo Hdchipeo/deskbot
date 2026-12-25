@@ -240,6 +240,34 @@ class GraphicsV2Tests(unittest.TestCase):
             info = verify_nga1(nga)
             self.assertEqual(info["frame_count"], expected)
 
+    def test_stage_25d_pilot_specs_and_catalog_untouched(self) -> None:
+        import ast
+
+        stage_root = GRAPHICS_ROOT / "stage_25d"
+        tokens = json.loads((stage_root / "design_tokens.json").read_text(encoding="utf-8"))
+        self.assertEqual(tokens["render_engine"], "CYCLES")
+        self.assertEqual(tokens["view_transform"], "Standard")
+        self.assertFalse(tokens["composition"]["bake_eyes_into_prop_asset"])
+        self.assertEqual(len(tokens["stage_layers"]), 3)
+
+        builder_src = (stage_root / "blender" / "nemo_stage_builder.py").read_text(encoding="utf-8")
+        ast.parse(builder_src)
+
+        scene_files = sorted((stage_root / "scenes").glob("*.json"))
+        self.assertEqual(len(scene_files), 3)
+        for sf in scene_files:
+            sc = json.loads(sf.read_text(encoding="utf-8"))
+            self.assertEqual(sc["eye_fps"], 30)
+            self.assertEqual(sc["prop_fps"], 20)
+            self.assertGreaterEqual(sc["duration_ms"], 2000)
+            self.assertLessEqual(sc["duration_ms"], 4000)
+            self.assertTrue(len(sc["eye_cues"]) >= 4)
+
+        # Canonical catalog stays unchanged at 5 review_required, 95 planned
+        cat = load_catalog(GRAPHICS_ROOT)
+        self.assertEqual(sorted(i["id"] for i in cat["icons"] if i["review_status"] == "review_required"), HERO_IDS)
+        self.assertEqual(sum(1 for i in cat["icons"] if i["review_status"] == "planned"), 95)
+
 
 if __name__ == "__main__":
     unittest.main()

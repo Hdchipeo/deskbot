@@ -211,15 +211,21 @@ struct EyeCue {
 };
 
 struct SceneSpec {
-    int fps = 20;
-    int frames = 60;
+    int fps = 30;
+    int frames = 90;
     int prop_cx = 233;
     int prop_cy = 340;
-    int enter_start = 2;
-    int enter_end = 10;
-    int exit_start = 48;
-    int exit_end = 56;
-    int clip_start = 6;
+    int enter_start = 4;
+    int enter_end = 14;
+    int exit_start = 74;
+    int exit_end = 84;
+    int clip_start = 8;
+    uint32_t bg_fx_hex = 0;
+    int bg_fx_opa = 0;
+    int prop_motion_start = 0;
+    int prop_motion_end = 0;
+    int prop_motion_dx = 0;
+    int prop_motion_dy = 0;
     std::vector<EyeCue> eye_cues;
 };
 
@@ -238,6 +244,8 @@ bool LoadSceneSpec(const char* path, SceneSpec& out) {
         else if (key == "ENTER_F") iss >> out.enter_start >> out.enter_end;
         else if (key == "EXIT_F") iss >> out.exit_start >> out.exit_end;
         else if (key == "CLIP_START") iss >> out.clip_start;
+        else if (key == "BG_FX_HEX") iss >> std::hex >> out.bg_fx_hex >> std::dec >> out.bg_fx_opa;
+        else if (key == "PROP_MOTION") iss >> out.prop_motion_start >> out.prop_motion_end >> out.prop_motion_dx >> out.prop_motion_dy;
         else if (key == "EYE") {
             EyeCue c{};
             iss >> c.frame >> c.emotion >> c.variant >> c.gaze_x >> c.gaze_y >> c.blink;
@@ -339,8 +347,26 @@ int RenderScene(const char* spec_path, const char* nga_path, const char* out_rgb
     lv_image_set_src(prop_img, &prop_dsc);
     lv_obj_add_flag(prop_img, LV_OBJ_FLAG_HIDDEN);
 
+    // Optional subtle background FX ring/glow on background_layer (3-layer stage proof).
+    lv_obj_t* bg_fx = nullptr;
+    if (spec.bg_fx_opa > 0) {
+        bg_fx = lv_obj_create(eyes.GetBackgroundLayer());
+        lv_obj_remove_style_all(bg_fx);
+        lv_obj_clear_flag(bg_fx, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_clear_flag(bg_fx, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_size(bg_fx, 340, 340);
+        lv_obj_center(bg_fx);
+        lv_obj_set_style_radius(bg_fx, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(bg_fx, lv_color_hex(spec.bg_fx_hex), 0);
+        lv_obj_set_style_bg_opa(bg_fx, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(bg_fx, 2, 0);
+        lv_obj_set_style_border_color(bg_fx, lv_color_hex(spec.bg_fx_hex), 0);
+        lv_obj_set_style_border_opa(bg_fx, static_cast<lv_opa_t>(std::clamp(spec.bg_fx_opa, 0, 255)), 0);
+        lv_obj_add_flag(bg_fx, LV_OBJ_FLAG_HIDDEN);
+    }
+
     // Pre-compute round AMOLED mask (radius 233)
-    const int dt_ms = std::max(1, 1000 / spec.fps);
+    const int dt_ms = std::max(1, static_cast<int>(std::lround(1000.0 / spec.fps)));
     size_t cue_idx = 0;
     std::vector<uint8_t> rgb24(static_cast<size_t>(kDisplayW) * kDisplayH * 3U);
 
@@ -355,33 +381,57 @@ int RenderScene(const char* spec_path, const char* nga_path, const char* out_rgb
         }
         eyes.Tick(static_cast<uint32_t>(dt_ms));
 
-        // Prop visibility + soft entry/exit fade and slight vertical pop-in
+        // Prop visibility + soft entry/exit fade and optional stage translation offset
         float opa = 0.0f;
+        int x_off = 0;
         int y_off = 0;
         if (f >= spec.enter_start && f <= spec.exit_end) {
             if (f < spec.enter_end) {
                 const float u = static_cast<float>(f - spec.enter_start) / std::max(1, spec.enter_end - spec.enter_start);
                 const float s = SmoothStep01(u);
                 opa = s;
-                y_off = static_cast<int>(std::lround((1.0f - s) * 18.0f));
+                y_off = static_cast<int>(std::lround((1.0f - s) * 20.0f));
             } else if (f > spec.exit_start) {
                 const float u = static_cast<float>(f - spec.exit_start) / std::max(1, spec.exit_end - spec.exit_start);
                 const float s = SmoothStep01(u);
                 opa = 1.0f - s;
-                y_off = static_cast<int>(std::lround(s * 14.0f));
+                y_off = static_cast<int>(std::lround(s * 16.0f));
             } else {
                 opa = 1.0f;
+            }
+        }
+        if (spec.prop_motion_end > spec.prop_motion_start && f >= spec.prop_motion_start && f <= spec.prop_motion_end) {
+            const float u = static_cast<float>(f - spec.prop_motion_start) / std::max(1, spec.prop_motion_end - spec.prop_motion_start);
+            const float s = SmoothStep01(u);
+            x_off += static_cast<int>(std::lround(spec.prop_motion_dx * s));
+            y_off += static_cast<int>(std::lround(spec.prop_motion_dy * s));
+        }
+
+        if (bg_fx) {
+            if (opa <= 0.01f) {
+                lv_obj_add_flag(bg_fx, LV_OBJ_FLAG_HIDDEN);
+            } else {
+                lv_obj_set_style_border_opa(bg_fx, static_cast<lv_opa_t>(std::lround(spec.bg_fx_opa * opa)), 0);
+                lv_obj_clear_flag(bg_fx, LV_OBJ_FLAG_HIDDEN);
             }
         }
 
         if (opa <= 0.01f) {
             lv_obj_add_flag(prop_img, LV_OBJ_FLAG_HIDDEN);
         } else {
-            const int clip_idx = std::clamp(f - spec.clip_start, 0, static_cast<int>(entries.size()) - 1);
+            // Independent prop cadence: match elapsed ms against NGA1 frame timestamps.
+            const uint32_t prop_elapsed_ms = (f > spec.clip_start)
+                ? static_cast<uint32_t>(std::lround((f - spec.clip_start) * 1000.0 / spec.fps))
+                : 0U;
+            size_t clip_idx = 0;
+            for (size_t k = 0; k < entries.size(); ++k) {
+                if (entries[k].timestamp_ms <= prop_elapsed_ms) clip_idx = k;
+                else break;
+            }
             const auto& e = entries[clip_idx];
             prop_dsc.data = nga.data() + e.data_offset;
             lv_image_set_src(prop_img, &prop_dsc);
-            lv_obj_set_pos(prop_img, spec.prop_cx - hdr.canvas_w / 2, spec.prop_cy - hdr.canvas_h / 2 + y_off);
+            lv_obj_set_pos(prop_img, spec.prop_cx - hdr.canvas_w / 2 + x_off, spec.prop_cy - hdr.canvas_h / 2 + y_off);
             lv_obj_set_style_image_opa(prop_img, static_cast<lv_opa_t>(std::lround(opa * 255.0f)), 0);
             lv_obj_clear_flag(prop_img, LV_OBJ_FLAG_HIDDEN);
             lv_obj_invalidate(prop_img);
