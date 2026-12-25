@@ -12,6 +12,7 @@ dependencies = [
 
 [project.scripts]
 deskbot-pack = "deskbot_assets.cli:main"
+nemo-assets = "deskbot_assets.nemo_assets_cli:main"
 
 [build-system]
 requires = ["hatchling"]

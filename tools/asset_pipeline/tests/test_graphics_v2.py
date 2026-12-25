@@ -1,0 +1,195 @@
+"""Unit, sanitizer, reproducibility, and NGA1 fuzz tests for Nemo Graphics V2."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from deskbot_assets.catalog_v2 import load_catalog, validate_catalog_v2
+from deskbot_assets.clip_packer import (
+    _ENTRY_FMT,
+    _HEADER_FMT,
+    pack_nga1,
+    pack_staging_bundle,
+    verify_nga1,
+    verify_staging_bundle,
+)
+from deskbot_assets.motion_compiler import evaluate_motion_clip
+from deskbot_assets.qa_graphics import check_icon_qa
+from deskbot_assets.vector_renderer import rasterize_svg, roundtrip_rgb565a8_image, sanitize_svg
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+GRAPHICS_ROOT = REPO_ROOT / "assets" / "graphics" / "v2"
+HERO_IDS = ["p001", "p011", "p021", "p061", "p092"]
+
+
+class GraphicsV2Tests(unittest.TestCase):
+    def test_catalog_v2_schema_and_counts(self) -> None:
+        errors = validate_catalog_v2(GRAPHICS_ROOT)
+        self.assertEqual(errors, [], f"Catalog validation errors: {errors}")
+        cat = load_catalog(GRAPHICS_ROOT)
+        self.assertEqual(len(cat["icons"]), 100)
+        self.assertEqual(sum(1 for i in cat["icons"] if i["priority"] == "P0"), 20)
+        # Only the 5 hero concepts are in review_required; remaining 95 stay planned.
+        review_req = sorted(i["id"] for i in cat["icons"] if i["review_status"] == "review_required")
+        planned = sum(1 for i in cat["icons"] if i["review_status"] == "planned")
+        self.assertEqual(review_req, HERO_IDS)
+        self.assertEqual(planned, 95)
+
+    def test_svg_sanitizer_rejects_unsafe_constructs(self) -> None:
+        bad_svgs = [
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><script>alert(1)</script></svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><image href="https://example.com/a.png"/></svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect onclick="x()" width="10" height="10"/></svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect fill="url(https://evil.example/g)"/></svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><text>hi</text></svg>',
+            '<!DOCTYPE svg SYSTEM "http://evil.example/a.dtd"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>',
+        ]
+        for bad in bad_svgs:
+            with self.assertRaises(ValueError, msg=f"Should reject: {bad}"):
+                sanitize_svg(bad, source_name="test.svg")
+
+    def test_five_hero_icons_reproducible_and_qa_pass(self) -> None:
+        cat = {i["id"]: i for i in load_catalog(GRAPHICS_ROOT)["icons"]}
+        for iid in HERO_IDS:
+            item = cat[iid]
+            svg_text = (GRAPHICS_ROOT / item["source_svg"]).read_text(encoding="utf-8")
+            size = int(item["native_size_px"])
+            img1 = rasterize_svg(svg_text, size, supersample=2, source_name=f"{iid}.svg")
+            img2 = rasterize_svg(svg_text, size, supersample=2, source_name=f"{iid}.svg")
+            _, b1 = roundtrip_rgb565a8_image(img1)
+            _, b2 = roundtrip_rgb565a8_image(img2)
+            self.assertEqual(hashlib.sha256(b1).hexdigest(), hashlib.sha256(b2).hexdigest(), f"Non-deterministic render for {iid}")
+
+            qa = check_icon_qa(img1, icon_id=iid, native_size_px=size)
+            self.assertTrue(qa["ok"], f"QA failed for {iid}: {qa['issues']}")
+            self.assertEqual(qa["min_alpha"], 0)
+            self.assertEqual(qa["edge_opaque_px"], 0)
+            self.assertTrue(qa["safe_circle_ok"])
+
+    def test_five_pilot_motions_and_nga1_roundtrip(self) -> None:
+        clips_dir = GRAPHICS_ROOT / "motion" / "clips"
+        clip_files = sorted(clips_dir.glob("*.json"))
+        self.assertEqual(len(clip_files), 5)
+        for clip_path in clip_files:
+            spec = json.loads(clip_path.read_text(encoding="utf-8"))
+            svg_path = GRAPHICS_ROOT / "icons" / f"{spec['icon_id']}.svg"
+            frames, ts_ms, dur_ms, meta = evaluate_motion_clip(spec, svg_path, supersample=1)
+            expected_frames = round(spec["duration_ms"] * spec["fps"] / 1000.0)
+            self.assertEqual(len(frames), expected_frames, clip_path.name)
+            # Loop clips must not duplicate the endpoint frame at t == duration_ms
+            if spec.get("loop"):
+                self.assertLess(ts_ms[-1], spec["duration_ms"], clip_path.name)
+
+            nga = pack_nga1(frames, ts_ms, dur_ms, pivot_norm=spec.get("pivot_normalized", [0.5, 0.5]))
+            info = verify_nga1(nga)
+            self.assertEqual(info["frame_count"], expected_frames)
+            self.assertEqual(info["canvas"], [spec["canvas_px"], spec["canvas_px"]])
+            self.assertIsNotNone(meta["union_bbox"])
+
+    def test_nga1_negative_and_fuzz_validation(self) -> None:
+        frames = [Image.new("RGBA", (16, 16), (53, 220, 255, 255)) for _ in range(2)]
+        good = bytearray(pack_nga1(frames, [0, 50], [50, 50]))
+        verify_nga1(bytes(good))
+
+        # Truncated header
+        with self.assertRaises(ValueError):
+            verify_nga1(bytes(good[:10]))
+
+        # Bad magic
+        bad = bytearray(good)
+        bad[0:4] = b"XXXX"
+        with self.assertRaises(ValueError):
+            verify_nga1(bytes(bad))
+
+        # Corrupted header CRC
+        bad = bytearray(good)
+        bad[22] ^= 0xFF
+        with self.assertRaises(ValueError):
+            verify_nga1(bytes(bad))
+
+        # Truncated frame table / payload
+        with self.assertRaises(ValueError):
+            verify_nga1(bytes(good[:-1]))
+
+        # Corrupted payload CRC
+        bad = bytearray(good)
+        bad[-1] ^= 0x01
+        with self.assertRaises(ValueError):
+            verify_nga1(bytes(bad))
+
+        # Bad stride in entry 0
+        bad = bytearray(good)
+        hdr_sz = struct.calcsize(_HEADER_FMT)
+        entry = list(struct.unpack_from(_ENTRY_FMT, bad, hdr_sz))
+        entry[6] = 999  # stride mismatch
+        struct.pack_into(_ENTRY_FMT, bad, hdr_sz, *entry)
+        with self.assertRaises(ValueError):
+            verify_nga1(bytes(bad))
+
+    def test_staging_pack_guards_and_verify(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="nemo_v2_pack_") as tmp_str:
+            tmp = Path(tmp_str)
+            render_dir = tmp / "render"
+            (render_dir / "sprites").mkdir(parents=True)
+            cat = {i["id"]: i for i in load_catalog(GRAPHICS_ROOT)["icons"]}
+            item = cat["p001"]
+            svg_text = (GRAPHICS_ROOT / item["source_svg"]).read_text(encoding="utf-8")
+            img = rasterize_svg(svg_text, 128, supersample=1, source_name="p001.svg")
+            _, bin_bytes = roundtrip_rgb565a8_image(img)
+            (render_dir / "sprites" / "p001.bin").write_bytes(bin_bytes)
+
+            # Must refuse packing review_required assets without --allow-unapproved-pilot
+            with self.assertRaises(ValueError):
+                pack_staging_bundle(
+                    GRAPHICS_ROOT,
+                    render_dir,
+                    tmp / "staging_blocked",
+                    icon_ids=["p001"],
+                    approved_only=True,
+                    allow_unapproved_pilot=False,
+                )
+
+            # Must refuse writing into legacy library50 directory
+            with self.assertRaises(ValueError):
+                pack_staging_bundle(
+                    GRAPHICS_ROOT,
+                    render_dir,
+                    tmp / "library50_voice_v5",
+                    icon_ids=["p001"],
+                    approved_only=False,
+                    allow_unapproved_pilot=True,
+                )
+
+            # Explicit pilot staging pack verifies cleanly
+            staging = tmp / "staging_ok"
+            manifest = pack_staging_bundle(
+                GRAPHICS_ROOT,
+                render_dir,
+                staging,
+                icon_ids=["p001"],
+                approved_only=True,
+                allow_unapproved_pilot=True,
+            )
+            self.assertFalse(manifest["firmware_clip_reader_ready"])
+            ok, errs = verify_staging_bundle(staging)
+            self.assertTrue(ok, errs)
+
+            # Tampered byte must fail verify_staging_bundle
+            sp_path = staging / "media" / "sprites" / "nemo_v2" / "p001.bin"
+            raw = bytearray(sp_path.read_bytes())
+            raw[-1] ^= 0xAA
+            sp_path.write_bytes(bytes(raw))
+            ok_bad, errs_bad = verify_staging_bundle(staging)
+            self.assertFalse(ok_bad)
+            self.assertTrue(len(errs_bad) > 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
