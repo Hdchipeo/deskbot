@@ -97,7 +97,8 @@ bool Nga1ClipStreamer::AllocatePool(size_t max_frame_bytes) {
         pool_cap_per_slot_ <= max_frame_bytes + 8192U) {
         return true;
     }
-    FreePool();
+    // Right-size slot buffers without tearing down the persistent worker task.
+    FreeSlotBuffers();
     if (max_frame_bytes == 0U || max_frame_bytes > kNga1MaxFrameBytes) {
         std::snprintf(last_err_, sizeof(last_err_), "%s", "pool_bytes_out_of_range");
         return false;
@@ -109,7 +110,7 @@ bool Nga1ClipStreamer::AllocatePool(size_t max_frame_bytes) {
     for (auto& s : slots_) {
         s.buf = AllocBulk(max_frame_bytes);
         if (!s.buf) {
-            FreePool();
+            FreeSlotBuffers();
             std::snprintf(last_err_, sizeof(last_err_), "%s", "pool_oom");
             return false;
         }
@@ -121,8 +122,8 @@ bool Nga1ClipStreamer::AllocatePool(size_t max_frame_bytes) {
     return true;
 }
 
-void Nga1ClipStreamer::FreePool() {
-    StopWorker();
+void Nga1ClipStreamer::FreeSlotBuffers() {
+    CloseClip(0U);
     for (auto& s : slots_) {
         FreeBulk(s.buf);
         s.buf = nullptr;
@@ -133,22 +134,61 @@ void Nga1ClipStreamer::FreePool() {
     pool_allocated_ = false;
 }
 
+void Nga1ClipStreamer::FreePool() {
+    FreeSlotBuffers();
+    ShutdownWorker();
+}
+
 bool Nga1ClipStreamer::OpenClip(const char* abs_path, uint32_t generation, bool start_worker) {
     CloseClip(generation);
     if (!pool_allocated_) {
         if (!AllocatePool(kNga1MaxFrameBytes)) return false;
     }
-    if (!reader_.Open(abs_path, io_unbuffered_.load(std::memory_order_acquire))) {
+#ifdef ESP_PLATFORM
+    if (!lock_) lock_ = xSemaphoreCreateMutex();
+    if (!lock_) return false;
+    bool open_ok = false;
+    if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
+    open_ok = reader_.Open(abs_path, io_unbuffered_.load(std::memory_order_acquire));
+    if (ext_io_mutex_) xSemaphoreGive(static_cast<SemaphoreHandle_t>(ext_io_mutex_));
+#else
+    const bool open_ok = reader_.Open(abs_path, io_unbuffered_.load(std::memory_order_acquire));
+#endif
+    if (!open_ok) {
+#ifdef ESP_PLATFORM
+        xSemaphoreTake(lock_, portMAX_DELAY);
+#else
+        std::lock_guard<std::mutex> g(mutex_);
+#endif
         std::snprintf(last_err_, sizeof(last_err_), "%s", reader_.LastError());
         stats_.io_errors++;
+#ifdef ESP_PLATFORM
+        xSemaphoreGive(lock_);
+#endif
         return false;
     }
     if (reader_.MaxFrameBytes() > pool_cap_per_slot_) {
+#ifdef ESP_PLATFORM
+        if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
         reader_.Close();
+        if (ext_io_mutex_) xSemaphoreGive(static_cast<SemaphoreHandle_t>(ext_io_mutex_));
+        xSemaphoreTake(lock_, portMAX_DELAY);
+#else
+        reader_.Close();
+        std::lock_guard<std::mutex> g(mutex_);
+#endif
         std::snprintf(last_err_, sizeof(last_err_), "%s", "frame_exceeds_pool");
+#ifdef ESP_PLATFORM
+        xSemaphoreGive(lock_);
+#endif
         return false;
     }
 
+#ifdef ESP_PLATFORM
+    xSemaphoreTake(lock_, portMAX_DELAY);
+#else
+    std::lock_guard<std::mutex> g(mutex_);
+#endif
     active_gen_.store(generation, std::memory_order_release);
     next_read_idx_.store(0U, std::memory_order_release);
     next_read_time_ms_.store(0U, std::memory_order_release);
@@ -164,16 +204,40 @@ bool Nga1ClipStreamer::OpenClip(const char* abs_path, uint32_t generation, bool 
     }
     last_err_[0] = '\0';
     open_.store(true, std::memory_order_release);
+#ifdef ESP_PLATFORM
+    xSemaphoreGive(lock_);
+#endif
     if (start_worker) {
-        StartWorker();
+        EnsureWorkerStarted();
     }
     return true;
 }
 
 void Nga1ClipStreamer::CloseClip(uint32_t /*cancelled_generation*/) {
-    open_.store(false, std::memory_order_release);
-    StopWorker();
+#ifdef ESP_PLATFORM
+    if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
+#else
+    {
+        std::lock_guard<std::mutex> g(mutex_);
+#endif
+        open_.store(false, std::memory_order_release);
+        active_gen_.store(0U, std::memory_order_release);
+#ifdef ESP_PLATFORM
+    if (lock_) xSemaphoreGive(lock_);
+#else
+    }
+#endif
+    WakeWorker();
+    WaitWorkerIdle();
+#ifdef ESP_PLATFORM
+    if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
     reader_.Close();
+    if (ext_io_mutex_) xSemaphoreGive(static_cast<SemaphoreHandle_t>(ext_io_mutex_));
+    if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
+#else
+    reader_.Close();
+    std::lock_guard<std::mutex> g(mutex_);
+#endif
     for (auto& s : slots_) {
         if (s.state != SlotState::kDisplaying) {
             s.state = SlotState::kFree;
@@ -181,6 +245,9 @@ void Nga1ClipStreamer::CloseClip(uint32_t /*cancelled_generation*/) {
         s.data_len = 0;
         s.generation = 0;
     }
+#ifdef ESP_PLATFORM
+    if (lock_) xSemaphoreGive(lock_);
+#endif
 }
 
 void Nga1ClipStreamer::SetFpsCap(uint8_t fps_cap) {
@@ -291,29 +358,49 @@ bool Nga1ClipStreamer::PrimeFirstFrame(uint32_t generation) {
     return true;
 }
 
-void Nga1ClipStreamer::StartWorker() {
-    StopWorker();
-    stop_worker_.store(false, std::memory_order_release);
+void Nga1ClipStreamer::WakeWorker() {
 #ifdef ESP_PLATFORM
-    stack_in_psram_ = false;
+    if (task_ != nullptr) {
+        xTaskNotifyGive(task_);
+    }
+#else
+    cv_.notify_all();
+#endif
+}
+
+void Nga1ClipStreamer::WaitWorkerIdle() {
+#ifdef ESP_PLATFORM
+    for (int i = 0; i < 1000 && worker_busy_.load(std::memory_order_acquire); ++i) {
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+#else
+    std::unique_lock<std::mutex> lk(mutex_);
+    idle_cv_.wait(lk, [this]() { return !worker_busy_.load(std::memory_order_acquire); });
+#endif
+}
+
+void Nga1ClipStreamer::EnsureWorkerStarted() {
+#ifdef ESP_PLATFORM
+    if (!lock_) lock_ = xSemaphoreCreateMutex();
+    if (!lock_) return;
+    if (task_ != nullptr) {
+        WakeWorker();
+        return;
+    }
+    shutdown_worker_.store(false, std::memory_order_release);
+    worker_exited_.store(false, std::memory_order_release);
     auto entry = [](void* arg) {
         auto* self = static_cast<Nga1ClipStreamer*>(arg);
-        const bool psram_stack = self->stack_in_psram_;
         self->WorkerLoop();
-        self->task_ = nullptr;
-#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
-        if (psram_stack) {
-            vTaskDeleteWithCaps(nullptr);
-        } else {
-            vTaskDelete(nullptr);
-        }
-#else
-        (void)psram_stack;
-        vTaskDelete(nullptr);
-#endif
+        // Never self-delete WithCaps task (spawns prvTaskDeleteWithCapsTask in internal SRAM).
+        // Caller-side ShutdownWorker() waits for eSuspended and calls vTaskDeleteWithCaps(handle).
+        self->worker_exited_.store(true, std::memory_order_release);
+        vTaskSuspend(nullptr);
     };
     BaseType_t rc = pdFAIL;
 #if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    // Set flag BEFORE task creation so no cross-core ordering race is ever possible.
+    stack_in_psram_.store(true, std::memory_order_release);
     rc = xTaskCreatePinnedToCoreWithCaps(
         entry,
         "nga1_stream",
@@ -323,25 +410,67 @@ void Nga1ClipStreamer::StartWorker() {
         &task_,
         0,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (rc == pdPASS && task_ != nullptr) {
-        stack_in_psram_ = true;
+    if (rc != pdPASS || task_ == nullptr) {
+        stack_in_psram_.store(false, std::memory_order_release);
     }
 #endif
     if (rc != pdPASS || task_ == nullptr) {
-        xTaskCreatePinnedToCore(entry, "nga1_stream", 4096, this, 3, &task_, 0);
+        stack_in_psram_.store(false, std::memory_order_release);
+        rc = xTaskCreatePinnedToCore(entry, "nga1_stream", 4096, this, 3, &task_, 0);
+    }
+    if (rc == pdPASS && task_ != nullptr) {
+        worker_starts_.fetch_add(1U, std::memory_order_relaxed);
+    } else {
+        task_ = nullptr;
     }
 #else
-    worker_ = std::thread([this]() { WorkerLoop(); });
+    if (worker_.joinable()) {
+        WakeWorker();
+        return;
+    }
+    shutdown_worker_.store(false, std::memory_order_release);
+    worker_exited_.store(false, std::memory_order_release);
+    worker_ = std::thread([this]() {
+        WorkerLoop();
+        worker_exited_.store(true, std::memory_order_release);
+    });
+    worker_starts_.fetch_add(1U, std::memory_order_relaxed);
 #endif
 }
 
-void Nga1ClipStreamer::StopWorker() {
-    stop_worker_.store(true, std::memory_order_release);
+void Nga1ClipStreamer::ShutdownWorker() {
+    CloseClip(0U);
 #ifdef ESP_PLATFORM
-    for (int i = 0; i < 60 && task_ != nullptr; ++i) {
-        vTaskDelay(pdMS_TO_TICKS(5));
+    shutdown_worker_.store(true, std::memory_order_release);
+    WakeWorker();
+    if (task_ != nullptr) {
+        TaskHandle_t handle = task_;
+        for (int i = 0; i < 1000; ++i) {
+            if (worker_exited_.load(std::memory_order_acquire) && eTaskGetState(handle) == eSuspended) {
+                break;
+            }
+            if (!worker_exited_.load(std::memory_order_acquire)) {
+                xTaskNotifyGive(handle);
+            }
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        task_ = nullptr;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+        if (stack_in_psram_.load(std::memory_order_acquire)) {
+            vTaskDeleteWithCaps(handle);
+        } else {
+            vTaskDelete(handle);
+        }
+#else
+        vTaskDelete(handle);
+#endif
+        stack_in_psram_.store(false, std::memory_order_release);
     }
 #else
+    {
+        std::lock_guard<std::mutex> g(mutex_);
+        shutdown_worker_.store(true, std::memory_order_release);
+    }
     cv_.notify_all();
     if (worker_.joinable()) {
         worker_.join();
@@ -350,33 +479,25 @@ void Nga1ClipStreamer::StopWorker() {
 }
 
 void Nga1ClipStreamer::WorkerLoop() {
-    while (!stop_worker_.load(std::memory_order_acquire) && open_.load(std::memory_order_acquire)) {
-        const uint32_t gen = active_gen_.load(std::memory_order_acquire);
-        const size_t fcount = reader_.FrameCount();
-        const uint32_t step_ms = FpsToStepMs(fps_cap_.load(std::memory_order_acquire));
-        const uint32_t desired_ms = desired_elapsed_ms_.load(std::memory_order_acquire);
-        uint32_t cur_target_t = next_read_time_ms_.load(std::memory_order_acquire);
-        size_t idx = next_read_idx_.load(std::memory_order_acquire);
-
-        if (idx < fcount && desired_ms > cur_target_t) {
-            const size_t desired_idx = reader_.FrameIndexAtTime(desired_ms);
-            if (desired_idx > idx) {
+    while (!shutdown_worker_.load(std::memory_order_acquire)) {
+        if (!open_.load(std::memory_order_acquire)) {
 #ifdef ESP_PLATFORM
-                if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20));
 #else
-                std::lock_guard<std::mutex> g(mutex_);
+            std::unique_lock<std::mutex> lk(mutex_);
+            cv_.wait_for(lk, std::chrono::milliseconds(20), [this]() {
+                return shutdown_worker_.load(std::memory_order_acquire) ||
+                       open_.load(std::memory_order_acquire);
+            });
 #endif
-                stats_.frames_decimated_pre_read += static_cast<uint32_t>(desired_idx - idx);
-#ifdef ESP_PLATFORM
-                if (lock_) xSemaphoreGive(lock_);
-#endif
-                idx = desired_idx;
-                next_read_idx_.store(idx, std::memory_order_release);
-            }
-            cur_target_t = desired_ms;
-            next_read_time_ms_.store(cur_target_t, std::memory_order_release);
+            continue;
         }
 
+        uint32_t gen = 0;
+        size_t fcount = 0;
+        uint32_t step_ms = 0;
+        uint32_t cur_target_t = 0;
+        size_t idx = 0;
         int slot_idx = -1;
         {
 #ifdef ESP_PLATFORM
@@ -384,11 +505,35 @@ void Nga1ClipStreamer::WorkerLoop() {
 #else
             std::lock_guard<std::mutex> g(mutex_);
 #endif
-            for (size_t i = 0; i < kRingSlots; ++i) {
-                if (slots_[i].state == SlotState::kFree) {
-                    slots_[i].state = SlotState::kLoading;
-                    slot_idx = static_cast<int>(i);
-                    break;
+            if (!shutdown_worker_.load(std::memory_order_acquire) &&
+                open_.load(std::memory_order_acquire)) {
+                gen = active_gen_.load(std::memory_order_acquire);
+                fcount = reader_.FrameCount();
+                step_ms = FpsToStepMs(fps_cap_.load(std::memory_order_acquire));
+                const uint32_t desired_ms = desired_elapsed_ms_.load(std::memory_order_acquire);
+                cur_target_t = next_read_time_ms_.load(std::memory_order_acquire);
+                idx = next_read_idx_.load(std::memory_order_acquire);
+
+                if (idx < fcount && desired_ms > cur_target_t) {
+                    const size_t desired_idx = reader_.FrameIndexAtTime(desired_ms);
+                    if (desired_idx > idx) {
+                        stats_.frames_decimated_pre_read += static_cast<uint32_t>(desired_idx - idx);
+                        idx = desired_idx;
+                        next_read_idx_.store(idx, std::memory_order_release);
+                    }
+                    cur_target_t = desired_ms;
+                    next_read_time_ms_.store(cur_target_t, std::memory_order_release);
+                }
+
+                if (idx < fcount) {
+                    for (size_t i = 0; i < kRingSlots; ++i) {
+                        if (slots_[i].state == SlotState::kFree) {
+                            slots_[i].state = SlotState::kLoading;
+                            slot_idx = static_cast<int>(i);
+                            worker_busy_.store(true, std::memory_order_release);
+                            break;
+                        }
+                    }
                 }
             }
 #ifdef ESP_PLATFORM
@@ -398,7 +543,7 @@ void Nga1ClipStreamer::WorkerLoop() {
 
         if (slot_idx < 0 || idx >= fcount) {
 #ifdef ESP_PLATFORM
-            vTaskDelay(pdMS_TO_TICKS(6));
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(6));
 #else
             std::unique_lock<std::mutex> lk(mutex_);
             cv_.wait_for(lk, std::chrono::milliseconds(5));
@@ -434,48 +579,53 @@ void Nga1ClipStreamer::WorkerLoop() {
         const bool all_ok = ok && crc_ok;
         const uint32_t dt_us = static_cast<uint32_t>(NowUs() - t_wait0);
 
-        const bool still_valid = (!stop_worker_.load(std::memory_order_acquire) &&
-                                  open_.load(std::memory_order_acquire) &&
-                                  active_gen_.load(std::memory_order_acquire) == gen);
 #ifdef ESP_PLATFORM
         if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
 #else
-        std::lock_guard<std::mutex> g(mutex_);
+        {
+            std::lock_guard<std::mutex> g(mutex_);
 #endif
-        RecordReadUs(dt_us);
-        RecordFrameTimings(rt, mtx_wait_us, mtx_hold_us);
-        if (all_ok && still_valid) {
-            s.data_len = got;
-            s.frame_idx = idx;
-            s.timestamp_ms = reader_.Entry(idx).timestamp_ms;
-            s.generation = gen;
-            s.state = SlotState::kReady;
-            stats_.bytes_read += got;
-            stats_.frames_decoded++;
-            if (idx + 1U >= fcount) {
-                // Clip complete: final reveal frame guaranteed delivered.
-                next_read_idx_.store(fcount, std::memory_order_release);
-            } else {
-                // Advance using target accumulator (not snapped Entry(idx).timestamp_ms)
-                // so 12 FPS (83 ms) reliably skips frames on the 50 ms native grid.
-                const uint32_t next_t = cur_target_t + step_ms;
-                size_t next_idx = reader_.FrameIndexAtTime(next_t);
-                if (next_idx <= idx) next_idx = idx + 1U;
-                if (next_idx > idx + 1U) {
-                    stats_.frames_decimated_pre_read += static_cast<uint32_t>(next_idx - idx - 1U);
+            const bool still_valid = (!shutdown_worker_.load(std::memory_order_acquire) &&
+                                      open_.load(std::memory_order_acquire) &&
+                                      active_gen_.load(std::memory_order_acquire) == gen);
+            RecordReadUs(dt_us);
+            RecordFrameTimings(rt, mtx_wait_us, mtx_hold_us);
+            if (all_ok && still_valid) {
+                s.data_len = got;
+                s.frame_idx = idx;
+                s.timestamp_ms = reader_.Entry(idx).timestamp_ms;
+                s.generation = gen;
+                s.state = SlotState::kReady;
+                stats_.bytes_read += got;
+                stats_.frames_decoded++;
+                if (idx + 1U >= fcount) {
+                    // Clip complete: final reveal frame guaranteed delivered.
+                    next_read_idx_.store(fcount, std::memory_order_release);
+                } else {
+                    // Advance using target accumulator (not snapped Entry(idx).timestamp_ms)
+                    // so 12 FPS (83 ms) reliably skips frames on the 50 ms native grid.
+                    const uint32_t next_t = cur_target_t + step_ms;
+                    size_t next_idx = reader_.FrameIndexAtTime(next_t);
+                    if (next_idx <= idx) next_idx = idx + 1U;
+                    if (next_idx > idx + 1U) {
+                        stats_.frames_decimated_pre_read += static_cast<uint32_t>(next_idx - idx - 1U);
+                    }
+                    next_read_time_ms_.store(next_t, std::memory_order_release);
+                    next_read_idx_.store(next_idx, std::memory_order_release);
                 }
-                next_read_time_ms_.store(next_t, std::memory_order_release);
-                next_read_idx_.store(next_idx, std::memory_order_release);
+            } else {
+                s.state = SlotState::kFree;
+                if (!all_ok && still_valid) {
+                    stats_.io_errors++;
+                    std::snprintf(last_err_, sizeof(last_err_), "%s", reader_.LastError());
+                }
             }
-        } else {
-            s.state = SlotState::kFree;
-            if (!all_ok && still_valid) {
-                stats_.io_errors++;
-                std::snprintf(last_err_, sizeof(last_err_), "%s", reader_.LastError());
-            }
-        }
+            worker_busy_.store(false, std::memory_order_release);
 #ifdef ESP_PLATFORM
         if (lock_) xSemaphoreGive(lock_);
+#else
+        }
+        idle_cv_.notify_all();
 #endif
     }
 }
@@ -541,10 +691,8 @@ bool Nga1ClipStreamer::AcquireFrameForTime(uint32_t elapsed_ms, uint32_t generat
     }
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreGive(lock_);
-    // Wake not needed on FreeRTOS poll
-#else
-    cv_.notify_one();
 #endif
+    WakeWorker();
     return best_slot >= 0;
 }
 
@@ -560,9 +708,8 @@ void Nga1ClipStreamer::ReleaseFrame(int slot_idx) {
     }
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreGive(lock_);
-#else
-    cv_.notify_one();
 #endif
+    WakeWorker();
 }
 
 void Nga1ClipStreamer::RecordReadUs(uint32_t us) {
@@ -614,6 +761,7 @@ StreamerPerfStats Nga1ClipStreamer::GetStats() const {
     if (lock_) xSemaphoreGive(lock_);
 #endif
     out.fps_cap = fps_cap_.load(std::memory_order_acquire);
+    out.worker_starts = worker_starts_.load(std::memory_order_acquire);
     if (count > 0) {
         std::sort(tmp.begin(), tmp.begin() + static_cast<ptrdiff_t>(count));
         out.sd_read_p50_us = tmp[count / 2U];

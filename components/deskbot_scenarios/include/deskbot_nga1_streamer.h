@@ -39,6 +39,7 @@ struct StreamerPerfStats {
     uint32_t mtx_wait_max_us = 0;
     uint32_t mtx_hold_avg_us = 0;
     uint32_t mtx_hold_max_us = 0;
+    uint32_t worker_starts = 0;
     uint8_t  fps_cap = 12U;
 };
 
@@ -78,6 +79,9 @@ public:
 
     // Allocates fixed PSRAM slots (only when Graphics V2 is enabled — zero overhead when OFF).
     bool AllocatePool(size_t max_frame_bytes = kNga1MaxFrameBytes);
+    // Closes active clip and frees slot buffers WITHOUT destroying the persistent worker task.
+    void FreeSlotBuffers();
+    // Closes active clip, frees slot buffers, and shuts down the persistent worker task.
     void FreePool();
 
     // Opens a clip synchronously on the caller's init/background path or starts async prefetch.
@@ -126,8 +130,10 @@ private:
     void WorkerLoop();
     void RecordReadUs(uint32_t us);
     void RecordFrameTimings(const Nga1ReadTimings& rt, uint32_t mtx_wait_us, uint32_t mtx_hold_us);
-    void StartWorker();
-    void StopWorker();
+    void EnsureWorkerStarted();
+    void ShutdownWorker();
+    void WakeWorker();
+    void WaitWorkerIdle();
 
     std::array<Slot, kRingSlots> slots_{};
     size_t pool_cap_per_slot_ = 0;
@@ -135,7 +141,10 @@ private:
 
     Nga1Reader reader_{};
     std::atomic<bool> open_{false};
-    std::atomic<bool> stop_worker_{false};
+    std::atomic<bool> shutdown_worker_{false};
+    std::atomic<bool> worker_busy_{false};
+    std::atomic<bool> worker_exited_{false};
+    std::atomic<uint32_t> worker_starts_{0};
     std::atomic<bool> io_unbuffered_{false};
     std::atomic<uint32_t> active_gen_{0};
     std::atomic<uint8_t> fps_cap_{kDefaultFpsCap};
@@ -161,10 +170,11 @@ private:
 #ifdef ESP_PLATFORM
     mutable SemaphoreHandle_t lock_ = nullptr;
     TaskHandle_t task_ = nullptr;
-    bool stack_in_psram_ = false;
+    std::atomic<bool> stack_in_psram_{false};
 #else
     mutable std::mutex mutex_{};
     std::condition_variable cv_{};
+    std::condition_variable idle_cv_{};
     std::thread worker_{};
 #endif
 };

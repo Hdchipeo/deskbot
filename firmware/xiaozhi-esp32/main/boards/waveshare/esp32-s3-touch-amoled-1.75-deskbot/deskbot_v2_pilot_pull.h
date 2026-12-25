@@ -58,7 +58,7 @@ private:
 
     std::atomic<bool> running_{false};
     std::atomic<bool> cancel_requested_{false};
-    bool stack_in_psram_ = false;
+    std::atomic<bool> stack_in_psram_{false};
     mutable std::mutex status_mu_{};
     char base_url_[196]{};
     char state_[24] = "idle";

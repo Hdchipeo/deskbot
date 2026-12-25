@@ -172,8 +172,10 @@ bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err)
     }
     TaskHandle_t task = nullptr;
     BaseType_t rc = pdFAIL;
-    stack_in_psram_ = false;
+    stack_in_psram_.store(false, std::memory_order_release);
 #if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    // Set BEFORE task creation so Core 0 cannot observe a stale false flag.
+    stack_in_psram_.store(true, std::memory_order_release);
     rc = xTaskCreatePinnedToCoreWithCaps(
         TaskEntry,
         "v2_pilot_pull",
@@ -183,11 +185,12 @@ bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err)
         &task,
         0,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (rc == pdPASS && task != nullptr) {
-        stack_in_psram_ = true;
+    if (rc != pdPASS || task == nullptr) {
+        stack_in_psram_.store(false, std::memory_order_release);
     }
 #endif
     if (rc != pdPASS || task == nullptr) {
+        stack_in_psram_.store(false, std::memory_order_release);
         rc = xTaskCreatePinnedToCore(TaskEntry, "v2_pilot_pull", kTaskStackBytes, this, 2, &task, 0);
     }
     if (rc != pdPASS || task == nullptr) {
@@ -199,13 +202,14 @@ bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err)
         SetState("failed", out_err.c_str());
         return false;
     }
-    ESP_LOGI(kTag, "Started pilot pull from %s (stack=%s)", clean_url, stack_in_psram_ ? "psram" : "sram");
+    ESP_LOGI(kTag, "Started pilot pull from %s (stack=%s)", clean_url,
+             stack_in_psram_.load(std::memory_order_acquire) ? "psram" : "sram");
     return true;
 }
 
 void DeskbotV2PilotPuller::TaskEntry(void* arg) {
     auto* self = static_cast<DeskbotV2PilotPuller*>(arg);
-    const bool psram_stack = self->stack_in_psram_;
+    const bool psram_stack = self->stack_in_psram_.load(std::memory_order_acquire);
     self->RunWorker();
     self->running_.store(false, std::memory_order_release);
 #if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY

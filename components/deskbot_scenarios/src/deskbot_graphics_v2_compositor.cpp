@@ -257,11 +257,11 @@ bool GraphicsV2Compositor::CheckScenePsramAdmission(const V2SceneTimeline& scene
 
 bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t generation, V2SourceMode& out_mode) {
     last_err_[0] = '\0';
-    // Release prior scene pools first so admission checks real headroom and
-    // single-layer scenes never hold stale L3 buffers.
+    // Release prior scene slot buffers first (keeping persistent workers alive) so admission
+    // checks real headroom and single-layer scenes never hold stale L3 buffers.
     CancelScene(generation, true);
-    l2_.streamer.FreePool();
-    l3_.streamer.FreePool();
+    l2_.streamer.FreeSlotBuffers();
+    l3_.streamer.FreeSlotBuffers();
 
     EnsurePackLoaded();
     if (!pack_loaded_) {
@@ -277,7 +277,7 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
 
     bool fb2 = false, fb3 = false;
     if (!OpenLayer(l2_, scene.l2, generation, fb2)) {
-        l2_.streamer.FreePool();
+        l2_.streamer.FreeSlotBuffers();
         out_mode = V2SourceMode::kLegacy;
         return false;
     }
@@ -285,7 +285,7 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
         if (!OpenLayer(l3_, scene.l3, generation, fb3)) {
             // Optional L3 failure degrades cleanly to L2-only instead of aborting the whole scene!
             CloseLayer(l3_, generation, true);
-            l3_.streamer.FreePool();
+            l3_.streamer.FreeSlotBuffers();
         }
     }
     out_mode = (fb2 || fb3) ? V2SourceMode::kSdStaticFallback : V2SourceMode::kSdNga1Stream;
@@ -528,7 +528,7 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   "\"l2_underruns\":%lu,\"l2_p50_us\":%lu,\"l2_p95_us\":%lu,\"l2_max_us\":%lu,"
                   "\"l2_seek_avg_us\":%lu,\"l2_seek_max_us\":%lu,\"l2_read_avg_us\":%lu,\"l2_read_max_us\":%lu,"
                   "\"l2_crc_avg_us\":%lu,\"l2_crc_max_us\":%lu,\"l2_mtx_wait_avg_us\":%lu,\"l2_mtx_wait_max_us\":%lu,"
-                  "\"l2_mtx_hold_avg_us\":%lu,\"l2_mtx_hold_max_us\":%lu,",
+                  "\"l2_mtx_hold_avg_us\":%lu,\"l2_mtx_hold_max_us\":%lu,\"l2_worker_starts\":%lu,",
                   static_cast<unsigned long>(s2.frames_decoded),
                   static_cast<unsigned long>(s2.frames_displayed),
                   static_cast<unsigned long long>(s2.bytes_read),
@@ -546,14 +546,15 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   static_cast<unsigned long>(s2.mtx_wait_avg_us),
                   static_cast<unsigned long>(s2.mtx_wait_max_us),
                   static_cast<unsigned long>(s2.mtx_hold_avg_us),
-                  static_cast<unsigned long>(s2.mtx_hold_max_us));
+                  static_cast<unsigned long>(s2.mtx_hold_max_us),
+                  static_cast<unsigned long>(s2.worker_starts));
     out += buf;
     std::snprintf(buf, sizeof(buf),
                   "\"l3_decoded\":%lu,\"l3_displayed\":%lu,\"l3_bytes\":%llu,\"l3_decimated\":%lu,"
                   "\"l3_underruns\":%lu,\"l3_p50_us\":%lu,\"l3_p95_us\":%lu,\"l3_max_us\":%lu,"
                   "\"l3_seek_avg_us\":%lu,\"l3_seek_max_us\":%lu,\"l3_read_avg_us\":%lu,\"l3_read_max_us\":%lu,"
                   "\"l3_crc_avg_us\":%lu,\"l3_crc_max_us\":%lu,\"l3_mtx_wait_avg_us\":%lu,\"l3_mtx_wait_max_us\":%lu,"
-                  "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"last_error\":\"%s\"}",
+                  "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"l3_worker_starts\":%lu,\"last_error\":\"%s\"}",
                   static_cast<unsigned long>(s3.frames_decoded),
                   static_cast<unsigned long>(s3.frames_displayed),
                   static_cast<unsigned long long>(s3.bytes_read),
@@ -572,6 +573,7 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   static_cast<unsigned long>(s3.mtx_wait_max_us),
                   static_cast<unsigned long>(s3.mtx_hold_avg_us),
                   static_cast<unsigned long>(s3.mtx_hold_max_us),
+                  static_cast<unsigned long>(s3.worker_starts),
                   st.last_error);
     out += buf;
     return out;

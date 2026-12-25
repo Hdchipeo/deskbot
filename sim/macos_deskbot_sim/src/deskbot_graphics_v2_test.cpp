@@ -1414,6 +1414,126 @@ bool TestCrc32AndTimingSplit(const std::filesystem::path* bundle_dir, lv_display
     return true;
 }
 
+bool TestPersistentWorkerStress(const std::filesystem::path& bundle_dir, lv_display_t* disp) {
+    using namespace deskbot;
+    lv_obj_t* scr = lv_display_get_screen_active(disp);
+    lv_obj_clean(scr);
+    DeskbotEyes eyes;
+    EyesConfig cfg{};
+    cfg.enable_auto_blink = true;
+    cfg.enable_idle_saccade = true;
+    if (!eyes.Init(scr, cfg)) {
+        std::fprintf(stderr, "[FAIL] TestPersistentWorkerStress: eyes.Init failed\n");
+        return false;
+    }
+
+    GraphicsV2Runtime rt;
+    if (!rt.Init(&eyes, bundle_dir.c_str(), nullptr)) {
+        std::fprintf(stderr, "[FAIL] TestPersistentWorkerStress: rt.Init failed\n");
+        return false;
+    }
+    rt.SetPropFpsCap(12U);
+    rt.SetIoUnbuffered(false);
+    rt.SetEnabled(true, 0U);
+
+    const V2SceneId order[3] = {V2SceneId::kCoffee, V2SceneId::kWorkout, V2SceneId::kArtStudio};
+    uint32_t now_ms = 0U;
+    uint32_t transitions = 0U;
+    for (uint32_t i = 0U; i < 120U; ++i) {
+        const V2SceneId sc = order[i % 3U];
+        if (!rt.Play(sc, now_ms, false)) {
+            std::fprintf(stderr, "[FAIL] TestPersistentWorkerStress: Play failed at iter=%u err=%s\n",
+                         i, rt.Compositor().LastError());
+            rt.SetEnabled(false, now_ms);
+            lv_obj_clean(scr);
+            return false;
+        }
+        transitions++;
+        // Mix rapid mid-read preemptions (15-60 ms) with explicit Stop() calls.
+        const uint32_t hold_ms = 15U + ((i * 17U) % 46U);
+        const uint32_t steps = (hold_ms + 14U) / 15U;
+        for (uint32_t s = 0U; s < steps; ++s) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            now_ms += 15U;
+            rt.Tick(now_ms);
+            eyes.Tick(15U);
+            if ((s & 1U) == 0U) {
+                lv_refr_now(disp);
+            }
+        }
+        if ((i % 7U) == 3U) {
+            rt.Stop(now_ms, "stress_cancel");
+            now_ms += 5U;
+            rt.Tick(now_ms);
+        }
+    }
+
+    const auto s2 = rt.Compositor().GetL2Stats();
+    const auto s3 = rt.Compositor().GetL3Stats();
+    const std::string sj = rt.StatusJson();
+    if (s2.worker_starts != 1U || s3.worker_starts != 1U) {
+        std::fprintf(stderr, "[FAIL] TestPersistentWorkerStress: expected persistent worker_starts==1 (got L2=%u L3=%u)\n",
+                     s2.worker_starts, s3.worker_starts);
+        rt.SetEnabled(false, now_ms);
+        lv_obj_clean(scr);
+        return false;
+    }
+    if (s2.io_errors != 0U || s3.io_errors != 0U || s2.frames_decoded == 0U || s3.frames_decoded == 0U) {
+        std::fprintf(stderr, "[FAIL] TestPersistentWorkerStress: bad stats L2(dec=%u err=%u) L3(dec=%u err=%u)\n",
+                     s2.frames_decoded, s2.io_errors, s3.frames_decoded, s3.io_errors);
+        rt.SetEnabled(false, now_ms);
+        lv_obj_clean(scr);
+        return false;
+    }
+    if (sj.find("\"l2_worker_starts\":1") == std::string::npos ||
+        sj.find("\"l3_worker_starts\":1") == std::string::npos) {
+        std::fprintf(stderr, "[FAIL] TestPersistentWorkerStress: StatusJson missing worker_starts=1: %s\n", sj.c_str());
+        rt.SetEnabled(false, now_ms);
+        lv_obj_clean(scr);
+        return false;
+    }
+
+    // Verify clean shutdown on V2 disable and clean restart on V2 re-enable.
+    rt.SetEnabled(false, now_ms);
+    now_ms += 20U;
+    rt.SetEnabled(true, now_ms);
+    if (!rt.Play(V2SceneId::kArtStudio, now_ms, false)) {
+        std::fprintf(stderr, "[FAIL] TestPersistentWorkerStress: re-enable Play failed\n");
+        rt.SetEnabled(false, now_ms);
+        lv_obj_clean(scr);
+        return false;
+    }
+    bool got_display = false;
+    for (int k = 0; k < 40; ++k) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        now_ms += 30U;
+        rt.Tick(now_ms);
+        eyes.Tick(30U);
+        lv_refr_now(disp);
+        if (rt.Compositor().GetL2Stats().frames_displayed > s2.frames_displayed) {
+            got_display = true;
+            break;
+        }
+    }
+    const auto s2_after = rt.Compositor().GetL2Stats();
+    const auto s3_after = rt.Compositor().GetL3Stats();
+    rt.SetEnabled(false, now_ms);
+    lv_obj_clean(scr);
+
+    if (!got_display || s2_after.worker_starts != 2U || s3_after.worker_starts != 2U ||
+        s2_after.io_errors != 0U || s3_after.io_errors != 0U) {
+        std::fprintf(stderr, "[FAIL] TestPersistentWorkerStress: restart check failed (disp=%d starts=%u/%u err=%u/%u)\n",
+                     got_display ? 1 : 0, s2_after.worker_starts, s3_after.worker_starts,
+                     s2_after.io_errors, s3_after.io_errors);
+        return false;
+    }
+
+    std::printf("[PASS] Persistent worker stress: %u transitions, worker_starts=1/1 (2/2 after disable+enable), "
+                "L2(dec=%u err=0) L3(dec=%u err=0)\n",
+                transitions, s2_after.frames_decoded, s3_after.frames_decoded);
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1444,6 +1564,7 @@ int main(int argc, char** argv) {
         const std::filesystem::path bdir(argv[2]);
         if (!TestCrc32AndTimingSplit(&bdir, disp)) return 5;
         if (!TestP4BundleAndConcurrentStress(argv[2], disp)) return 4;
+        if (!TestPersistentWorkerStress(bdir, disp)) return 6;
     } else {
         if (!TestCrc32AndTimingSplit(nullptr, disp)) return 5;
     }
