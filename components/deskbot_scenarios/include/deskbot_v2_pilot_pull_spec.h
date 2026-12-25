@@ -13,8 +13,27 @@ constexpr size_t kV2PilotMaxSingleFileBytes = 12U * 1024U * 1024U; // Largest fi
 constexpr size_t kV2PilotMaxSumsBytes = 4096U;
 constexpr uint64_t kV2PilotMinFreeSdBytes = 40ULL * 1024ULL * 1024ULL; // 40 MiB headroom for ~25.27 MB pack
 
-// Exact allowlist of the 11 extracted files for Nemo Graphics V2 pilot (`rev5-pilot-v1`).
+// Exact allowlist + compile-time trusted SHA-256 digests for `rev5-pilot-v1` (11 extracted files).
 // Zero ZIP extraction on ESP32; zero writes outside /sdcard/media/v2_pilot{,_stage}.
+struct PilotTrustedEntry {
+    const char* name;
+    const char* trusted_sha256;
+};
+
+inline constexpr PilotTrustedEntry kV2PilotTrustedFiles[kV2PilotFileCount] = {
+    {"manifest.json", "01ee76df63dba9661ba6fe93f6add094b4458779ddd45a0d819668b26ec2f57f"},
+    {"art_l2.nga",    "6c37198af3854fda609b3608addbffc459b3b927753c8f837c6765fb02d55f0a"},
+    {"art_l2.bin",    "9d39e6428567d5ee079aa42343549707956c2b587f7749621d5a5462d63a4ef7"},
+    {"art_l3.nga",    "ee822cdfd190ede1b64e30c6f8e372ba87a04037a5e3518b1559a03b39592bd4"},
+    {"art_l3.bin",    "61658bdf5e81530bb495e756ae5cbd4b17161179f4392cb9680fac91e3a01147"},
+    {"cof_l2.nga",    "29a10309b88f6e4fc93d49971766a25db94bbd940e9adfa58614bca63fce5a7c"},
+    {"cof_l2.bin",    "b02e935d618fef8948d860e27ddf4a14736536bd827b6c28287050440677a610"},
+    {"cof_l3.nga",    "1e8e7c17e987650f948224af2f1a4d8f3a9f2d2c9d26c255665cb71076e8d385"},
+    {"cof_l3.bin",    "881940749e71cdb4b524c24a8be49944db66a7a766ce9e2328c6ee0e5fb00b23"},
+    {"wrk_l2.nga",    "4c296429e398ca5c5ad8679a83a94e08d34193aea54f3c8e6b5127df83de598e"},
+    {"wrk_l2.bin",    "9cef17eae54ab3bfc81ceca61ed39cda40b187ad2df2daf2665959546dbe52fb"},
+};
+
 inline constexpr const char* kV2PilotAllowlist[kV2PilotFileCount] = {
     "manifest.json",
     "art_l2.nga",
@@ -247,6 +266,10 @@ inline bool ParseAndVerifyPilotSha256Sums(const char* text,
             }
             if (out[idx].present) {
                 set_err("sums_duplicate_file");
+                return false;
+            }
+            if (std::strcmp(hex, kV2PilotTrustedFiles[idx].trusted_sha256) != 0) {
+                set_err("sums_untrusted_hash");
                 return false;
             }
             std::memcpy(out[idx].sha256, hex, 65U);

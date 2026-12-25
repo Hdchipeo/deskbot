@@ -30,6 +30,7 @@ public:
 
     void Init(DeskbotSdStorage* sd, IdleGuardFn idle_guard, OnActivatedFn on_activated);
     bool StartPull(const char* base_url, std::string& out_err);
+    void RequestCancel();
     bool IsRunning() const { return running_.load(std::memory_order_acquire); }
     std::string StatusJson() const;
 
@@ -51,6 +52,7 @@ private:
     OnActivatedFn on_activated_{};
 
     std::atomic<bool> running_{false};
+    std::atomic<bool> cancel_requested_{false};
     bool stack_in_psram_ = false;
     mutable std::mutex status_mu_{};
     char base_url_[196]{};

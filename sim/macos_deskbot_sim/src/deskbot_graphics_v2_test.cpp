@@ -578,7 +578,16 @@ bool TestPilotPullSpecAndSha256Sums(const std::filesystem::path& bundle_dir) {
     bad_hex[0] = 'Z';
     if (ParseAndVerifyPilotSha256Sums(bad_hex.data(), bad_hex.size(), hashes, err, sizeof(err))) return false;
 
-    std::puts("[PASS] Pilot pull URL validator (RFC1918/HTTPS only) & SHA256SUMS 11/11 strict parser");
+    // Untrusted but syntactically valid hex SHA-256 MUST be rejected against pinned rev5-pilot-v1 digests
+    std::string untrusted = sums;
+    untrusted[0] = (untrusted[0] == 'a') ? 'b' : 'a';
+    if (ParseAndVerifyPilotSha256Sums(untrusted.data(), untrusted.size(), hashes, err, sizeof(err))) return false;
+    if (std::strcmp(err, "sums_untrusted_hash") != 0) {
+        std::fprintf(stderr, "[FAIL] Expected sums_untrusted_hash, got: %s\n", err);
+        return false;
+    }
+
+    std::puts("[PASS] Pilot pull URL validator (RFC1918/HTTPS only) & pinned SHA256SUMS 11/11 strict parser");
     return true;
 }
 

@@ -21,6 +21,9 @@ namespace {
 constexpr const char* kTag = "DeskbotV2Pull";
 constexpr size_t kStreamBufBytes = 4096U;
 constexpr size_t kTaskStackBytes = 8192U;
+constexpr size_t kMinPsramFreeForPull = 128U * 1024U;
+constexpr size_t kMinPsramLargestForPull = 32U * 1024U;
+constexpr size_t kMinDmaFreeForPull = 16U * 1024U; // Calibrated against 180s DB-001 OFF baseline (19.5..22.2 KiB)
 constexpr const char* kMediaDir = "media";
 constexpr const char* kStageRel = "media/v2_pilot_stage";
 constexpr const char* kLiveRel = "media/v2_pilot";
@@ -97,6 +100,10 @@ std::string DeskbotV2PilotPuller::StatusJson() const {
     return std::string(buf);
 }
 
+void DeskbotV2PilotPuller::RequestCancel() {
+    cancel_requested_.store(true, std::memory_order_release);
+}
+
 bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err) {
     if (running_.load(std::memory_order_acquire)) {
         out_err = "pull_already_running";
@@ -120,6 +127,20 @@ bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err)
         SetState("failed", out_err.c_str());
         return false;
     }
+    const size_t psram_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    const size_t psram_largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    const size_t dma_free = heap_caps_get_free_size(MALLOC_CAP_DMA);
+    if (psram_free < kMinPsramFreeForPull ||
+        psram_largest < kMinPsramLargestForPull ||
+        dma_free < kMinDmaFreeForPull) {
+        out_err = "psram_or_dma_low";
+        SetState("failed", out_err.c_str());
+        ESP_LOGW(kTag, "Pull admission denied: psram=%lu largest=%lu dma=%lu",
+                 static_cast<unsigned long>(psram_free),
+                 static_cast<unsigned long>(psram_largest),
+                 static_cast<unsigned long>(dma_free));
+        return false;
+    }
     if (idle_guard_) {
         std::string busy_reason;
         if (!idle_guard_(busy_reason)) {
@@ -140,6 +161,7 @@ bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err)
         last_error_[0] = '\0';
     }
 
+    cancel_requested_.store(false, std::memory_order_release);
     running_.store(true, std::memory_order_release);
     TaskHandle_t task = nullptr;
     BaseType_t rc = pdFAIL;
@@ -331,6 +353,19 @@ bool DeskbotV2PilotPuller::DownloadAndVerifyFile(const char* url,
             bytes_done_ += static_cast<uint64_t>(n);
         }
         if ((++chunk_counter & 0x0FU) == 0U) {
+            if (cancel_requested_.load(std::memory_order_acquire)) {
+                ok = false;
+                out_err = "cancelled";
+                break;
+            }
+            if (idle_guard_) {
+                std::string busy;
+                if (!idle_guard_(busy)) {
+                    ok = false;
+                    out_err = busy.empty() ? "system_busy" : busy;
+                    break;
+                }
+            }
             vTaskDelay(1);
         }
     }
@@ -455,6 +490,12 @@ void DeskbotV2PilotPuller::RunWorker() {
 
     uint64_t total_ok_bytes = 0ULL;
     for (size_t i = 0; i < deskbot::kV2PilotFileCount; ++i) {
+        if (cancel_requested_.load(std::memory_order_acquire)) {
+            CleanupStagingDir();
+            SetState("cancelled", "cancelled", ws->hashes[i].name);
+            ESP_LOGW(kTag, "Pilot pull cancelled before %s", ws->hashes[i].name);
+            return;
+        }
         if (idle_guard_) {
             std::string busy;
             if (!idle_guard_(busy)) {
@@ -473,8 +514,10 @@ void DeskbotV2PilotPuller::RunWorker() {
         size_t got = 0U;
         if (!DownloadAndVerifyFile(ws->url, ws->part_rel, ws->hashes[i].sha256, ws->buf, got, err)) {
             CleanupStagingDir();
-            SetState("failed", err.c_str(), ws->hashes[i].name);
-            ESP_LOGW(kTag, "Pilot file failed (%s): %s", ws->hashes[i].name, err.c_str());
+            const char* fail_state = (err == "cancelled") ? "cancelled" :
+                                     ((err == "v2_must_be_off" || err == "audio_busy" || err == "scenario_busy" || err == "device_not_idle" || err == "system_busy") ? "aborted" : "failed");
+            SetState(fail_state, err.c_str(), ws->hashes[i].name);
+            ESP_LOGW(kTag, "Pilot file stopped (%s, state=%s): %s", ws->hashes[i].name, fail_state, err.c_str());
             return;
         }
 
