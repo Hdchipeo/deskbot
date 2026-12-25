@@ -1,0 +1,266 @@
+#pragma once
+
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+namespace deskbot {
+
+constexpr size_t kV2PilotFileCount = 11U;
+constexpr size_t kV2PilotMaxSingleFileBytes = 12U * 1024U * 1024U; // Largest file is art_l2.nga (~8.38 MB)
+constexpr size_t kV2PilotMaxSumsBytes = 4096U;
+constexpr uint64_t kV2PilotMinFreeSdBytes = 40ULL * 1024ULL * 1024ULL; // 40 MiB headroom for ~25.27 MB pack
+
+// Exact allowlist of the 11 extracted files for Nemo Graphics V2 pilot (`rev5-pilot-v1`).
+// Zero ZIP extraction on ESP32; zero writes outside /sdcard/media/v2_pilot{,_stage}.
+inline constexpr const char* kV2PilotAllowlist[kV2PilotFileCount] = {
+    "manifest.json",
+    "art_l2.nga",
+    "art_l2.bin",
+    "art_l3.nga",
+    "art_l3.bin",
+    "cof_l2.nga",
+    "cof_l2.bin",
+    "cof_l3.nga",
+    "cof_l3.bin",
+    "wrk_l2.nga",
+    "wrk_l2.bin",
+};
+
+struct PilotFileHash {
+    const char* name = nullptr;
+    char sha256[65]{};
+    bool present = false;
+};
+
+namespace detail {
+
+inline bool ParseIpv4Octets(const char* host, size_t len, uint8_t out[4]) {
+    size_t idx = 0;
+    size_t i = 0;
+    while (idx < 4U) {
+        if (i >= len || !std::isdigit(static_cast<unsigned char>(host[i]))) return false;
+        unsigned val = 0;
+        size_t digits = 0;
+        while (i < len && std::isdigit(static_cast<unsigned char>(host[i]))) {
+            val = val * 10U + static_cast<unsigned>(host[i] - '0');
+            ++digits;
+            ++i;
+            if (digits > 3U || val > 255U) return false;
+        }
+        // Reject ambiguous leading zeros like 01.02.03.04
+        if (digits > 1U && host[i - digits] == '0') return false;
+        out[idx++] = static_cast<uint8_t>(val);
+        if (idx < 4U) {
+            if (i >= len || host[i] != '.') return false;
+            ++i;
+        }
+    }
+    return i == len;
+}
+
+inline bool IsPrivateRfc1918Ipv4(const uint8_t ip[4]) {
+    if (ip[0] == 10U) return true;
+    if (ip[0] == 192U && ip[1] == 168U) return true;
+    if (ip[0] == 172U && ip[1] >= 16U && ip[1] <= 31U) return true;
+    return false;
+}
+
+inline bool IsHexChar(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+inline char LowerAscii(char c) {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+inline int FindPilotAllowlistIndex(const char* name) {
+    if (!name) return -1;
+    for (size_t i = 0; i < kV2PilotFileCount; ++i) {
+        if (std::strcmp(name, kV2PilotAllowlist[i]) == 0) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+} // namespace detail
+
+// Accepts ONLY `https://...` or private RFC1918 LAN `http://...` base URLs.
+// Rejects public plain HTTP, loopback, file://, traversal, queries, fragments, control chars, or trailing slash.
+inline bool ValidatePilotBaseUrl(const char* raw_url, char* out_clean, size_t out_sz) {
+    if (!raw_url || !out_clean || out_sz < 16U) return false;
+    size_t len = std::strlen(raw_url);
+    while (len > 0U && raw_url[len - 1U] == '/') {
+        --len;
+    }
+    if (len == 0U || len > 192U || len >= out_sz) return false;
+
+    for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = static_cast<unsigned char>(raw_url[i]);
+        if (c <= 0x20U || c >= 0x7FU || c == '\\' || c == '?' || c == '#' || c == '"' || c == '\'') {
+            return false;
+        }
+        if (i + 1U < len && raw_url[i] == '.' && raw_url[i + 1U] == '.') {
+            return false;
+        }
+    }
+
+    bool is_https = false;
+    size_t scheme_len = 0U;
+    if (len > 8U && std::strncmp(raw_url, "https://", 8U) == 0) {
+        is_https = true;
+        scheme_len = 8U;
+    } else if (len > 7U && std::strncmp(raw_url, "http://", 7U) == 0) {
+        is_https = false;
+        scheme_len = 7U;
+    } else {
+        return false;
+    }
+
+    // Isolate authority (`host[:port]`)
+    size_t auth_end = scheme_len;
+    while (auth_end < len && raw_url[auth_end] != '/') {
+        if (raw_url[auth_end] == '@') return false; // Disallow embedded credentials
+        ++auth_end;
+    }
+    if (auth_end == scheme_len) return false;
+
+    size_t host_end = scheme_len;
+    while (host_end < auth_end && raw_url[host_end] != ':') {
+        ++host_end;
+    }
+    const char* host = raw_url + scheme_len;
+    const size_t host_len = host_end - scheme_len;
+    if (host_len == 0U) return false;
+
+    // Validate optional numeric port
+    if (host_end < auth_end) {
+        size_t p = host_end + 1U;
+        if (p >= auth_end) return false;
+        unsigned port = 0;
+        while (p < auth_end) {
+            if (!std::isdigit(static_cast<unsigned char>(raw_url[p]))) return false;
+            port = port * 10U + static_cast<unsigned>(raw_url[p] - '0');
+            if (port > 65535U) return false;
+            ++p;
+        }
+        if (port == 0U) return false;
+    }
+
+    if (!is_https) {
+        uint8_t ip[4]{};
+        if (!detail::ParseIpv4Octets(host, host_len, ip) || !detail::IsPrivateRfc1918Ipv4(ip)) {
+            return false;
+        }
+    } else {
+        // Basic hostname sanity (no empty labels / leading dot)
+        if (host[0] == '.' || host[host_len - 1U] == '.') return false;
+    }
+
+    std::memcpy(out_clean, raw_url, len);
+    out_clean[len] = '\0';
+    return true;
+}
+
+// Strictly parses `SHA256SUMS` and requires exact 11/11 allowlisted pilot entries with no extras or duplicates.
+inline bool ParseAndVerifyPilotSha256Sums(const char* text,
+                                          size_t len,
+                                          PilotFileHash out[kV2PilotFileCount],
+                                          char* err,
+                                          size_t err_sz) {
+    auto set_err = [&](const char* msg) {
+        if (err && err_sz > 0U) {
+            std::snprintf(err, err_sz, "%s", msg);
+        }
+    };
+    if (!text || len == 0U || len > kV2PilotMaxSumsBytes || !out) {
+        set_err("sums_size_invalid");
+        return false;
+    }
+    for (size_t i = 0; i < kV2PilotFileCount; ++i) {
+        out[i] = PilotFileHash{};
+        out[i].name = kV2PilotAllowlist[i];
+    }
+
+    size_t pos = 0U;
+    size_t parsed_count = 0U;
+    while (pos < len) {
+        size_t line_end = pos;
+        while (line_end < len && text[line_end] != '\n' && text[line_end] != '\r') {
+            ++line_end;
+        }
+        size_t next_pos = line_end;
+        while (next_pos < len && (text[next_pos] == '\n' || text[next_pos] == '\r')) {
+            ++next_pos;
+        }
+        if (line_end > pos) {
+            const char* line = text + pos;
+            const size_t l_len = line_end - pos;
+            // Expect: <64 hex><whitespace>[*]<filename>
+            if (l_len < 66U) {
+                set_err("sums_line_too_short");
+                return false;
+            }
+            char hex[65]{};
+            for (size_t i = 0; i < 64U; ++i) {
+                if (!detail::IsHexChar(line[i])) {
+                    set_err("sums_bad_hex");
+                    return false;
+                }
+                hex[i] = detail::LowerAscii(line[i]);
+            }
+            size_t fn = 64U;
+            if (line[fn] != ' ' && line[fn] != '\t') {
+                set_err("sums_missing_sep");
+                return false;
+            }
+            while (fn < l_len && (line[fn] == ' ' || line[fn] == '\t')) ++fn;
+            if (fn < l_len && line[fn] == '*') ++fn;
+            if (fn >= l_len) {
+                set_err("sums_missing_filename");
+                return false;
+            }
+            size_t fn_end = l_len;
+            while (fn_end > fn && (line[fn_end - 1U] == ' ' || line[fn_end - 1U] == '\t')) {
+                --fn_end;
+            }
+            const size_t name_len = fn_end - fn;
+            if (name_len == 0U || name_len >= 48U) {
+                set_err("sums_bad_filename");
+                return false;
+            }
+            char name[48]{};
+            std::memcpy(name, line + fn, name_len);
+            name[name_len] = '\0';
+            if (std::strchr(name, '/') != nullptr || std::strchr(name, '\\') != nullptr ||
+                std::strstr(name, "..") != nullptr) {
+                set_err("sums_unsafe_filename");
+                return false;
+            }
+            const int idx = detail::FindPilotAllowlistIndex(name);
+            if (idx < 0) {
+                set_err("sums_unexpected_file");
+                return false;
+            }
+            if (out[idx].present) {
+                set_err("sums_duplicate_file");
+                return false;
+            }
+            std::memcpy(out[idx].sha256, hex, 65U);
+            out[idx].present = true;
+            ++parsed_count;
+        }
+        pos = next_pos;
+    }
+
+    if (parsed_count != kV2PilotFileCount) {
+        set_err("sums_incomplete_count");
+        return false;
+    }
+    return true;
+}
+
+} // namespace deskbot

@@ -141,6 +141,7 @@ public:
     uint8_t GetGraphicsV2FpsCap();
     bool PlayGraphicsV2Scene(const char* scene_name, bool loop = false);
     void StopGraphicsV2Scene(const char* reason = "stop");
+    void ReloadGraphicsV2Pack();
     std::string GraphicsV2StatusJson();
     void SetAutoplaySeed(uint32_t seed);
     void UpdateAutoplayEnvironment(int8_t local_hour, bool charging);

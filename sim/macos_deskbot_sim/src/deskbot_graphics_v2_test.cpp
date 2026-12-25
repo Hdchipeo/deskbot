@@ -2,6 +2,7 @@
 #include "deskbot_graphics_v2_compositor.h"
 #include "deskbot_graphics_v2_director.h"
 #include "deskbot_nga1_reader.h"
+#include "deskbot_v2_pilot_pull_spec.h"
 #include <lvgl.h>
 
 #include <algorithm>
@@ -517,6 +518,70 @@ bool TestPsramAdmissionAnd2SlotPool(const std::filesystem::path& bundle_dir, lv_
     return ok;
 }
 
+bool TestPilotPullSpecAndSha256Sums(const std::filesystem::path& bundle_dir) {
+    using namespace deskbot;
+    char clean[200]{};
+    // Valid URLs: private RFC1918 HTTP & HTTPS
+    if (!ValidatePilotBaseUrl("http://192.168.1.10:8080", clean, sizeof(clean))) return false;
+    if (std::strcmp(clean, "http://192.168.1.10:8080") != 0) return false;
+    if (!ValidatePilotBaseUrl("http://10.0.0.5:8000/v2_pilot/", clean, sizeof(clean))) return false;
+    if (std::strcmp(clean, "http://10.0.0.5:8000/v2_pilot") != 0) return false;
+    if (!ValidatePilotBaseUrl("http://172.16.0.2:8080", clean, sizeof(clean))) return false;
+    if (!ValidatePilotBaseUrl("https://example.test/v2_pilot", clean, sizeof(clean))) return false;
+
+    // Rejected URLs: public HTTP, non-RFC1918, loopback, traversal, query, file scheme, creds
+    const char* bad_urls[] = {
+        "",
+        "http://example.com/v2",
+        "http://172.32.0.1/v2",
+        "http://127.0.0.1/v2",
+        "http://192.168.1.10/a/../b",
+        "http://192.168.1.10/v2?x=1",
+        "http://192.168.1.10/v2#frag",
+        "http://user:pw@192.168.1.10/v2",
+        "http://192.168.01.10:8080",
+        "file:///etc/passwd",
+    };
+    for (const char* u : bad_urls) {
+        if (ValidatePilotBaseUrl(u, clean, sizeof(clean))) {
+            std::fprintf(stderr, "[FAIL] ValidatePilotBaseUrl unexpectedly accepted: %s\n", u);
+            return false;
+        }
+    }
+
+    // Parse real pilot SHA256SUMS (11/11)
+    std::ifstream ifs(bundle_dir / "SHA256SUMS");
+    if (!ifs) {
+        std::fprintf(stderr, "[FAIL] Missing SHA256SUMS in %s\n", bundle_dir.c_str());
+        return false;
+    }
+    const std::string sums((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    PilotFileHash hashes[kV2PilotFileCount]{};
+    char err[64]{};
+    if (!ParseAndVerifyPilotSha256Sums(sums.data(), sums.size(), hashes, err, sizeof(err))) {
+        std::fprintf(stderr, "[FAIL] Valid SHA256SUMS rejected: %s\n", err);
+        return false;
+    }
+
+    // Negative cases: missing line, duplicate line, extra unknown file, bad hex
+    const size_t nl = sums.find('\n');
+    const std::string missing_one = sums.substr(nl + 1U);
+    if (ParseAndVerifyPilotSha256Sums(missing_one.data(), missing_one.size(), hashes, err, sizeof(err))) return false;
+
+    const std::string dup = sums + sums.substr(0, nl + 1U);
+    if (ParseAndVerifyPilotSha256Sums(dup.data(), dup.size(), hashes, err, sizeof(err))) return false;
+
+    const std::string extra = sums + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  ../scenarios/x.dbs\n";
+    if (ParseAndVerifyPilotSha256Sums(extra.data(), extra.size(), hashes, err, sizeof(err))) return false;
+
+    std::string bad_hex = sums;
+    bad_hex[0] = 'Z';
+    if (ParseAndVerifyPilotSha256Sums(bad_hex.data(), bad_hex.size(), hashes, err, sizeof(err))) return false;
+
+    std::puts("[PASS] Pilot pull URL validator (RFC1918/HTTPS only) & SHA256SUMS 11/11 strict parser");
+    return true;
+}
+
 bool TestP4BundleAndConcurrentStress(const std::filesystem::path& bundle_dir, lv_display_t* disp) {
     using namespace deskbot;
     lv_obj_t* scr = lv_screen_active();
@@ -585,7 +650,9 @@ bool TestP4BundleAndConcurrentStress(const std::filesystem::path& bundle_dir, lv
                     audio_ticks.load(), rt.StatusJson().c_str());
     }
     lv_obj_clean(scr);
-    return TestPreReadFpsDecimation(bundle_dir) && TestPsramAdmissionAnd2SlotPool(bundle_dir, disp);
+    return TestPreReadFpsDecimation(bundle_dir) &&
+           TestPsramAdmissionAnd2SlotPool(bundle_dir, disp) &&
+           TestPilotPullSpecAndSha256Sums(bundle_dir);
 }
 
 int RenderRuntimePreviews(const std::filesystem::path& bundle_dir,

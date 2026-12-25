@@ -1227,6 +1227,11 @@ void DeskbotLcdDisplay::StopGraphicsV2Scene(const char* reason) {
     graphics_v2_.Stop(lv_tick_get(), reason ? reason : "stop");
 }
 
+void DeskbotLcdDisplay::ReloadGraphicsV2Pack() {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetPackRoot("/sdcard/media/v2_pilot");
+}
+
 std::string DeskbotLcdDisplay::GraphicsV2StatusJson() {
     DisplayLockGuard lock(this);
     return graphics_v2_.StatusJson();

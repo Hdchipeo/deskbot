@@ -28,6 +28,7 @@
 #include "deskbot_sd_scenarios.h"
 #include "deskbot_sd_storage.h"
 #include "deskbot_servo_hal.h"
+#include "deskbot_v2_pilot_pull.h"
 #include "deskbot_voice_gateway.h"
 #include "deskbot_wifi_config_service.h"
 #include "wifi_board.h"
@@ -188,6 +189,7 @@ private:
     deskbot_fw::DeskbotMusicJukebox jukebox_{};
     deskbot_fw::DeskbotRtcScheduler rtc_scheduler_{};
     deskbot_fw::DeskbotCloudBridge cloud_bridge_{};
+    deskbot_fw::DeskbotV2PilotPuller v2_pilot_puller_{};
     bool music_search_ = false;
     uint32_t lookup_generation_ = 0;
     unsigned requested_assets_ = 0;
@@ -1801,6 +1803,17 @@ private:
             out_data = display_->AutoplayStatusJson();
             return true;
         }
+        if (std::strcmp(cmd, "graphics_v2") == 0) {
+            const cJSON* act = cJSON_GetObjectItemCaseSensitive(params, "action");
+            const cJSON* sc = cJSON_GetObjectItemCaseSensitive(params, "scene");
+            const cJSON* fps_j = cJSON_GetObjectItemCaseSensitive(params, "fps");
+            const cJSON* url_j = cJSON_GetObjectItemCaseSensitive(params, "url");
+            const std::string action = cJSON_IsString(act) ? act->valuestring : "status";
+            const std::string scene = cJSON_IsString(sc) ? sc->valuestring : "coffee";
+            const int fps = cJSON_IsNumber(fps_j) ? fps_j->valueint : 0;
+            const std::string url = cJSON_IsString(url_j) ? url_j->valuestring : "";
+            return HandleGraphicsV2Command(action, scene, fps, url, out_data, out_err);
+        }
         if (std::strcmp(cmd, "sd_rescan") == 0) {
             sd_storage_.RefreshSpaceInfo();
             sd_scenarios_.Scan();
@@ -2932,7 +2945,86 @@ private:
         return result;
     }
 
+    __attribute__((noinline)) bool HandleGraphicsV2Command(const std::string& action,
+                                                           const std::string& scene,
+                                                           int fps,
+                                                           const std::string& url,
+                                                           std::string& out_data,
+                                                           std::string& out_err) {
+        if (display_ == nullptr) {
+            out_err = "no_display";
+            out_data = "{\"error\":\"no_display\"}";
+            return false;
+        }
+        if (action == "pull_pilot") {
+            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err)) {
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            out_data = v2_pilot_puller_.StatusJson();
+            return true;
+        }
+        if (action == "pull_status") {
+            out_data = v2_pilot_puller_.StatusJson();
+            return true;
+        }
+        if (fps >= 6 && fps <= 20) {
+            display_->SetGraphicsV2FpsCap(static_cast<uint8_t>(fps));
+        }
+        if (action == "enable") {
+            if (v2_pilot_puller_.IsRunning()) {
+                out_err = "pull_in_progress";
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            display_->SetGraphicsV2Enabled(true, true);
+        } else if (action == "disable") {
+            display_->SetGraphicsV2Enabled(false, true);
+        } else if (action == "play") {
+            if (v2_pilot_puller_.IsRunning()) {
+                out_err = "pull_in_progress";
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            if (!display_->PlayGraphicsV2Scene(scene.c_str(), false)) {
+                out_err = "play_rejected";
+                out_data = display_->GraphicsV2StatusJson();
+                return false;
+            }
+        } else if (action == "stop") {
+            display_->StopGraphicsV2Scene("mcp_stop");
+        }
+        out_data = display_->GraphicsV2StatusJson();
+        return true;
+    }
+
     __attribute__((noinline)) void InitializeCloudBridge() {
+        v2_pilot_puller_.Init(
+            &sd_storage_,
+            [this](std::string& reason) -> bool {
+                if (display_ != nullptr && display_->IsGraphicsV2Enabled()) {
+                    reason = "v2_must_be_off";
+                    return false;
+                }
+                if (audio_mgr_.IsPlaying() || jukebox_.IsPlaying() || mic_recorder_.IsRecording()) {
+                    reason = "audio_busy";
+                    return false;
+                }
+                if (display_ != nullptr && !display_->ActiveScenarioName().empty()) {
+                    reason = "scenario_busy";
+                    return false;
+                }
+                if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) {
+                    reason = "device_not_idle";
+                    return false;
+                }
+                return true;
+            },
+            [this]() {
+                if (display_ != nullptr) {
+                    display_->ReloadGraphicsV2Pack();
+                }
+            });
         music_search_ = Settings("deskbot_cfg").GetBool("music_search", false);
         cloud_bridge_.SetMusicLookup([this]() { return BuildMusicLookup(); });
         cloud_bridge_.Init(
@@ -3276,32 +3368,21 @@ private:
             });
 
         mcp.AddTool("self.deskbot.graphics_v2",
-                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|stop, scene: art_studio|coffee|workout, fps: 0=keep or 6..20 pre-read prop cap).",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|stop|pull_pilot|pull_status, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL for pull_pilot).",
                     PropertyList({
                         Property("action", kPropertyTypeString, std::string("status")),
-                        Property("scene", kPropertyTypeString, std::string("art_studio")),
+                        Property("scene", kPropertyTypeString, std::string("coffee")),
                         Property("fps", kPropertyTypeInteger, 0, 0, 20),
+                        Property("url", kPropertyTypeString, std::string("")),
                     }),
                     [this](const PropertyList& props) -> ReturnValue {
-                        if (display_ == nullptr) return std::string("{\"error\":\"no_display\"}");
                         const std::string action = props["action"].value<std::string>();
                         const std::string scene = props["scene"].value<std::string>();
                         const int fps = props["fps"].value<int>();
-                        if (fps >= 6 && fps <= 20) {
-                            display_->SetGraphicsV2FpsCap(static_cast<uint8_t>(fps));
-                        }
-                        if (action == "enable") {
-                            display_->SetGraphicsV2Enabled(true, true);
-                        } else if (action == "disable") {
-                            display_->SetGraphicsV2Enabled(false, true);
-                        } else if (action == "play") {
-                            if (!display_->PlayGraphicsV2Scene(scene.c_str(), false)) {
-                                return display_->GraphicsV2StatusJson();
-                            }
-                        } else if (action == "stop") {
-                            display_->StopGraphicsV2Scene("mcp_stop");
-                        }
-                        return display_->GraphicsV2StatusJson();
+                        const std::string url = props["url"].value<std::string>();
+                        std::string data, err;
+                        HandleGraphicsV2Command(action, scene, fps, url, data, err);
+                        return data;
                     });
 
         mcp.AddTool("self.deskbot.sd_status",
