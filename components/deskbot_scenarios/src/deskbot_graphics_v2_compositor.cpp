@@ -7,11 +7,16 @@
 
 #ifdef ESP_PLATFORM
 #include <esp_heap_caps.h>
+#include <esp_log.h>
 #endif
 
 namespace deskbot {
 
 namespace {
+
+#ifdef ESP_PLATFORM
+constexpr const char* kGfxV2Tag = "DeskbotGfxV2";
+#endif
 
 float SmoothStep01(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
@@ -24,12 +29,19 @@ int32_t AlignEven(int32_t v) {
 
 uint8_t* AllocFallbackBuf(size_t bytes) {
 #ifdef ESP_PLATFORM
-    void* p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!p) p = heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
-    return static_cast<uint8_t*>(p);
+    // Strictly PSRAM-only: never fall back to internal/DMA SRAM.
+    return static_cast<uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
 #else
     return static_cast<uint8_t*>(std::malloc(bytes));
 #endif
+}
+
+size_t EstimateLayerSlotBytes(const V2LayerTiming& cfg) {
+    if (!cfg.present) return 0U;
+    const size_t raw = (cfg.expected_w > 0 && cfg.expected_h > 0)
+                           ? static_cast<size_t>(cfg.expected_w) * cfg.expected_h * 3U
+                           : kNga1MaxFrameBytes;
+    return std::min<size_t>(raw, kNga1MaxFrameBytes);
 }
 
 void FreeFallbackBuf(uint8_t* p) {
@@ -209,8 +221,43 @@ bool GraphicsV2Compositor::OpenLayer(LayerSlot& slot, const V2LayerTiming& cfg, 
     return false;
 }
 
+bool GraphicsV2Compositor::CheckScenePsramAdmission(const V2SceneTimeline& scene, char* err, size_t err_sz) {
+    const size_t l2_slot = EstimateLayerSlotBytes(scene.l2);
+    const size_t l3_slot = EstimateLayerSlotBytes(scene.l3);
+    const size_t need_total = Nga1ClipStreamer::kRingSlots * (l2_slot + l3_slot);
+    const size_t max_slot = std::max(l2_slot, l3_slot);
+
+    size_t free_psram = 0U;
+    size_t largest_psram = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(free_psram, largest_psram);
+
+    const bool ok = (free_psram >= need_total + kMinPsramReserveBytes) && (largest_psram >= max_slot);
+    if (!ok) {
+        if (err && err_sz > 0) {
+            std::snprintf(err, err_sz, "%s", "psram_admission_denied");
+        }
+#ifdef ESP_PLATFORM
+        ESP_LOGW(kGfxV2Tag,
+                 "PSRAM admission denied: scene=%s need=%lu reserve=%lu free=%lu largest=%lu max_slot=%lu",
+                 V2SceneToName(scene.id),
+                 static_cast<unsigned long>(need_total),
+                 static_cast<unsigned long>(kMinPsramReserveBytes),
+                 static_cast<unsigned long>(free_psram),
+                 static_cast<unsigned long>(largest_psram),
+                 static_cast<unsigned long>(max_slot));
+#endif
+    }
+    return ok;
+}
+
 bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t generation, V2SourceMode& out_mode) {
     last_err_[0] = '\0';
+    // Release prior scene pools first so admission checks real headroom and
+    // single-layer scenes never hold stale L3 buffers.
+    CancelScene(generation, true);
+    l2_.streamer.FreePool();
+    l3_.streamer.FreePool();
+
     EnsurePackLoaded();
     if (!pack_loaded_) {
         out_mode = V2SourceMode::kLegacy;
@@ -218,8 +265,14 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
         return false;
     }
 
+    if (!CheckScenePsramAdmission(scene, last_err_, sizeof(last_err_))) {
+        out_mode = V2SourceMode::kLegacy;
+        return false;
+    }
+
     bool fb2 = false, fb3 = false;
     if (!OpenLayer(l2_, scene.l2, generation, fb2)) {
+        l2_.streamer.FreePool();
         out_mode = V2SourceMode::kLegacy;
         return false;
     }
@@ -227,6 +280,7 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
         if (!OpenLayer(l3_, scene.l3, generation, fb3)) {
             // Optional L3 failure degrades cleanly to L2-only instead of aborting the whole scene!
             CloseLayer(l3_, generation, true);
+            l3_.streamer.FreePool();
         }
     }
     out_mode = (fb2 || fb3) ? V2SourceMode::kSdStaticFallback : V2SourceMode::kSdNga1Stream;
@@ -417,10 +471,13 @@ std::string GraphicsV2Runtime::StatusJson() const {
     const auto& st = director_.Status();
     const auto s2 = compositor_.GetL2Stats();
     const auto s3 = compositor_.GetL3Stats();
-    char buf[768]{};
+    size_t psram_free = 0U, psram_largest = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(psram_free, psram_largest);
+    char buf[864]{};
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
-                  "\"pack_revision\":\"%s\",\"fps_cap\":%lu,\"generation\":%lu,\"dropped\":%lu,"
+                  "\"pack_revision\":\"%s\",\"fps_cap\":%lu,\"ring_slots\":%lu,"
+                  "\"psram_free\":%lu,\"psram_largest\":%lu,\"generation\":%lu,\"dropped\":%lu,"
                   "\"transitions\":%lu,\"preemptions\":%lu,\"stale_ignored\":%lu,"
                   "\"l2_decoded\":%lu,\"l2_displayed\":%lu,\"l2_bytes\":%llu,\"l2_decimated\":%lu,"
                   "\"l2_underruns\":%lu,\"l2_p50_us\":%lu,\"l2_p95_us\":%lu,\"l2_max_us\":%lu,"
@@ -433,6 +490,9 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   V2SourceModeToName(st.source_mode),
                   st.pack_revision,
                   static_cast<unsigned long>(s2.fps_cap),
+                  static_cast<unsigned long>(Nga1ClipStreamer::kRingSlots),
+                  static_cast<unsigned long>(psram_free),
+                  static_cast<unsigned long>(psram_largest),
                   static_cast<unsigned long>(st.scene_generation),
                   static_cast<unsigned long>(st.dropped_frames),
                   static_cast<unsigned long>(st.transitions_completed),

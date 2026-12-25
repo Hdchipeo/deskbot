@@ -30,14 +30,16 @@ uint64_t NowUs() {
 #endif
 }
 
+#ifndef ESP_PLATFORM
+bool g_sim_psram_enabled = false;
+size_t g_sim_psram_free = 0;
+size_t g_sim_psram_largest = 0;
+#endif
+
 uint8_t* AllocBulk(size_t bytes) {
 #ifdef ESP_PLATFORM
-    // Keep Internal DMA SRAM completely free for display strips & audio!
-    void* p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!p) {
-        p = heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
-    }
-    return static_cast<uint8_t*>(p);
+    // Strictly PSRAM-only: NEVER steal Internal/DMA SRAM from audio, Wi-Fi, or display!
+    return static_cast<uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
 #else
     return static_cast<uint8_t*>(std::malloc(bytes));
 #endif
@@ -54,6 +56,29 @@ void FreeBulk(uint8_t* p) {
 
 } // namespace
 
+void Nga1ClipStreamer::QueryPsramHeadroom(size_t& out_free, size_t& out_largest) {
+#ifdef ESP_PLATFORM
+    out_free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    out_largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+#else
+    if (g_sim_psram_enabled) {
+        out_free = g_sim_psram_free;
+        out_largest = g_sim_psram_largest;
+    } else {
+        out_free = 4U * 1024U * 1024U;
+        out_largest = 4U * 1024U * 1024U;
+    }
+#endif
+}
+
+#ifndef ESP_PLATFORM
+void Nga1ClipStreamer::SetSimulatedPsramForTests(bool enable, size_t free_bytes, size_t largest_bytes) {
+    g_sim_psram_enabled = enable;
+    g_sim_psram_free = free_bytes;
+    g_sim_psram_largest = largest_bytes;
+}
+#endif
+
 Nga1ClipStreamer::~Nga1ClipStreamer() {
     CloseClip(0U);
     FreePool();
@@ -66,7 +91,12 @@ Nga1ClipStreamer::~Nga1ClipStreamer() {
 }
 
 bool Nga1ClipStreamer::AllocatePool(size_t max_frame_bytes) {
-    if (pool_allocated_ && pool_cap_per_slot_ >= max_frame_bytes) return true;
+    // Reuse pool only if right-sized (avoid keeping oversized scene buffers in tight PSRAM).
+    if (pool_allocated_ &&
+        pool_cap_per_slot_ >= max_frame_bytes &&
+        pool_cap_per_slot_ <= max_frame_bytes + 8192U) {
+        return true;
+    }
     FreePool();
     if (max_frame_bytes == 0U || max_frame_bytes > kNga1MaxFrameBytes) {
         std::snprintf(last_err_, sizeof(last_err_), "%s", "pool_bytes_out_of_range");

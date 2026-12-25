@@ -1382,13 +1382,14 @@ private:
                 const unsigned long dsp_max = static_cast<unsigned long>(music_mgr_.TakeDspMaxUs());
                 const auto sd_info = sd_storage_.GetInfo();
                 ESP_LOGI(TAG,
-                         "Health | FreeHeap=%lu MinHeap=%lu DMAFree=%lu PSRAM=%lu MotionStackFree=%u SfxStackFree=%u MusicStackFree=%u | "
+                         "Health | FreeHeap=%lu MinHeap=%lu DMAFree=%lu PSRAM=%lu PSRAMLargest=%lu MotionStackFree=%u SfxStackFree=%u MusicStackFree=%u | "
                          "FPS=%.1f TAvg=%.1fms RAvg=%.1fms RMax=%.1fms FWait=%.1fms (dbl=%d,lines=%u) | "
                          "Pan=%.1f(%u,%s) Tilt=%.1f(%u,%s) | SD=%s(%lluMB,sc=%u,pack=%s,mdl=%s,fnt=%s) | Music=%s(%.1fbpm,meter=%s,bar=%u/%u,sub=%s,vibe=%s,sc=%.2f,mic=%.3f,nf=%.5f,ref=%.3f,agc=%.0fx,per=%.2f,ton=%.2f,bas=%.2f,dsp=%lu/%luus,drops=%lu,psram=%d,therm=%.2f)",
                          static_cast<unsigned long>(esp_get_free_heap_size()),
                          static_cast<unsigned long>(esp_get_minimum_free_heap_size()),
                          static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_DMA)),
                          static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+                         static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),
                          static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
                          static_cast<unsigned>(audio_mgr_.GetStackHighWaterMark()),
                          static_cast<unsigned>(music_mgr_.GetStackHighWaterMark()),
@@ -3193,9 +3194,10 @@ private:
                         const auto acfg = audio_mgr_.GetConfig();
                         const auto mf_diag = music_mgr_.GetLatestFrame();
                         const auto sd_info = sd_storage_.GetInfo();
-                        char buf[704];
+                        char buf[768];
                         std::snprintf(buf, sizeof(buf),
                                       "{\"free_heap\":%lu,\"min_heap\":%lu,\"free_dma_heap\":%lu,"
+                                      "\"psram_free\":%lu,\"psram_largest\":%lu,"
                                       "\"fps\":%.1f,\"tick_avg_ms\":%.1f,\"render_avg_ms\":%.1f,\"render_max_ms\":%.1f,"
                                       "\"flush_wait_ms\":%.1f,\"double_buf\":%s,\"buf_lines\":%u,"
                                       "\"pan_deg\":%.1f,\"tilt_deg\":%.1f,\"pwm_active\":%s,\"battery_pct\":%d,"
@@ -3206,6 +3208,8 @@ private:
                                       static_cast<unsigned long>(esp_get_free_heap_size()),
                                       static_cast<unsigned long>(esp_get_minimum_free_heap_size()),
                                       static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_DMA)),
+                                      static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+                                      static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),
                                       static_cast<double>(pstats.fps),
                                       static_cast<double>(pstats.tick_avg_ms),
                                       static_cast<double>(pstats.render_avg_ms),

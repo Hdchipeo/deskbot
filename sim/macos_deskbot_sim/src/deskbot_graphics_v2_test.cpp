@@ -369,8 +369,8 @@ bool TestPreReadFpsDecimation(const std::filesystem::path& bundle_dir) {
             for (uint32_t t = 0; t <= dur_ms; t += 33U) {
                 Nga1ClipStreamer::FrameView fv{};
                 uint32_t dropped = 0U;
-                // Wait briefly so worker thread keeps up cleanly with the simulated 33 ms frame clock
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                // Wait briefly so worker thread (including ASan CRC32 overhead) keeps up with the simulated 33 ms frame clock
+                std::this_thread::sleep_for(std::chrono::milliseconds(6));
                 if (st.AcquireFrameForTime(t, 1U, fv, dropped)) {
                     if (held_slot >= 0) st.ReleaseFrame(held_slot);
                     held_slot = fv.slot_idx;
@@ -438,6 +438,83 @@ bool TestPreReadFpsDecimation(const std::filesystem::path& bundle_dir) {
     }
     std::puts("[PASS] Pre-read SD FPS decimation (12/15 vs 20 FPS) preserves final reveal frame and cuts bytes");
     return true;
+}
+
+bool TestPsramAdmissionAnd2SlotPool(const std::filesystem::path& bundle_dir, lv_display_t* disp) {
+    using namespace deskbot;
+    if (Nga1ClipStreamer::kRingSlots != 2U) {
+        std::fprintf(stderr, "[FAIL] Expected kRingSlots == 2, got %zu\n", Nga1ClipStreamer::kRingSlots);
+        return false;
+    }
+
+    lv_obj_t* scr = lv_screen_active();
+    lv_obj_clean(scr);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+
+    bool ok = true;
+    {
+        DeskbotEyes eyes;
+        EyesConfig cfg{};
+        cfg.enable_auto_blink = false;
+        cfg.enable_idle_saccade = false;
+        if (!eyes.Init(scr, cfg)) return false;
+
+        GraphicsV2Runtime rt;
+        if (!rt.Init(&eyes, bundle_dir.c_str())) return false;
+        rt.SetEnabled(true, 0U);
+        if (!rt.Compositor().IsPackLoaded()) return false;
+
+        // 1. Tight total PSRAM (300 KiB free < 257.4 KiB art_studio + 160 KiB reserve) -> DENIED
+        Nga1ClipStreamer::SetSimulatedPsramForTests(true, 300U * 1024U, 200U * 1024U);
+        rt.Play(V2SceneId::kArtStudio, 10U, false);
+        if (rt.IsActive() || std::strcmp(rt.Status().last_error, "psram_admission_denied") != 0) {
+            std::fprintf(stderr, "[FAIL] Expected psram_admission_denied on tight PSRAM, got active=%d err=%s\n",
+                         rt.IsActive() ? 1 : 0, rt.Status().last_error);
+            ok = false;
+        }
+        // Coffee (213 KiB + 160 KiB = 373 KiB > 300 KiB) -> DENIED too
+        rt.Play(V2SceneId::kCoffee, 50U, false);
+        if (rt.IsActive() || std::strcmp(rt.Status().last_error, "psram_admission_denied") != 0) ok = false;
+
+        // 2. Fragmented PSRAM (550 KiB free, largest=64 KiB < 97.5 KiB workout slot) -> DENIED
+        Nga1ClipStreamer::SetSimulatedPsramForTests(true, 550U * 1024U, 64U * 1024U);
+        rt.Play(V2SceneId::kWorkout, 100U, false);
+        if (rt.IsActive() || std::strcmp(rt.Status().last_error, "psram_admission_denied") != 0) {
+            std::fprintf(stderr, "[FAIL] Expected psram_admission_denied on fragmented PSRAM, err=%s\n",
+                         rt.Status().last_error);
+            ok = false;
+        }
+
+        // 3. Realistic DB-001 PSRAM (550 KiB free, largest=400 KiB) -> ALL 3 admitted in order
+        Nga1ClipStreamer::SetSimulatedPsramForTests(true, 550U * 1024U, 400U * 1024U);
+        for (V2SceneId sid : {V2SceneId::kCoffee, V2SceneId::kWorkout, V2SceneId::kArtStudio}) {
+            if (!rt.Play(sid, 200U, false)) {
+                std::fprintf(stderr, "[FAIL] Expected admission for scene=%s, err=%s\n",
+                             V2SceneToName(sid), rt.Status().last_error);
+                ok = false;
+                break;
+            }
+            rt.Tick(233U);
+            eyes.Tick(33U);
+            lv_refr_now(disp);
+        }
+        const std::string status = rt.StatusJson();
+        if (status.find("\"ring_slots\":2") == std::string::npos ||
+            status.find("\"psram_free\":563200") == std::string::npos ||
+            status.find("\"psram_largest\":409600") == std::string::npos) {
+            std::fprintf(stderr, "[FAIL] StatusJson missing ring_slots/psram fields: %s\n", status.c_str());
+            ok = false;
+        }
+        rt.Stop(300U, "admission_test_done");
+        rt.SetEnabled(false, 330U);
+    }
+    Nga1ClipStreamer::SetSimulatedPsramForTests(false, 0U, 0U);
+    lv_obj_clean(scr);
+    if (ok) {
+        std::puts("[PASS] 2-slot PSRAM ping-pong ring & strict PSRAM admission guard (tight/fragmented denied, coffee/workout/art_studio admitted)");
+    }
+    return ok;
 }
 
 bool TestP4BundleAndConcurrentStress(const std::filesystem::path& bundle_dir, lv_display_t* disp) {
@@ -508,7 +585,7 @@ bool TestP4BundleAndConcurrentStress(const std::filesystem::path& bundle_dir, lv
                     audio_ticks.load(), rt.StatusJson().c_str());
     }
     lv_obj_clean(scr);
-    return TestPreReadFpsDecimation(bundle_dir);
+    return TestPreReadFpsDecimation(bundle_dir) && TestPsramAdmissionAnd2SlotPool(bundle_dir, disp);
 }
 
 int RenderRuntimePreviews(const std::filesystem::path& bundle_dir,

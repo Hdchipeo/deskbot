@@ -32,15 +32,22 @@ struct StreamerPerfStats {
     uint8_t  fps_cap = 12U;
 };
 
-// Bounded 3-slot PSRAM prefetch ring for one NGA1 clip layer.
+// Bounded 2-slot PSRAM ping-pong prefetch ring for one NGA1 clip layer.
 // Zero per-frame malloc/free; zero SD I/O on the LVGL UI thread.
+// Allocates strictly from PSRAM on ESP32-S3 (never falls back to internal/DMA SRAM).
 // Enforces pre-read timestamp decimation so unneeded frames never touch SD I/O.
 class Nga1ClipStreamer {
 public:
-    static constexpr size_t kRingSlots = 3U;
+    static constexpr size_t kRingSlots = 2U;
     static constexpr uint8_t kDefaultFpsCap = 12U;
     static constexpr uint8_t kMinFpsCap = 6U;
     static constexpr uint8_t kMaxFpsCap = 20U;
+
+    // Queries current PSRAM free & largest contiguous block (or host test override).
+    static void QueryPsramHeadroom(size_t& out_free, size_t& out_largest);
+#ifndef ESP_PLATFORM
+    static void SetSimulatedPsramForTests(bool enable, size_t free_bytes, size_t largest_bytes);
+#endif
 
     struct FrameView {
         const uint8_t* data = nullptr;

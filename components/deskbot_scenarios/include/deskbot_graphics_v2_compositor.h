@@ -14,6 +14,9 @@ namespace deskbot {
 // Enforces CO5300 2px even alignment, pure #000000 canvas, zero HUD rings, and strict buffer lifetime.
 class GraphicsV2Compositor : public IPropLayerAdapter {
 public:
+    // Guaranteed PSRAM headroom reserved for Wi-Fi/LWIP/TLS/Cloud/Opus/fonts.
+    static constexpr size_t kMinPsramReserveBytes = 160U * 1024U;
+
     GraphicsV2Compositor() = default;
     ~GraphicsV2Compositor() override;
 
@@ -55,6 +58,7 @@ private:
         uint8_t           last_opa = 0;
     };
 
+    bool CheckScenePsramAdmission(const V2SceneTimeline& scene, char* err, size_t err_sz);
     bool OpenLayer(LayerSlot& slot, const V2LayerTiming& cfg, uint32_t generation, bool& used_fallback);
     void UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool move_top);
     void CloseLayer(LayerSlot& slot, uint32_t generation, bool hard_hide);
