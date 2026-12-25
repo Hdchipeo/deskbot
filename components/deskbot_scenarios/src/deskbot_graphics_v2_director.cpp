@@ -171,7 +171,7 @@ bool GraphicsV2Director::EnqueueEvent(V2EventType type, V2SceneId scene, uint32_
     return true;
 }
 
-bool GraphicsV2Director::RequestPlay(V2SceneId scene, uint32_t now_ms, bool loop, bool is_idle_decor) {
+bool GraphicsV2Director::RequestPlay(V2SceneId scene, uint32_t now_ms, bool loop, bool is_idle_decor, bool steady_mode) {
     if (!enabled_) {
         std::snprintf(status_.last_error, sizeof(status_.last_error), "%s", "graphics_v2_disabled");
         return false;
@@ -180,14 +180,15 @@ bool GraphicsV2Director::RequestPlay(V2SceneId scene, uint32_t now_ms, bool loop
         std::snprintf(status_.last_error, sizeof(status_.last_error), "%s", "unknown_scene");
         return false;
     }
-    // Duplicate play of same already-active scene is ignored cleanly.
-    if (IsActive() && active_scene_idx_ >= 0 && scenes_[active_scene_idx_].id == scene) {
+    // Duplicate play of same already-active scene is ignored cleanly unless mode changed.
+    if (IsActive() && active_scene_idx_ >= 0 && scenes_[active_scene_idx_].id == scene &&
+        steady_mode_ == steady_mode && active_loop_ == (loop || steady_mode)) {
         return true;
     }
     if (is_idle_decor) {
         return EnqueueEvent(V2EventType::kIdleDecorTrigger, scene, now_ms, loop);
     }
-    EnterScene(scene, now_ms, loop);
+    EnterScene(scene, now_ms, loop || steady_mode, steady_mode);
     return IsActive() || state_ == V2DirectorState::kFallback;
 }
 
@@ -198,7 +199,7 @@ void GraphicsV2Director::RequestStop(uint32_t now_ms, const char* reason) {
     SyncStatus();
 }
 
-void GraphicsV2Director::EnterScene(V2SceneId scene, uint32_t now_ms, bool loop) {
+void GraphicsV2Director::EnterScene(V2SceneId scene, uint32_t now_ms, bool loop, bool steady_mode) {
     const int idx = FindSceneIndex(scene);
     if (idx < 0 || !enabled_) return;
 
@@ -210,6 +211,8 @@ void GraphicsV2Director::EnterScene(V2SceneId scene, uint32_t now_ms, bool loop)
     generation_++;
     active_scene_idx_ = idx;
     active_loop_ = loop;
+    steady_mode_ = steady_mode;
+    last_cue_wrap_ = 0U;
     scene_start_ms_ = now_ms;
     exit_start_ms_ = 0;
     next_cue_idx_ = 0;
@@ -253,6 +256,8 @@ void GraphicsV2Director::CancelActive(uint32_t /*now_ms*/, V2DirectorState targe
     }
     active_scene_idx_ = -1;
     active_loop_ = false;
+    steady_mode_ = false;
+    last_cue_wrap_ = 0U;
     next_cue_idx_ = 0;
     waiting_prop_recovery_ = false;
     state_ = target_state;
@@ -335,7 +340,17 @@ void GraphicsV2Director::Tick(uint32_t now_ms) {
         }
     }
 
-    ApplyDueEyeCues(elapsed_ms);
+    if (steady_mode_ && sc.duration_ms > 0U) {
+        // Keep elapsed_ms strictly monotonic in steady-state mode so continuous loop has no reset discontinuity.
+        const uint32_t wrap = elapsed_ms / sc.duration_ms;
+        if (wrap != last_cue_wrap_) {
+            last_cue_wrap_ = wrap;
+            next_cue_idx_ = 0;
+        }
+        ApplyDueEyeCues(elapsed_ms % sc.duration_ms);
+    } else {
+        ApplyDueEyeCues(elapsed_ms);
+    }
 
     if (prop_) {
         uint32_t drops = 0;
@@ -343,11 +358,14 @@ void GraphicsV2Director::Tick(uint32_t now_ms) {
         status_.dropped_frames += drops;
     }
 
-    if (elapsed_ms >= sc.duration_ms) {
+    if (!steady_mode_ && elapsed_ms >= sc.duration_ms) {
         if (active_loop_) {
             scene_start_ms_ = now_ms;
             next_cue_idx_ = 0;
             ApplyDueEyeCues(0U);
+            if (prop_) {
+                prop_->RewindScene(generation_);
+            }
         } else {
             state_ = V2DirectorState::kExiting;
             exit_start_ms_ = now_ms;

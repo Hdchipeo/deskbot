@@ -24,7 +24,7 @@ public:
 
     // Thread-safe or UI-thread bounded event submission (coalesces decorative idle events).
     bool EnqueueEvent(V2EventType type, V2SceneId scene, uint32_t now_ms, bool loop = false);
-    bool RequestPlay(V2SceneId scene, uint32_t now_ms, bool loop = false, bool is_idle_decor = false);
+    bool RequestPlay(V2SceneId scene, uint32_t now_ms, bool loop = false, bool is_idle_decor = false, bool steady_mode = false);
     void RequestStop(uint32_t now_ms, const char* reason = "stop");
 
     // Notifies director of an async completion; stale generation tokens are strictly ignored.
@@ -53,7 +53,7 @@ private:
     static constexpr size_t kMaxScenes = 4;
 
     void ProcessEvent(const QueuedEvent& ev);
-    void EnterScene(V2SceneId scene, uint32_t now_ms, bool loop);
+    void EnterScene(V2SceneId scene, uint32_t now_ms, bool loop, bool steady_mode = false);
     void CancelActive(uint32_t now_ms, V2DirectorState target_state, const char* reason, bool hard_hide);
     void ApplyDueEyeCues(uint32_t elapsed_ms);
     void SyncStatus();
@@ -73,6 +73,8 @@ private:
     V2DirectorState state_ = V2DirectorState::kIdle;
     int             active_scene_idx_ = -1;
     bool            active_loop_ = false;
+    bool            steady_mode_ = false;
+    uint32_t        last_cue_wrap_ = 0;
     uint32_t        generation_ = 0;
     uint32_t        scene_start_ms_ = 0;
     uint32_t        exit_start_ms_ = 0;

@@ -1207,6 +1207,11 @@ void DeskbotLcdDisplay::SetGraphicsV2FpsCap(uint8_t fps_cap) {
     graphics_v2_.SetPropFpsCap(fps_cap);
 }
 
+void DeskbotLcdDisplay::SetGraphicsV2WorkerPriority(uint8_t prio) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetWorkerPriority(prio);
+}
+
 void DeskbotLcdDisplay::SetGraphicsV2IoUnbuffered(bool unbuffered) {
     DisplayLockGuard lock(this);
     graphics_v2_.SetIoUnbuffered(unbuffered);
@@ -1225,6 +1230,16 @@ bool DeskbotLcdDisplay::PlayGraphicsV2Scene(const char* scene_name, bool loop) {
     if (scenarios_.IsActive()) scenarios_.StopScenario(false);
     idle_director_.NotifyUserActivity();
     return graphics_v2_.Play(sid, lv_tick_get(), loop, false);
+}
+
+bool DeskbotLcdDisplay::PlayGraphicsV2SceneSteady(const char* scene_name) {
+    const auto sid = deskbot::V2SceneFromName(scene_name);
+    if (sid == deskbot::V2SceneId::kNone) return false;
+    DisplayLockGuard lock(this);
+    if (!graphics_v2_.IsEnabled()) return false;
+    if (scenarios_.IsActive()) scenarios_.StopScenario(false);
+    idle_director_.NotifyUserActivity();
+    return graphics_v2_.PlaySteady(sid, lv_tick_get());
 }
 
 void DeskbotLcdDisplay::StopGraphicsV2Scene(const char* reason) {
@@ -1246,9 +1261,9 @@ void DeskbotLcdDisplay::SetGraphicsV2PackRoot(const char* abs_root) {
     graphics_v2_.SetPackRoot(abs_root);
 }
 
-std::string DeskbotLcdDisplay::GraphicsV2StatusJson() {
+std::string DeskbotLcdDisplay::GraphicsV2StatusJson(uint32_t music_drops) {
     DisplayLockGuard lock(this);
-    return graphics_v2_.StatusJson();
+    return graphics_v2_.StatusJson(music_drops);
 }
 
 void DeskbotLcdDisplay::SetAutoplaySeed(uint32_t seed) {

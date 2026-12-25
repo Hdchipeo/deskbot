@@ -1563,6 +1563,42 @@ bool TestLz4CodecAndBackwardCompat(const std::filesystem::path& raw_bundle_dir,
         const uint8_t overlap2[] = {0x22, 'A', 'B', 0x02, 0x00};
         if (!Nga1DecompressLz4Block(overlap2, sizeof(overlap2), out, 8)) return false;
         if (std::memcmp(out, "ABABABAB", 8) != 0) return false;
+        // Overlapping period-2 odd length (len=7) and unaligned dst (+1)
+        const uint8_t overlap2_odd[] = {0x21, 'C', 'D', 0x02, 0x00};
+        uint8_t out_unaligned[32]{};
+        if (!Nga1DecompressLz4Block(overlap2_odd, sizeof(overlap2_odd), out_unaligned + 1, 7)) return false;
+        if (std::memcmp(out_unaligned + 1, "CDCDCDC", 7) != 0) return false;
+        // Overlapping period-2 long run (match_len=19 -> 21 bytes total)
+        const uint8_t overlap2_long[] = {0x2F, 'P', 'Q', 0x02, 0x00, 0x00};
+        uint8_t out_long[32]{};
+        if (!Nga1DecompressLz4Block(overlap2_long, sizeof(overlap2_long), out_long, 21)) return false;
+        for (size_t i = 0; i < 21; ++i) {
+            if (out_long[i] != ((i & 1U) ? 'Q' : 'P')) return false;
+        }
+        // Overlapping period-1 long zero run (lit=1, match_len=4+15+255+0=274 -> 275 bytes total)
+        const uint8_t overlap1_long[] = {0x1F, 0x00, 0x01, 0x00, 0xFF, 0x00};
+        uint8_t out_zero[280]{};
+        std::memset(out_zero, 0xAA, sizeof(out_zero));
+        if (!Nga1DecompressLz4Block(overlap1_long, sizeof(overlap1_long), out_zero, 275)) return false;
+        for (size_t i = 0; i < 275; ++i) {
+            if (out_zero[i] != 0x00) return false;
+        }
+        // Overlapping period-3 doubling copy: literals 'X','Y','Z', offset=3, match_len=14 -> 17 bytes
+        const uint8_t overlap3[] = {0x3A, 'X', 'Y', 'Z', 0x03, 0x00};
+        uint8_t out3[24]{};
+        if (!Nga1DecompressLz4Block(overlap3, sizeof(overlap3), out3, 17)) return false;
+        for (size_t i = 0; i < 17; ++i) {
+            static constexpr char kPat3[3] = {'X', 'Y', 'Z'};
+            if (out3[i] != static_cast<uint8_t>(kPat3[i % 3U])) return false;
+        }
+        // Overlapping period-5 doubling copy: literals '1'..'5', offset=5, match_len=18 -> 23 bytes
+        const uint8_t overlap5[] = {0x5E, '1', '2', '3', '4', '5', 0x05, 0x00};
+        uint8_t out5[32]{};
+        if (!Nga1DecompressLz4Block(overlap5, sizeof(overlap5), out5, 23)) return false;
+        for (size_t i = 0; i < 23; ++i) {
+            static constexpr char kPat5[5] = {'1', '2', '3', '4', '5'};
+            if (out5[i] != static_cast<uint8_t>(kPat5[i % 5U])) return false;
+        }
         // Trailing garbage byte after exact match end must fail.
         const uint8_t trailing[] = {0x12, 'X', 0x01, 0x00, 0x99};
         if (Nga1DecompressLz4Block(trailing, sizeof(trailing), out, 7)) return false;
@@ -1797,6 +1833,137 @@ bool TestLz4CodecAndBackwardCompat(const std::filesystem::path& raw_bundle_dir,
     return true;
 }
 
+bool TestSteadyStateLoopAndPriorityApi(const std::filesystem::path& lz4_bundle_dir, lv_display_t* disp) {
+    using namespace deskbot;
+    lv_obj_t* scr = lv_display_get_screen_active(disp);
+    lv_obj_clean(scr);
+    DeskbotEyes eyes;
+    EyesConfig cfg{};
+    cfg.enable_auto_blink = false;
+    cfg.enable_idle_saccade = false;
+    if (!eyes.Init(scr, cfg)) return false;
+
+    bool ok = true;
+    {
+        GraphicsV2Runtime rt;
+        if (!rt.Init(&eyes, lz4_bundle_dir.c_str(), nullptr)) return false;
+        rt.SetPropFpsCap(12U);
+        rt.SetEnabled(true, 0U);
+
+        // 1. Runtime priority API + StatusJson keys
+        rt.SetWorkerPriority(1U);
+        std::string sj1 = rt.StatusJson(7U);
+        if (rt.GetWorkerPriority() != 1U ||
+            sj1.find("\"worker_prio\":1") == std::string::npos ||
+            sj1.find("\"music_drops\":7") == std::string::npos) {
+            std::fprintf(stderr, "[FAIL] Priority=1 or music_drops=7 missing in StatusJson: %s\n", sj1.c_str());
+            ok = false;
+        }
+        rt.SetWorkerPriority(3U);
+        std::string sj3 = rt.StatusJson(0U);
+        if (rt.GetWorkerPriority() != 3U || sj3.find("\"worker_prio\":3") == std::string::npos) {
+            std::fprintf(stderr, "[FAIL] Priority=3 missing in StatusJson: %s\n", sj3.c_str());
+            ok = false;
+        }
+
+        // 2. Dual-layer steady-state mode across >10s (>2 clip wraparounds) with 1 injected 250ms stall.
+        if (ok) {
+            uint32_t now_ms = 100U;
+            if (!rt.PlaySteady(V2SceneId::kArtStudio, now_ms)) {
+                std::fprintf(stderr, "[FAIL] PlaySteady(art_studio) rejected: %s\n", rt.Status().last_error);
+                ok = false;
+            }
+            bool stall_injected = false;
+            for (int step = 0; step < 360 && ok; ++step) {
+                if (step == 120 && !stall_injected) {
+                    stall_injected = true;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    now_ms += 250U;
+                } else {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    now_ms += 33U;
+                }
+                rt.Tick(now_ms);
+                eyes.Tick(33U);
+            }
+            const auto ss = rt.Compositor().GetSteadySummary();
+            const std::string sj_art = rt.StatusJson(0U);
+            std::printf("[DATA] Steady art_studio: ms=%u l2=%u l3=%u paired=%u "
+                        "l2_int(p50/p95/max)=%u/%u/%u l3_int(p50/p95/max)=%u/%u/%u\n",
+                        ss.elapsed_ms, ss.l2_frames, ss.l3_frames, ss.paired_frames,
+                        ss.l2_int_p50_us, ss.l2_int_p95_us, ss.l2_int_max_us,
+                        ss.l3_int_p50_us, ss.l3_int_p95_us, ss.l3_int_max_us);
+            if (!ss.steady_mode || !ss.dual_layer ||
+                ss.l2_frames < 80U || ss.l3_frames < 80U || ss.paired_frames < 60U ||
+                ss.l2_int_p95_us == 0U || ss.l3_int_p95_us == 0U ||
+                ss.l2_int_max_us < 240000U ||
+                sj_art.find("\"steady_paired_frames\":") == std::string::npos ||
+                sj_art.find("\"l2_int_p95_us\":") == std::string::npos) {
+                std::fprintf(stderr, "[FAIL] Steady art_studio metrics out of bounds\n");
+                ok = false;
+            }
+            rt.Stop(now_ms + 33U, "steady_art_done");
+        }
+
+        // 3. Single-layer steady-state (workout): dual_layer=false, paired_frames=0.
+        if (ok) {
+            uint32_t now_ms = 20000U;
+            if (!rt.PlaySteady(V2SceneId::kWorkout, now_ms)) {
+                std::fprintf(stderr, "[FAIL] PlaySteady(workout) rejected\n");
+                ok = false;
+            }
+            for (int step = 0; step < 120; ++step) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                now_ms += 33U;
+                rt.Tick(now_ms);
+            }
+            const auto ss = rt.Compositor().GetSteadySummary();
+            if (!ss.steady_mode || ss.dual_layer || ss.paired_frames != 0U || ss.l2_frames < 20U) {
+                std::fprintf(stderr, "[FAIL] Steady workout failed: mode=%d dual=%d l2=%u paired=%u\n",
+                             ss.steady_mode ? 1 : 0, ss.dual_layer ? 1 : 0, ss.l2_frames, ss.paired_frames);
+                ok = false;
+            }
+            rt.Stop(now_ms + 33U, "steady_wrk_done");
+        }
+
+        // 4. Normal loop=true RewindScene fix: cycle #2 MUST keep displaying new frames.
+        if (ok) {
+            uint32_t now_ms = 40000U;
+            if (!rt.Play(V2SceneId::kCoffee, now_ms, true)) {
+                std::fprintf(stderr, "[FAIL] Play(coffee, loop=true) rejected\n");
+                ok = false;
+            }
+            for (int step = 0; step < 130; ++step) { // ~4290 ms (just past 4200 ms cycle #1)
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                now_ms += 33U;
+                rt.Tick(now_ms);
+            }
+            const uint32_t disp_after_c1 = rt.Compositor().GetL2Stats().frames_displayed;
+            for (int step = 0; step < 130; ++step) { // cycle #2
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                now_ms += 33U;
+                rt.Tick(now_ms);
+            }
+            const uint32_t disp_after_c2 = rt.Compositor().GetL2Stats().frames_displayed;
+            if (disp_after_c2 <= disp_after_c1 + 15U) {
+                std::fprintf(stderr, "[FAIL] loop=true froze on cycle #2: c1=%u c2=%u\n",
+                             disp_after_c1, disp_after_c2);
+                ok = false;
+            } else {
+                std::printf("[DATA] loop=true RewindScene coffee: cycle1_disp=%u cycle2_disp=%u (+%u)\n",
+                            disp_after_c1, disp_after_c2, disp_after_c2 - disp_after_c1);
+            }
+            rt.Stop(now_ms + 33U, "loop_test_done");
+        }
+        rt.SetEnabled(false, 90000U);
+    }
+    lv_obj_clean(scr);
+    if (ok) {
+        std::puts("[PASS] Steady-state continuous loop, paired/p95 histogram (slow frame kept), priority API, loop=true rewind");
+    }
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1830,6 +1997,7 @@ int main(int argc, char** argv) {
         if (!TestPersistentWorkerStress(bdir, disp)) return 6;
         if (argc >= 5 && std::strcmp(argv[3], "--lz4-bundle") == 0) {
             if (!TestLz4CodecAndBackwardCompat(bdir, argv[4], disp)) return 7;
+            if (!TestSteadyStateLoopAndPriorityApi(argv[4], disp)) return 8;
         }
     } else {
         if (!TestCrc32AndTimingSplit(nullptr, disp)) return 5;

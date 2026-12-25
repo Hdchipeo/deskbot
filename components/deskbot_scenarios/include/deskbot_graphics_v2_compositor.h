@@ -30,6 +30,7 @@ public:
     bool BeginScene(const V2SceneTimeline& scene, uint32_t generation, V2SourceMode& out_mode) override;
     void UpdateScene(uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped_frames) override;
     void CancelScene(uint32_t generation, bool hard_hide) override;
+    void RewindScene(uint32_t generation) override;
     const char* PackRevision() const override { return pack_revision_; }
     const char* PackSlotName() const;
     const char* LastError() const override { return last_err_; }
@@ -40,11 +41,65 @@ public:
     StreamerPerfStats GetL3Stats() const { return l3_.streamer.GetStats(); }
     void SetPropFpsCap(uint8_t fps_cap);
     uint8_t GetPropFpsCap() const { return l2_.streamer.GetFpsCap(); }
+    void SetWorkerPriority(uint8_t prio);
+    uint8_t GetWorkerPriority() const { return l2_.streamer.GetWorkerPriority(); }
+    void SetSteadyBenchMode(bool steady) { steady_bench_mode_ = steady; }
+    bool IsSteadyBenchMode() const { return steady_bench_mode_; }
     void SetIoUnbuffered(bool unbuffered);
     bool IsIoUnbuffered() const { return l2_.streamer.GetIoUnbuffered(); }
     void SetSyncPrimeForTests(bool sync_prime) { sync_prime_ = sync_prime; }
 
+    struct SteadySummary {
+        bool     steady_mode = false;
+        bool     dual_layer = false;
+        uint32_t elapsed_ms = 0;
+        uint32_t l2_frames = 0;
+        uint32_t l3_frames = 0;
+        uint32_t paired_frames = 0;
+        uint32_t l2_int_p50_us = 0;
+        uint32_t l2_int_p95_us = 0;
+        uint32_t l2_int_max_us = 0;
+        uint32_t l3_int_p50_us = 0;
+        uint32_t l3_int_p95_us = 0;
+        uint32_t l3_int_max_us = 0;
+    };
+    SteadySummary GetSteadySummary() const;
+
 private:
+    // Fixed 128-bin interval histogram (~272 B, zero malloc) capturing EVERY displayed frame interval.
+    struct IntervalHist {
+        uint16_t bins[128]{};
+        uint32_t count = 0;
+        uint32_t max_us = 0;
+        uint64_t sum_us = 0;
+
+        void Reset() {
+            for (auto& b : bins) b = 0U;
+            count = 0U;
+            max_us = 0U;
+            sum_us = 0U;
+        }
+        void Record(uint32_t dt_us);
+        uint32_t PercentileUs(uint32_t pct) const;
+    };
+
+    struct SteadyBenchState {
+        bool         active = false;
+        bool         started = false;
+        bool         dual_layer = false;
+        uint64_t     start_us = 0U;
+        uint64_t     last_tick_us = 0U;
+        uint32_t     l2_frames = 0U;
+        uint32_t     l3_frames = 0U;
+        uint32_t     paired_frames = 0U;
+        uint64_t     l2_last_disp_us = 0U;
+        uint64_t     l3_last_disp_us = 0U;
+        bool         l2_unpaired = false;
+        bool         l3_unpaired = false;
+        IntervalHist l2_hist{};
+        IntervalHist l3_hist{};
+    };
+
     struct LayerSlot {
         lv_obj_t*         img_obj = nullptr;
         lv_image_dsc_t    dsc{};
@@ -63,7 +118,7 @@ private:
 
     bool CheckScenePsramAdmission(const V2SceneTimeline& scene, char* err, size_t err_sz);
     bool OpenLayer(LayerSlot& slot, const V2LayerTiming& cfg, uint32_t generation, bool& used_fallback);
-    void UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool move_top);
+    void UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool move_top, bool& out_displayed);
     void CloseLayer(LayerSlot& slot, uint32_t generation, bool hard_hide);
     bool LoadFallbackBin(LayerSlot& slot, const char* abs_path);
     void ReleaseHeldFrame(LayerSlot& slot);
@@ -75,12 +130,14 @@ private:
     bool            pack_loaded_ = false;
     bool            pools_enabled_ = false;
     bool            sync_prime_ = false;
+    bool            steady_bench_mode_ = false;
     void*           sd_io_mutex_ = nullptr;
 
-    LayerSlot l2_{};
-    LayerSlot l3_{};
-    char      pack_revision_[32] = "none";
-    char      last_err_[96]{};
+    LayerSlot        l2_{};
+    LayerSlot        l3_{};
+    SteadyBenchState steady_{};
+    char             pack_revision_[32] = "none";
+    char             last_err_[96]{};
 };
 
 // Convenience owner uniting P3 GraphicsV2Director + P4 GraphicsV2Compositor.
@@ -93,12 +150,15 @@ public:
     void SetPackRoot(const char* pack_root_dir);
     void SetPropFpsCap(uint8_t fps_cap);
     uint8_t GetPropFpsCap() const { return compositor_.GetPropFpsCap(); }
+    void SetWorkerPriority(uint8_t prio);
+    uint8_t GetWorkerPriority() const { return compositor_.GetWorkerPriority(); }
     void SetIoUnbuffered(bool unbuffered);
     bool IsIoUnbuffered() const { return compositor_.IsIoUnbuffered(); }
     bool IsCrcSelfTestOk() const { return crc_selftest_ok_; }
     void SetSyncPrimeForTests(bool sync_prime) { compositor_.SetSyncPrimeForTests(sync_prime); }
 
     bool Play(V2SceneId scene, uint32_t now_ms, bool loop = false, bool is_idle_decor = false);
+    bool PlaySteady(V2SceneId scene, uint32_t now_ms);
     void Stop(uint32_t now_ms, const char* reason = "stop");
     bool EnqueueEvent(V2EventType type, V2SceneId scene, uint32_t now_ms, bool loop = false);
     void Tick(uint32_t now_ms);
@@ -107,7 +167,7 @@ public:
     const GraphicsV2Status& Status() const { return director_.Status(); }
     GraphicsV2Director& Director() { return director_; }
     GraphicsV2Compositor& Compositor() { return compositor_; }
-    std::string StatusJson() const;
+    std::string StatusJson(uint32_t music_drops = 0U) const;
 
 private:
     GraphicsV2Compositor compositor_{};

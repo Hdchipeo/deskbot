@@ -1,5 +1,6 @@
 #include "deskbot_graphics_v2_compositor.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -8,6 +9,7 @@
 #ifdef ESP_PLATFORM
 #include <esp_heap_caps.h>
 #include <esp_log.h>
+#include <esp_timer.h>
 #endif
 
 namespace deskbot {
@@ -17,6 +19,16 @@ namespace {
 #ifdef ESP_PLATFORM
 constexpr const char* kGfxV2Tag = "DeskbotGfxV2";
 #endif
+
+uint64_t CompNowUs() {
+#ifdef ESP_PLATFORM
+    return static_cast<uint64_t>(esp_timer_get_time());
+#else
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+#endif
+}
 
 float SmoothStep01(float t) {
     t = std::clamp(t, 0.0f, 1.0f);
@@ -126,9 +138,70 @@ void GraphicsV2Compositor::SetPropFpsCap(uint8_t fps_cap) {
     l3_.streamer.SetFpsCap(fps_cap);
 }
 
+void GraphicsV2Compositor::SetWorkerPriority(uint8_t prio) {
+    l2_.streamer.SetWorkerPriority(prio);
+    l3_.streamer.SetWorkerPriority(prio);
+}
+
 void GraphicsV2Compositor::SetIoUnbuffered(bool unbuffered) {
     l2_.streamer.SetIoUnbuffered(unbuffered);
     l3_.streamer.SetIoUnbuffered(unbuffered);
+}
+
+void GraphicsV2Compositor::IntervalHist::Record(uint32_t dt_us) {
+    count++;
+    sum_us += dt_us;
+    if (dt_us > max_us) max_us = dt_us;
+    const uint32_t ms = dt_us / 1000U;
+    size_t bin = 0U;
+    if (ms < 200U) {
+        bin = static_cast<size_t>(ms / 2U); // 0..99: 2 ms resolution
+    } else if (ms < 740U) {
+        bin = 100U + static_cast<size_t>((ms - 200U) / 20U); // 100..126: 20 ms resolution
+    } else {
+        bin = 127U; // >= 740 ms
+    }
+    if (bins[bin] < UINT16_MAX) {
+        bins[bin]++;
+    }
+}
+
+uint32_t GraphicsV2Compositor::IntervalHist::PercentileUs(uint32_t pct) const {
+    if (count == 0U) return 0U;
+    const uint32_t target = std::max<uint32_t>(1U, (count * pct + 99U) / 100U);
+    uint32_t acc = 0U;
+    for (size_t i = 0U; i < 128U; ++i) {
+        acc += bins[i];
+        if (acc >= target) {
+            uint32_t upper_us = max_us;
+            if (i < 100U) {
+                upper_us = static_cast<uint32_t>((i + 1U) * 2000U);
+            } else if (i < 127U) {
+                upper_us = 200000U + static_cast<uint32_t>((i - 99U) * 20000U);
+            }
+            return std::min(upper_us, max_us);
+        }
+    }
+    return max_us;
+}
+
+GraphicsV2Compositor::SteadySummary GraphicsV2Compositor::GetSteadySummary() const {
+    SteadySummary out{};
+    out.steady_mode = steady_.started || steady_.active;
+    out.dual_layer = steady_.dual_layer;
+    if (steady_.started && steady_.last_tick_us >= steady_.start_us) {
+        out.elapsed_ms = static_cast<uint32_t>((steady_.last_tick_us - steady_.start_us) / 1000ULL);
+    }
+    out.l2_frames = steady_.l2_frames;
+    out.l3_frames = steady_.l3_frames;
+    out.paired_frames = steady_.paired_frames;
+    out.l2_int_p50_us = steady_.l2_hist.PercentileUs(50U);
+    out.l2_int_p95_us = steady_.l2_hist.PercentileUs(95U);
+    out.l2_int_max_us = steady_.l2_hist.max_us;
+    out.l3_int_p50_us = steady_.l3_hist.PercentileUs(50U);
+    out.l3_int_p95_us = steady_.l3_hist.PercentileUs(95U);
+    out.l3_int_max_us = steady_.l3_hist.max_us;
+    return out;
 }
 
 void GraphicsV2Compositor::EnsurePackLoaded() {
@@ -285,6 +358,9 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
         return false;
     }
 
+    l2_.streamer.SetContinuousLoop(steady_bench_mode_);
+    l3_.streamer.SetContinuousLoop(steady_bench_mode_);
+
     bool fb2 = false, fb3 = false;
     if (!OpenLayer(l2_, scene.l2, generation, fb2)) {
         l2_.streamer.FreeSlotBuffers();
@@ -298,18 +374,37 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
             l3_.streamer.FreeSlotBuffers();
         }
     }
+    steady_.active = steady_bench_mode_;
+    steady_.started = false;
+    steady_.dual_layer = l3_.active;
+    steady_.start_us = 0U;
+    steady_.last_tick_us = 0U;
+    steady_.l2_frames = 0U;
+    steady_.l3_frames = 0U;
+    steady_.paired_frames = 0U;
+    steady_.l2_last_disp_us = 0U;
+    steady_.l3_last_disp_us = 0U;
+    steady_.l2_unpaired = false;
+    steady_.l3_unpaired = false;
+    steady_.l2_hist.Reset();
+    steady_.l3_hist.Reset();
+
     out_mode = (fb2 || fb3) ? V2SourceMode::kSdStaticFallback : V2SourceMode::kSdNga1Stream;
     return true;
 }
 
-void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool move_top) {
+void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped, bool move_top, bool& out_displayed) {
+    out_displayed = false;
     if (!slot.active || !slot.img_obj) return;
     const auto& c = slot.timing;
 
     float opa = 0.0f;
     int32_t xo = 0;
     int32_t yo = 0;
-    if (elapsed_ms >= c.enter_ms && elapsed_ms <= c.exit_end_ms) {
+    if (steady_bench_mode_) {
+        // Bypass enter/exit fades in steady-state benchmark mode so 60s window measures pure playback.
+        opa = 1.0f;
+    } else if (elapsed_ms >= c.enter_ms && elapsed_ms <= c.exit_end_ms) {
         if (elapsed_ms < c.enter_end_ms) {
             const float u = static_cast<float>(elapsed_ms - c.enter_ms) / std::max<uint32_t>(1U, c.enter_end_ms - c.enter_ms);
             const float s = SmoothStep01(u);
@@ -348,12 +443,15 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
         data_len = slot.fallback_info.payload_bytes;
         src_changed = (slot.dsc.data != data_ptr);
     } else {
-        const uint32_t clip_t = (elapsed_ms > c.clip_start_ms) ? (elapsed_ms - c.clip_start_ms) : 0U;
+        const uint32_t clip_t = steady_bench_mode_
+                                    ? elapsed_ms
+                                    : ((elapsed_ms > c.clip_start_ms) ? (elapsed_ms - c.clip_start_ms) : 0U);
         Nga1ClipStreamer::FrameView next_view{};
         if (slot.streamer.AcquireFrameForTime(clip_t, generation, next_view, out_dropped)) {
             ReleaseHeldFrame(slot);
             slot.held_view = next_view;
             src_changed = true;
+            out_displayed = true;
         }
         if (slot.held_view.data != nullptr) {
             w = slot.held_view.width;
@@ -407,9 +505,69 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
 
 void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped_frames) {
     uint32_t d2 = 0, d3 = 0;
-    UpdateLayer(l2_, elapsed_ms, generation, d2, false);
-    UpdateLayer(l3_, elapsed_ms, generation, d3, true);
+    bool l2_disp = false, l3_disp = false;
+    UpdateLayer(l2_, elapsed_ms, generation, d2, false, l2_disp);
+    UpdateLayer(l3_, elapsed_ms, generation, d3, true, l3_disp);
     out_dropped_frames = d2 + d3;
+
+    if (steady_.active) {
+        const uint64_t now_us = CompNowUs();
+        if (!steady_.started) {
+            const bool ready = (l2_.held_view.data != nullptr) &&
+                               (!steady_.dual_layer || l3_.held_view.data != nullptr);
+            if (ready) {
+                // Start steady clock right after initial warm-up frame(s) are live on screen.
+                steady_.started = true;
+                steady_.start_us = now_us;
+                steady_.last_tick_us = now_us;
+                steady_.l2_last_disp_us = now_us;
+                steady_.l3_last_disp_us = now_us;
+                steady_.l2_unpaired = false;
+                steady_.l3_unpaired = false;
+                l2_.streamer.ResetStats();
+                l3_.streamer.ResetStats();
+            }
+        } else {
+            steady_.last_tick_us = now_us;
+            const uint8_t fps = std::max<uint8_t>(6U, GetPropFpsCap());
+            const uint64_t sync_win_us = static_cast<uint64_t>((1000U / fps) + 1U) * 1000ULL;
+            if (l2_disp) {
+                const uint32_t dt = static_cast<uint32_t>(now_us - steady_.l2_last_disp_us);
+                steady_.l2_last_disp_us = now_us;
+                steady_.l2_frames++;
+                steady_.l2_hist.Record(dt);
+                if (steady_.dual_layer) {
+                    if (steady_.l3_unpaired && (now_us - steady_.l3_last_disp_us) <= sync_win_us) {
+                        steady_.paired_frames++;
+                        steady_.l3_unpaired = false;
+                        steady_.l2_unpaired = false;
+                    } else {
+                        steady_.l2_unpaired = true;
+                    }
+                }
+            }
+            if (l3_disp) {
+                const uint32_t dt = static_cast<uint32_t>(now_us - steady_.l3_last_disp_us);
+                steady_.l3_last_disp_us = now_us;
+                steady_.l3_frames++;
+                steady_.l3_hist.Record(dt);
+                if (steady_.dual_layer) {
+                    if (steady_.l2_unpaired && (now_us - steady_.l2_last_disp_us) <= sync_win_us) {
+                        steady_.paired_frames++;
+                        steady_.l2_unpaired = false;
+                        steady_.l3_unpaired = false;
+                    } else {
+                        steady_.l3_unpaired = true;
+                    }
+                }
+            }
+        }
+    }
+}
+
+void GraphicsV2Compositor::RewindScene(uint32_t generation) {
+    l2_.streamer.RewindClip(generation);
+    l3_.streamer.RewindClip(generation);
 }
 
 void GraphicsV2Compositor::CloseLayer(LayerSlot& slot, uint32_t generation, bool hard_hide) {
@@ -428,6 +586,8 @@ void GraphicsV2Compositor::CloseLayer(LayerSlot& slot, uint32_t generation, bool
 }
 
 void GraphicsV2Compositor::CancelScene(uint32_t generation, bool hard_hide) {
+    // Freeze steady capture without erasing final counters so post-stop StatusJson still reads them.
+    steady_.active = false;
     CloseLayer(l2_, generation, hard_hide);
     CloseLayer(l3_, generation, hard_hide);
 }
@@ -466,18 +626,34 @@ void GraphicsV2Runtime::SetPropFpsCap(uint8_t fps_cap) {
     compositor_.SetPropFpsCap(fps_cap);
 }
 
+void GraphicsV2Runtime::SetWorkerPriority(uint8_t prio) {
+    compositor_.SetWorkerPriority(prio);
+}
+
 void GraphicsV2Runtime::SetIoUnbuffered(bool unbuffered) {
     compositor_.SetIoUnbuffered(unbuffered);
 }
 
 bool GraphicsV2Runtime::Play(V2SceneId scene, uint32_t now_ms, bool loop, bool is_idle_decor) {
     if (!initialized_) return false;
-    return director_.RequestPlay(scene, now_ms, loop, is_idle_decor);
+    compositor_.SetSteadyBenchMode(false);
+    return director_.RequestPlay(scene, now_ms, loop, is_idle_decor, false);
+}
+
+bool GraphicsV2Runtime::PlaySteady(V2SceneId scene, uint32_t now_ms) {
+    if (!initialized_) return false;
+    compositor_.SetSteadyBenchMode(true);
+    const bool ok = director_.RequestPlay(scene, now_ms, true, false, true);
+    if (!ok) {
+        compositor_.SetSteadyBenchMode(false);
+    }
+    return ok;
 }
 
 void GraphicsV2Runtime::Stop(uint32_t now_ms, const char* reason) {
     if (!initialized_) return;
     director_.RequestStop(now_ms, reason);
+    compositor_.SetSteadyBenchMode(false);
 }
 
 bool GraphicsV2Runtime::EnqueueEvent(V2EventType type, V2SceneId scene, uint32_t now_ms, bool loop) {
@@ -490,10 +666,11 @@ void GraphicsV2Runtime::Tick(uint32_t now_ms) {
     director_.Tick(now_ms);
 }
 
-std::string GraphicsV2Runtime::StatusJson() const {
+std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops) const {
     const auto& st = director_.Status();
     const auto s2 = compositor_.GetL2Stats();
     const auto s3 = compositor_.GetL3Stats();
+    const auto ss = compositor_.GetSteadySummary();
     size_t psram_free = 0U, psram_largest = 0U;
     Nga1ClipStreamer::QueryPsramHeadroom(psram_free, psram_largest);
     size_t dma_free = 0U, dma_min = 0U, dma_largest = 0U;
@@ -505,11 +682,11 @@ std::string GraphicsV2Runtime::StatusJson() const {
     // Reuse one small buffer so task stack frame stays well under -Werror=frame-larger-than=1536.
     char buf[720]{};
     std::string out;
-    out.reserve(1280);
+    out.reserve(1792);
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
-                  "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"fps_cap\":%lu,\"ring_slots\":%lu,"
-                  "\"io_unbuffered\":%s,\"crc_selftest_ok\":%s,"
+                  "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"fps_cap\":%lu,\"worker_prio\":%lu,\"ring_slots\":%lu,"
+                  "\"io_unbuffered\":%s,\"crc_selftest_ok\":%s,\"music_drops\":%lu,"
                   "\"psram_free\":%lu,\"psram_largest\":%lu,"
                   "\"dma_free\":%lu,\"dma_min\":%lu,\"dma_largest\":%lu,"
                   "\"generation\":%lu,\"dropped\":%lu,\"transitions\":%lu,\"preemptions\":%lu,\"stale_ignored\":%lu,",
@@ -520,9 +697,11 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   st.pack_revision,
                   compositor_.PackSlotName(),
                   static_cast<unsigned long>(s2.fps_cap),
+                  static_cast<unsigned long>(s2.worker_prio),
                   static_cast<unsigned long>(Nga1ClipStreamer::kRingSlots),
                   compositor_.IsIoUnbuffered() ? "true" : "false",
                   crc_selftest_ok_ ? "true" : "false",
+                  static_cast<unsigned long>(music_drops),
                   static_cast<unsigned long>(psram_free),
                   static_cast<unsigned long>(psram_largest),
                   static_cast<unsigned long>(dma_free),
@@ -535,7 +714,25 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   static_cast<unsigned long>(st.stale_callbacks_ignored));
     out += buf;
     std::snprintf(buf, sizeof(buf),
-                  "\"l2_decoded\":%lu,\"l2_displayed\":%lu,\"l2_bytes\":%llu,\"l2_decimated\":%lu,"
+                  "\"steady_mode\":%s,\"steady_dual\":%s,\"steady_ms\":%lu,"
+                  "\"steady_l2_frames\":%lu,\"steady_l3_frames\":%lu,\"steady_paired_frames\":%lu,"
+                  "\"l2_int_p50_us\":%lu,\"l2_int_p95_us\":%lu,\"l2_int_max_us\":%lu,"
+                  "\"l3_int_p50_us\":%lu,\"l3_int_p95_us\":%lu,\"l3_int_max_us\":%lu,",
+                  ss.steady_mode ? "true" : "false",
+                  ss.dual_layer ? "true" : "false",
+                  static_cast<unsigned long>(ss.elapsed_ms),
+                  static_cast<unsigned long>(ss.l2_frames),
+                  static_cast<unsigned long>(ss.l3_frames),
+                  static_cast<unsigned long>(ss.paired_frames),
+                  static_cast<unsigned long>(ss.l2_int_p50_us),
+                  static_cast<unsigned long>(ss.l2_int_p95_us),
+                  static_cast<unsigned long>(ss.l2_int_max_us),
+                  static_cast<unsigned long>(ss.l3_int_p50_us),
+                  static_cast<unsigned long>(ss.l3_int_p95_us),
+                  static_cast<unsigned long>(ss.l3_int_max_us));
+    out += buf;
+    std::snprintf(buf, sizeof(buf),
+                  "\"l2_decoded\":%lu,\"l2_displayed\":%lu,\"l2_skipped\":%lu,\"l2_bytes\":%llu,\"l2_decimated\":%lu,"
                   "\"l2_underruns\":%lu,\"l2_p50_us\":%lu,\"l2_p95_us\":%lu,\"l2_max_us\":%lu,"
                   "\"l2_seek_avg_us\":%lu,\"l2_seek_max_us\":%lu,\"l2_read_avg_us\":%lu,\"l2_read_max_us\":%lu,"
                   "\"l2_dec_avg_us\":%lu,\"l2_dec_max_us\":%lu,"
@@ -543,6 +740,7 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   "\"l2_mtx_hold_avg_us\":%lu,\"l2_mtx_hold_max_us\":%lu,\"l2_worker_starts\":%lu,",
                   static_cast<unsigned long>(s2.frames_decoded),
                   static_cast<unsigned long>(s2.frames_displayed),
+                  static_cast<unsigned long>(s2.frames_skipped),
                   static_cast<unsigned long long>(s2.bytes_read),
                   static_cast<unsigned long>(s2.frames_decimated_pre_read),
                   static_cast<unsigned long>(s2.underruns),
@@ -564,7 +762,7 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   static_cast<unsigned long>(s2.worker_starts));
     out += buf;
     std::snprintf(buf, sizeof(buf),
-                  "\"l3_decoded\":%lu,\"l3_displayed\":%lu,\"l3_bytes\":%llu,\"l3_decimated\":%lu,"
+                  "\"l3_decoded\":%lu,\"l3_displayed\":%lu,\"l3_skipped\":%lu,\"l3_bytes\":%llu,\"l3_decimated\":%lu,"
                   "\"l3_underruns\":%lu,\"l3_p50_us\":%lu,\"l3_p95_us\":%lu,\"l3_max_us\":%lu,"
                   "\"l3_seek_avg_us\":%lu,\"l3_seek_max_us\":%lu,\"l3_read_avg_us\":%lu,\"l3_read_max_us\":%lu,"
                   "\"l3_dec_avg_us\":%lu,\"l3_dec_max_us\":%lu,"
@@ -572,6 +770,7 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"l3_worker_starts\":%lu,\"last_error\":\"%s\"}",
                   static_cast<unsigned long>(s3.frames_decoded),
                   static_cast<unsigned long>(s3.frames_displayed),
+                  static_cast<unsigned long>(s3.frames_skipped),
                   static_cast<unsigned long long>(s3.bytes_read),
                   static_cast<unsigned long>(s3.frames_decimated_pre_read),
                   static_cast<unsigned long>(s3.underruns),

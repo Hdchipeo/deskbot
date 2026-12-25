@@ -139,12 +139,14 @@ public:
     bool IsGraphicsV2Enabled();
     void SetGraphicsV2FpsCap(uint8_t fps_cap);
     uint8_t GetGraphicsV2FpsCap();
+    void SetGraphicsV2WorkerPriority(uint8_t prio);
     void SetGraphicsV2IoUnbuffered(bool unbuffered);
     bool PlayGraphicsV2Scene(const char* scene_name, bool loop = false);
+    bool PlayGraphicsV2SceneSteady(const char* scene_name);
     void StopGraphicsV2Scene(const char* reason = "stop");
     void ReloadGraphicsV2Pack();
     void SetGraphicsV2PackRoot(const char* abs_root);
-    std::string GraphicsV2StatusJson();
+    std::string GraphicsV2StatusJson(uint32_t music_drops = 0U);
     void SetAutoplaySeed(uint32_t seed);
     void UpdateAutoplayEnvironment(int8_t local_hour, bool charging);
     std::string AutoplayStatusJson();

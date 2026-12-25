@@ -147,6 +147,7 @@ public:
     virtual bool BeginScene(const V2SceneTimeline& scene, uint32_t generation, V2SourceMode& out_mode) = 0;
     virtual void UpdateScene(uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped_frames) = 0;
     virtual void CancelScene(uint32_t generation, bool hard_hide) = 0;
+    virtual void RewindScene(uint32_t /*generation*/) {}
     virtual const char* PackRevision() const = 0;
     virtual const char* LastError() const = 0;
 };

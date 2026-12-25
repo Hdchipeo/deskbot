@@ -443,6 +443,10 @@ private:
         });
         power_save_timer_->OnShutdownRequest([this]() {
             mic_recorder_.StopRecording(true);
+            // Release SD clip handles and avoid persisting stale gfx_v2_en=true across power-save shutdown.
+            if (display_ != nullptr && display_->IsGraphicsV2Enabled()) {
+                display_->SetGraphicsV2Enabled(false, true);
+            }
             sd_storage_.Deinit();
             if (pmic_ != nullptr) {
                 pmic_->PowerOff();
@@ -2980,7 +2984,7 @@ private:
             }
             display_->SetGraphicsV2PackRoot(
                 action == "pack_lz4" ? "/sdcard/media/v2_pilot_lz4" : "/sdcard/media/v2_pilot");
-            out_data = display_->GraphicsV2StatusJson();
+            out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount());
             return true;
         }
         if (action == "pull_status") {
@@ -3012,9 +3016,24 @@ private:
             }
             if (!display_->PlayGraphicsV2Scene(scene.c_str(), false)) {
                 out_err = "play_rejected";
-                out_data = display_->GraphicsV2StatusJson();
+                out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount());
                 return false;
             }
+        } else if (action == "play_steady") {
+            if (v2_pilot_puller_.IsRunning()) {
+                out_err = "pull_in_progress";
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            if (!display_->PlayGraphicsV2SceneSteady(scene.c_str())) {
+                out_err = "play_rejected";
+                out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount());
+                return false;
+            }
+        } else if (action == "prio_1") {
+            display_->SetGraphicsV2WorkerPriority(1U);
+        } else if (action == "prio_3") {
+            display_->SetGraphicsV2WorkerPriority(3U);
         } else if (action == "stop") {
             display_->StopGraphicsV2Scene("mcp_stop");
         } else if (action == "io_buf_on") {
@@ -3022,7 +3041,7 @@ private:
         } else if (action == "io_buf_off") {
             display_->SetGraphicsV2IoUnbuffered(true);
         }
-        out_data = display_->GraphicsV2StatusJson();
+        out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount());
         return true;
     }
 
@@ -3406,7 +3425,7 @@ private:
             });
 
         mcp.AddTool("self.deskbot.graphics_v2",
-                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|stop|io_buf_on|io_buf_off|pack_raw|pack_lz4|pull_pilot|pull_pilot_lz4|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|io_buf_on|io_buf_off|pack_raw|pack_lz4|pull_pilot|pull_pilot_lz4|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
                     PropertyList({
                         Property("action", kPropertyTypeString, std::string("status")),
                         Property("scene", kPropertyTypeString, std::string("coffee")),

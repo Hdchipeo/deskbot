@@ -43,6 +43,7 @@ struct StreamerPerfStats {
     uint32_t mtx_hold_max_us = 0;
     uint32_t worker_starts = 0;
     uint8_t  fps_cap = 12U;
+    uint8_t  worker_prio = 3U;
 };
 
 // Bounded 2-slot PSRAM ping-pong prefetch ring for one NGA1 clip layer.
@@ -55,6 +56,9 @@ public:
     static constexpr uint8_t kDefaultFpsCap = 12U;
     static constexpr uint8_t kMinFpsCap = 6U;
     static constexpr uint8_t kMaxFpsCap = 20U;
+    static constexpr uint8_t kDefaultWorkerPrio = 3U;
+    static constexpr uint8_t kMinWorkerPrio = 1U;
+    static constexpr uint8_t kMaxWorkerPrio = 5U;
 
     // Queries current PSRAM free & largest contiguous block (or host test override).
     static void QueryPsramHeadroom(size_t& out_free, size_t& out_largest);
@@ -89,6 +93,10 @@ public:
     // Opens a clip synchronously on the caller's init/background path or starts async prefetch.
     bool OpenClip(const char* abs_path, uint32_t generation, bool start_worker = true);
     void CloseClip(uint32_t cancelled_generation);
+    void RewindClip(uint32_t generation);
+    void SetContinuousLoop(bool enabled) { continuous_loop_.store(enabled, std::memory_order_release); }
+    bool IsContinuousLoop() const { return continuous_loop_.load(std::memory_order_acquire); }
+    uint32_t ClipDurationMs() const { return clip_duration_ms_; }
 
     // Optional synchronous priming of frame 0 for deterministic startup / tests.
     bool PrimeFirstFrame(uint32_t generation);
@@ -104,6 +112,8 @@ public:
     StreamerPerfStats GetStats() const;
     void SetFpsCap(uint8_t fps_cap);
     uint8_t GetFpsCap() const { return fps_cap_.load(std::memory_order_acquire); }
+    void SetWorkerPriority(uint8_t prio);
+    uint8_t GetWorkerPriority() const { return worker_prio_.load(std::memory_order_acquire); }
     void SetIoUnbuffered(bool unbuffered) { io_unbuffered_.store(unbuffered, std::memory_order_release); }
     bool GetIoUnbuffered() const { return io_unbuffered_.load(std::memory_order_acquire); }
     void ResetStats();
@@ -124,6 +134,8 @@ private:
         size_t     cap = 0;
         uint32_t   data_len = 0;
         uint32_t   timestamp_ms = 0;
+        uint32_t   display_due_ms = 0;
+        uint32_t   display_seq = 0;
         size_t     frame_idx = 0;
         uint32_t   generation = 0;
         SlotState  state = SlotState::kFree;
@@ -152,10 +164,15 @@ private:
     std::atomic<bool> io_unbuffered_{false};
     std::atomic<uint32_t> active_gen_{0};
     std::atomic<uint8_t> fps_cap_{kDefaultFpsCap};
+    std::atomic<uint8_t> worker_prio_{kDefaultWorkerPrio};
+    std::atomic<bool> continuous_loop_{false};
+    std::atomic<uint32_t> pace_seq_{0};
     std::atomic<size_t> next_read_idx_{0};
     std::atomic<uint32_t> next_read_time_ms_{0};
     std::atomic<uint32_t> desired_elapsed_ms_{0};
+    uint32_t clip_duration_ms_ = 0U;
     size_t last_acquired_frame_idx_ = SIZE_MAX;
+    uint32_t last_displayed_seq_ = UINT32_MAX;
     uint32_t next_expected_display_ms_ = 0;
     void* ext_io_mutex_ = nullptr;
 

@@ -218,11 +218,37 @@ bool Nga1DecompressLz4Block(const uint8_t* src, size_t src_len, uint8_t* dst, si
         if (offset >= match_len) {
             std::memcpy(op, ref, match_len);
             op += match_len;
-        } else {
-            // Byte-by-byte copy handles overlapping matches (e.g. RLE-like runs offset=1 or 2).
-            for (size_t i = 0; i < match_len; ++i) {
-                *op++ = *ref++;
+        } else if (offset == 1U) {
+            // Dominant case for transparent alpha backgrounds and flat RGB fills.
+            std::memset(op, ref[0], match_len);
+            op += match_len;
+        } else if (offset == 2U) {
+            // Dominant case for RGB565 solid-color horizontal runs (UBSan-safe memcpy stores).
+            const uint8_t b0 = ref[0];
+            const uint8_t b1 = ref[1];
+            const uint32_t pat = static_cast<uint32_t>(b0) |
+                                 (static_cast<uint32_t>(b1) << 8U) |
+                                 (static_cast<uint32_t>(b0) << 16U) |
+                                 (static_cast<uint32_t>(b1) << 24U);
+            size_t rem = match_len;
+            while (rem >= 4U) {
+                std::memcpy(op, &pat, 4U);
+                op += 4U;
+                rem -= 4U;
             }
+            if (rem > 0U) { *op++ = b0; }
+            if (rem > 1U) { *op++ = b1; }
+            if (rem > 2U) { *op++ = b0; }
+        } else {
+            // Non-overlapping doubling memcpy for offset >= 3 && offset < match_len.
+            size_t copied = offset;
+            std::memcpy(op, ref, copied);
+            while (copied < match_len) {
+                const size_t chunk = std::min(copied, match_len - copied);
+                std::memcpy(op + copied, op, chunk);
+                copied += chunk;
+            }
+            op += match_len;
         }
     }
     return ip == ip_end && op == op_end;
