@@ -256,6 +256,7 @@ bool GraphicsV2Compositor::Init(DeskbotEyes* eyes, const char* pack_root_dir, vo
     sd_io_mutex_ = sd_io_mutex;
     l2_.streamer.SetExternalIoMutex(sd_io_mutex_);
     l3_.streamer.SetExternalIoMutex(sd_io_mutex_);
+    paired_streamer_.SetExternalIoMutex(sd_io_mutex_);
     if (pack_root_dir && pack_root_dir[0] != '\0') {
         pack_root_ = pack_root_dir;
     }
@@ -367,10 +368,12 @@ void GraphicsV2Compositor::SetPackRoot(const char* pack_root_dir) {
 }
 
 const char* GraphicsV2Compositor::PackSlotName() const {
-    static constexpr const char kLz4Suffix[] = "lz4";
-    constexpr size_t kSuffixLen = sizeof(kLz4Suffix) - 1U;
-    if (pack_root_.size() >= kSuffixLen &&
-        pack_root_.compare(pack_root_.size() - kSuffixLen, kSuffixLen, kLz4Suffix) == 0) {
+    if (pack_root_.size() >= 4U &&
+        pack_root_.compare(pack_root_.size() - 4U, 4U, "pair") == 0) {
+        return "pair";
+    }
+    if (pack_root_.size() >= 3U &&
+        pack_root_.compare(pack_root_.size() - 3U, 3U, "lz4") == 0) {
         return "lz4";
     }
     return "raw";
@@ -394,22 +397,26 @@ void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
         }
         l2_.streamer.FreePool();
         l3_.streamer.FreePool();
+        paired_streamer_.FreePool();
     }
 }
 
 void GraphicsV2Compositor::SetPropFpsCap(uint8_t fps_cap) {
     l2_.streamer.SetFpsCap(fps_cap);
     l3_.streamer.SetFpsCap(fps_cap);
+    paired_streamer_.SetFpsCap(fps_cap);
 }
 
 void GraphicsV2Compositor::SetWorkerPriority(uint8_t prio) {
     l2_.streamer.SetWorkerPriority(prio);
     l3_.streamer.SetWorkerPriority(prio);
+    paired_streamer_.SetWorkerPriority(prio);
 }
 
 void GraphicsV2Compositor::SetIoUnbuffered(bool unbuffered) {
     l2_.streamer.SetIoUnbuffered(unbuffered);
     l3_.streamer.SetIoUnbuffered(unbuffered);
+    paired_streamer_.SetIoUnbuffered(unbuffered);
 }
 
 void GraphicsV2Compositor::IntervalHist::Record(uint32_t dt_us) {
@@ -623,6 +630,8 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
     CancelScene(generation, true);
     l2_.streamer.FreeSlotBuffers();
     l3_.streamer.FreeSlotBuffers();
+    paired_streamer_.FreeSlotBuffers();
+    paired_mode_ = false;
 
     EnsurePackLoaded();
     if (!pack_loaded_) {
@@ -636,8 +645,6 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
         return false;
     }
 
-    l2_.streamer.SetContinuousLoop(steady_bench_mode_);
-    l3_.streamer.SetContinuousLoop(steady_bench_mode_);
     ResetCompInvStats();
 
     if (v2_canvas_ && eyes_ && eyes_->GetForegroundLayer()) {
@@ -647,6 +654,51 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
             lv_obj_move_foreground(v2_canvas_);
         }
     }
+
+    // Rev.12-C sequential paired NGP1 fast path (single Core-0 worker, 1 burst fread per pair).
+    if (scene.pair_nga[0] != '\0') {
+        char abs_ngp[256]{};
+        if (JoinSafeRootPath(pack_root_.c_str(), scene.pair_nga, abs_ngp, sizeof(abs_ngp))) {
+            paired_streamer_.SetContinuousLoop(steady_bench_mode_);
+            if (paired_streamer_.OpenClip(abs_ngp, generation, !sync_prime_)) {
+                const bool primed = (!sync_prime_) || paired_streamer_.PrimeFirstPair(generation);
+                if (primed) {
+                    paired_mode_ = true;
+                    l2_.timing = scene.l2;
+                    l2_.active = true;
+                    l2_.using_fallback = false;
+                    if (scene.l3.present && paired_streamer_.HasL3()) {
+                        l3_.timing = scene.l3;
+                        l3_.active = true;
+                        l3_.using_fallback = false;
+                    }
+                    steady_.active = steady_bench_mode_;
+                    steady_.started = false;
+                    steady_.dual_layer = l3_.active;
+                    steady_.start_us = 0U;
+                    steady_.last_tick_us = 0U;
+                    steady_.l2_frames = 0U;
+                    steady_.l3_frames = 0U;
+                    steady_.paired_frames = 0U;
+                    steady_.l2_stalls_2x = 0U;
+                    steady_.l3_stalls_2x = 0U;
+                    steady_.l2_last_disp_us = 0U;
+                    steady_.l3_last_disp_us = 0U;
+                    steady_.l2_unpaired = false;
+                    steady_.l3_unpaired = false;
+                    steady_.l2_hist.Reset();
+                    steady_.l3_hist.Reset();
+                    out_mode = V2SourceMode::kSdNga1Stream;
+                    return true;
+                }
+                paired_streamer_.CloseClip(generation);
+            }
+            paired_streamer_.FreeSlotBuffers();
+        }
+    }
+
+    l2_.streamer.SetContinuousLoop(steady_bench_mode_);
+    l3_.streamer.SetContinuousLoop(steady_bench_mode_);
 
     bool fb2 = false, fb3 = false;
     if (!OpenLayer(l2_, scene.l2, generation, fb2)) {
@@ -892,15 +944,125 @@ void GraphicsV2Compositor::UpdateLayer(LayerSlot& slot, uint32_t elapsed_ms, uin
 void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped_frames) {
     uint32_t d2 = 0, d3 = 0;
     bool l2_disp = false, l3_disp = false;
-    UpdateLayer(l2_, elapsed_ms, generation, d2, l2_disp);
-    UpdateLayer(l3_, elapsed_ms, generation, d3, l3_disp);
-    out_dropped_frames = d2 + d3;
+    if (paired_mode_) {
+        const auto& c2 = l2_.timing;
+        const uint32_t clip_t = steady_bench_mode_
+                                    ? elapsed_ms
+                                    : ((elapsed_ms > c2.clip_start_ms) ? (elapsed_ms - c2.clip_start_ms) : 0U);
+        NgaPairedStreamer::PairedFrameView next_p{};
+        const bool got_new = paired_streamer_.AcquirePairForTime(clip_t, generation, next_p, d2);
+        if (got_new) {
+            // Update both layer views atomically before releasing the prior pair slot.
+            auto apply_pair_layer = [&](LayerSlot& slot, bool has_layer,
+                                        const uint8_t* ptr, uint32_t len, uint16_t w, uint16_t h,
+                                        uint16_t nzx1, uint16_t nzy1, uint16_t nzx2, uint16_t nzy2, bool nzv) -> bool {
+                if (!slot.active || !has_layer || !ptr) return false;
+                const auto& c = slot.timing;
+                float opa = 1.0f;
+                int32_t xo = 0, yo = 0;
+                if (!steady_bench_mode_) {
+                    if (elapsed_ms < c.enter_ms || elapsed_ms > c.exit_end_ms) {
+                        opa = 0.0f;
+                    } else if (elapsed_ms < c.enter_end_ms) {
+                        const float s = SmoothStep01(static_cast<float>(elapsed_ms - c.enter_ms) / std::max<uint32_t>(1U, c.enter_end_ms - c.enter_ms));
+                        opa = s;
+                        xo = static_cast<int32_t>(std::lround((1.0f - s) * c.slide_dx));
+                        yo = static_cast<int32_t>(std::lround((1.0f - s) * c.slide_dy));
+                    } else if (elapsed_ms > c.exit_ms) {
+                        const float s = SmoothStep01(static_cast<float>(elapsed_ms - c.exit_ms) / std::max<uint32_t>(1U, c.exit_end_ms - c.exit_ms));
+                        opa = 1.0f - s;
+                        xo = static_cast<int32_t>(std::lround(s * c.slide_dx));
+                        yo = static_cast<int32_t>(std::lround(s * c.slide_dy));
+                    }
+                }
+                if (opa <= 0.01f) {
+                    if (slot.visible || slot.prev_drawn_valid) {
+                        slot.visible = false;
+                        if (slot.prev_drawn_valid) {
+                            InvalidateScreenArea(slot.prev_drawn_rect);
+                            slot.prev_drawn_valid = false;
+                        }
+                    }
+                    return false;
+                }
+                const int32_t px = AlignEven(c.anchor_x - static_cast<int32_t>(w / 2U) + xo);
+                const int32_t py = AlignEven(c.anchor_y - static_cast<int32_t>(h / 2U) + yo);
+                const uint8_t opa_u8 = static_cast<uint8_t>(std::lround(opa * 255.0f));
+                lv_area_t cur_rect{};
+                bool cur_valid = false;
+                if (dirty_rect_enabled_) {
+                    if (nzv) {
+                        cur_rect = lv_area_t{px + nzx1, py + nzy1, px + nzx2, py + nzy2};
+                        cur_valid = true;
+                    }
+                } else {
+                    cur_rect = lv_area_t{px, py, px + static_cast<int32_t>(w) - 1, py + static_cast<int32_t>(h) - 1};
+                    cur_valid = true;
+                }
+                const bool pos_chg = (px != slot.draw_x || py != slot.draw_y);
+                const bool opa_chg = (opa_u8 != slot.draw_opa);
+                const bool can_diff = dirty_rect_enabled_ && slot.visible && slot.prev_drawn_valid &&
+                                      !pos_chg && !opa_chg && w == slot.draw_w && h == slot.draw_h && slot.draw_data != nullptr;
+                lv_area_t inv_rect{};
+                bool need_inv = false;
+                if (can_diff && (slot.nz_valid || nzv)) {
+                    const int32_t ux1 = (slot.nz_valid && nzv) ? std::min<int32_t>(slot.nz_x1, nzx1) : (slot.nz_valid ? slot.nz_x1 : nzx1);
+                    const int32_t uy1 = (slot.nz_valid && nzv) ? std::min<int32_t>(slot.nz_y1, nzy1) : (slot.nz_valid ? slot.nz_y1 : nzy1);
+                    const int32_t ux2 = (slot.nz_valid && nzv) ? std::max<int32_t>(slot.nz_x2, nzx2) : (slot.nz_valid ? slot.nz_x2 : nzx2);
+                    const int32_t uy2 = (slot.nz_valid && nzv) ? std::max<int32_t>(slot.nz_y2, nzy2) : (slot.nz_valid ? slot.nz_y2 : nzy2);
+                    int32_t dx1 = 0, dy1 = 0, dx2 = 0, dy2 = 0;
+                    if (ComputeRgb565A8DiffBbox(slot.draw_data, ptr, w, h, ux1, uy1, ux2, uy2, dx1, dy1, dx2, dy2)) {
+                        inv_rect = lv_area_t{px + dx1, py + dy1, px + dx2, py + dy2};
+                        need_inv = true;
+                    }
+                } else if (slot.prev_drawn_valid && cur_valid) {
+                    inv_rect = UnionArea(slot.prev_drawn_rect, cur_rect);
+                    need_inv = true;
+                } else if (cur_valid) {
+                    inv_rect = cur_rect;
+                    need_inv = true;
+                }
+                slot.draw_data = ptr;
+                slot.draw_data_len = len;
+                slot.draw_w = w;
+                slot.draw_h = h;
+                slot.draw_stride = static_cast<uint16_t>(w * 2U);
+                slot.draw_x = px;
+                slot.draw_y = py;
+                slot.draw_opa = opa_u8;
+                slot.nz_x1 = nzx1; slot.nz_y1 = nzy1; slot.nz_x2 = nzx2; slot.nz_y2 = nzy2;
+                slot.nz_valid = nzv;
+                slot.visible = true;
+                slot.prev_drawn_rect = cur_rect;
+                slot.prev_drawn_valid = cur_valid;
+                if (need_inv) InvalidateScreenArea(inv_rect);
+                return true;
+            };
+            l2_disp = apply_pair_layer(l2_, true, next_p.l2_data, next_p.l2_len, next_p.l2_w, next_p.l2_h,
+                                       next_p.l2_nz_x1, next_p.l2_nz_y1, next_p.l2_nz_x2, next_p.l2_nz_y2, next_p.l2_nz_valid);
+            if (l3_.active && next_p.has_l3) {
+                l3_disp = apply_pair_layer(l3_, true, next_p.l3_data, next_p.l3_len, next_p.l3_w, next_p.l3_h,
+                                           next_p.l3_nz_x1, next_p.l3_nz_y1, next_p.l3_nz_x2, next_p.l3_nz_y2, next_p.l3_nz_valid);
+            }
+            if (held_pair_.slot_idx >= 0) {
+                paired_streamer_.ReleasePair(held_pair_.slot_idx);
+            }
+            held_pair_ = next_p;
+        }
+        out_dropped_frames = d2;
+    } else {
+        UpdateLayer(l2_, elapsed_ms, generation, d2, l2_disp);
+        UpdateLayer(l3_, elapsed_ms, generation, d3, l3_disp);
+        out_dropped_frames = d2 + d3;
+    }
 
     if (steady_.active) {
         const uint64_t now_us = CompNowUs();
         if (!steady_.started) {
-            const bool ready = (l2_.held_view.data != nullptr) &&
-                               (!steady_.dual_layer || l3_.held_view.data != nullptr);
+            const bool ready = paired_mode_
+                                   ? (held_pair_.l2_data != nullptr)
+                                   : ((l2_.held_view.data != nullptr) &&
+                                      (!steady_.dual_layer || l3_.held_view.data != nullptr));
             if (ready) {
                 // Start steady clock right after initial warm-up frame(s) are live on screen.
                 steady_.started = true;
@@ -910,8 +1072,12 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                 steady_.l3_last_disp_us = now_us;
                 steady_.l2_unpaired = false;
                 steady_.l3_unpaired = false;
-                l2_.streamer.ResetStats();
-                l3_.streamer.ResetStats();
+                if (paired_mode_) {
+                    paired_streamer_.ResetStats();
+                } else {
+                    l2_.streamer.ResetStats();
+                    l3_.streamer.ResetStats();
+                }
                 ResetCompInvStats();
             }
         } else {
@@ -956,8 +1122,12 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
 }
 
 void GraphicsV2Compositor::RewindScene(uint32_t generation) {
-    l2_.streamer.RewindClip(generation);
-    l3_.streamer.RewindClip(generation);
+    if (paired_mode_) {
+        paired_streamer_.RewindClip(generation);
+    } else {
+        l2_.streamer.RewindClip(generation);
+        l3_.streamer.RewindClip(generation);
+    }
 }
 
 void GraphicsV2Compositor::CloseLayer(LayerSlot& slot, uint32_t generation, bool hard_hide) {
@@ -985,6 +1155,11 @@ void GraphicsV2Compositor::CloseLayer(LayerSlot& slot, uint32_t generation, bool
 void GraphicsV2Compositor::CancelScene(uint32_t generation, bool hard_hide) {
     // Freeze steady capture without erasing final counters so post-stop StatusJson still reads them.
     steady_.active = false;
+    if (held_pair_.slot_idx >= 0) {
+        paired_streamer_.ReleasePair(held_pair_.slot_idx);
+        held_pair_ = NgaPairedStreamer::PairedFrameView{};
+    }
+    paired_streamer_.CloseClip(generation);
     CloseLayer(l2_, generation, hard_hide);
     CloseLayer(l3_, generation, hard_hide);
 }
@@ -1083,7 +1258,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
     out.reserve(2176);
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
-                  "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"fps_cap\":%lu,\"worker_prio\":%lu,\"ring_slots\":%lu,"
+                  "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"paired_mode\":%s,\"fps_cap\":%lu,\"worker_prio\":%lu,\"ring_slots\":%lu,"
                   "\"dirty_rect\":%s,\"comp_inv_px_avg\":%lu,\"ota_defers\":%lu,"
                   "\"io_unbuffered\":%s,\"crc_selftest_ok\":%s,\"music_drops\":%lu,"
                   "\"psram_free\":%lu,\"psram_largest\":%lu,"
@@ -1095,6 +1270,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   V2SourceModeToName(st.source_mode),
                   st.pack_revision,
                   compositor_.PackSlotName(),
+                  compositor_.IsPairedMode() ? "true" : "false",
                   static_cast<unsigned long>(s2.fps_cap),
                   static_cast<unsigned long>(s2.worker_prio),
                   static_cast<unsigned long>(Nga1ClipStreamer::kRingSlots),
@@ -1116,18 +1292,23 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   static_cast<unsigned long>(st.stale_callbacks_ignored));
     out += buf;
     std::snprintf(buf, sizeof(buf),
-                  "\"lvgl_fps\":%.1f,\"tick_avg_ms\":%.2f,\"v2_tick_avg_ms\":%.2f,\"eyes_tick_avg_ms\":%.2f,"
+                  "\"lvgl_fps\":%.1f,\"eye_fps\":%.1f,\"tick_avg_ms\":%.2f,\"v2_tick_avg_ms\":%.2f,\"eyes_tick_avg_ms\":%.2f,"
                   "\"sdf_avg_ms\":%.2f,\"sdf_max_ms\":%.2f,\"sdf_calls_s\":%lu,"
+                  "\"sdf_hits\":%lu,\"sdf_misses\":%lu,\"eye_inv_px_avg\":%lu,"
                   "\"render_avg_ms\":%.2f,\"render_p95_ms\":%.2f,\"render_p99_ms\":%.2f,\"render_max_ms\":%.2f,"
                   "\"flush_wait_avg_ms\":%.2f,\"flush_wait_p95_ms\":%.2f,\"flushes_per_frame\":%.1f,"
                   "\"inv_px_avg\":%lu,\"dma_bytes_avg\":%lu,\"buf_lines\":%u,\"double_buf\":%s,",
                   static_cast<double>(dp.lvgl_fps),
+                  static_cast<double>(dp.eye_fps),
                   static_cast<double>(dp.tick_avg_ms),
                   static_cast<double>(dp.v2_tick_avg_ms),
                   static_cast<double>(dp.eyes_tick_avg_ms),
                   static_cast<double>(dp.sdf_avg_ms),
                   static_cast<double>(dp.sdf_max_ms),
                   static_cast<unsigned long>(dp.sdf_calls_s),
+                  static_cast<unsigned long>(dp.sdf_hits),
+                  static_cast<unsigned long>(dp.sdf_misses),
+                  static_cast<unsigned long>(dp.eye_inv_px_avg),
                   static_cast<double>(dp.render_avg_ms),
                   static_cast<double>(dp.render_p95_ms),
                   static_cast<double>(dp.render_p99_ms),

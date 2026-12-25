@@ -16,7 +16,7 @@ import ipaddress
 import pathlib
 import sys
 
-ALLOWED_FILES = {
+ALLOWED_FILES_11 = {
     "SHA256SUMS",
     "manifest.json",
     "art_l2.nga",
@@ -30,9 +30,24 @@ ALLOWED_FILES = {
     "wrk_l2.nga",
     "wrk_l2.bin",
 }
+ALLOWED_FILES_PAIR = {
+    "SHA256SUMS",
+    "manifest.json",
+    "art_pair.ngp",
+    "art_l2.bin",
+    "art_l3.bin",
+    "cof_pair.ngp",
+    "cof_l2.bin",
+    "cof_l3.bin",
+    "wrk_pair.ngp",
+    "wrk_l2.bin",
+}
+ALLOWED_FILES = ALLOWED_FILES_11
 
 
-def verify_dir(root: pathlib.Path) -> None:
+def verify_dir(root: pathlib.Path, mode: str = "pilot") -> None:
+    allowed = ALLOWED_FILES_PAIR if mode == "pair" else ALLOWED_FILES_11
+    expected_n = 9 if mode == "pair" else 11
     sums_path = root / "SHA256SUMS"
     if not sums_path.is_file():
         raise SystemExit(f"Missing {sums_path}")
@@ -43,7 +58,7 @@ def verify_dir(root: pathlib.Path) -> None:
             continue
         expected, name = line.split(None, 1)
         name = name.lstrip("*")
-        if name not in ALLOWED_FILES or name == "SHA256SUMS":
+        if name not in allowed or name == "SHA256SUMS":
             raise SystemExit(f"Unexpected entry in SHA256SUMS: {name}")
         fp = root / name
         if not fp.is_file():
@@ -52,11 +67,11 @@ def verify_dir(root: pathlib.Path) -> None:
         if actual != expected.lower():
             raise SystemExit(f"SHA256 mismatch for {name}: got={actual} exp={expected}")
         seen.add(name)
-    if len(seen) != 11:
-        raise SystemExit(f"Expected 11 pilot files in SHA256SUMS, got {len(seen)}")
+    if len(seen) != expected_n:
+        raise SystemExit(f"Expected {expected_n} pilot files in SHA256SUMS, got {len(seen)}")
 
 
-def make_handler(root: pathlib.Path):
+def make_handler(root: pathlib.Path, allowed: set[str] = ALLOWED_FILES_11):
     class AllowlistHandler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0].split("#", 1)[0]
@@ -64,7 +79,7 @@ def make_handler(root: pathlib.Path):
                 self.send_error(404)
                 return
             name = path[1:]
-            if name not in ALLOWED_FILES or "/" in name or "\\" in name or ".." in name:
+            if name not in allowed or "/" in name or "\\" in name or ".." in name:
                 self.send_error(404)
                 return
             fp = root / name
@@ -93,6 +108,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--directory", required=True)
     ap.add_argument("--allow-any", action="store_true")
+    ap.add_argument("--mode", choices=("pilot", "pair"), default="pilot")
     args = ap.parse_args()
 
     if args.bind == "0.0.0.0" and not args.allow_any:
@@ -103,11 +119,13 @@ def main() -> int:
             raise SystemExit(f"Refusing non-private bind IP: {args.bind}")
 
     root = pathlib.Path(args.directory).resolve()
-    verify_dir(root)
-    print(f"[pilot-lan] Verified 11/11 pilot files in {root}", flush=True)
-    print(f"[pilot-lan] Serving ONLY allowlisted 11 files + SHA256SUMS on http://{args.bind}:{args.port}/", flush=True)
+    allowed = ALLOWED_FILES_PAIR if args.mode == "pair" else ALLOWED_FILES_11
+    n_files = 9 if args.mode == "pair" else 11
+    verify_dir(root, args.mode)
+    print(f"[pilot-lan] Verified {n_files}/{n_files} {args.mode} files in {root}", flush=True)
+    print(f"[pilot-lan] Serving ONLY allowlisted {n_files} files + SHA256SUMS on http://{args.bind}:{args.port}/", flush=True)
 
-    srv = http.server.ThreadingHTTPServer((args.bind, args.port), make_handler(root))
+    srv = http.server.ThreadingHTTPServer((args.bind, args.port), make_handler(root, allowed))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

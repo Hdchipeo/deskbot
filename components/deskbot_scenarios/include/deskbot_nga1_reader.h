@@ -171,4 +171,114 @@ struct NgaPackManifest {
     bool LoadFromFile(const char* manifest_abs_path, char* err, size_t err_sz);
 };
 
+// ==============================================================================
+// Rev.12-C Sequential Paired L2+L3 Format (NGP1)
+// Single contiguous [L2 payload][L3 payload] read per frame pair eliminates
+// interleaved seeks and L2-vs-L3 ext_io_mutex_ contention while preserving LZ4 + CRC32.
+// ==============================================================================
+#pragma pack(push, 1)
+struct Ngp1Header {
+    char     magic[4];
+    uint16_t version;
+    uint16_t flags;
+    uint16_t pair_count;
+    uint16_t l2_w;
+    uint16_t l2_h;
+    uint16_t l3_w;
+    uint16_t l3_h;
+    uint32_t timebase_ms;
+    uint32_t duration_ms;
+    uint32_t l2_max_raw_bytes;
+    uint32_t l3_max_raw_bytes;
+    uint32_t header_crc32;
+};
+
+struct Ngp1Entry {
+    uint32_t timestamp_ms;
+    uint32_t duration_ms;
+    uint32_t pair_offset;
+    uint32_t pair_bytes;
+    uint32_t l2_len;
+    uint16_t l2_flags;
+    uint16_t l3_flags;
+    uint32_t l2_crc32;
+    uint32_t l3_len;
+    uint32_t l3_crc32;
+    uint16_t l2_w;
+    uint16_t l2_h;
+    uint16_t l3_w;
+    uint16_t l3_h;
+    uint32_t reserved;
+};
+#pragma pack(pop)
+
+static_assert(sizeof(Ngp1Header) == 38U, "Ngp1Header must match 38-byte wire format");
+static_assert(sizeof(Ngp1Entry) == 48U, "Ngp1Entry must match 48-byte wire format");
+
+constexpr uint16_t kNgp1Version = 1U;
+constexpr uint16_t kNgp1FlagAllowLz4 = 0x0002U;
+constexpr uint16_t kNgp1FrameRaw = 0U;
+constexpr uint16_t kNgp1FrameLz4 = 1U;
+
+bool ValidateNgp1Metadata(const uint8_t* data,
+                          size_t size,
+                          size_t file_size,
+                          Ngp1Header& out_hdr,
+                          std::vector<Ngp1Entry>& out_entries,
+                          char* err,
+                          size_t err_sz);
+
+class Ngp1Reader {
+public:
+    Ngp1Reader() = default;
+    ~Ngp1Reader();
+
+    Ngp1Reader(const Ngp1Reader&) = delete;
+    Ngp1Reader& operator=(const Ngp1Reader&) = delete;
+
+    bool Open(const char* abs_path, bool unbuffered = false);
+    void Close();
+
+    bool IsOpen() const { return fp_ != nullptr; }
+    const Ngp1Header& Header() const { return hdr_; }
+    const Ngp1Entry& Entry(size_t idx) const { return entries_[idx]; }
+    size_t PairCount() const { return entries_.size(); }
+    bool HasL3() const { return hdr_.l3_w > 0U && hdr_.l3_h > 0U && hdr_.l3_max_raw_bytes > 0U; }
+    uint32_t MaxPairBytes() const { return max_pair_bytes_; }
+    const char* LastError() const { return last_err_; }
+
+    size_t PairIndexAtTime(uint32_t elapsed_ms) const;
+
+    // Reads contiguous [L2][L3] pair payload in a SINGLE fread (skips fseek when sequential).
+    bool ReadPairRaw(size_t idx,
+                     uint8_t* dst_pair_buf,
+                     size_t dst_cap,
+                     uint32_t& out_l2_len,
+                     uint32_t& out_l3_len,
+                     uint32_t& out_l2_crc,
+                     uint32_t& out_l3_crc,
+                     Nga1ReadTimings* timings = nullptr);
+
+    // Decodes one layer (RAW copy or LZ4 block) outside ext_io_mutex_.
+    bool DecodeLayer(bool is_l3,
+                     size_t idx,
+                     const uint8_t* comp_ptr,
+                     uint32_t comp_len,
+                     uint8_t* dst_raw,
+                     size_t dst_cap,
+                     uint32_t& out_raw_len,
+                     uint32_t* out_dec_us = nullptr);
+
+    bool VerifyLayerCrc(const uint8_t* data, uint32_t len, uint32_t expected_crc, uint32_t* out_crc_us = nullptr);
+
+private:
+    FILE*                  fp_ = nullptr;
+    Ngp1Header             hdr_{};
+    std::vector<Ngp1Entry> entries_{};
+    uint32_t               file_size_ = 0;
+    uint32_t               max_pair_bytes_ = 0;
+    uint32_t               cur_pos_ = UINT32_MAX;
+    char                   last_err_[96]{};
+};
+
 } // namespace deskbot

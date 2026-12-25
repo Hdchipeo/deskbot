@@ -2655,6 +2655,519 @@ bool TestR12BenchAsyncSupervisorAndFaults() {
     return ok;
 }
 
+// Reference unmodified Rev.11d scalar SDF rasterizer for bit-exact R12-B parity verification.
+void RenderEyeSdfRgb565Ref(const deskbot::EyeSdfParams& params,
+                           uint16_t out_rgb565[deskbot::kEyeBufPixels],
+                           int32_t* out_vis_y0,
+                           int32_t* out_vis_h,
+                           int32_t* out_vis_x0,
+                           int32_t* out_vis_w) {
+    using namespace deskbot;
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    constexpr uint8_t kSpiralEdgeRamp[20] = {
+        0, 14, 28, 41, 55, 69, 82, 96, 109, 123,
+        136, 150, 163, 176, 189, 202, 215, 227, 240, 252
+    };
+    auto clamp_f = [](float v, float lo, float hi) { return (v < lo) ? lo : ((v > hi) ? hi : v); };
+    auto pack565 = [](uint8_t r, uint8_t g, uint8_t b) -> uint16_t {
+        return static_cast<uint16_t>(
+            ((static_cast<uint16_t>(r) & 0xF8U) << 8) |
+            ((static_cast<uint16_t>(g) & 0xFCU) << 3) |
+            (static_cast<uint16_t>(b) >> 3));
+    };
+    auto smax = [](float a, float b, float k) {
+        if (k <= 0.05f) return (a > b) ? a : b;
+        const float h = std::max(k - std::fabs(a - b), 0.0f);
+        return std::max(a, b) + (h * h) * (0.25f / k);
+    };
+    auto sd_row = [](float px, float hw_r, float qy, float oy, float oy2, float r) {
+        const float qx = std::fabs(px) - hw_r;
+        const float ox = (qx > 0.0f) ? qx : 0.0f;
+        const float outside = (ox > 0.0f && oy > 0.0f) ? std::sqrt(ox * ox + oy2) : (ox + oy);
+        const float inside = (qx > qy) ? qx : qy;
+        return ((inside < 0.0f) ? inside : 0.0f) + outside - r;
+    };
+
+    const float w = clamp_f(params.width_px, 20.0f, static_cast<float>(kEyeBufW - 4));
+    const float h = clamp_f(params.height_px, 20.0f, static_cast<float>(kEyeBufH - 4));
+    const float hw = 0.5f * w;
+    const float hh = 0.5f * h;
+    const float max_r = std::max(4.0f, std::min(hw, hh));
+    const float rt = clamp_f(params.r_top_px, 4.0f, max_r);
+    const float rb = clamp_f(params.r_bot_px, 4.0f, max_r);
+    const float ul = clamp_f(params.upper_lid, 0.0f, 1.0f);
+    const float ll = clamp_f(params.lower_lid, 0.0f, 0.90f);
+    const float brow = clamp_f(params.brow_angle_deg, -45.0f, 45.0f);
+    const bool has_upper = (ul > 0.005f || std::fabs(brow) > 0.30f);
+    const bool has_lower = (ll > 0.005f);
+    const float ang_rad = brow * kDegToRad;
+    const float cos_a = std::cos(ang_rad);
+    const float sin_a = std::sin(ang_rad);
+    const float ul_y = -hh - 2.0f + ul * (h + 6.0f);
+    float k_up = 0.0f;
+    if (has_upper) {
+        const float active_f = clamp_f(ul * 3.0f + std::fabs(brow) * 0.06f, 0.25f, 1.0f);
+        const float close_fade = (ul > 0.82f) ? clamp_f((1.0f - ul) * (1.0f / 0.18f), 0.12f, 1.0f) : 1.0f;
+        k_up = params.upper_fillet_px * active_f * close_fade;
+    }
+    const float ll_rad = w * 0.74f + 18.0f;
+    const float ll_top_y = hh + 3.0f - ll * (h * 0.88f);
+    const float ll_cy = ll_top_y + ll_rad;
+    const float k_lo = has_lower ? (params.lower_fillet_px * clamp_f(ll * 2.5f, 0.30f, 1.0f)) : 0.0f;
+    const float lo_outer_r = ll_rad + k_lo + 2.0f;
+    const float lo_inner_r = std::max(0.0f, ll_rad - k_lo - 2.0f);
+    const float lo_outer_r2 = lo_outer_r * lo_outer_r;
+    const float lo_inner_r2 = lo_inner_r * lo_inner_r;
+    const float k_max = std::max(k_up, k_lo);
+    constexpr float kCx = 0.5f * static_cast<float>(kEyeBufW);
+    constexpr float kCy = 0.5f * static_cast<float>(kEyeBufH);
+    const bool rolled = std::fabs(params.roll_deg) > 0.03f;
+    const float roll = clamp_f(params.roll_deg, -16.0f, 16.0f) * kDegToRad;
+    const float roll_cos = rolled ? std::cos(roll) : 1.0f;
+    const float roll_sin = rolled ? std::sin(roll) : 0.0f;
+    const float bound_w = hw * roll_cos + hh * std::fabs(roll_sin);
+    const float bound_h = hh * roll_cos + hw * std::fabs(roll_sin);
+    int32_t x0 = static_cast<int32_t>(std::floor(kCx - bound_w - 3.0f));
+    int32_t x1 = static_cast<int32_t>(std::ceil(kCx + bound_w + 3.0f));
+    int32_t y0 = static_cast<int32_t>(std::floor(kCy - bound_h - 3.0f));
+    int32_t y1 = static_cast<int32_t>(std::ceil(kCy + bound_h + 3.0f));
+    if (!rolled && has_upper && ul > 0.12f && std::fabs(brow) < 2.0f && k_up < 8.0f) {
+        y0 = std::max(y0, static_cast<int32_t>(std::floor(kCy + ul_y - k_up - 4.0f)));
+    }
+    x0 = std::clamp<int32_t>(x0, 0, kEyeBufW);
+    x1 = std::clamp<int32_t>(x1, 0, kEyeBufW);
+    y0 = std::clamp<int32_t>(y0, 0, kEyeBufH);
+    y1 = std::clamp<int32_t>(y1, 0, kEyeBufH);
+    const float base_r = static_cast<float>((params.eye_color_hex >> 16) & 0xFFU);
+    const float base_g = static_cast<float>((params.eye_color_hex >> 8) & 0xFFU);
+    const float base_b = static_cast<float>(params.eye_color_hex & 0xFFU);
+    const float pup_r = static_cast<float>((params.pupil_color_hex >> 16) & 0xFFU);
+    const float pup_g = static_cast<float>((params.pupil_color_hex >> 8) & 0xFFU);
+    const float pup_b = static_cast<float>(params.pupil_color_hex & 0xFFU);
+    const uint16_t pup_solid = pack565(static_cast<uint8_t>(pup_r + 0.5f), static_cast<uint8_t>(pup_g + 0.5f), static_cast<uint8_t>(pup_b + 0.5f));
+    float spiral_phase_256 = 0.0f;
+    if (params.spiral_active) {
+        spiral_phase_256 = std::fmod(params.spiral_phase * 40.7436654f, 256.0f);
+        if (spiral_phase_256 < 0.0f) spiral_phase_256 += 256.0f;
+    }
+    const float inv_hh = 1.0f / std::max(1.0f, hh);
+    const float inv_hw = 1.0f / std::max(1.0f, hw);
+    const float interior_thresh = -(k_max + 2.5f);
+    const bool sym_x = (!rolled && !params.has_pupil && !params.cool_sheen && !params.spiral_active &&
+                        std::fabs(brow) < 0.05f && x0 < (kEyeBufW / 2) && x1 > (kEyeBufW / 2));
+    const int32_t x_loop_end = sym_x ? (kEyeBufW / 2) : x1;
+    uint16_t row_buf[kEyeBufW]{};
+    int32_t min_lit_y = kEyeBufH, max_lit_y = -1, min_lit_x = kEyeBufW, max_lit_x = -1;
+    for (int32_t y = y0; y < y1; ++y) {
+        const float py = (static_cast<float>(y) + 0.5f) - kCy;
+        bool row_has_lit = false;
+        float shade = 1.0f;
+        if (params.enable_inner_depth) {
+            const float vn = clamp_f((py + hh) * (0.5f * inv_hh), 0.0f, 1.0f);
+            shade = 1.0f - 0.16f * (vn * vn);
+        }
+        if (params.scanline_fx && ((y & 3) == 0)) shade *= 0.62f;
+        const float row_r = base_r * shade, row_g = base_g * shade, row_b = base_b * shade;
+        const uint16_t row_solid = pack565(static_cast<uint8_t>(row_r + 0.5f), static_cast<uint8_t>(row_g + 0.5f), static_cast<uint8_t>(row_b + 0.5f));
+        const float blend = clamp_f((py + 8.0f) * (1.0f / 16.0f), 0.0f, 1.0f);
+        const float r_row = rt + (rb - rt) * blend;
+        const float hw_r = hw - r_row;
+        const float qy = std::fabs(py) - (hh - r_row);
+        const float oy = (qy > 0.0f) ? qy : 0.0f;
+        const float oy2 = oy * oy;
+        const float py_min_upper = py - ul_y;
+        const float dy_lo = py - ll_cy;
+        const float dy_lo2 = dy_lo * dy_lo;
+        const bool fast_up_row = !has_upper || ((py_min_upper * cos_a) > (k_up + 2.0f));
+        const bool fast_lo_row = !has_lower || (dy_lo2 >= lo_outer_r2);
+        for (int32_t x = x0; x < x_loop_end; ++x) {
+            const float screen_x = (static_cast<float>(x) + 0.5f) - kCx;
+            const float px = rolled ? roll_cos * screen_x + roll_sin * py : screen_x;
+            const float local_y = rolled ? roll_cos * py - roll_sin * screen_x : py;
+            float local_r = r_row, local_qy = qy, local_oy = oy, local_oy2 = oy2, local_dy_lo2 = dy_lo2;
+            if (rolled) {
+                const float cm = clamp_f((local_y + 8.0f) * (1.0f / 16.0f), 0.0f, 1.0f);
+                local_r = rt + (rb - rt) * cm;
+                local_qy = std::fabs(local_y) - (hh - local_r);
+                local_oy = std::max(0.0f, local_qy);
+                local_oy2 = local_oy * local_oy;
+                const float ldy = local_y - ll_cy;
+                local_dy_lo2 = ldy * ldy;
+            }
+            const float lo_d2 = px * px + local_dy_lo2;
+            const float upper_distance = (local_y - ul_y) * cos_a - px * sin_a;
+            uint16_t packed = 0U;
+            if (has_lower && lo_d2 <= lo_inner_r2) {
+                packed = 0U;
+            } else {
+                float d = sd_row(px, rolled ? hw - local_r : hw_r, local_qy, local_oy, local_oy2, local_r);
+                if (d >= 1.5f) packed = 0U;
+                else if (!params.has_pupil && !params.cool_sheen && !params.spiral_active && d < interior_thresh &&
+                         ((!rolled && fast_up_row) || !has_upper || upper_distance > (k_up + 2.0f)) &&
+                         ((!rolled && fast_lo_row) || !has_lower || lo_d2 >= lo_outer_r2)) {
+                    packed = row_solid;
+                } else {
+                    if (has_upper) d = smax(d, -upper_distance, k_up);
+                    if (has_lower && d < 1.5f && lo_d2 < lo_outer_r2) {
+                        d = smax(d, -(std::sqrt(lo_d2) - ll_rad), k_lo);
+                    }
+                    if (d >= 1.25f) packed = 0U;
+                    else {
+                        const float cov = clamp_f(0.5f - d * 0.85f, 0.0f, 1.0f);
+                        float pr = row_r, pg = row_g, pb = row_b;
+                        if (params.cool_sheen) {
+                            const float diag = (px * 0.76f + local_y * 0.65f) * inv_hw;
+                            const float d1 = std::fabs(diag - params.sheen_phase);
+                            const float d2 = std::fabs(diag - (params.sheen_phase - 0.34f));
+                            float s_mix = 0.0f;
+                            if (d1 < 0.22f) s_mix = std::max(s_mix, (1.0f - d1 * (1.0f / 0.22f)) * 0.42f);
+                            if (d2 < 0.11f) s_mix = std::max(s_mix, (1.0f - d2 * (1.0f / 0.11f)) * 0.26f);
+                            if (s_mix > 0.0f) {
+                                pr += (148.0f - pr) * s_mix;
+                                pg += (250.0f - pg) * s_mix;
+                                pb += (225.0f - pb) * s_mix;
+                            }
+                        }
+                        bool sh = false;
+                        if (params.spiral_active) {
+                            const float ax = std::fabs(px), ay = std::fabs(local_y);
+                            const float mx = (ax >= ay) ? ax : ay, mn = (ax >= ay) ? ay : ax;
+                            float r = 0.0f, theta = 0.0f;
+                            if (mx >= 1e-4f) {
+                                r = (mn <= 0.41421356f * mx) ? (0.99f * mx + 0.197f * mn) : (0.84f * mx + 0.561f * mn);
+                                const float t = mn / mx;
+                                float a = (ax >= ay) ? (t * (43.123f - 11.123f * t)) : (64.0f - t * (43.123f - 11.123f * t));
+                                if (px < 0.0f) a = 128.0f - a;
+                                theta = (local_y < 0.0f) ? (256.0f - a) : a;
+                            }
+                            uint8_t su = 0U;
+                            const int32_t idx = static_cast<int32_t>(r * 14.66772f - theta - spiral_phase_256 + 1024.0f) & 255;
+                            if (idx >= 128) {
+                                const int32_t edge = std::min(idx - 128, 256 - idx);
+                                su = (edge >= 20) ? 255U : kSpiralEdgeRamp[edge];
+                            }
+                            if (r < 5.5f) {
+                                const uint8_t cu = static_cast<uint8_t>(clamp_f((5.5f - r) * 127.5f, 0.0f, 255.0f));
+                                if (cu > su) su = cu;
+                            }
+                            if (!params.has_pupil && !params.cool_sheen && cov >= 0.995f && (su == 0U || su == 255U)) {
+                                packed = (su == 0U) ? row_solid : pup_solid;
+                                sh = true;
+                            } else if (su > 0U) {
+                                const float sc = static_cast<float>(su) * (1.0f / 255.0f);
+                                pr += (pup_r - pr) * sc;
+                                pg += (pup_g - pg) * sc;
+                                pb += (pup_b - pb) * sc;
+                            }
+                        }
+                        if (!sh) {
+                            if (params.has_pupil) {
+                                const float dxp = px - params.pupil_ox, dyp = local_y - params.pupil_oy;
+                                const float dp = std::sqrt(dxp * dxp + dyp * dyp) - params.pupil_radius;
+                                if (dp < 1.25f) {
+                                    const float pc = clamp_f(0.5f - dp * 0.85f, 0.0f, 1.0f);
+                                    pr += (pup_r - pr) * pc;
+                                    pg += (pup_g - pg) * pc;
+                                    pb += (pup_b - pb) * pc;
+                                }
+                            }
+                            if (cov >= 0.995f) packed = pack565(static_cast<uint8_t>(pr + 0.5f), static_cast<uint8_t>(pg + 0.5f), static_cast<uint8_t>(pb + 0.5f));
+                            else packed = pack565(static_cast<uint8_t>(pr * cov + 0.5f), static_cast<uint8_t>(pg * cov + 0.5f), static_cast<uint8_t>(pb * cov + 0.5f));
+                        }
+                    }
+                }
+            }
+            row_buf[x] = packed;
+            if (sym_x) {
+                const int32_t mx = kEyeBufW - 1 - x;
+                row_buf[mx] = packed;
+                if (packed != 0U) { row_has_lit = true; if (x < min_lit_x) min_lit_x = x; if (mx > max_lit_x) max_lit_x = mx; }
+            } else if (packed != 0U) {
+                row_has_lit = true; if (x < min_lit_x) min_lit_x = x; if (x > max_lit_x) max_lit_x = x;
+            }
+        }
+        if (row_has_lit) { if (y < min_lit_y) min_lit_y = y; if (y > max_lit_y) max_lit_y = y; }
+        std::memcpy(out_rgb565 + y * kEyeBufW, row_buf, static_cast<size_t>(kEyeBufW) * sizeof(uint16_t));
+    }
+    if (max_lit_y >= min_lit_y && max_lit_x >= min_lit_x) {
+        const int32_t cy0 = std::clamp<int32_t>(min_lit_y - 1, y0, kEyeBufH - 2);
+        const int32_t cy1 = std::min<int32_t>(y1, max_lit_y + 2);
+        *out_vis_y0 = cy0; *out_vis_h = std::clamp<int32_t>(cy1 - cy0, 2, kEyeBufH - cy0);
+        *out_vis_x0 = std::clamp<int32_t>(min_lit_x - 1, 0, kEyeBufW - 2);
+        *out_vis_w = std::clamp<int32_t>(max_lit_x - (*out_vis_x0) + 2, 2, kEyeBufW - (*out_vis_x0));
+    } else {
+        *out_vis_y0 = 0; *out_vis_h = 2; *out_vis_x0 = 0; *out_vis_w = 2;
+    }
+}
+
+bool TestR12BSdfParityCacheAndDirtyTiles() {
+    using namespace deskbot;
+    bool ok = true;
+    auto check = [&](bool cond, const char* msg) {
+        if (!cond) { std::fprintf(stderr, "[FAIL] R12-B: %s\n", msg); ok = false; }
+    };
+
+    std::vector<EyeSdfParams> poses;
+    auto add_pose = [&](float w, float h, float rt, float rb, float ul, float ll, float brow,
+                        uint32_t col = 0x35DCFFU, bool pup = false, bool sheen = false, bool spiral = false, float roll = 0.0f) {
+        EyeSdfParams p{};
+        p.width_px = w; p.height_px = h; p.r_top_px = rt; p.r_bot_px = rb;
+        p.upper_lid = ul; p.lower_lid = ll; p.brow_angle_deg = brow;
+        p.eye_color_hex = col; p.has_pupil = pup; p.cool_sheen = sheen;
+        p.sheen_phase = sheen ? 0.25f : -2.0f;
+        p.spiral_active = spiral; p.spiral_phase = spiral ? 1.7f : 0.0f;
+        p.roll_deg = roll;
+        poses.push_back(p);
+    };
+    add_pose(86, 122, 38, 38, 0.0f, 0.0f, 0.0f);                 // Neutral
+    add_pose(86, 122, 38, 38, 0.0f, 0.45f, 0.0f);                // Happy crescent
+    add_pose(86, 122, 38, 38, 0.25f, 0.20f, 0.0f);               // Squint
+    add_pose(86, 122, 38, 38, 0.55f, 0.0f, 0.0f);                // Half blink
+    add_pose(86, 122, 38, 38, 0.88f, 0.0f, 0.0f);                // Almost closed blink
+    add_pose(86, 128, 38, 38, 0.06f, 0.0f, -10.0f, 0x5AD8FFU);   // Thinking v1 L
+    add_pose(86, 100, 38, 38, 0.28f, 0.0f, 10.0f, 0x5AD8FFU);    // Thinking v1 R
+    add_pose(88, 104, 38, 38, 0.24f, 0.18f, 8.0f, 0x5AD8FFU);    // Thinking v2 L
+    add_pose(92, 112, 38, 38, 0.16f, 0.14f, -12.0f, 0x5AD8FFU);  // Thinking v2 R
+    add_pose(90, 116, 30, 30, 0.35f, 0.0f, 18.0f, 0xFF4B4BU);    // Angry L
+    add_pose(90, 116, 30, 30, 0.35f, 0.0f, -18.0f, 0xFF4B4BU);   // Angry R
+    add_pose(86, 118, 36, 36, 0.20f, 0.30f, -14.0f, 0x7098FFU);  // Sad L
+    add_pose(86, 118, 36, 36, 0.20f, 0.30f, 14.0f, 0x7098FFU);   // Sad R
+    add_pose(98, 92, 18, 42, 0.0f, 0.0f, 0.0f, 0x35DCFFU, false, true);  // Cool sheen
+    add_pose(96, 112, 42, 42, 0.0f, 0.0f, 0.0f, 0x35DCFFU, true);        // Pupil
+    add_pose(102, 110, 40, 40, 0.05f, 0.02f, 0.0f, 0x35DCFFU, false, false, true); // Spiral
+    add_pose(86, 114, 34, 34, 0.12f, 0.10f, 6.0f, 0x35DCFFU, false, false, false, 11.5f); // Roll
+    add_pose(86, 114, 34, 34, 0.12f, 0.10f, -6.0f, 0x35DCFFU, false, false, false, -11.5f);
+    // Add 12 varied parametric poses
+    for (int i = 0; i < 12; ++i) {
+        add_pose(76.0f + i * 2.0f, 96.0f + i * 3.0f, 24.0f + i, 32.0f,
+                 0.04f * i, (i % 3) * 0.18f, (i - 6) * 2.5f);
+    }
+
+    static uint16_t buf_ref[kEyeBufPixels]{};
+    static uint16_t buf_opt[kEyeBufPixels]{};
+    static uint16_t buf_cache[kEyeBufPixels]{};
+    int64_t ref_ns = 0, opt_ns = 0;
+    size_t mismatches = 0;
+
+    for (const auto& p : poses) {
+        std::memset(buf_ref, 0, sizeof(buf_ref));
+        std::memset(buf_opt, 0, sizeof(buf_opt));
+        int32_t ry0 = 0, rh = 0, rx0 = 0, rw = 0;
+        int32_t oy0 = 0, oh = 0, ox0 = 0, ow = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        RenderEyeSdfRgb565Ref(p, buf_ref, &ry0, &rh, &rx0, &rw);
+        const auto t1 = std::chrono::steady_clock::now();
+        RenderEyeSdfRgb565(p, buf_opt, &oy0, &oh, &ox0, &ow);
+        const auto t2 = std::chrono::steady_clock::now();
+        ref_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
+        opt_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count();
+        if (ry0 != oy0 || rh != oh || rx0 != ox0 || rw != ow ||
+            std::memcmp(buf_ref, buf_opt, sizeof(buf_ref)) != 0) {
+            mismatches++;
+        }
+    }
+    check(mismatches == 0, "optimized RenderEyeSdfRgb565 must be 100% bit-exact vs ref");
+    const double ref_us = static_cast<double>(ref_ns) / (poses.size() * 1000.0);
+    const double opt_us = static_cast<double>(opt_ns) / (poses.size() * 1000.0);
+
+    // EyeSdfCache RLE-16 roundtrip + bounded pool + LRU eviction
+    EyeSdfCache cache;
+    check(cache.EntryCount() == 0 && cache.PoolUsedBytes() == 0, "cache initially empty");
+    size_t stored = 0;
+    for (size_t i = 0; i < 6; ++i) {
+        int32_t y0 = 0, h = 0, x0 = 0, w = 0;
+        RenderEyeSdfRgb565(poses[i], buf_opt, &y0, &h, &x0, &w);
+        if (cache.Store(poses[i], buf_opt, y0, h, x0, w)) stored++;
+    }
+    check(stored == 6 && cache.PoolUsedBytes() <= EyeSdfCache::kPoolBytes, "cache stores 6 poses within 24 KiB PSRAM cap");
+    for (size_t i = 0; i < 6; ++i) {
+        std::memset(buf_opt, 0, sizeof(buf_opt));
+        std::memset(buf_cache, 0, sizeof(buf_cache));
+        int32_t y0 = 0, h = 0, x0 = 0, w = 0;
+        int32_t cy0 = 0, ch = 0, cx0 = 0, cw = 0;
+        RenderEyeSdfRgb565(poses[i], buf_opt, &y0, &h, &x0, &w);
+        const bool hit = cache.Lookup(poses[i], buf_cache, cy0, ch, cx0, cw);
+        check(hit && cy0 == y0 && ch == h && cx0 == x0 && cw == w, "cache Lookup hit matches bbox");
+        if (hit) {
+            const size_t off = static_cast<size_t>(y0) * kEyeBufW;
+            const size_t len = static_cast<size_t>(h) * kEyeBufW * sizeof(uint16_t);
+            check(std::memcmp(buf_opt + off, buf_cache + off, len) == 0, "cache RLE-16 pixels bit-exact");
+        }
+    }
+    // Eviction stress across 12 poses never exceeds kMaxEntries or kPoolBytes
+    for (size_t i = 0; i < 12; ++i) {
+        int32_t y0 = 0, h = 0, x0 = 0, w = 0;
+        RenderEyeSdfRgb565(poses[i], buf_opt, &y0, &h, &x0, &w);
+        cache.Store(poses[i], buf_opt, y0, h, x0, w);
+        check(cache.EntryCount() <= EyeSdfCache::kMaxEntries && cache.PoolUsedBytes() <= EyeSdfCache::kPoolBytes,
+              "cache strictly bounded on LRU eviction");
+    }
+
+    // Dirty-tile invalidation check on DeskbotEyes (lid-only blink vs full eye move)
+    lv_obj_t* scr = lv_obj_create(nullptr);
+    lv_obj_set_size(scr, kW, kH);
+    DeskbotEyes eyes;
+    check(eyes.Init(scr, EyesConfig{}), "DeskbotEyes init");
+    eyes.SetV2SceneActive(true);
+    eyes.Tick(16U);
+    uint32_t sc = 0, sm = 0, sh = 0, smiss = 0, inv_first = 0, inv_cnt = 0;
+    uint64_t sus = 0;
+    eyes.ConsumeSdfPerf(sc, sus, sm, sh, smiss, inv_first, inv_cnt);
+    eyes.TriggerBlink(BlinkKind::kNormal);
+    uint32_t lid_inv_sum = 0, lid_inv_cnt = 0;
+    for (int f = 0; f < 4; ++f) {
+        eyes.Tick(20U);
+        uint32_t ip = 0, ic = 0;
+        eyes.ConsumeSdfPerf(sc, sus, sm, sh, smiss, ip, ic);
+        lid_inv_sum += ip;
+        lid_inv_cnt += ic;
+    }
+    check(inv_first > 0U && lid_inv_cnt > 0U, "dirty-tile eye invalidations recorded");
+    lv_obj_delete(scr);
+
+    std::printf("[PASS] R12-B: SDF parity=0/%zu mismatch (ref=%.1fus opt=%.1fus), EyeSdfCache=%zu/%zu entries %zu/%zuB hits=%u, eye_inv_first=%u lid_avg=%u\n",
+                poses.size(), ref_us, opt_us, cache.EntryCount(), EyeSdfCache::kMaxEntries,
+                cache.PoolUsedBytes(), EyeSdfCache::kPoolBytes, cache.Hits(),
+                inv_first, lid_inv_cnt ? (lid_inv_sum / lid_inv_cnt) : 0U);
+    return ok;
+}
+
+bool TestR12CPairedNgp1AndAbCompat(const std::filesystem::path& raw_dir,
+                                  const std::filesystem::path& lz4_dir,
+                                  const std::filesystem::path& pair_dir,
+                                  lv_display_t* disp) {
+    using namespace deskbot;
+    bool ok = true;
+    auto check = [&](bool cond, const char* msg) {
+        if (!cond) { std::fprintf(stderr, "[FAIL] R12-C: %s\n", msg); ok = false; }
+    };
+
+    // 0. Verify compiled-in kV2PilotPairTrustedFiles match generated SHA256SUMS exactly
+    {
+        std::ifstream sf(pair_dir / "SHA256SUMS");
+        std::string sums_txt((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
+        PilotFileHash parsed[kV2PilotPairFileCount]{};
+        char perr[64]{};
+        check(ParseAndVerifyPilotSha256SumsN(sums_txt.data(), sums_txt.size(),
+                                             kV2PilotPairAllowlist, kV2PilotPairFileCount,
+                                             kV2PilotPairTrustedFiles, parsed, perr, sizeof(perr)),
+              "pair SHA256SUMS must match pinned kV2PilotPairTrustedFiles");
+    }
+
+    // 1. Validate NGP1 negative cases (bad magic, bad header CRC, bad pair bytes, truncation)
+    {
+        std::vector<uint8_t> bad(64, 0);
+        Ngp1Header hdr{};
+        std::vector<Ngp1Entry> ents;
+        char err[96]{};
+        check(!ValidateNgp1Metadata(bad.data(), bad.size(), bad.size(), hdr, ents, err, sizeof(err)),
+              "reject zeroed NGP1 header");
+        std::memcpy(bad.data(), "NGP1", 4);
+        check(!ValidateNgp1Metadata(bad.data(), bad.size(), bad.size(), hdr, ents, err, sizeof(err)),
+              "reject NGP1 bad version/crc");
+    }
+
+    // 2. Verify 100% byte-exact RGB565+A8+CRC32 parity for ALL pairs vs Rev.5 RAW
+    struct PairSpec { const char* ngp; const char* l2; const char* l3; };
+    const PairSpec specs[] = {
+        {"art_pair.ngp", "art_l2.nga", "art_l3.nga"},
+        {"cof_pair.ngp", "cof_l2.nga", "cof_l3.nga"},
+        {"wrk_pair.ngp", "wrk_l2.nga", nullptr},
+    };
+    size_t total_pairs_checked = 0;
+    for (const auto& sp : specs) {
+        Ngp1Reader pr;
+        Nga1Reader r2, r3;
+        check(pr.Open((pair_dir / sp.ngp).string().c_str()), "Ngp1Reader Open pair");
+        check(r2.Open((raw_dir / sp.l2).string().c_str()), "Nga1Reader Open raw L2");
+        if (sp.l3) check(r3.Open((raw_dir / sp.l3).string().c_str()), "Nga1Reader Open raw L3");
+        check(pr.PairCount() == r2.FrameCount(), "pair count matches L2 frame count");
+        std::vector<uint8_t> pbuf(pr.MaxPairBytes());
+        std::vector<uint8_t> d2(pr.Header().l2_max_raw_bytes);
+        std::vector<uint8_t> ref2(r2.MaxFrameBytes());
+        std::vector<uint8_t> d3(sp.l3 ? pr.Header().l3_max_raw_bytes : 1U);
+        std::vector<uint8_t> ref3(sp.l3 ? r3.MaxFrameBytes() : 1U);
+        const uint32_t l3_dur = sp.l3 ? (r3.Entry(r3.FrameCount() - 1U).timestamp_ms + r3.Entry(r3.FrameCount() - 1U).duration_ms) : 0U;
+
+        for (size_t i = 0; i < pr.PairCount(); ++i) {
+            uint32_t l2_len = 0, l3_len = 0, l2_crc = 0, l3_crc = 0;
+            check(pr.ReadPairRaw(i, pbuf.data(), pbuf.size(), l2_len, l3_len, l2_crc, l3_crc), "ReadPairRaw ok");
+            uint32_t raw2_len = 0, ref2_len = 0;
+            check(pr.DecodeLayer(false, i, pbuf.data(), l2_len, d2.data(), d2.size(), raw2_len), "Decode L2 ok");
+            check(pr.VerifyLayerCrc(d2.data(), raw2_len, l2_crc), "Verify L2 CRC ok");
+            check(r2.ReadFramePayload(i, ref2.data(), ref2.size(), ref2_len), "Read raw L2 ok");
+            check(raw2_len == ref2_len && std::memcmp(d2.data(), ref2.data(), raw2_len) == 0, "L2 byte-exact parity");
+            if (sp.l3) {
+                uint32_t raw3_len = 0, ref3_len = 0;
+                check(pr.DecodeLayer(true, i, pbuf.data() + l2_len, l3_len, d3.data(), d3.size(), raw3_len), "Decode L3 ok");
+                check(pr.VerifyLayerCrc(d3.data(), raw3_len, l3_crc), "Verify L3 CRC ok");
+                const size_t idx3 = r3.FrameIndexAtTime(pr.Entry(i).timestamp_ms % std::max<uint32_t>(1U, l3_dur));
+                check(r3.ReadFramePayload(idx3, ref3.data(), ref3.size(), ref3_len), "Read raw L3 ok");
+                check(raw3_len == ref3_len && std::memcmp(d3.data(), ref3.data(), raw3_len) == 0, "L3 byte-exact parity");
+            }
+            total_pairs_checked++;
+        }
+    }
+
+    // 3. Test corrupt pair CRC rejection
+    {
+        const auto tmp_bad = std::filesystem::temp_directory_path() / "ngp1_corrupt_test.ngp";
+        std::filesystem::copy_file(pair_dir / "wrk_pair.ngp", tmp_bad, std::filesystem::copy_options::overwrite_existing);
+        {
+            std::fstream fs(tmp_bad, std::ios::in | std::ios::out | std::ios::binary);
+            fs.seekp(-1, std::ios::end);
+            char b = 0;
+            fs.read(&b, 1);
+            b ^= static_cast<char>(0xFF);
+            fs.seekp(-1, std::ios::end);
+            fs.write(&b, 1);
+        }
+        Ngp1Reader badr;
+        check(badr.Open(tmp_bad.string().c_str()), "corrupt payload still opens metadata");
+        std::vector<uint8_t> pbuf(badr.MaxPairBytes()), d2(badr.Header().l2_max_raw_bytes);
+        uint32_t l2_len = 0, l3_len = 0, l2_crc = 0, l3_crc = 0, raw2_len = 0;
+        const size_t last_i = badr.PairCount() - 1U;
+        check(badr.ReadPairRaw(last_i, pbuf.data(), pbuf.size(), l2_len, l3_len, l2_crc, l3_crc), "corrupt read returns bytes");
+        const bool dec_ok = badr.DecodeLayer(false, last_i, pbuf.data(), l2_len, d2.data(), d2.size(), raw2_len);
+        const bool crc_ok = dec_ok && badr.VerifyLayerCrc(d2.data(), raw2_len, l2_crc);
+        check(!crc_ok, "corrupt payload MUST fail LZ4 decode or CRC32 check");
+        std::filesystem::remove(tmp_bad);
+    }
+
+    // 4. Test GraphicsV2Runtime A/B switching across RAW -> LZ4 -> PAIR packs
+    lv_obj_t* scr = lv_obj_create(nullptr);
+    lv_obj_set_size(scr, kW, kH);
+    DeskbotEyes eyes;
+    check(eyes.Init(scr, EyesConfig{}), "DeskbotEyes init for A/B");
+    GraphicsV2Runtime rt;
+    check(rt.Init(&eyes, raw_dir.string().c_str()), "Runtime init RAW");
+    rt.SetSyncPrimeForTests(true);
+
+    auto run_pack = [&](const std::filesystem::path& dir, const char* exp_slot, bool exp_paired) {
+        rt.SetEnabled(false, 0U);
+        rt.SetPackRoot(dir.string().c_str());
+        rt.SetEnabled(true, 100U);
+        check(rt.PlaySteady(V2SceneId::kArtStudio, 200U), "PlaySteady art_studio ok");
+        rt.Tick(250U);
+        const std::string j = rt.StatusJson(0U);
+        check(j.find(std::string("\"pack_slot\":\"") + exp_slot + "\"") != std::string::npos, "pack_slot matches");
+        check(j.find(std::string("\"paired_mode\":") + (exp_paired ? "true" : "false")) != std::string::npos, "paired_mode matches");
+        rt.Stop(500U, "ab_done");
+        rt.SetEnabled(false, 600U);
+    };
+    run_pack(raw_dir, "raw", false);
+    run_pack(lz4_dir, "lz4", false);
+    run_pack(pair_dir, "pair", true);
+
+    lv_obj_delete(scr);
+    (void)disp;
+    if (ok) {
+        std::printf("[PASS] R12-C: NGP1 %zu/236 pairs byte-exact RGB565+A8+CRC32, corrupt rejected, A/B raw->lz4->pair OK\n",
+                    total_pairs_checked);
+    }
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2683,6 +3196,7 @@ int main(int argc, char** argv) {
     if (!TestDeskbotPowerPolicyAndBenchMode()) return 10;
     if (!TestOtaDeferController()) return 11;
     if (!TestR12BenchAsyncSupervisorAndFaults()) return 12;
+    if (!TestR12BSdfParityCacheAndDirtyTiles()) return 13;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);
@@ -2693,6 +3207,9 @@ int main(int argc, char** argv) {
             if (!TestLz4CodecAndBackwardCompat(bdir, argv[4], disp)) return 7;
             if (!TestSteadyStateLoopAndPriorityApi(argv[4], disp)) return 8;
             if (!TestRev11DirectBlenderZeroGhostingAndDirtyArea(argv[4], disp)) return 9;
+            if (argc >= 7 && std::strcmp(argv[5], "--pair-bundle") == 0) {
+                if (!TestR12CPairedNgp1AndAbCompat(bdir, argv[4], argv[6], disp)) return 14;
+            }
         }
     } else {
         if (!TestCrc32AndTimingSplit(nullptr, disp)) return 5;

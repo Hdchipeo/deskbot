@@ -225,4 +225,152 @@ private:
 #endif
 };
 
+// ==============================================================================
+// Rev.12-C NgaPairedStreamer — single persistent Core-0 worker reading
+// contiguous [L2][L3] NGP1 frame pairs in ONE sequential fread per pair.
+// Eliminates interleaved seeks and L2-vs-L3 ext_io_mutex_ contention while
+// saving 4 KiB PSRAM stack vs two independent streamer workers.
+// ==============================================================================
+class NgaPairedStreamer {
+public:
+    static constexpr size_t kRingSlots = 2U;
+
+    struct PairedFrameView {
+        const uint8_t* l2_data = nullptr;
+        uint32_t       l2_len = 0;
+        uint16_t       l2_w = 0;
+        uint16_t       l2_h = 0;
+        uint16_t       l2_nz_x1 = 0, l2_nz_y1 = 0, l2_nz_x2 = 0, l2_nz_y2 = 0;
+        bool           l2_nz_valid = false;
+
+        const uint8_t* l3_data = nullptr;
+        uint32_t       l3_len = 0;
+        uint16_t       l3_w = 0;
+        uint16_t       l3_h = 0;
+        uint16_t       l3_nz_x1 = 0, l3_nz_y1 = 0, l3_nz_x2 = 0, l3_nz_y2 = 0;
+        bool           l3_nz_valid = false;
+        bool           has_l3 = false;
+
+        size_t         pair_idx = 0;
+        int            slot_idx = -1;
+        uint32_t       generation = 0;
+    };
+
+    NgaPairedStreamer() = default;
+    ~NgaPairedStreamer();
+
+    NgaPairedStreamer(const NgaPairedStreamer&) = delete;
+    NgaPairedStreamer& operator=(const NgaPairedStreamer&) = delete;
+
+    bool AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes);
+    void FreeSlotBuffers();
+    void FreePool();
+
+    bool OpenClip(const char* abs_path, uint32_t generation, bool start_worker = true);
+    void CloseClip(uint32_t cancelled_generation);
+    void RewindClip(uint32_t generation);
+    bool PrimeFirstPair(uint32_t generation);
+
+    bool AcquirePairForTime(uint32_t elapsed_ms, uint32_t generation, PairedFrameView& out, uint32_t& out_dropped);
+    void ReleasePair(int slot_idx);
+
+    void SetContinuousLoop(bool enabled) { continuous_loop_.store(enabled, std::memory_order_release); }
+    void SetFpsCap(uint8_t fps_cap);
+    uint8_t GetFpsCap() const { return fps_cap_.load(std::memory_order_acquire); }
+    void SetWorkerPriority(uint8_t prio);
+    uint8_t GetWorkerPriority() const { return worker_prio_.load(std::memory_order_acquire); }
+    void SetIoUnbuffered(bool unbuffered) { io_unbuffered_.store(unbuffered, std::memory_order_release); }
+    bool GetIoUnbuffered() const { return io_unbuffered_.load(std::memory_order_acquire); }
+    void SetExternalIoMutex(void* mutex_handle) { ext_io_mutex_ = mutex_handle; }
+    bool IsOpen() const { return open_.load(std::memory_order_acquire); }
+    bool HasL3() const { return reader_.HasL3(); }
+    const char* LastError() const { return last_err_; }
+    StreamerPerfStats GetStats() const;
+    void ResetStats();
+
+private:
+    enum class SlotState : uint8_t { kFree = 0, kLoading, kReady, kDisplaying };
+
+    struct Slot {
+        uint8_t*  l2_buf = nullptr;
+        size_t    l2_cap = 0;
+        uint32_t  l2_len = 0;
+        uint16_t  l2_nz_x1 = 0, l2_nz_y1 = 0, l2_nz_x2 = 0, l2_nz_y2 = 0;
+        bool      l2_nz_valid = false;
+
+        uint8_t*  l3_buf = nullptr;
+        size_t    l3_cap = 0;
+        uint32_t  l3_len = 0;
+        uint16_t  l3_nz_x1 = 0, l3_nz_y1 = 0, l3_nz_x2 = 0, l3_nz_y2 = 0;
+        bool      l3_nz_valid = false;
+
+        uint32_t  timestamp_ms = 0;
+        uint32_t  display_due_ms = 0;
+        uint32_t  display_seq = 0;
+        size_t    pair_idx = 0;
+        uint32_t  generation = 0;
+        SlotState state = SlotState::kFree;
+    };
+
+    void WorkerLoop();
+    void EnsureWorkerStarted();
+    void ShutdownWorker();
+    void WakeWorker();
+    void WaitWorkerIdle();
+    void RecordReadUs(uint32_t us);
+    void RecordTimings(const Nga1ReadTimings& rt, uint32_t mtx_wait_us, uint32_t mtx_hold_us);
+
+    std::array<Slot, kRingSlots> slots_{};
+    uint8_t* pair_comp_buf_ = nullptr;
+    size_t   pair_comp_cap_ = 0;
+    size_t   l2_slot_cap_ = 0;
+    size_t   l3_slot_cap_ = 0;
+    bool     pool_allocated_ = false;
+
+    Ngp1Reader reader_{};
+    std::atomic<bool> open_{false};
+    std::atomic<bool> shutdown_worker_{false};
+    std::atomic<bool> worker_busy_{false};
+    std::atomic<bool> worker_exited_{false};
+    std::atomic<uint32_t> worker_starts_{0};
+    std::atomic<bool> io_unbuffered_{false};
+    std::atomic<uint32_t> active_gen_{0};
+    std::atomic<uint8_t> fps_cap_{Nga1ClipStreamer::kDefaultFpsCap};
+    std::atomic<uint8_t> worker_prio_{Nga1ClipStreamer::kDefaultWorkerPrio};
+    std::atomic<bool> continuous_loop_{false};
+    std::atomic<uint32_t> pace_seq_{0};
+    std::atomic<size_t> next_read_idx_{0};
+    std::atomic<uint32_t> desired_elapsed_ms_{0};
+    uint32_t clip_duration_ms_ = 0U;
+    size_t last_acquired_idx_ = SIZE_MAX;
+    uint32_t last_displayed_seq_ = UINT32_MAX;
+    void* ext_io_mutex_ = nullptr;
+
+    std::array<uint32_t, 64> read_samples_us_{};
+    size_t read_sample_head_ = 0;
+    size_t read_sample_count_ = 0;
+    uint64_t seek_sum_us_ = 0;
+    uint64_t read_sum_us_ = 0;
+    uint64_t dec_sum_us_ = 0;
+    uint64_t crc_sum_us_ = 0;
+    uint64_t mtx_wait_sum_us_ = 0;
+    uint64_t mtx_hold_sum_us_ = 0;
+    uint64_t q_wait_sum_us_ = 0;
+    uint32_t q_wait_count_ = 0;
+    uint32_t timing_count_ = 0;
+    StreamerPerfStats stats_{};
+    char last_err_[96]{};
+
+#ifdef ESP_PLATFORM
+    mutable SemaphoreHandle_t lock_ = nullptr;
+    TaskHandle_t task_ = nullptr;
+    std::atomic<bool> stack_in_psram_{false};
+#else
+    mutable std::mutex mutex_{};
+    std::condition_variable cv_{};
+    std::condition_variable idle_cv_{};
+    std::thread worker_{};
+#endif
+};
+
 } // namespace deskbot

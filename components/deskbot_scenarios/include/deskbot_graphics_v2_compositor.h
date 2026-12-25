@@ -11,12 +11,16 @@ namespace deskbot {
 
 struct DisplayRenderTelemetry {
     float    lvgl_fps = 0.0f;
+    float    eye_fps = 0.0f;
     float    tick_avg_ms = 0.0f;
     float    v2_tick_avg_ms = 0.0f;
     float    eyes_tick_avg_ms = 0.0f;
     float    sdf_avg_ms = 0.0f;
     float    sdf_max_ms = 0.0f;
     uint32_t sdf_calls_s = 0U;
+    uint32_t sdf_hits = 0U;
+    uint32_t sdf_misses = 0U;
+    uint32_t eye_inv_px_avg = 0U;
     float    render_avg_ms = 0.0f;
     float    render_p95_ms = 0.0f;
     float    render_p99_ms = 0.0f;
@@ -59,8 +63,9 @@ public:
 
     const NgaPackManifest& Manifest() const { return manifest_; }
     bool IsPackLoaded() const { return pack_loaded_; }
-    StreamerPerfStats GetL2Stats() const { return l2_.streamer.GetStats(); }
-    StreamerPerfStats GetL3Stats() const { return l3_.streamer.GetStats(); }
+    StreamerPerfStats GetL2Stats() const { return paired_mode_ ? paired_streamer_.GetStats() : l2_.streamer.GetStats(); }
+    StreamerPerfStats GetL3Stats() const { return paired_mode_ ? StreamerPerfStats{} : l3_.streamer.GetStats(); }
+    bool IsPairedMode() const { return paired_mode_; }
     void SetPropFpsCap(uint8_t fps_cap);
     uint8_t GetPropFpsCap() const { return l2_.streamer.GetFpsCap(); }
     void SetWorkerPriority(uint8_t prio);
@@ -196,11 +201,14 @@ private:
     uint64_t        comp_inv_px_total_ = 0U;
     uint32_t        comp_inv_count_ = 0U;
 
-    LayerSlot        l2_{};
-    LayerSlot        l3_{};
-    SteadyBenchState steady_{};
-    char             pack_revision_[32] = "none";
-    char             last_err_[96]{};
+    LayerSlot                    l2_{};
+    LayerSlot                    l3_{};
+    NgaPairedStreamer            paired_streamer_{};
+    NgaPairedStreamer::PairedFrameView held_pair_{};
+    bool                         paired_mode_ = false;
+    SteadyBenchState             steady_{};
+    char                         pack_revision_[32] = "none";
+    char                         last_err_[96]{};
 };
 
 // Convenience owner uniting P3 GraphicsV2Director + P4 GraphicsV2Compositor.

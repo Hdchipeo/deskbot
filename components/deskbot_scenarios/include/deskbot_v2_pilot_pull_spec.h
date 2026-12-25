@@ -9,6 +9,7 @@
 namespace deskbot {
 
 constexpr size_t kV2PilotFileCount = 11U;
+constexpr size_t kV2PilotPairFileCount = 9U;
 constexpr size_t kV2PilotMaxSingleFileBytes = 12U * 1024U * 1024U; // Largest file is art_l2.nga (~8.38 MB)
 constexpr size_t kV2PilotMaxSumsBytes = 4096U;
 constexpr uint64_t kV2PilotMinFreeSdBytes = 40ULL * 1024ULL * 1024ULL; // 40 MiB headroom for ~25.27 MB pack
@@ -48,6 +49,32 @@ inline constexpr PilotTrustedEntry kV2PilotLz4TrustedFiles[kV2PilotFileCount] = 
     {"cof_l3.bin",    "881940749e71cdb4b524c24a8be49944db66a7a766ce9e2328c6ee0e5fb00b23"},
     {"wrk_l2.nga",    "6a2ee78cd3e983c10bdbc4778a6de81aa6a116ee3a93ecc00a683551fd41433b"},
     {"wrk_l2.bin",    "9cef17eae54ab3bfc81ceca61ed39cda40b187ad2df2daf2665959546dbe52fb"},
+};
+
+// Exact allowlist + compile-time trusted SHA-256 digests for Rev.12-C sequential paired NGP1 pack (9 files).
+// Staged separately into /sdcard/media/v2_pilot_pair{,_stage}; NEVER overwrites RAW or LZ4 packs.
+inline constexpr PilotTrustedEntry kV2PilotPairTrustedFiles[kV2PilotPairFileCount] = {
+    {"manifest.json", "a00dda8d8d78d3de40d7fdc8625e450b65426f790ab86df10325df086c6bfdc1"},
+    {"art_pair.ngp",  "8e3657cc3af2d623c908836642f100947d5f76fc9dd88701e6f4dae41bc92dc8"},
+    {"art_l2.bin",    "9d39e6428567d5ee079aa42343549707956c2b587f7749621d5a5462d63a4ef7"},
+    {"art_l3.bin",    "61658bdf5e81530bb495e756ae5cbd4b17161179f4392cb9680fac91e3a01147"},
+    {"cof_pair.ngp",  "6523399aa584101d63fec650b7fbe9d3af1f36d2709d060a6d884337c1bb7433"},
+    {"cof_l2.bin",    "b02e935d618fef8948d860e27ddf4a14736536bd827b6c28287050440677a610"},
+    {"cof_l3.bin",    "881940749e71cdb4b524c24a8be49944db66a7a766ce9e2328c6ee0e5fb00b23"},
+    {"wrk_pair.ngp",  "053f2f460a6015308cd77f2149824790d9e387cb8d329b17131472e0185bc07b"},
+    {"wrk_l2.bin",    "9cef17eae54ab3bfc81ceca61ed39cda40b187ad2df2daf2665959546dbe52fb"},
+};
+
+inline constexpr const char* kV2PilotPairAllowlist[kV2PilotPairFileCount] = {
+    "manifest.json",
+    "art_pair.ngp",
+    "art_l2.bin",
+    "art_l3.bin",
+    "cof_pair.ngp",
+    "cof_l2.bin",
+    "cof_l3.bin",
+    "wrk_pair.ngp",
+    "wrk_l2.bin",
 };
 
 inline constexpr const char* kV2PilotAllowlist[kV2PilotFileCount] = {
@@ -111,10 +138,12 @@ inline char LowerAscii(char c) {
     return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
-inline int FindPilotAllowlistIndex(const char* name) {
-    if (!name) return -1;
-    for (size_t i = 0; i < kV2PilotFileCount; ++i) {
-        if (std::strcmp(name, kV2PilotAllowlist[i]) == 0) {
+inline int FindPilotAllowlistIndex(const char* name,
+                                   const char* const* allowlist = kV2PilotAllowlist,
+                                   size_t count = kV2PilotFileCount) {
+    if (!name || !allowlist) return -1;
+    for (size_t i = 0; i < count; ++i) {
+        if (std::strcmp(name, allowlist[i]) == 0) {
             return static_cast<int>(i);
         }
     }
@@ -200,14 +229,16 @@ inline bool ValidatePilotBaseUrl(const char* raw_url, char* out_clean, size_t ou
     return true;
 }
 
-// Strictly parses `SHA256SUMS` and requires exact 11/11 allowlisted pilot entries with no extras or duplicates.
-inline bool ParseAndVerifyPilotSha256Sums(const char* text,
-                                          size_t len,
-                                          PilotFileHash out[kV2PilotFileCount],
-                                          char* err,
-                                          size_t err_sz,
-                                          const PilotTrustedEntry* trusted_files = kV2PilotTrustedFiles) {
-    if (!trusted_files) trusted_files = kV2PilotTrustedFiles;
+// Strictly parses `SHA256SUMS` and requires exact N/N allowlisted pilot entries with no extras or duplicates.
+inline bool ParseAndVerifyPilotSha256SumsN(const char* text,
+                                           size_t len,
+                                           const char* const* allowlist,
+                                           size_t expected_count,
+                                           const PilotTrustedEntry* trusted_files,
+                                           PilotFileHash* out,
+                                           char* err,
+                                           size_t err_sz) {
+    if (!trusted_files || !allowlist || expected_count == 0U) return false;
     auto set_err = [&](const char* msg) {
         if (err && err_sz > 0U) {
             std::snprintf(err, err_sz, "%s", msg);
@@ -217,9 +248,9 @@ inline bool ParseAndVerifyPilotSha256Sums(const char* text,
         set_err("sums_size_invalid");
         return false;
     }
-    for (size_t i = 0; i < kV2PilotFileCount; ++i) {
+    for (size_t i = 0; i < expected_count; ++i) {
         out[i] = PilotFileHash{};
-        out[i].name = kV2PilotAllowlist[i];
+        out[i].name = allowlist[i];
     }
 
     size_t pos = 0U;
@@ -236,7 +267,6 @@ inline bool ParseAndVerifyPilotSha256Sums(const char* text,
         if (line_end > pos) {
             const char* line = text + pos;
             const size_t l_len = line_end - pos;
-            // Expect: <64 hex><whitespace>[*]<filename>
             if (l_len < 66U) {
                 set_err("sums_line_too_short");
                 return false;
@@ -277,7 +307,7 @@ inline bool ParseAndVerifyPilotSha256Sums(const char* text,
                 set_err("sums_unsafe_filename");
                 return false;
             }
-            const int idx = detail::FindPilotAllowlistIndex(name);
+            const int idx = detail::FindPilotAllowlistIndex(name, allowlist, expected_count);
             if (idx < 0) {
                 set_err("sums_unexpected_file");
                 return false;
@@ -297,11 +327,22 @@ inline bool ParseAndVerifyPilotSha256Sums(const char* text,
         pos = next_pos;
     }
 
-    if (parsed_count != kV2PilotFileCount) {
+    if (parsed_count != expected_count) {
         set_err("sums_incomplete_count");
         return false;
     }
     return true;
+}
+
+inline bool ParseAndVerifyPilotSha256Sums(const char* text,
+                                          size_t len,
+                                          PilotFileHash out[kV2PilotFileCount],
+                                          char* err,
+                                          size_t err_sz,
+                                          const PilotTrustedEntry* trusted_files = kV2PilotTrustedFiles) {
+    return ParseAndVerifyPilotSha256SumsN(text, len, kV2PilotAllowlist, kV2PilotFileCount,
+                                           trusted_files ? trusted_files : kV2PilotTrustedFiles,
+                                           out, err, err_sz);
 }
 
 } // namespace deskbot

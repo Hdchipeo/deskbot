@@ -29,6 +29,8 @@ constexpr const char* kStageRel = "media/v2_pilot_stage";
 constexpr const char* kLiveRel = "media/v2_pilot";
 constexpr const char* kStageLz4Rel = "media/v2_pilot_lz4_stage";
 constexpr const char* kLiveLz4Rel = "media/v2_pilot_lz4";
+constexpr const char* kStagePairRel = "media/v2_pilot_pair_stage";
+constexpr const char* kLivePairRel = "media/v2_pilot_pair";
 
 struct ScopedSdLock {
     SemaphoreHandle_t mtx = nullptr;
@@ -110,7 +112,7 @@ void DeskbotV2PilotPuller::RequestCancel() {
     cancel_requested_.store(true, std::memory_order_release);
 }
 
-bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err, bool lz4_pack) {
+bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err, bool lz4_pack, bool pair_pack) {
     if (running_.load(std::memory_order_acquire)) {
         out_err = "pull_already_running";
         return false;
@@ -159,9 +161,10 @@ bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err,
     {
         std::lock_guard<std::mutex> lock(status_mu_);
         std::snprintf(base_url_, sizeof(base_url_), "%s", clean_url);
-        target_lz4_ = lz4_pack;
+        target_pair_ = pair_pack;
+        target_lz4_ = (!pair_pack && lz4_pack);
         files_done_ = 0U;
-        files_total_ = static_cast<uint32_t>(deskbot::kV2PilotFileCount);
+        files_total_ = static_cast<uint32_t>(pair_pack ? deskbot::kV2PilotPairFileCount : deskbot::kV2PilotFileCount);
         bytes_done_ = 0U;
         std::snprintf(state_, sizeof(state_), "%s", "starting");
         current_file_[0] = '\0';
@@ -422,16 +425,16 @@ bool DeskbotV2PilotPuller::DownloadAndVerifyFile(const char* url,
     return ok;
 }
 
-void DeskbotV2PilotPuller::CleanupStagingDir(const char* stage_rel) {
-    if (sd_ == nullptr || !sd_->IsMounted() || stage_rel == nullptr) return;
+void DeskbotV2PilotPuller::CleanupStagingDir(const char* stage_rel, const char* const* allowlist, size_t file_count) {
+    if (sd_ == nullptr || !sd_->IsMounted() || stage_rel == nullptr || !allowlist) return;
     SemaphoreHandle_t sd_mtx = sd_->GetIoMutex();
     ScopedSdLock lk(sd_mtx, pdMS_TO_TICKS(2000));
     if (!lk.locked) return;
     char rel[96]{};
-    for (size_t i = 0; i < deskbot::kV2PilotFileCount; ++i) {
-        std::snprintf(rel, sizeof(rel), "%s/%s.part", stage_rel, deskbot::kV2PilotAllowlist[i]);
+    for (size_t i = 0; i < file_count; ++i) {
+        std::snprintf(rel, sizeof(rel), "%s/%s.part", stage_rel, allowlist[i]);
         RemoveRelQuiet(rel);
-        std::snprintf(rel, sizeof(rel), "%s/%s", stage_rel, deskbot::kV2PilotAllowlist[i]);
+        std::snprintf(rel, sizeof(rel), "%s/%s", stage_rel, allowlist[i]);
         RemoveRelQuiet(rel);
     }
     std::snprintf(rel, sizeof(rel), "%s/SHA256SUMS", stage_rel);
@@ -482,15 +485,21 @@ void DeskbotV2PilotPuller::RunWorker() {
     } guard{ws};
 
     bool is_lz4 = false;
+    bool is_pair = false;
     {
         std::lock_guard<std::mutex> lock(status_mu_);
         std::snprintf(ws->base, sizeof(ws->base), "%s", base_url_);
+        is_pair = target_pair_;
         is_lz4 = target_lz4_;
     }
-    const char* stage_rel = is_lz4 ? kStageLz4Rel : kStageRel;
-    const char* live_rel = is_lz4 ? kLiveLz4Rel : kLiveRel;
+    const char* stage_rel = is_pair ? kStagePairRel : (is_lz4 ? kStageLz4Rel : kStageRel);
+    const char* live_rel = is_pair ? kLivePairRel : (is_lz4 ? kLiveLz4Rel : kLiveRel);
+    const char* const* allowlist = is_pair ? deskbot::kV2PilotPairAllowlist : deskbot::kV2PilotAllowlist;
+    const size_t file_count = is_pair ? deskbot::kV2PilotPairFileCount : deskbot::kV2PilotFileCount;
     const deskbot::PilotTrustedEntry* trusted_tbl =
-        is_lz4 ? deskbot::kV2PilotLz4TrustedFiles : deskbot::kV2PilotTrustedFiles;
+        is_pair ? deskbot::kV2PilotPairTrustedFiles
+                : (is_lz4 ? deskbot::kV2PilotLz4TrustedFiles : deskbot::kV2PilotTrustedFiles);
+    const char* pack_label = is_pair ? "pair" : (is_lz4 ? "lz4" : "raw");
 
     SetState("fetching_sums", "", "SHA256SUMS");
     std::snprintf(ws->url, sizeof(ws->url), "%s/SHA256SUMS", ws->base);
@@ -502,17 +511,17 @@ void DeskbotV2PilotPuller::RunWorker() {
         return;
     }
 
-    if (!deskbot::ParseAndVerifyPilotSha256Sums(reinterpret_cast<const char*>(ws->buf), sums_len,
-                                                ws->hashes, ws->parse_err, sizeof(ws->parse_err),
-                                                trusted_tbl)) {
+    if (!deskbot::ParseAndVerifyPilotSha256SumsN(reinterpret_cast<const char*>(ws->buf), sums_len,
+                                                 allowlist, file_count, trusted_tbl,
+                                                 ws->hashes, ws->parse_err, sizeof(ws->parse_err))) {
         SetState("failed", ws->parse_err, "SHA256SUMS");
-        ESP_LOGW(kTag, "Invalid SHA256SUMS (pack=%s): %s", is_lz4 ? "lz4" : "raw", ws->parse_err);
+        ESP_LOGW(kTag, "Invalid SHA256SUMS (pack=%s): %s", pack_label, ws->parse_err);
         return;
     }
     const std::string sums_copy(reinterpret_cast<const char*>(ws->buf), sums_len);
 
-    // Prepare isolated staging directory (never touches Library50 or live RAW pack during transfer).
-    CleanupStagingDir(stage_rel);
+    // Prepare isolated staging directory (never touches Library50 or live packs during transfer).
+    CleanupStagingDir(stage_rel, allowlist, file_count);
     {
         ScopedSdLock lk(sd_->GetIoMutex(), pdMS_TO_TICKS(2000));
         if (!lk.locked || !EnsureRelDir(kMediaDir) || !EnsureRelDir(stage_rel)) {
@@ -522,9 +531,9 @@ void DeskbotV2PilotPuller::RunWorker() {
     }
 
     uint64_t total_ok_bytes = 0ULL;
-    for (size_t i = 0; i < deskbot::kV2PilotFileCount; ++i) {
+    for (size_t i = 0; i < file_count; ++i) {
         if (cancel_requested_.load(std::memory_order_acquire)) {
-            CleanupStagingDir(stage_rel);
+            CleanupStagingDir(stage_rel, allowlist, file_count);
             SetState("cancelled", "cancelled", ws->hashes[i].name);
             ESP_LOGW(kTag, "Pilot pull cancelled before %s", ws->hashes[i].name);
             return;
@@ -532,7 +541,7 @@ void DeskbotV2PilotPuller::RunWorker() {
         if (idle_guard_) {
             std::string busy;
             if (!idle_guard_(busy)) {
-                CleanupStagingDir(stage_rel);
+                CleanupStagingDir(stage_rel, allowlist, file_count);
                 SetState("aborted", busy.empty() ? "system_busy" : busy.c_str(), ws->hashes[i].name);
                 ESP_LOGW(kTag, "Pilot pull aborted before %s: %s", ws->hashes[i].name, busy.c_str());
                 return;
@@ -546,7 +555,7 @@ void DeskbotV2PilotPuller::RunWorker() {
 
         size_t got = 0U;
         if (!DownloadAndVerifyFile(ws->url, ws->part_rel, ws->hashes[i].sha256, ws->buf, got, err)) {
-            CleanupStagingDir(stage_rel);
+            CleanupStagingDir(stage_rel, allowlist, file_count);
             const char* fail_state = (err == "cancelled") ? "cancelled" :
                                      ((err == "v2_must_be_off" || err == "audio_busy" || err == "scenario_busy" || err == "device_not_idle" || err == "system_busy") ? "aborted" : "failed");
             SetState(fail_state, err.c_str(), ws->hashes[i].name);
@@ -556,7 +565,7 @@ void DeskbotV2PilotPuller::RunWorker() {
 
         if (!DeskbotSdStorage::BuildSafePath(ws->part_rel, ws->abs_part, sizeof(ws->abs_part)) ||
             !DeskbotSdStorage::BuildSafePath(ws->dst_rel, ws->abs_dst, sizeof(ws->abs_dst))) {
-            CleanupStagingDir(stage_rel);
+            CleanupStagingDir(stage_rel, allowlist, file_count);
             SetState("failed", "bad_rename_path", ws->hashes[i].name);
             return;
         }
@@ -569,7 +578,7 @@ void DeskbotV2PilotPuller::RunWorker() {
             }
         }
         if (!ren_ok) {
-            CleanupStagingDir(stage_rel);
+            CleanupStagingDir(stage_rel, allowlist, file_count);
             SetState("failed", "stage_rename_failed", ws->hashes[i].name);
             return;
         }
@@ -579,8 +588,9 @@ void DeskbotV2PilotPuller::RunWorker() {
             std::lock_guard<std::mutex> lock(status_mu_);
             files_done_ = static_cast<uint32_t>(i + 1U);
         }
-        ESP_LOGI(kTag, "[%u/11] %s OK (%lu B, sha=%.12s...)",
+        ESP_LOGI(kTag, "[%u/%u] %s OK (%lu B, sha=%.12s...)",
                  static_cast<unsigned>(i + 1U),
+                 static_cast<unsigned>(file_count),
                  ws->hashes[i].name,
                  static_cast<unsigned long>(got),
                  ws->hashes[i].sha256);
@@ -601,7 +611,7 @@ void DeskbotV2PilotPuller::RunWorker() {
             }
         }
         if (!sums_ok) {
-            CleanupStagingDir(stage_rel);
+            CleanupStagingDir(stage_rel, allowlist, file_count);
             SetState("failed", "write_sums_failed");
             return;
         }
@@ -618,18 +628,18 @@ void DeskbotV2PilotPuller::RunWorker() {
                            (ws->mf.scene_count == 3U);
         if (!ok_mf) {
             ESP_LOGW(kTag, "Staged manifest validation failed: %s", ws->mf_err);
-            CleanupStagingDir(stage_rel);
+            CleanupStagingDir(stage_rel, allowlist, file_count);
             SetState("failed", ws->mf_err[0] ? ws->mf_err : "manifest_invalid", "manifest.json");
             return;
         }
     }
 
-    // Move all 11 verified files + SHA256SUMS from staging into live target dir (RAW or LZ4 isolated).
+    // Move all verified files + SHA256SUMS from staging into live target dir (RAW, LZ4, or PAIR isolated).
     SetState("activating", "");
     {
         ScopedSdLock lk(sd_->GetIoMutex(), pdMS_TO_TICKS(3000));
         if (!lk.locked || !EnsureRelDir(live_rel)) {
-            CleanupStagingDir(stage_rel);
+            CleanupStagingDir(stage_rel, allowlist, file_count);
             SetState("failed", "mkdir_live_failed");
             return;
         }
@@ -643,9 +653,9 @@ void DeskbotV2PilotPuller::RunWorker() {
             std::remove(ws->abs_dst);
             return std::rename(ws->abs_part, ws->abs_dst) == 0;
         };
-        for (size_t i = 0; i < deskbot::kV2PilotFileCount; ++i) {
-            if (!move_one(deskbot::kV2PilotAllowlist[i])) {
-                SetState("failed", "activate_rename_failed", deskbot::kV2PilotAllowlist[i]);
+        for (size_t i = 0; i < file_count; ++i) {
+            if (!move_one(allowlist[i])) {
+                SetState("failed", "activate_rename_failed", allowlist[i]);
                 return;
             }
         }
@@ -658,15 +668,17 @@ void DeskbotV2PilotPuller::RunWorker() {
         }
     }
 
-    // Only auto-reload active pack for RAW pulls; LZ4 stays staged until explicit pack_lz4 switch.
-    if (!is_lz4 && on_activated_) {
+    // Only auto-reload active pack for RAW pulls; LZ4 & PAIR stay staged until explicit switch.
+    if (!is_lz4 && !is_pair && on_activated_) {
         on_activated_();
     }
     SetState("completed", "");
-    ESP_LOGI(kTag, "PILOT_PULL_OK (11/11 files, %llu B -> /sdcard/%s, pack=%s, V2 stays OFF)",
+    ESP_LOGI(kTag, "PILOT_PULL_OK (%u/%u files, %llu B -> /sdcard/%s, pack=%s, V2 stays OFF)",
+             static_cast<unsigned>(file_count),
+             static_cast<unsigned>(file_count),
              static_cast<unsigned long long>(total_ok_bytes),
              live_rel,
-             is_lz4 ? "lz4" : "raw");
+             pack_label);
 }
 
 }  // namespace deskbot_fw

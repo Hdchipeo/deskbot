@@ -3051,21 +3051,31 @@ private:
             return true;
         }
         if (action == "pull_pilot_lz4") {
-            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err, true)) {
+            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err, true, false)) {
                 out_data = v2_pilot_puller_.StatusJson();
                 return false;
             }
             out_data = v2_pilot_puller_.StatusJson();
             return true;
         }
-        if (action == "pack_raw" || action == "pack_lz4") {
+        if (action == "pull_pilot_pair") {
+            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err, false, true)) {
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            out_data = v2_pilot_puller_.StatusJson();
+            return true;
+        }
+        if (action == "pack_raw" || action == "pack_lz4" || action == "pack_pair") {
             if (v2_pilot_puller_.IsRunning()) {
                 out_err = "pull_in_progress";
                 out_data = v2_pilot_puller_.StatusJson();
                 return false;
             }
-            display_->SetGraphicsV2PackRoot(
-                action == "pack_lz4" ? "/sdcard/media/v2_pilot_lz4" : "/sdcard/media/v2_pilot");
+            const char* root = (action == "pack_pair")
+                                   ? "/sdcard/media/v2_pilot_pair"
+                                   : (action == "pack_lz4" ? "/sdcard/media/v2_pilot_lz4" : "/sdcard/media/v2_pilot");
+            display_->SetGraphicsV2PackRoot(root);
             out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
             return true;
         }
@@ -3129,6 +3139,12 @@ private:
             display_->SetGraphicsV2DirtyRect(true);
         } else if (action == "dirty_off") {
             display_->SetGraphicsV2DirtyRect(false);
+        } else if (action == "eye_fps_25") {
+            display_->SetGraphicsV2EyeFpsCap(25U);
+        } else if (action == "eye_fps_30") {
+            display_->SetGraphicsV2EyeFpsCap(30U);
+        } else if (action == "eye_fps_60") {
+            display_->SetGraphicsV2EyeFpsCap(60U);
         } else if (action == "r12_microbench") {
             if (v2_pilot_puller_.IsRunning()) {
                 out_err = "pull_in_progress";
@@ -3679,7 +3695,7 @@ private:
             });
 
         mcp.AddTool("self.deskbot.graphics_v2",
-                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|dirty_on|dirty_off|r12_microbench|r12_status|r12_cancel|io_buf_on|io_buf_off|pack_raw|pack_lz4|pull_pilot|pull_pilot_lz4|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|dirty_on|dirty_off|eye_fps_25|eye_fps_30|eye_fps_60|r12_microbench|r12_status|r12_cancel|io_buf_on|io_buf_off|pack_raw|pack_lz4|pack_pair|pull_pilot|pull_pilot_lz4|pull_pilot_pair|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
                     PropertyList({
                         Property("action", kPropertyTypeString, std::string("status")),
                         Property("scene", kPropertyTypeString, std::string("coffee")),

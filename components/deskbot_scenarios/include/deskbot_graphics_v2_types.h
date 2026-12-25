@@ -119,6 +119,7 @@ struct V2SceneTimeline {
     static constexpr size_t kMaxEyeCues = 16;
     V2SceneId     id = V2SceneId::kNone;
     uint32_t      duration_ms = 0;
+    char          pair_nga[48]{}; // Optional Rev.12-C sequential paired NGP1 clip (empty for legacy NGA1)
     V2LayerTiming l2{};
     V2LayerTiming l3{};
     V2EyeCue      eye_cues[kMaxEyeCues]{};
