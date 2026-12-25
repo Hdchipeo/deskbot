@@ -33,7 +33,7 @@ public:
               IdleGuardFn idle_guard,
               OnActivatedFn on_activated,
               OnRunningChangeFn on_running_change = {});
-    bool StartPull(const char* base_url, std::string& out_err);
+    bool StartPull(const char* base_url, std::string& out_err, bool lz4_pack = false);
     void RequestCancel();
     bool IsRunning() const { return running_.load(std::memory_order_acquire); }
     std::string StatusJson() const;
@@ -49,7 +49,7 @@ private:
                                uint8_t* stream_buf,
                                size_t& out_bytes,
                                std::string& out_err);
-    void CleanupStagingDir();
+    void CleanupStagingDir(const char* stage_rel);
 
     DeskbotSdStorage* sd_ = nullptr;
     IdleGuardFn idle_guard_{};
@@ -59,6 +59,7 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> cancel_requested_{false};
     std::atomic<bool> stack_in_psram_{false};
+    bool target_lz4_ = false;
     mutable std::mutex status_mu_{};
     char base_url_[196]{};
     char state_[24] = "idle";

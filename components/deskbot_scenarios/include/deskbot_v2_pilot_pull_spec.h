@@ -34,6 +34,22 @@ inline constexpr PilotTrustedEntry kV2PilotTrustedFiles[kV2PilotFileCount] = {
     {"wrk_l2.bin",    "9cef17eae54ab3bfc81ceca61ed39cda40b187ad2df2daf2665959546dbe52fb"},
 };
 
+// Exact allowlist + compile-time trusted SHA-256 digests for Rev.9 LZ4-HC9 pilot pack (11 files).
+// Staged separately into /sdcard/media/v2_pilot_lz4{,_stage}; NEVER overwrites RAW /sdcard/media/v2_pilot.
+inline constexpr PilotTrustedEntry kV2PilotLz4TrustedFiles[kV2PilotFileCount] = {
+    {"manifest.json", "01ee76df63dba9661ba6fe93f6add094b4458779ddd45a0d819668b26ec2f57f"},
+    {"art_l2.nga",    "9e4b42af05d7ade2e90dfae006e8f84c4da7b195ebf8e1af8d4cb25298ca3220"},
+    {"art_l2.bin",    "9d39e6428567d5ee079aa42343549707956c2b587f7749621d5a5462d63a4ef7"},
+    {"art_l3.nga",    "3c1d06096afb8e7ee92c81c2148809b5a6048bdd4fd772f91b65ad9be9db325a"},
+    {"art_l3.bin",    "61658bdf5e81530bb495e756ae5cbd4b17161179f4392cb9680fac91e3a01147"},
+    {"cof_l2.nga",    "531536ef36c5605d40f962df945e4ef924609ec51f576994b72040bc6db460f2"},
+    {"cof_l2.bin",    "b02e935d618fef8948d860e27ddf4a14736536bd827b6c28287050440677a610"},
+    {"cof_l3.nga",    "cc16387d126226479219e92a8a9741956b18e26df5ba462a79d6647361eb71cf"},
+    {"cof_l3.bin",    "881940749e71cdb4b524c24a8be49944db66a7a766ce9e2328c6ee0e5fb00b23"},
+    {"wrk_l2.nga",    "6a2ee78cd3e983c10bdbc4778a6de81aa6a116ee3a93ecc00a683551fd41433b"},
+    {"wrk_l2.bin",    "9cef17eae54ab3bfc81ceca61ed39cda40b187ad2df2daf2665959546dbe52fb"},
+};
+
 inline constexpr const char* kV2PilotAllowlist[kV2PilotFileCount] = {
     "manifest.json",
     "art_l2.nga",
@@ -189,7 +205,9 @@ inline bool ParseAndVerifyPilotSha256Sums(const char* text,
                                           size_t len,
                                           PilotFileHash out[kV2PilotFileCount],
                                           char* err,
-                                          size_t err_sz) {
+                                          size_t err_sz,
+                                          const PilotTrustedEntry* trusted_files = kV2PilotTrustedFiles) {
+    if (!trusted_files) trusted_files = kV2PilotTrustedFiles;
     auto set_err = [&](const char* msg) {
         if (err && err_sz > 0U) {
             std::snprintf(err, err_sz, "%s", msg);
@@ -268,7 +286,7 @@ inline bool ParseAndVerifyPilotSha256Sums(const char* text,
                 set_err("sums_duplicate_file");
                 return false;
             }
-            if (std::strcmp(hex, kV2PilotTrustedFiles[idx].trusted_sha256) != 0) {
+            if (std::strcmp(hex, trusted_files[idx].trusted_sha256) != 0) {
                 set_err("sums_untrusted_hash");
                 return false;
             }

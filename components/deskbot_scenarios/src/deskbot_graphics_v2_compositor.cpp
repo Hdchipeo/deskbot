@@ -99,6 +99,16 @@ void GraphicsV2Compositor::SetPackRoot(const char* pack_root_dir) {
     std::snprintf(pack_revision_, sizeof(pack_revision_), "%s", "none");
 }
 
+const char* GraphicsV2Compositor::PackSlotName() const {
+    static constexpr const char kLz4Suffix[] = "lz4";
+    constexpr size_t kSuffixLen = sizeof(kLz4Suffix) - 1U;
+    if (pack_root_.size() >= kSuffixLen &&
+        pack_root_.compare(pack_root_.size() - kSuffixLen, kSuffixLen, kLz4Suffix) == 0) {
+        return "lz4";
+    }
+    return "raw";
+}
+
 void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
     if (pools_enabled_ == enabled) return;
     pools_enabled_ = enabled;
@@ -498,7 +508,7 @@ std::string GraphicsV2Runtime::StatusJson() const {
     out.reserve(1280);
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
-                  "\"pack_revision\":\"%s\",\"fps_cap\":%lu,\"ring_slots\":%lu,"
+                  "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"fps_cap\":%lu,\"ring_slots\":%lu,"
                   "\"io_unbuffered\":%s,\"crc_selftest_ok\":%s,"
                   "\"psram_free\":%lu,\"psram_largest\":%lu,"
                   "\"dma_free\":%lu,\"dma_min\":%lu,\"dma_largest\":%lu,"
@@ -508,6 +518,7 @@ std::string GraphicsV2Runtime::StatusJson() const {
                   V2SceneToName(st.active_scene),
                   V2SourceModeToName(st.source_mode),
                   st.pack_revision,
+                  compositor_.PackSlotName(),
                   static_cast<unsigned long>(s2.fps_cap),
                   static_cast<unsigned long>(Nga1ClipStreamer::kRingSlots),
                   compositor_.IsIoUnbuffered() ? "true" : "false",

@@ -31,6 +31,7 @@ public:
     void UpdateScene(uint32_t elapsed_ms, uint32_t generation, uint32_t& out_dropped_frames) override;
     void CancelScene(uint32_t generation, bool hard_hide) override;
     const char* PackRevision() const override { return pack_revision_; }
+    const char* PackSlotName() const;
     const char* LastError() const override { return last_err_; }
 
     const NgaPackManifest& Manifest() const { return manifest_; }

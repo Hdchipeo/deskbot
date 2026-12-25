@@ -1237,6 +1237,15 @@ void DeskbotLcdDisplay::ReloadGraphicsV2Pack() {
     graphics_v2_.SetPackRoot("/sdcard/media/v2_pilot");
 }
 
+void DeskbotLcdDisplay::SetGraphicsV2PackRoot(const char* abs_root) {
+    if (!abs_root || abs_root[0] == '\0') return;
+    DisplayLockGuard lock(this);
+    if (graphics_v2_.IsEnabled()) {
+        graphics_v2_.SetEnabled(false, lv_tick_get());
+    }
+    graphics_v2_.SetPackRoot(abs_root);
+}
+
 std::string DeskbotLcdDisplay::GraphicsV2StatusJson() {
     DisplayLockGuard lock(this);
     return graphics_v2_.StatusJson();

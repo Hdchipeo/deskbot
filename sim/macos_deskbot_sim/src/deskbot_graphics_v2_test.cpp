@@ -1737,12 +1737,42 @@ bool TestLz4CodecAndBackwardCompat(const std::filesystem::path& raw_bundle_dir,
             return false;
         }
         if (expect_lz4_json &&
-            (sj.find("\"l2_dec_avg_us\":") == std::string::npos || sj.find("\"l3_dec_avg_us\":") == std::string::npos)) {
-            std::fprintf(stderr, "[FAIL] StatusJson missing dec_avg_us keys: %s\n", sj.c_str());
+            (sj.find("\"l2_dec_avg_us\":") == std::string::npos ||
+             sj.find("\"l3_dec_avg_us\":") == std::string::npos ||
+             sj.find("\"pack_slot\":\"lz4\"") == std::string::npos)) {
+            std::fprintf(stderr, "[FAIL] StatusJson missing LZ4 keys: %s\n", sj.c_str());
+            return false;
+        }
+        if (!expect_lz4_json && sj.find("\"pack_slot\":\"raw\"") == std::string::npos) {
+            std::fprintf(stderr, "[FAIL] StatusJson missing pack_slot=raw: %s\n", sj.c_str());
             return false;
         }
         return true;
     };
+    // Verify dual trusted SHA256SUMS tables strictly accept matching packs and cross-reject mismatches.
+    {
+        auto read_txt = [](const std::filesystem::path& p) {
+            std::ifstream in(p, std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        };
+        const std::string raw_sums = read_txt(raw_bundle_dir / "SHA256SUMS");
+        const std::string lz4_sums = read_txt(lz4_bundle_dir / "SHA256SUMS");
+        PilotFileHash parsed[kV2PilotFileCount]{};
+        char perr[64]{};
+        if (!ParseAndVerifyPilotSha256Sums(raw_sums.c_str(), raw_sums.size(), parsed, perr, sizeof(perr), kV2PilotTrustedFiles)) {
+            std::fprintf(stderr, "[FAIL] RAW SHA256SUMS rejected by RAW table: %s\n", perr);
+            return false;
+        }
+        if (!ParseAndVerifyPilotSha256Sums(lz4_sums.c_str(), lz4_sums.size(), parsed, perr, sizeof(perr), kV2PilotLz4TrustedFiles)) {
+            std::fprintf(stderr, "[FAIL] LZ4 SHA256SUMS rejected by LZ4 table: %s\n", perr);
+            return false;
+        }
+        if (ParseAndVerifyPilotSha256Sums(raw_sums.c_str(), raw_sums.size(), parsed, perr, sizeof(perr), kV2PilotLz4TrustedFiles) ||
+            ParseAndVerifyPilotSha256Sums(lz4_sums.c_str(), lz4_sums.size(), parsed, perr, sizeof(perr), kV2PilotTrustedFiles)) {
+            std::fprintf(stderr, "[FAIL] Cross-pack SHA256SUMS mismatch was NOT rejected\n");
+            return false;
+        }
+    }
     uint64_t lz4_stream_b = 0U, raw_stream_b = 0U;
     uint32_t lz4_stream_dec = 0U, raw_stream_dec = 0U;
     if (!run_stream(lz4_bundle_dir, 60U, lz4_stream_b, lz4_stream_dec, true) ||
