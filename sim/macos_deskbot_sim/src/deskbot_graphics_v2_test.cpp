@@ -1896,9 +1896,13 @@ bool TestSteadyStateLoopAndPriorityApi(const std::filesystem::path& lz4_bundle_d
             if (!ss.steady_mode || !ss.dual_layer ||
                 ss.l2_frames < 80U || ss.l3_frames < 80U || ss.paired_frames < 60U ||
                 ss.l2_int_p95_us == 0U || ss.l3_int_p95_us == 0U ||
+                ss.l2_int_p99_us < ss.l2_int_p95_us ||
+                ss.l2_stalls_2x < 1U ||
                 ss.l2_int_max_us < 240000U ||
                 sj_art.find("\"steady_paired_frames\":") == std::string::npos ||
-                sj_art.find("\"l2_int_p95_us\":") == std::string::npos) {
+                sj_art.find("\"l2_int_p95_us\":") == std::string::npos ||
+                sj_art.find("\"l2_int_p99_us\":") == std::string::npos ||
+                sj_art.find("\"l2_stalls_2x\":") == std::string::npos) {
                 std::fprintf(stderr, "[FAIL] Steady art_studio metrics out of bounds\n");
                 ok = false;
             }
@@ -2102,6 +2106,10 @@ bool TestRev11DirectBlenderZeroGhostingAndDirtyArea(const std::filesystem::path&
         out_disp_l3 = rt.Compositor().GetL3Stats().frames_displayed;
         DisplayRenderTelemetry dp{};
         dp.render_p95_ms = 22.5f;
+        dp.render_p99_ms = 28.5f;
+        dp.flushes_per_frame = 6.0f;
+        dp.buf_lines = 12U;
+        dp.double_buf = false;
         dp.ota_defers = 3U;
         out_json = rt.StatusJson(0U, &dp);
         rt.SetEnabled(false, 9000U);
@@ -2142,6 +2150,12 @@ bool TestRev11DirectBlenderZeroGhostingAndDirtyArea(const std::filesystem::path&
         if (j_on.find("\"dirty_rect\":true") == std::string::npos ||
             j_on.find("\"comp_inv_px_avg\":") == std::string::npos ||
             j_on.find("\"render_p95_ms\":22.50") == std::string::npos ||
+            j_on.find("\"render_p99_ms\":28.50") == std::string::npos ||
+            j_on.find("\"flushes_per_frame\":6.0") == std::string::npos ||
+            j_on.find("\"buf_lines\":12") == std::string::npos ||
+            j_on.find("\"double_buf\":false") == std::string::npos ||
+            j_on.find("\"l2_int_p99_us\":") == std::string::npos ||
+            j_on.find("\"l2_stalls_2x\":") == std::string::npos ||
             j_on.find("\"ota_defers\":3") == std::string::npos) {
             std::fprintf(stderr, "[FAIL] StatusJson missing Rev11 telemetry keys: %s\n", j_on.c_str());
             ok = false;

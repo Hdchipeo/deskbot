@@ -555,6 +555,8 @@ private:
         io_config.lcd_cmd_bits = 32;
         io_config.lcd_param_bits = 8;
         io_config.flags.quad_mode = true;
+        // ESP-IDF v6.0.2: enables direct PSRAM DMA for aligned PSRAM buffers (zero effect on internal DMA strips).
+        io_config.flags.psram_dma_direct = true;
         ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(SPI2_HOST, &io_config, &panel_io));
 
         const co5300_vendor_config_t vendor_config = {
@@ -3049,6 +3051,14 @@ private:
             display_->SetGraphicsV2DirtyRect(true);
         } else if (action == "dirty_off") {
             display_->SetGraphicsV2DirtyRect(false);
+        } else if (action == "r12_microbench") {
+            if (v2_pilot_puller_.IsRunning()) {
+                out_err = "pull_in_progress";
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            out_data = display_->RunR12TileDmaMicrobench();
+            return out_data.find("\"ok\":true") != std::string::npos;
         } else if (action == "stop") {
             display_->StopGraphicsV2Scene("mcp_stop");
         } else if (action == "io_buf_on") {
@@ -3442,7 +3452,7 @@ private:
             });
 
         mcp.AddTool("self.deskbot.graphics_v2",
-                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|dirty_on|dirty_off|io_buf_on|io_buf_off|pack_raw|pack_lz4|pull_pilot|pull_pilot_lz4|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|dirty_on|dirty_off|r12_microbench|io_buf_on|io_buf_off|pack_raw|pack_lz4|pull_pilot|pull_pilot_lz4|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
                     PropertyList({
                         Property("action", kPropertyTypeString, std::string("status")),
                         Property("scene", kPropertyTypeString, std::string("coffee")),

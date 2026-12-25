@@ -16,11 +16,15 @@ struct DisplayRenderTelemetry {
     float    eyes_tick_avg_ms = 0.0f;
     float    render_avg_ms = 0.0f;
     float    render_p95_ms = 0.0f;
+    float    render_p99_ms = 0.0f;
     float    render_max_ms = 0.0f;
     float    flush_wait_avg_ms = 0.0f;
     float    flush_wait_p95_ms = 0.0f;
+    float    flushes_per_frame = 0.0f;
     uint32_t inv_px_avg = 0U;
     uint32_t dma_bytes_avg = 0U;
+    uint16_t buf_lines = 0U;
+    bool     double_buf = false;
     uint32_t ota_defers = 0U;
 };
 
@@ -84,10 +88,14 @@ public:
         uint32_t paired_frames = 0;
         uint32_t l2_int_p50_us = 0;
         uint32_t l2_int_p95_us = 0;
+        uint32_t l2_int_p99_us = 0;
         uint32_t l2_int_max_us = 0;
+        uint32_t l2_stalls_2x = 0;
         uint32_t l3_int_p50_us = 0;
         uint32_t l3_int_p95_us = 0;
+        uint32_t l3_int_p99_us = 0;
         uint32_t l3_int_max_us = 0;
+        uint32_t l3_stalls_2x = 0;
     };
     SteadySummary GetSteadySummary() const;
 
@@ -118,6 +126,8 @@ private:
         uint32_t     l2_frames = 0U;
         uint32_t     l3_frames = 0U;
         uint32_t     paired_frames = 0U;
+        uint32_t     l2_stalls_2x = 0U;
+        uint32_t     l3_stalls_2x = 0U;
         uint64_t     l2_last_disp_us = 0U;
         uint64_t     l3_last_disp_us = 0U;
         bool         l2_unpaired = false;

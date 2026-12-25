@@ -219,6 +219,10 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
         self->render_start_us_ = now_us;
         return;
     }
+    if (code == LV_EVENT_FLUSH_START) {
+        self->win_flushes_++;
+        return;
+    }
     if (code == LV_EVENT_FLUSH_WAIT_START) {
         self->flush_wait_start_us_ = now_us;
         return;
@@ -253,12 +257,12 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
 
         const int64_t win_us = now_us - self->perf_win_start_us_;
         if (win_us >= 2000000LL) {
-            auto calc_p95_ms = [](const uint32_t* arr, uint8_t cnt) -> float {
+            auto calc_pct_ms = [](const uint32_t* arr, uint8_t cnt, uint32_t pct) -> float {
                 if (cnt == 0U) return 0.0f;
                 uint32_t tmp[64];
                 for (uint8_t i = 0U; i < cnt; ++i) tmp[i] = arr[i];
                 std::sort(tmp, tmp + cnt);
-                const uint8_t idx = static_cast<uint8_t>(std::min<uint32_t>(cnt - 1U, (static_cast<uint32_t>(cnt) * 95U) / 100U));
+                const uint8_t idx = static_cast<uint8_t>(std::min<uint32_t>(cnt - 1U, (static_cast<uint32_t>(cnt) * pct) / 100U));
                 return static_cast<float>(tmp[idx]) * 0.001f;
             };
             const float win_s = static_cast<float>(win_us) * 1e-6f;
@@ -267,12 +271,16 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
             const float avg_ms = (self->win_frames_ > 0U)
                                      ? (static_cast<float>(self->win_render_us_) / (fcnt * 1000.0f))
                                      : 0.0f;
-            const float p95_ms = calc_p95_ms(self->render_samples_us_, self->render_sample_count_);
+            const float p95_ms = calc_pct_ms(self->render_samples_us_, self->render_sample_count_, 95U);
+            const float p99_ms = calc_pct_ms(self->render_samples_us_, self->render_sample_count_, 99U);
             const float max_ms = static_cast<float>(self->win_render_max_us_) * 0.001f;
             const float wait_ms = (self->win_frames_ > 0U)
                                       ? (static_cast<float>(self->win_flush_wait_us_) / (fcnt * 1000.0f))
                                       : 0.0f;
-            const float wait_p95_ms = calc_p95_ms(self->flush_samples_us_, self->flush_sample_count_);
+            const float wait_p95_ms = calc_pct_ms(self->flush_samples_us_, self->flush_sample_count_, 95U);
+            const float flushes_pf = (self->win_frames_ > 0U)
+                                         ? (static_cast<float>(self->win_flushes_) / fcnt)
+                                         : 0.0f;
             const float tick_ms = (self->win_ticks_ > 0U)
                                       ? (static_cast<float>(self->win_tick_us_) /
                                          (static_cast<float>(self->win_ticks_) * 1000.0f))
@@ -297,9 +305,11 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
             self->perf_stats_.eyes_tick_avg_ms = eyes_tick_ms;
             self->perf_stats_.render_avg_ms = avg_ms;
             self->perf_stats_.render_p95_ms = p95_ms;
+            self->perf_stats_.render_p99_ms = p99_ms;
             self->perf_stats_.render_max_ms = max_ms;
             self->perf_stats_.flush_wait_avg_ms = wait_ms;
             self->perf_stats_.flush_wait_p95_ms = wait_p95_ms;
+            self->perf_stats_.flushes_per_frame = flushes_pf;
             self->perf_stats_.inv_px_per_frame = inv_px_avg;
             self->perf_stats_.dma_bytes_per_frame = dma_b_avg;
             self->perf_stats_.frames_in_window = self->win_frames_;
@@ -336,6 +346,7 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
             self->flush_sample_count_ = 0U;
             self->win_ticks_ = 0;
             self->win_frames_ = 0;
+            self->win_flushes_ = 0;
         }
     }
 }
@@ -355,6 +366,7 @@ void DeskbotLcdDisplay::SetupUI() {
     lv_display_add_event_cb(display_, Co5300RounderEventCb, LV_EVENT_INVALIDATE_AREA, this);
     lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_RENDER_START, this);
     lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_RENDER_READY, this);
+    lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_FLUSH_START, this);
     lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_FLUSH_WAIT_START, this);
     lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_FLUSH_WAIT_FINISH, this);
     // Target 16 ms (~60 Hz) LVGL refresh cadence with partial dirty-rect flushing.
@@ -1347,14 +1359,118 @@ std::string DeskbotLcdDisplay::GraphicsV2StatusJson(uint32_t music_drops, uint32
     dp.eyes_tick_avg_ms = ps.eyes_tick_avg_ms;
     dp.render_avg_ms = ps.render_avg_ms;
     dp.render_p95_ms = ps.render_p95_ms;
+    dp.render_p99_ms = ps.render_p99_ms;
     dp.render_max_ms = ps.render_max_ms;
     dp.flush_wait_avg_ms = ps.flush_wait_avg_ms;
     dp.flush_wait_p95_ms = ps.flush_wait_p95_ms;
+    dp.flushes_per_frame = ps.flushes_per_frame;
     dp.inv_px_avg = ps.inv_px_per_frame;
     dp.dma_bytes_avg = ps.dma_bytes_per_frame;
+    dp.buf_lines = ps.buf_lines;
+    dp.double_buf = ps.double_buffered;
     dp.ota_defers = ota_defers;
     DisplayLockGuard lock(this);
     return graphics_v2_.StatusJson(music_drops, &dp);
+}
+
+std::string DeskbotLcdDisplay::RunR12TileDmaMicrobench() {
+    DisplayLockGuard lock(this);
+    if (graphics_v2_.IsEnabled() || graphics_v2_.IsActive() || panel_ == nullptr || display_ == nullptr) {
+        return "{\"ok\":false,\"error\":\"v2_must_be_off\"}";
+    }
+    // Let any prior LVGL flush transaction complete before taking direct panel ownership.
+    vTaskDelay(pdMS_TO_TICKS(20));
+
+    struct TileGeom {
+        const char* name;
+        int w;
+        int h;
+    };
+    static constexpr TileGeom kGeoms[] = {
+        {"16x32", 16, 32},
+        {"32x32", 32, 32},
+        {"64x16", 64, 16},
+        {"192x12", 192, 12},
+    };
+    static constexpr int kIters = 64;
+    static constexpr int kX1 = 132;
+    static constexpr int kY1 = 132;
+
+    std::string out;
+    out.reserve(1024);
+    char buf[384]{};
+    out += "{\"ok\":true,\"pclk_mhz\":40,\"iters\":64,\"results\":[";
+    bool first = true;
+
+    for (const auto& g : kGeoms) {
+        const size_t bytes = static_cast<size_t>(g.w) * static_cast<size_t>(g.h) * sizeof(uint16_t);
+        for (int mode = 0; mode < 2; ++mode) {
+            const bool is_psram = (mode == 1);
+            const char* mname = is_psram ? "psram_direct" : "dma_sram";
+            uint16_t* tile_buf = nullptr;
+            if (is_psram) {
+                tile_buf = static_cast<uint16_t*>(
+                    heap_caps_aligned_alloc(64, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            } else if (heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) >= bytes + 8192U) {
+                tile_buf = static_cast<uint16_t*>(
+                    heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+            }
+            if (!tile_buf) {
+                if (!first) out += ",";
+                first = false;
+                std::snprintf(buf, sizeof(buf),
+                              "{\"geom\":\"%s\",\"mode\":\"%s\",\"skipped\":true,\"bytes\":%lu}",
+                              g.name, mname, static_cast<unsigned long>(bytes));
+                out += buf;
+                continue;
+            }
+            for (size_t i = 0; i < bytes / 2U; ++i) {
+                tile_buf[i] = static_cast<uint16_t>(((i * 31U) & 0xF800U) | ((i * 7U) & 0x07E0U) | (i & 0x001FU));
+            }
+            uint32_t samples[kIters]{};
+            uint32_t errs = 0U;
+            const int64_t t_wall0 = esp_timer_get_time();
+            for (int it = 0; it < kIters; ++it) {
+                const int64_t t0 = esp_timer_get_time();
+                const esp_err_t rc = esp_lcd_panel_draw_bitmap(
+                    panel_, kX1, kY1, kX1 + g.w, kY1 + g.h, tile_buf);
+                samples[it] = static_cast<uint32_t>(std::max<int64_t>(0, esp_timer_get_time() - t0));
+                if (rc != ESP_OK) errs++;
+            }
+            const int64_t wall_us = std::max<int64_t>(1, esp_timer_get_time() - t_wall0);
+            heap_caps_free(tile_buf);
+            std::sort(samples, samples + kIters);
+            uint64_t sum_us = 0U;
+            for (int it = 0; it < kIters; ++it) sum_us += samples[it];
+            const uint32_t avg_us = static_cast<uint32_t>(sum_us / kIters);
+            const uint32_t p95_us = samples[(kIters * 95) / 100];
+            const double mb_s = (static_cast<double>(bytes) * kIters / (1024.0 * 1024.0)) /
+                                (static_cast<double>(wall_us) * 1e-6);
+            if (!first) out += ",";
+            first = false;
+            std::snprintf(buf, sizeof(buf),
+                          "{\"geom\":\"%s\",\"mode\":\"%s\",\"bytes\":%lu,\"avg_us\":%lu,"
+                          "\"p95_us\":%lu,\"wall_ms\":%.2f,\"mb_per_s\":%.2f,\"errors\":%lu}",
+                          g.name, mname, static_cast<unsigned long>(bytes),
+                          static_cast<unsigned long>(avg_us),
+                          static_cast<unsigned long>(p95_us),
+                          static_cast<double>(wall_us) * 0.001,
+                          mb_s, static_cast<unsigned long>(errs));
+            out += buf;
+        }
+    }
+
+    // Allow queued transactions to drain before LVGL resumes normal rendering.
+    vTaskDelay(pdMS_TO_TICKS(20));
+    lv_obj_invalidate(lv_display_get_screen_active(display_));
+
+    std::snprintf(buf, sizeof(buf),
+                  "],\"dma_min\":%lu,\"dma_largest\":%lu,\"psram_free\":%lu}",
+                  static_cast<unsigned long>(heap_caps_get_minimum_free_size(MALLOC_CAP_DMA)),
+                  static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)),
+                  static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    out += buf;
+    return out;
 }
 
 void DeskbotLcdDisplay::SetAutoplaySeed(uint32_t seed) {

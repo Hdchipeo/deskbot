@@ -461,10 +461,14 @@ GraphicsV2Compositor::SteadySummary GraphicsV2Compositor::GetSteadySummary() con
     out.paired_frames = steady_.paired_frames;
     out.l2_int_p50_us = steady_.l2_hist.PercentileUs(50U);
     out.l2_int_p95_us = steady_.l2_hist.PercentileUs(95U);
+    out.l2_int_p99_us = steady_.l2_hist.PercentileUs(99U);
     out.l2_int_max_us = steady_.l2_hist.max_us;
+    out.l2_stalls_2x = steady_.l2_stalls_2x;
     out.l3_int_p50_us = steady_.l3_hist.PercentileUs(50U);
     out.l3_int_p95_us = steady_.l3_hist.PercentileUs(95U);
+    out.l3_int_p99_us = steady_.l3_hist.PercentileUs(99U);
     out.l3_int_max_us = steady_.l3_hist.max_us;
+    out.l3_stalls_2x = steady_.l3_stalls_2x;
     return out;
 }
 
@@ -665,6 +669,8 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
     steady_.l2_frames = 0U;
     steady_.l3_frames = 0U;
     steady_.paired_frames = 0U;
+    steady_.l2_stalls_2x = 0U;
+    steady_.l3_stalls_2x = 0U;
     steady_.l2_last_disp_us = 0U;
     steady_.l3_last_disp_us = 0U;
     steady_.l2_unpaired = false;
@@ -912,11 +918,13 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
             steady_.last_tick_us = now_us;
             const uint8_t fps = std::max<uint8_t>(6U, GetPropFpsCap());
             const uint64_t sync_win_us = static_cast<uint64_t>((1000U / fps) + 1U) * 1000ULL;
+            const uint32_t stall_thresh_us = 2000000U / static_cast<uint32_t>(fps);
             if (l2_disp) {
                 const uint32_t dt = static_cast<uint32_t>(now_us - steady_.l2_last_disp_us);
                 steady_.l2_last_disp_us = now_us;
                 steady_.l2_frames++;
                 steady_.l2_hist.Record(dt);
+                if (dt > stall_thresh_us) steady_.l2_stalls_2x++;
                 if (steady_.dual_layer) {
                     if (steady_.l3_unpaired && (now_us - steady_.l3_last_disp_us) <= sync_win_us) {
                         steady_.paired_frames++;
@@ -932,6 +940,7 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                 steady_.l3_last_disp_us = now_us;
                 steady_.l3_frames++;
                 steady_.l3_hist.Record(dt);
+                if (dt > stall_thresh_us) steady_.l3_stalls_2x++;
                 if (steady_.dual_layer) {
                     if (steady_.l2_unpaired && (now_us - steady_.l2_last_disp_us) <= sync_win_us) {
                         steady_.paired_frames++;
@@ -1108,25 +1117,30 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
     out += buf;
     std::snprintf(buf, sizeof(buf),
                   "\"lvgl_fps\":%.1f,\"tick_avg_ms\":%.2f,\"v2_tick_avg_ms\":%.2f,\"eyes_tick_avg_ms\":%.2f,"
-                  "\"render_avg_ms\":%.2f,\"render_p95_ms\":%.2f,\"render_max_ms\":%.2f,"
-                  "\"flush_wait_avg_ms\":%.2f,\"flush_wait_p95_ms\":%.2f,\"inv_px_avg\":%lu,\"dma_bytes_avg\":%lu,",
+                  "\"render_avg_ms\":%.2f,\"render_p95_ms\":%.2f,\"render_p99_ms\":%.2f,\"render_max_ms\":%.2f,"
+                  "\"flush_wait_avg_ms\":%.2f,\"flush_wait_p95_ms\":%.2f,\"flushes_per_frame\":%.1f,"
+                  "\"inv_px_avg\":%lu,\"dma_bytes_avg\":%lu,\"buf_lines\":%u,\"double_buf\":%s,",
                   static_cast<double>(dp.lvgl_fps),
                   static_cast<double>(dp.tick_avg_ms),
                   static_cast<double>(dp.v2_tick_avg_ms),
                   static_cast<double>(dp.eyes_tick_avg_ms),
                   static_cast<double>(dp.render_avg_ms),
                   static_cast<double>(dp.render_p95_ms),
+                  static_cast<double>(dp.render_p99_ms),
                   static_cast<double>(dp.render_max_ms),
                   static_cast<double>(dp.flush_wait_avg_ms),
                   static_cast<double>(dp.flush_wait_p95_ms),
+                  static_cast<double>(dp.flushes_per_frame),
                   static_cast<unsigned long>(dp.inv_px_avg),
-                  static_cast<unsigned long>(dp.dma_bytes_avg));
+                  static_cast<unsigned long>(dp.dma_bytes_avg),
+                  static_cast<unsigned>(dp.buf_lines),
+                  dp.double_buf ? "true" : "false");
     out += buf;
     std::snprintf(buf, sizeof(buf),
                   "\"steady_mode\":%s,\"steady_dual\":%s,\"steady_ms\":%lu,"
                   "\"steady_l2_frames\":%lu,\"steady_l3_frames\":%lu,\"steady_paired_frames\":%lu,"
-                  "\"l2_int_p50_us\":%lu,\"l2_int_p95_us\":%lu,\"l2_int_max_us\":%lu,"
-                  "\"l3_int_p50_us\":%lu,\"l3_int_p95_us\":%lu,\"l3_int_max_us\":%lu,",
+                  "\"l2_int_p50_us\":%lu,\"l2_int_p95_us\":%lu,\"l2_int_p99_us\":%lu,\"l2_int_max_us\":%lu,\"l2_stalls_2x\":%lu,"
+                  "\"l3_int_p50_us\":%lu,\"l3_int_p95_us\":%lu,\"l3_int_p99_us\":%lu,\"l3_int_max_us\":%lu,\"l3_stalls_2x\":%lu,",
                   ss.steady_mode ? "true" : "false",
                   ss.dual_layer ? "true" : "false",
                   static_cast<unsigned long>(ss.elapsed_ms),
@@ -1135,10 +1149,14 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   static_cast<unsigned long>(ss.paired_frames),
                   static_cast<unsigned long>(ss.l2_int_p50_us),
                   static_cast<unsigned long>(ss.l2_int_p95_us),
+                  static_cast<unsigned long>(ss.l2_int_p99_us),
                   static_cast<unsigned long>(ss.l2_int_max_us),
+                  static_cast<unsigned long>(ss.l2_stalls_2x),
                   static_cast<unsigned long>(ss.l3_int_p50_us),
                   static_cast<unsigned long>(ss.l3_int_p95_us),
-                  static_cast<unsigned long>(ss.l3_int_max_us));
+                  static_cast<unsigned long>(ss.l3_int_p99_us),
+                  static_cast<unsigned long>(ss.l3_int_max_us),
+                  static_cast<unsigned long>(ss.l3_stalls_2x));
     out += buf;
     std::snprintf(buf, sizeof(buf),
                   "\"l2_decoded\":%lu,\"l2_displayed\":%lu,\"l2_skipped\":%lu,\"l2_bytes\":%llu,\"l2_decimated\":%lu,"

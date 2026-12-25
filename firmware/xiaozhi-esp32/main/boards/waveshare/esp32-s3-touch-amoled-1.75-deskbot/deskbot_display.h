@@ -31,9 +31,11 @@ struct DisplayPerfStats {
     float eyes_tick_avg_ms = 0.0f;
     float render_avg_ms = 0.0f;
     float render_p95_ms = 0.0f;
+    float render_p99_ms = 0.0f;
     float render_max_ms = 0.0f;
     float flush_wait_avg_ms = 0.0f;
     float flush_wait_p95_ms = 0.0f;
+    float flushes_per_frame = 0.0f;
     uint32_t inv_px_per_frame = 0;
     uint32_t dma_bytes_per_frame = 0;
     uint32_t frames_in_window = 0;
@@ -155,6 +157,8 @@ public:
     void ReloadGraphicsV2Pack();
     void SetGraphicsV2PackRoot(const char* abs_root);
     std::string GraphicsV2StatusJson(uint32_t music_drops = 0U, uint32_t ota_defers = 0U);
+    // Standalone R12-A microbenchmark (CO5300 single owner, only while V2 is OFF).
+    std::string RunR12TileDmaMicrobench();
     void SetAutoplaySeed(uint32_t seed);
     void UpdateAutoplayEnvironment(int8_t local_hour, bool charging);
     std::string AutoplayStatusJson();
@@ -389,6 +393,7 @@ private:
     uint8_t flush_sample_count_ = 0;
     uint32_t win_ticks_ = 0;
     uint32_t win_frames_ = 0;
+    uint32_t win_flushes_ = 0;
     int64_t last_perf_log_us_ = 0;
 };
 
