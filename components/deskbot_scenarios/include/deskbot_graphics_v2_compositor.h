@@ -14,6 +14,9 @@ struct DisplayRenderTelemetry {
     float    tick_avg_ms = 0.0f;
     float    v2_tick_avg_ms = 0.0f;
     float    eyes_tick_avg_ms = 0.0f;
+    float    sdf_avg_ms = 0.0f;
+    float    sdf_max_ms = 0.0f;
+    uint32_t sdf_calls_s = 0U;
     float    render_avg_ms = 0.0f;
     float    render_p95_ms = 0.0f;
     float    render_p99_ms = 0.0f;

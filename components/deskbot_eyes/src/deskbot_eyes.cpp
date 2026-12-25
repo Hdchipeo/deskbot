@@ -2,10 +2,25 @@
 
 #include <algorithm>
 #include <cmath>
+#ifdef ESP_PLATFORM
+#include <esp_timer.h>
+#else
+#include <chrono>
+#endif
 
 namespace deskbot {
 
 namespace {
+inline uint64_t EyesNowUs() {
+#ifdef ESP_PLATFORM
+    return static_cast<uint64_t>(esp_timer_get_time());
+#else
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+#endif
+}
 struct EyeMotionPose {
     float gaze_x, gaze_y;
     float left_width, left_height, right_width, right_height;
@@ -1920,7 +1935,12 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
             int32_t vis_w = kEyeBufW;
             int32_t vis_y0 = 0;
             int32_t vis_h = kEyeBufH;
+            const uint64_t sdf_t0 = EyesNowUs();
             RenderEyeSdfRgb565(left_sdf, left_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
+            const uint64_t sdf_dt = EyesNowUs() - sdf_t0;
+            sdf_calls_++;
+            sdf_total_us_ += sdf_dt;
+            if (sdf_dt > sdf_max_us_) sdf_max_us_ = static_cast<uint32_t>(sdf_dt);
             left_eye_.last_sdf = left_sdf;
             left_eye_.sdf_valid = true;
             update_eye_desc(left_eye_, vis_x0, vis_w, vis_y0, vis_h);
@@ -1942,7 +1962,12 @@ void DeskbotEyes::Tick(uint32_t dt_ms) {
             int32_t vis_w = kEyeBufW;
             int32_t vis_y0 = 0;
             int32_t vis_h = kEyeBufH;
+            const uint64_t sdf_t0 = EyesNowUs();
             RenderEyeSdfRgb565(right_sdf, right_eye_.pixels, &vis_y0, &vis_h, &vis_x0, &vis_w);
+            const uint64_t sdf_dt = EyesNowUs() - sdf_t0;
+            sdf_calls_++;
+            sdf_total_us_ += sdf_dt;
+            if (sdf_dt > sdf_max_us_) sdf_max_us_ = static_cast<uint32_t>(sdf_dt);
             right_eye_.last_sdf = right_sdf;
             right_eye_.sdf_valid = true;
             update_eye_desc(right_eye_, vis_x0, vis_w, vis_y0, vis_h);

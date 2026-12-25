@@ -51,6 +51,8 @@ struct StreamerPerfStats {
     uint32_t mtx_wait_max_us = 0;
     uint32_t mtx_hold_avg_us = 0;
     uint32_t mtx_hold_max_us = 0;
+    uint32_t q_wait_avg_us = 0;
+    uint32_t q_wait_max_us = 0;
     uint32_t worker_starts = 0;
     uint8_t  fps_cap = 12U;
     uint8_t  worker_prio = 3U;
@@ -205,6 +207,8 @@ private:
     uint64_t crc_sum_us_ = 0;
     uint64_t mtx_wait_sum_us_ = 0;
     uint64_t mtx_hold_sum_us_ = 0;
+    uint64_t q_wait_sum_us_ = 0;
+    uint32_t q_wait_count_ = 0;
     uint32_t timing_count_ = 0;
     StreamerPerfStats stats_{};
     char last_err_[96]{};

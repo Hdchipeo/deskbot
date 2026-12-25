@@ -1117,6 +1117,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
     out += buf;
     std::snprintf(buf, sizeof(buf),
                   "\"lvgl_fps\":%.1f,\"tick_avg_ms\":%.2f,\"v2_tick_avg_ms\":%.2f,\"eyes_tick_avg_ms\":%.2f,"
+                  "\"sdf_avg_ms\":%.2f,\"sdf_max_ms\":%.2f,\"sdf_calls_s\":%lu,"
                   "\"render_avg_ms\":%.2f,\"render_p95_ms\":%.2f,\"render_p99_ms\":%.2f,\"render_max_ms\":%.2f,"
                   "\"flush_wait_avg_ms\":%.2f,\"flush_wait_p95_ms\":%.2f,\"flushes_per_frame\":%.1f,"
                   "\"inv_px_avg\":%lu,\"dma_bytes_avg\":%lu,\"buf_lines\":%u,\"double_buf\":%s,",
@@ -1124,6 +1125,9 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   static_cast<double>(dp.tick_avg_ms),
                   static_cast<double>(dp.v2_tick_avg_ms),
                   static_cast<double>(dp.eyes_tick_avg_ms),
+                  static_cast<double>(dp.sdf_avg_ms),
+                  static_cast<double>(dp.sdf_max_ms),
+                  static_cast<unsigned long>(dp.sdf_calls_s),
                   static_cast<double>(dp.render_avg_ms),
                   static_cast<double>(dp.render_p95_ms),
                   static_cast<double>(dp.render_p99_ms),
@@ -1164,7 +1168,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   "\"l2_seek_avg_us\":%lu,\"l2_seek_max_us\":%lu,\"l2_read_avg_us\":%lu,\"l2_read_max_us\":%lu,"
                   "\"l2_dec_avg_us\":%lu,\"l2_dec_max_us\":%lu,"
                   "\"l2_crc_avg_us\":%lu,\"l2_crc_max_us\":%lu,\"l2_mtx_wait_avg_us\":%lu,\"l2_mtx_wait_max_us\":%lu,"
-                  "\"l2_mtx_hold_avg_us\":%lu,\"l2_mtx_hold_max_us\":%lu,\"l2_worker_starts\":%lu,",
+                  "\"l2_mtx_hold_avg_us\":%lu,\"l2_mtx_hold_max_us\":%lu,\"l2_q_wait_avg_us\":%lu,\"l2_q_wait_max_us\":%lu,\"l2_worker_starts\":%lu,",
                   static_cast<unsigned long>(s2.frames_decoded),
                   static_cast<unsigned long>(s2.frames_displayed),
                   static_cast<unsigned long>(s2.frames_skipped),
@@ -1186,6 +1190,8 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   static_cast<unsigned long>(s2.mtx_wait_max_us),
                   static_cast<unsigned long>(s2.mtx_hold_avg_us),
                   static_cast<unsigned long>(s2.mtx_hold_max_us),
+                  static_cast<unsigned long>(s2.q_wait_avg_us),
+                  static_cast<unsigned long>(s2.q_wait_max_us),
                   static_cast<unsigned long>(s2.worker_starts));
     out += buf;
     std::snprintf(buf, sizeof(buf),
@@ -1194,7 +1200,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   "\"l3_seek_avg_us\":%lu,\"l3_seek_max_us\":%lu,\"l3_read_avg_us\":%lu,\"l3_read_max_us\":%lu,"
                   "\"l3_dec_avg_us\":%lu,\"l3_dec_max_us\":%lu,"
                   "\"l3_crc_avg_us\":%lu,\"l3_crc_max_us\":%lu,\"l3_mtx_wait_avg_us\":%lu,\"l3_mtx_wait_max_us\":%lu,"
-                  "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"l3_worker_starts\":%lu,\"last_error\":\"%s\"}",
+                  "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"l3_q_wait_avg_us\":%lu,\"l3_q_wait_max_us\":%lu,\"l3_worker_starts\":%lu,\"last_error\":\"%s\"}",
                   static_cast<unsigned long>(s3.frames_decoded),
                   static_cast<unsigned long>(s3.frames_displayed),
                   static_cast<unsigned long>(s3.frames_skipped),
@@ -1216,6 +1222,8 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   static_cast<unsigned long>(s3.mtx_wait_max_us),
                   static_cast<unsigned long>(s3.mtx_hold_avg_us),
                   static_cast<unsigned long>(s3.mtx_hold_max_us),
+                  static_cast<unsigned long>(s3.q_wait_avg_us),
+                  static_cast<unsigned long>(s3.q_wait_max_us),
                   static_cast<unsigned long>(s3.worker_starts),
                   st.last_error);
     out += buf;

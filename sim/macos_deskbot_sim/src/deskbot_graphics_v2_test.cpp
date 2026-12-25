@@ -2157,6 +2157,10 @@ bool TestRev11DirectBlenderZeroGhostingAndDirtyArea(const std::filesystem::path&
             j_on.find("\"double_buf\":false") == std::string::npos ||
             j_on.find("\"l2_int_p99_us\":") == std::string::npos ||
             j_on.find("\"l2_stalls_2x\":") == std::string::npos ||
+            j_on.find("\"sdf_avg_ms\":") == std::string::npos ||
+            j_on.find("\"sdf_max_ms\":") == std::string::npos ||
+            j_on.find("\"sdf_calls_s\":") == std::string::npos ||
+            j_on.find("\"l2_q_wait_avg_us\":") == std::string::npos ||
             j_on.find("\"ota_defers\":3") == std::string::npos) {
             std::fprintf(stderr, "[FAIL] StatusJson missing Rev11 telemetry keys: %s\n", j_on.c_str());
             ok = false;
@@ -2339,6 +2343,76 @@ bool TestDeskbotPowerPolicyAndBenchMode() {
     return ok;
 }
 
+bool TestOtaDeferController() {
+    using namespace deskbot_fw;
+    bool ok = true;
+    auto check = [&](bool cond, const char* msg) {
+        if (!cond) {
+            std::fprintf(stderr, "[FAIL] OtaDefer: %s\n", msg);
+            ok = false;
+        }
+    };
+
+    OtaDeferController c;
+    const int64_t t0 = 1000000000LL;
+    const size_t ok_psram = 200U * 1024U;
+    const size_t low_psram = 128U * 1024U;
+
+    // Normal idle with sufficient PSRAM -> poll immediately
+    {
+        const auto d = c.Evaluate(t0, false, ok_psram);
+        check(d.action == OtaDeferAction::kPollNow && !d.first_defer, "idle+ok psram must poll now");
+    }
+    // V2 busy -> first_defer true once, then false while busy
+    {
+        const auto d1 = c.Evaluate(t0 + 1000000LL, true, ok_psram);
+        const auto d2 = c.Evaluate(t0 + 6000000LL, true, ok_psram);
+        check(d1.action == OtaDeferAction::kDeferBusy && d1.first_defer && d1.wait_ms == 5000U,
+              "first busy must defer with first_defer=true");
+        check(d2.action == OtaDeferAction::kDeferBusy && !d2.first_defer && d2.wait_ms == 5000U,
+              "subsequent busy must defer with first_defer=false");
+    }
+    // V2 goes idle -> 2s debounce before polling; going busy at +1.5s resets debounce
+    {
+        const auto d1 = c.Evaluate(t0 + 10000000LL, false, ok_psram);
+        check(d1.action == OtaDeferAction::kDebounceIdle && d1.wait_ms == 1000U,
+              "first idle after busy must debounce");
+        const auto d2 = c.Evaluate(t0 + 11500000LL, true, ok_psram);
+        check(d2.action == OtaDeferAction::kDeferBusy,
+              "busy during debounce must return to defer and reset idle timer");
+        const auto d3 = c.Evaluate(t0 + 12000000LL, false, ok_psram);
+        check(d3.action == OtaDeferAction::kDebounceIdle,
+              "idle again must restart 2s debounce");
+        const auto d4 = c.Evaluate(t0 + 13500000LL, false, ok_psram);
+        check(d4.action == OtaDeferAction::kDebounceIdle,
+              "1.5s idle must still debounce");
+        // Continuous idle >=2s but low PSRAM -> still deferred by PSRAM guard!
+        const auto d5 = c.Evaluate(t0 + 14100000LL, false, low_psram);
+        check(d5.action == OtaDeferAction::kDeferLowPsram && d5.wait_ms == 5000U,
+              "idle >=2s with low PSRAM must stay deferred");
+        // Continuous idle >=2s with sufficient PSRAM -> poll now!
+        const auto d6 = c.Evaluate(t0 + 19100000LL, false, ok_psram);
+        check(d6.action == OtaDeferAction::kPollNow && !c.IsDeferred(),
+              "idle >=2s with ok PSRAM must run deferred poll and clear state");
+    }
+    // Hard cap at 180s guarantees OTA is never starved indefinitely
+    {
+        OtaDeferController cap_c;
+        const auto d1 = cap_c.Evaluate(t0, true, low_psram);
+        check(d1.action == OtaDeferAction::kDeferBusy && d1.first_defer, "cap test start");
+        const auto d2 = cap_c.Evaluate(t0 + 179000000LL, true, low_psram);
+        check(d2.action == OtaDeferAction::kDeferBusy, "179s still deferred");
+        const auto d3 = cap_c.Evaluate(t0 + 180000000LL, true, low_psram);
+        check(d3.action == OtaDeferAction::kCapReachedPollNow && !cap_c.IsDeferred(),
+              "180s cap must force poll and clear deferred state");
+    }
+
+    if (ok) {
+        std::puts("[PASS] OtaDefer: 2s idle debounce, reset on busy, PSRAM >=160KiB guard, and 180s cap");
+    }
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2365,6 +2439,7 @@ int main(int argc, char** argv) {
     if (!TestNativeLvglAlpha4x2(disp, fb)) return 2;
     if (!TestP3DirectorMockAndPoseMixer(disp)) return 3;
     if (!TestDeskbotPowerPolicyAndBenchMode()) return 10;
+    if (!TestOtaDeferController()) return 11;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);

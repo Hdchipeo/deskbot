@@ -97,6 +97,14 @@ public:
     DeviceUiState GetDeviceState() const { return device_state_; }
     const EyePose& GetCurrentPose() const { return current_pose_; }
     const EyesConfig& GetConfig() const { return cfg_; }
+    void ConsumeSdfPerf(uint32_t& out_calls, uint64_t& out_total_us, uint32_t& out_max_us) {
+        out_calls = sdf_calls_;
+        out_total_us = sdf_total_us_;
+        out_max_us = sdf_max_us_;
+        sdf_calls_ = 0U;
+        sdf_total_us_ = 0U;
+        sdf_max_us_ = 0U;
+    }
     // Keep scene timing running underneath an opaque media panel without
     // invalidating the display on every eye animation frame.
     void SetCovered(bool covered) {
@@ -334,6 +342,10 @@ private:
     float pose_v2_cur_w_ = 0.0f;
     float pose_v2_tgt_w_ = 0.0f;
     float pose_v2_blend_s_ = 0.12f;
+
+    uint32_t sdf_calls_ = 0U;
+    uint64_t sdf_total_us_ = 0U;
+    uint32_t sdf_max_us_ = 0U;
 };
 
 } // namespace deskbot

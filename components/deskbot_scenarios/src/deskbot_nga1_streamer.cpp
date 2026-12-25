@@ -430,6 +430,8 @@ void Nga1ClipStreamer::ResetStats() {
     crc_sum_us_ = 0U;
     mtx_wait_sum_us_ = 0U;
     mtx_hold_sum_us_ = 0U;
+    q_wait_sum_us_ = 0U;
+    q_wait_count_ = 0U;
     timing_count_ = 0U;
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreGive(lock_);
@@ -740,11 +742,28 @@ void Nga1ClipStreamer::WorkerLoop() {
         }
 
         if (slot_idx < 0 || idx >= fcount) {
+            const uint64_t qw0 = NowUs();
 #ifdef ESP_PLATFORM
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(6));
+            if (open_.load(std::memory_order_acquire) && idx < fcount) {
+                const uint32_t qw_us = static_cast<uint32_t>(NowUs() - qw0);
+                if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
+                q_wait_sum_us_ += qw_us;
+                q_wait_count_++;
+                if (qw_us > stats_.q_wait_max_us) stats_.q_wait_max_us = qw_us;
+                stats_.q_wait_avg_us = static_cast<uint32_t>(q_wait_sum_us_ / q_wait_count_);
+                if (lock_) xSemaphoreGive(lock_);
+            }
 #else
             std::unique_lock<std::mutex> lk(mutex_);
             cv_.wait_for(lk, std::chrono::milliseconds(5));
+            if (open_.load(std::memory_order_acquire) && idx < fcount) {
+                const uint32_t qw_us = static_cast<uint32_t>(NowUs() - qw0);
+                q_wait_sum_us_ += qw_us;
+                q_wait_count_++;
+                if (qw_us > stats_.q_wait_max_us) stats_.q_wait_max_us = qw_us;
+                stats_.q_wait_avg_us = static_cast<uint32_t>(q_wait_sum_us_ / q_wait_count_);
+            }
 #endif
             continue;
         }

@@ -1,5 +1,6 @@
 #include "deskbot_nemo_ota.h"
 #include "deskbot_ota_manifest.h"
+#include "deskbot_power_policy.h"
 #include "deskbot_sd_http.h"
 #include "deskbot_nvs.h"
 #include "application.h"
@@ -8,6 +9,7 @@
 #include "esp_app_format.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <cJSON.h>
 #include <algorithm>
@@ -21,7 +23,6 @@ constexpr char kNamespace[] = "nemo_ota";
 constexpr char kRecord[] = "job_v1";
 constexpr char kApi[] = "https://deskbot-api.chotdiy.store/device/ota/";
 constexpr size_t kBlock = 4096;
-constexpr int64_t kMaxOtaDeferUs = 180LL * 1000000LL;
 std::atomic<uint32_t> g_ota_defer_count{0U};
 struct Record {
     char job[37]{};
@@ -108,22 +109,33 @@ public:
                 continue;
             }
             if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) continue;
-            if (should_defer_poll_ && should_defer_poll_()) {
-                const int64_t now_us = esp_timer_get_time();
-                if (defer_since_us_ == 0) {
-                    defer_since_us_ = now_us;
+            const bool v2_busy = (should_defer_poll_ && should_defer_poll_());
+            const size_t psram_largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+            const bool was_deferred = ota_defer_.IsDeferred();
+            const auto decision = ota_defer_.Evaluate(esp_timer_get_time(), v2_busy, psram_largest);
+            if (decision.action == OtaDeferAction::kDeferBusy) {
+                if (decision.first_defer) {
                     ESP_LOGI(kTag, "Deferring OTA poll while Graphics V2 active (cap=180s)");
                 }
-                if ((now_us - defer_since_us_) < kMaxOtaDeferUs) {
-                    g_ota_defer_count.fetch_add(1U, std::memory_order_relaxed);
-                    wait_ms = 5000U;
-                    continue;
-                }
+                g_ota_defer_count.fetch_add(1U, std::memory_order_relaxed);
+                wait_ms = decision.wait_ms;
+                continue;
+            }
+            if (decision.action == OtaDeferAction::kDebounceIdle) {
+                wait_ms = decision.wait_ms;
+                continue;
+            }
+            if (decision.action == OtaDeferAction::kDeferLowPsram) {
+                ESP_LOGI(kTag, "Deferring OTA poll: PSRAM largest %lu < 160 KiB",
+                         static_cast<unsigned long>(psram_largest));
+                g_ota_defer_count.fetch_add(1U, std::memory_order_relaxed);
+                wait_ms = decision.wait_ms;
+                continue;
+            }
+            if (decision.action == OtaDeferAction::kCapReachedPollNow) {
                 ESP_LOGI(kTag, "OTA defer cap (180s) reached; polling now");
-                defer_since_us_ = 0;
-            } else if (defer_since_us_ != 0) {
-                ESP_LOGI(kTag, "V2 idle; running deferred OTA poll");
-                defer_since_us_ = 0;
+            } else if (was_deferred) {
+                ESP_LOGI(kTag, "V2 idle >=2s; running deferred OTA poll");
             }
             auto response = Post("/poll", "");
             auto* job = response ? cJSON_GetObjectItemCaseSensitive(response.get(), "job") : nullptr;
@@ -324,7 +336,7 @@ private:
     std::function<bool()> should_defer_poll_;
     std::string base_,secret_;
     int last_http_status_ = 0;
-    int64_t defer_since_us_ = 0;
+    OtaDeferController ota_defer_{};
 };
 }
 uint32_t GetNemoOtaDeferCount() {

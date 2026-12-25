@@ -121,4 +121,82 @@ private:
     int64_t until_us_ = 0;
 };
 
+enum class OtaDeferAction {
+    kPollNow,
+    kDeferBusy,
+    kDebounceIdle,
+    kDeferLowPsram,
+    kCapReachedPollNow,
+};
+
+struct OtaDeferDecision {
+    OtaDeferAction action = OtaDeferAction::kPollNow;
+    uint32_t wait_ms = 30000U;
+    bool first_defer = false;
+};
+
+// Bounded OTA poll deferral policy:
+// - Defers while Graphics V2 is active (up to kMaxDeferUs = 180s).
+// - After V2 goes idle, enforces a continuous 2s idle debounce before running deferred poll.
+// - Preserves PSRAM largest contiguous block guard (>= 160 KiB) before allowing HTTPS poll.
+// - Guarantees OTA poll runs once kMaxDeferUs expires so updates are never starved indefinitely.
+class OtaDeferController {
+public:
+    static constexpr int64_t kMaxDeferUs = 180LL * 1000000LL;
+    static constexpr int64_t kIdleDebounceUs = 2LL * 1000000LL;
+    static constexpr size_t kMinPsramLargestBytes = 160U * 1024U;
+    static constexpr uint32_t kDeferredRetryMs = 5000U;
+    static constexpr uint32_t kDebounceCheckMs = 1000U;
+    static constexpr uint32_t kNormalPollMs = 30000U;
+
+    OtaDeferDecision Evaluate(int64_t now_us, bool v2_busy, size_t psram_largest_bytes) {
+        if (v2_busy) {
+            idle_since_us_ = 0;
+            const bool first = (defer_since_us_ == 0);
+            if (first) {
+                defer_since_us_ = now_us;
+            }
+            if ((now_us - defer_since_us_) >= kMaxDeferUs) {
+                defer_since_us_ = 0;
+                idle_since_us_ = 0;
+                return {OtaDeferAction::kCapReachedPollNow, kNormalPollMs, false};
+            }
+            return {OtaDeferAction::kDeferBusy, kDeferredRetryMs, first};
+        }
+
+        if (defer_since_us_ != 0) {
+            if ((now_us - defer_since_us_) >= kMaxDeferUs) {
+                defer_since_us_ = 0;
+                idle_since_us_ = 0;
+                return {OtaDeferAction::kCapReachedPollNow, kNormalPollMs, false};
+            }
+            if (idle_since_us_ == 0) {
+                idle_since_us_ = now_us;
+            }
+            if ((now_us - idle_since_us_) < kIdleDebounceUs) {
+                return {OtaDeferAction::kDebounceIdle, kDebounceCheckMs, false};
+            }
+            if (psram_largest_bytes < kMinPsramLargestBytes) {
+                return {OtaDeferAction::kDeferLowPsram, kDeferredRetryMs, false};
+            }
+            defer_since_us_ = 0;
+            idle_since_us_ = 0;
+            return {OtaDeferAction::kPollNow, kNormalPollMs, false};
+        }
+
+        if (psram_largest_bytes < kMinPsramLargestBytes) {
+            defer_since_us_ = now_us;
+            idle_since_us_ = now_us;
+            return {OtaDeferAction::kDeferLowPsram, kDeferredRetryMs, true};
+        }
+        return {OtaDeferAction::kPollNow, kNormalPollMs, false};
+    }
+
+    bool IsDeferred() const { return defer_since_us_ != 0; }
+
+private:
+    int64_t defer_since_us_ = 0;
+    int64_t idle_since_us_ = 0;
+};
+
 }  // namespace deskbot_fw

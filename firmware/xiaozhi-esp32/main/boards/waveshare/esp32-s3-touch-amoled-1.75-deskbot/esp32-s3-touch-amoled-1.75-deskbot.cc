@@ -610,8 +610,8 @@ private:
         io_config.lcd_cmd_bits = 32;
         io_config.lcd_param_bits = 8;
         io_config.flags.quad_mode = true;
-        // ESP-IDF v6.0.2: enables direct PSRAM DMA for aligned PSRAM buffers (zero effect on internal DMA strips).
-        io_config.flags.psram_dma_direct = true;
+        // Rev.11c safety fix: keep direct PSRAM DMA disabled by default after R12-A bench hung SPI DMA on DB-001.
+        io_config.flags.psram_dma_direct = false;
         ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(SPI2_HOST, &io_config, &panel_io));
 
         const co5300_vendor_config_t vendor_config = {

@@ -18,6 +18,7 @@
 
 #include <atomic>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <functional>
 #include <lvgl.h>
 #include <string>
@@ -36,6 +37,9 @@ struct DisplayPerfStats {
     float flush_wait_avg_ms = 0.0f;
     float flush_wait_p95_ms = 0.0f;
     float flushes_per_frame = 0.0f;
+    float sdf_avg_ms = 0.0f;
+    float sdf_max_ms = 0.0f;
+    uint32_t sdf_calls_per_s = 0U;
     uint32_t inv_px_per_frame = 0;
     uint32_t dma_bytes_per_frame = 0;
     uint32_t frames_in_window = 0;
@@ -260,6 +264,9 @@ private:
     static void EyesTimerCb(lv_timer_t* timer);
     static void TouchEventCb(lv_event_t* e);
     static void RenderPerfEventCb(lv_event_t* e);
+    static bool PanelIoColorTransDoneCb(esp_lcd_panel_io_handle_t io,
+                                        esp_lcd_panel_io_event_data_t* edata,
+                                        void* user_ctx);
     static void SceneReferenceBridge(const deskbot::SceneServoReference&,void*);
     static void ScenePoseBridge(float&,float&,float&,float&,void*);
     static void ScenarioMotionBridge(float pan_deg, float tilt_deg, float duration_ms,
@@ -394,7 +401,17 @@ private:
     uint32_t win_ticks_ = 0;
     uint32_t win_frames_ = 0;
     uint32_t win_flushes_ = 0;
+    uint32_t win_sdf_calls_ = 0;
+    uint64_t win_sdf_us_ = 0;
+    uint32_t win_sdf_max_us_ = 0;
     int64_t last_perf_log_us_ = 0;
+
+    StaticSemaphore_t r12_done_sem_buf_{};
+    SemaphoreHandle_t r12_done_sem_ = nullptr;
+    std::atomic<bool> r12_bench_active_{false};
+    std::atomic<bool> r12_bench_running_{false};
+    std::atomic<uint32_t> r12_trans_done_seq_{0U};
+    void* r12_retained_inflight_buf_ = nullptr;
 };
 
 } // namespace deskbot_fw
