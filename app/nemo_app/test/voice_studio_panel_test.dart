@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nemo_app/core/network/api_client.dart';
 import 'package:nemo_app/core/network/ws_client.dart';
+import 'package:nemo_app/core/theme/nemo_theme.dart';
 import 'package:nemo_app/features/customize/voice_studio_api.dart';
 import 'package:nemo_app/features/customize/voice_studio_panel.dart';
 
@@ -22,6 +23,7 @@ class StudioFixture extends VoiceStudioApi {
   bool degraded = false;
   final previews = <(String, bool)>[];
   bool forbidden = false;
+  bool readUnavailable = false;
   final List<Map<String, dynamic>> writes = [];
 
   @override
@@ -49,6 +51,7 @@ class StudioFixture extends VoiceStudioApi {
   @override
   Future<VoiceStudioConfig> read(String device, CancelToken token) async {
     if (forbidden) throw failure(403);
+    if (readUnavailable) throw failure(503);
     return VoiceStudioConfig({
       'config_version': version,
       'sound_preset_id': selected,
@@ -98,6 +101,9 @@ class StudioFixture extends VoiceStudioApi {
 class StudioSocket extends NemoWsClient {
   StudioSocket() : super(readAccessToken: () async => null);
   final live = StreamController<Map<String, dynamic>>.broadcast();
+  final connections = StreamController<WsConnectionState>.broadcast();
+  @override
+  Stream<WsConnectionState> get connectionStates => connections.stream;
   @override
   Stream<Map<String, dynamic>> get events => live.stream;
 }
@@ -146,7 +152,7 @@ void main() {
       'ownership_epoch': 1
     });
     await tester.pumpAndSettle();
-    expect(find.text('Đã áp dụng'), findsOneWidget);
+    expect(find.byTooltip('Đã áp dụng'), findsOneWidget);
     api.degraded = true;
     ws.live.add({
       'type': 'voice_config_updated',
@@ -163,10 +169,11 @@ void main() {
       'ownership_epoch': 2
     });
     await tester.pumpAndSettle();
-    expect(find.text('Đã áp dụng'), findsNothing);
+    expect(find.byTooltip('Đã áp dụng'), findsNothing);
     expect(find.text('Nemo Thân Thiện'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await ws.live.close();
+    await ws.connections.close();
     await ws.dispose();
   });
   testWidgets(
@@ -195,22 +202,41 @@ void main() {
     final sad = find.byKey(const ValueKey('voice-listen-sadachbia-bypass'));
     await tester.tap(zephyr);
     await tester.pumpAndSettle();
-    expect(calls, isEmpty);
+    expect(calls, ['playAudioBytes']);
     expect(api.previews.single, ('zephyr-b', false));
     await tester.tap(zephyr);
     await tester.pumpAndSettle();
-    expect(calls, ['playAudioBytes']);
+    await tester.tap(zephyr);
+    await tester.pumpAndSettle();
+    expect(calls, ['playAudioBytes', 'setPreviewPaused', 'setPreviewPaused']);
+    expect(api.previews.length, 1);
+    expect(find.text('Bản gốc'), findsNothing);
+    await tester.tap(find.text('So sánh hai bản nghe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bản gốc'));
+    await tester.pumpAndSettle();
+    expect(calls.last, 'stopPreviewAudio');
+    await tester.tap(zephyr);
+    await tester.pumpAndSettle();
+    expect(api.previews.last, ('zephyr-b', true));
+    await tester.tap(find.text('Bản Nemo'));
+    await tester.pumpAndSettle();
+    await tester.tap(zephyr);
+    await tester.pumpAndSettle();
+    expect(api.previews.length, 2);
     await tester.tap(sad);
     await tester.pumpAndSettle();
-    expect(calls, ['playAudioBytes', 'stopPreviewAudio']);
+    expect(calls.sublist(calls.length - 2),
+        ['stopPreviewAudio', 'playAudioBytes']);
     expect(api.previews.last, ('sadachbia-bypass', true));
     expect(api.writes, isEmpty);
     await tester.pumpWidget(const SizedBox());
     await ws.live.close();
+    await ws.connections.close();
     await ws.dispose();
   });
 
-  testWidgets('cards fit mobile, tablet and desktop in light and dark themes',
+  testWidgets('rows fit mobile, tablet and desktop in light and dark themes',
       (tester) async {
     final api = StudioFixture();
     final ws = StudioSocket();
@@ -219,29 +245,41 @@ void main() {
       for (final brightness in Brightness.values) {
         await tester.pumpWidget(MaterialApp(
           key: ValueKey((width, brightness)),
-          theme: ThemeData(brightness: brightness),
+          theme: brightness == Brightness.light
+              ? NemoTheme.studio()
+              : ThemeData.dark(useMaterial3: true),
           home: Scaffold(
               body: Padding(
             padding: const EdgeInsets.all(16),
             child: SingleChildScrollView(
-              child: VoiceStudioPanel(
-                  deviceId: 'robot-a', api: api, ws: ws, online: false),
+              child: MediaQuery(
+                data: MediaQueryData(
+                    textScaler: TextScaler.linear(width == 390 ? 2 : 1)),
+                child: VoiceStudioPanel(
+                    deviceId: 'robot-a', api: api, ws: ws, online: false),
+              ),
             ),
           )),
         ));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.textContaining('Robot đang ngoại tuyến'), findsOneWidget);
+        expect(find.textContaining('Robot ngoại tuyến'), findsOneWidget);
         final first = tester
             .getTopLeft(find.byKey(const ValueKey('voice-preset-zephyr-b')));
         final second = tester.getTopLeft(
             find.byKey(const ValueKey('voice-preset-sadachbia-bypass')));
-        expect(second.dy == first.dy, width >= 768);
+        expect(second.dy, greaterThan(first.dy));
+        expect(
+            tester
+                .getSize(find.byKey(const ValueKey('voice-listen-zephyr-b')))
+                .height,
+            greaterThanOrEqualTo(48));
       }
     }
     await tester.pumpWidget(const SizedBox());
     await tester.binding.setSurfaceSize(null);
     await ws.live.close();
+    await ws.connections.close();
     await ws.dispose();
   });
   testWidgets('shows the acknowledged voice separately from the queued voice',
@@ -263,18 +301,92 @@ void main() {
     await tester.ensureVisible(sad);
     await tester.tap(sad);
     await tester.pumpAndSettle();
-    expect(find.text('Chưa lưu: Nemo Điềm Tĩnh'), findsOneWidget);
+    expect(find.text('Chưa lưu'), findsOneWidget);
     final apply = find.text('Áp dụng');
     await tester.ensureVisible(apply);
     await tester.tap(apply);
     await tester.pumpAndSettle();
     expect(find.text('Xác nhận gần nhất'), findsOneWidget);
-    expect(find.text('Đang chờ: Nemo Điềm Tĩnh'), findsOneWidget);
-    expect(find.text('Đã áp dụng'), findsNothing);
+    expect(find.text('Chờ áp dụng · Nemo Điềm Tĩnh'), findsOneWidget);
+    expect(find.byTooltip('Đã áp dụng'), findsNothing);
     expect(api.writes.single,
         {'expected_config_version': 1, 'sound_preset_id': 'sadachbia-bypass'});
+    api.ackHash = 'version-2';
+    api.ackPreset = 'sadachbia-bypass';
+    ws.connections.add(WsConnectionState.connected);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Đã áp dụng'), findsOneWidget);
+    expect(find.byKey(const ValueKey('voice-studio-status')), findsNothing);
+    expect(find.byKey(const ValueKey('voice-studio-notice')), findsNothing);
+    expect(find.text('Chưa lưu'), findsNothing);
+    expect(find.text('Revision đã lưu'), findsNothing);
+    await tester.ensureVisible(find.text('Tùy chọn giọng'));
+    await tester.tap(find.text('Tùy chọn giọng'));
+    await tester.pumpAndSettle();
+    expect(find.text('Revision đã lưu'), findsOneWidget);
+    expect(find.text('Khôi phục mặc định'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await ws.live.close();
+    await ws.connections.close();
+    await ws.dispose();
+  });
+
+  testWidgets('read failure after save never restores the old Applied status',
+      (tester) async {
+    final api = StudioFixture()
+      ..selected = 'zephyr-b'
+      ..ackPreset = 'zephyr-b'
+      ..ackHash = 'version-1';
+    final ws = StudioSocket();
+    Widget screen({required bool online}) => MaterialApp(
+            home: Scaffold(
+          body: SingleChildScrollView(
+              child: VoiceStudioPanel(
+                  deviceId: 'robot-a', api: api, ws: ws, online: online)),
+        ));
+    await tester.pumpWidget(screen(online: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Robot ngoại tuyến'), findsOneWidget);
+    expect(find.byTooltip('Đã áp dụng'), findsNothing);
+    final controls = tester.ensureSemantics();
+    try {
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    } finally {
+      controls.dispose();
+    }
+    await tester
+        .tap(find.byKey(const ValueKey('voice-preset-sadachbia-bypass')));
+    await tester.pumpAndSettle();
+    api.readUnavailable = true;
+    await tester.tap(find.text('Áp dụng'));
+    await tester.pumpAndSettle();
+    expect(api.writes.length, 1);
+    expect(find.text('Robot ngoại tuyến · Chờ áp dụng · Nemo Điềm Tĩnh'),
+        findsOneWidget);
+    expect(find.textContaining('Chưa kết nối được dịch vụ'), findsOneWidget);
+    await tester.pumpWidget(screen(online: true));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Đã áp dụng'), findsNothing);
+    api.readUnavailable = false;
+    ws.connections.add(WsConnectionState.connected);
+    await tester.pumpAndSettle();
+    expect(find.text('Chờ áp dụng · Nemo Điềm Tĩnh'), findsOneWidget);
+    expect(find.byKey(const ValueKey('voice-studio-notice')), findsNothing);
+    api.ackHash = 'version-2';
+    api.ackPreset = 'sadachbia-bypass';
+    ws.live.add({
+      'type': 'voice_config_updated',
+      'device_id': 'robot-a',
+      'ownership_epoch': 1
+    });
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Đã áp dụng'), findsOneWidget);
+    expect(find.byKey(const ValueKey('voice-studio-status')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await ws.live.close();
+    await ws.connections.close();
     await ws.dispose();
   });
 }
