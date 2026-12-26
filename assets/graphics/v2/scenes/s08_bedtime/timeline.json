@@ -10,10 +10,8 @@
   "interrupt_policy": "voice_preempts_scene",
   "pilot_anchor": null,
   "prop_refs": [
-    "p080",
-    "p081",
     "p082",
-    "p083"
+    "p080"
   ],
   "rig_refs": [
     "rig_stage_ortho_v1",
@@ -25,130 +23,148 @@
     "audio_runtime": "offline_multibus_plus_2ch_sd_target",
     "servo_runtime": "normalized_cue_not_wired_to_director",
     "gaps": [
-      "New P5-B canary scene: requires V2SceneId expansion in GraphicsV2Director",
-      "Bake p081/p082/p083 into unified L2 clip to avoid unnecessary multi-layer memory overhead"
+      "New P5-B.1 canary scene: requires V2SceneId expansion in GraphicsV2Director",
+      "p081 bed intentionally excluded from scene and preserved in catalog for future props"
     ]
   },
   "tracks": {
     "eye": [
       {
         "at_ms": 0,
-        "emotion": "sleepy",
+        "emotion": "neutral",
         "variant": 0,
         "gaze_x": 0.0,
-        "gaze_y": 0.12,
-        "blink": 2,
-        "note": "Slow drowsy blink"
-      },
-      {
-        "at_ms": 1200,
-        "emotion": "sleepy",
-        "variant": 0,
-        "gaze_x": 0.0,
-        "gaze_y": 0.24,
+        "gaze_y": 0.0,
         "blink": 0,
-        "note": "Look down to pillow & blanket"
+        "note": "Awake neutral start"
       },
       {
-        "at_ms": 2550,
-        "emotion": "sleepy",
+        "at_ms": 480,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.08,
+        "blink": 1,
+        "note": "Soft awake blink"
+      },
+      {
+        "at_ms": 1000,
+        "emotion": "surprise",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": -0.06,
+        "blink": 0,
+        "note": "Big yawn inhale"
+      },
+      {
+        "at_ms": 1620,
+        "emotion": "relaxed",
         "variant": 1,
         "gaze_x": 0.0,
-        "gaze_y": 0.1,
+        "gaze_y": 0.14,
         "blink": 0,
-        "note": "Cozy yawn squint"
+        "note": "Cozy yawn exhale squint"
       },
       {
-        "at_ms": 3880,
+        "at_ms": 2380,
+        "emotion": "sleepy",
+        "variant": 0,
+        "gaze_x": -0.04,
+        "gaze_y": 0.22,
+        "blink": 2,
+        "note": "Heavy lids drooping slowly"
+      },
+      {
+        "at_ms": 3850,
         "emotion": "sleepy",
         "variant": 2,
-        "gaze_x": 0.0,
-        "gaze_y": 0.18,
+        "gaze_x": -0.06,
+        "gaze_y": 0.24,
         "blink": 2,
-        "note": "Eyes close peacefully"
+        "note": "Peaceful closed sleep"
       }
     ],
     "prop": [
       {
-        "at_ms": 350,
+        "at_ms": 400,
         "end_ms": 5400,
         "layer": "L2",
-        "ref": "p081",
-        "action": "bed_pillow_blanket_tuck",
+        "ref": "p082",
+        "action": "soft_pillow_squash_breathe",
         "anchor_xy_px": [
           233,
-          338
+          358
         ],
         "opacity": 1.0,
         "easing": "cubic_ease_in_out",
-        "note": "Unified L2 composite of p081 bed + p082 pillow + p083 blanket"
+        "note": "Soft organic cream pillow only (NO bed)"
       },
       {
         "at_ms": 3950,
         "end_ms": 5450,
         "layer": "L3",
         "ref": "p080",
-        "action": "zzz_gentle_float",
+        "action": "small_zzz_clear_corner",
         "anchor_xy_px": [
-          316,
-          162
+          336,
+          128
         ],
         "opacity": 0.85,
         "easing": "ease_out",
-        "note": "Soft drifting Zzz overlay"
+        "note": "Compact Zzz in upper-right clear margin, 0% eye overlap"
       }
     ],
     "motion": [
       {
-        "at_ms": 500,
-        "verb": "drowsy_droop",
-        "pan_norm": 0.0,
+        "at_ms": 980,
+        "verb": "yawn_lift",
+        "pan_norm": -0.04,
+        "tilt_norm": 0.08,
+        "easing": "ease_in_out",
+        "note": "Tiny head lift inhaling yawn"
+      },
+      {
+        "at_ms": 1680,
+        "verb": "yawn_settle",
+        "pan_norm": -0.08,
         "tilt_norm": -0.1,
-        "easing": "cubic_ease_in_out",
-        "note": "Slow sleepy dip"
-      },
-      {
-        "at_ms": 1650,
-        "verb": "pillow_rest",
-        "pan_norm": -0.06,
-        "tilt_norm": -0.18,
         "easing": "ease_out",
-        "note": "Gentle head rest"
+        "note": "Relaxed head drop onto pillow"
       },
       {
-        "at_ms": 4000,
-        "verb": "sleep_hold",
-        "pan_norm": -0.06,
-        "tilt_norm": -0.18,
+        "at_ms": 2450,
+        "verb": "drowsy_tilt",
+        "pan_norm": -0.12,
+        "tilt_norm": -0.16,
+        "easing": "cubic_ease_in_out",
+        "note": "Gentle sleepy tilt"
+      },
+      {
+        "at_ms": 3900,
+        "verb": "sleep_rest",
+        "pan_norm": -0.14,
+        "tilt_norm": -0.2,
         "easing": "ease_in_out",
         "note": "Calm sleeping hold"
       }
     ],
     "foley": [
       {
-        "at_ms": 1180,
+        "at_ms": 1520,
         "event_id": "pillow_settle",
         "clip": "fx_pillow_thump",
         "bus": "foley",
-        "gain_db": -13,
-        "loop": false
-      },
-      {
-        "at_ms": 1620,
-        "event_id": "blanket_pull",
-        "clip": "fx_fabric_swish",
-        "bus": "foley",
-        "gain_db": -13,
+        "gain_db": -12,
         "loop": false
       }
     ],
     "character_sfx": [
       {
-        "at_ms": 2580,
-        "event_id": "sleepy_yawn",
+        "at_ms": 1120,
+        "event_id": "big_yawn",
         "clip": "fx_nemo_yawn",
         "bus": "character_sfx",
-        "gain_db": -13,
+        "gain_db": -11,
         "loop": false
       }
     ],
@@ -174,28 +190,34 @@
     ],
     "markers": [
       {
-        "at_ms": 350,
-        "beat": "1_anticipation",
+        "at_ms": 200,
+        "beat": "1_awake",
         "kind": "anticipation",
-        "note": "Heavy eyelids droop"
+        "note": "Awake neutral eyes"
       },
       {
-        "at_ms": 1620,
-        "beat": "2_tuck_in",
+        "at_ms": 1180,
+        "beat": "2_yawn",
         "kind": "action",
-        "note": "Blanket slides upward"
+        "note": "Big cozy yawn + soft pillow"
       },
       {
-        "at_ms": 2580,
-        "beat": "3_yawn_payoff",
-        "kind": "payoff",
-        "note": "Cute soft yawn"
+        "at_ms": 2450,
+        "beat": "3_droop",
+        "kind": "action",
+        "note": "Heavy eyelids drooping"
       },
       {
-        "at_ms": 3950,
-        "beat": "4_settle_sleep",
+        "at_ms": 3880,
+        "beat": "4_closed",
         "kind": "settle",
-        "note": "Eyes closed, silent Zzz floats"
+        "note": "Peaceful closed eyes"
+      },
+      {
+        "at_ms": 4720,
+        "beat": "5_zzz",
+        "kind": "payoff",
+        "note": "Small Zzz upper-right clear zone"
       }
     ]
   }

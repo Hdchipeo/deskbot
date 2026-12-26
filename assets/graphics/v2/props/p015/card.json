@@ -11,7 +11,7 @@
   "review_state": "review_required",
   "source": {
     "type": "blender",
-    "path": "assets/graphics/v2/p5b/blender/nemo_p5b_builder.py",
+    "path": "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py",
     "provenance": "original_nemo",
     "license": "original_nemo",
     "pilot_anchor": null
@@ -31,20 +31,20 @@
   },
   "dimensions": {
     "scale_class": "badge_64_80",
-    "native_w_px": 72,
-    "native_h_px": 50,
+    "native_w_px": 76,
+    "native_h_px": 56,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null
   },
   "placement_466": {
     "anchor_xy_px": [
-      312,
-      168
+      348,
+      296
     ],
     "anchor_norm": [
-      0.67,
-      0.36
+      0.75,
+      0.64
     ],
     "safe_circle_r_px": 200,
     "eyes_visible_min_pct": 90,
@@ -77,9 +77,9 @@
     "layer_split": "overlay_l3"
   },
   "budget": {
-    "bytes_per_frame_l2": 10800,
+    "bytes_per_frame_l2": 12768,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 21.1,
+    "psram_ring2_kib": 24.9,
     "psram_reserve_kib": 160,
     "codec_target": "static_rgb565a8"
   },
@@ -100,6 +100,6 @@
     "code_bug"
   ],
   "fallback": "static_prop",
-  "qa_notes": "P5-B rendered (72x50, bin=10812 B, edge_opaque=0, fringe_suspect=0). Ready for Bro Art Gate review.",
+  "qa_notes": "P5-B.1 refined (76x56, bin=12780 B, edge_opaque=0, eye_occ=0.22%, fringe_suspect=0).",
   "reviewer_feedback": null
 }

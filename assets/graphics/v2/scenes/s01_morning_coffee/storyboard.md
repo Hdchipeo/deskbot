@@ -1,14 +1,12 @@
-# Storyboard — `s01_morning_coffee` (Cà phê sáng)
+# Storyboard — `s01_morning_coffee` (Cà phê sáng, P5-B.1)
 
-- **Pilot Anchor:** `stage_25d_rev4/coffee_rev4.json` (`cof_l2` `174×162`, `cof_l3` `68×120`, Rev.4 approved)
-- **Duration:** `4500 ms` *(P5 target; Rev.4 pilot clip spans `4200 ms`, `300 ms` idle settle margin)*
-- **Clock / FPS:** `scene_monotonic_ms`, master `30 fps`, device `~12 fps`
-- **Interrupt:** `voice_preempts_scene`
-- **Story (4 Beats):** Ngái ngủ buổi sáng → nhìn cốc cà phê → nhấp thử thấy hơi nóng giật nhẹ đáng yêu → nheo mắt hài lòng đặt cốc xuống.
+- **Revision:** `P5-B.1` (`review_required`)
+- **Duration:** `4500 ms` | **Clock:** `scene_monotonic_ms` | **Interrupt:** `voice_preempts_scene`
+- **Spatial Fix:** `L3` chuyển từ chấm hơi sang **3 dải cong NURBS mờ (`SteamCurve_0..2`, `#E6F6FC`)** bốc mượt từ miệng ly; ly và tay robot **nhấc → nghiêng nhấp `22°` → giật mình nhẹ vì nóng → đặt hạ gọn có chủ đích**.
 
-| Time (ms) | Beat | Eyes (L1) | Prop (L2/L3) | Pan/Tilt (norm) | Audio Cue |
+| Time (ms) | Beat | Eyes (L1) | Props (L2/L3) | Head (norm) | Audio Cue |
 | ---: | --- | --- | --- | --- | --- |
-| 0–350 | Anticipation | Neutral → glance down-right `(0.04, 0.32)` | Empty black stage | Neutral → `(0.04, -0.10)` | `amb_morning_room` (soft) |
-| 350–1750 | Action (Lift) | Focus warm `(0.02, 0.22)` | `p001` mug + hand enter `[264, 301]`, `L3` steam rises `[234, 231]` | Slight nod down `(-0.18)` | `fx_ceramic_lift`, `fx_steam_puff` |
-| 1750–2900 | Twist / Payoff | Tiny startled open then cozy squint | Gentle tilt sip + warm steam curl | Tiny recoil `(0.0, 0.08)` then smile tilt | `fx_sip`, `fx_nemo_surprise` (tiny), `fx_nemo_happy` |
-| 2900–4500 | Settle / Exit | Happy smile → soft blink neutral | Mug lowers & fades (`350 ms`), steam fades | Return `(0.0, 0.0)` | `fx_ceramic_set` |
+| 0–600 | Look | Glance down-right | Mug rises; 3 curved steam ribbons fade in | `p=+0.04, t=-0.18` | `amb_morning_room`, `fx_ceramic_lift` |
+| 600–1750 | Lift & Steam | Warm anticipation | Mug lifts deliberately to lip zone | `p=0.00, t=-0.10` | `fx_steam_puff` |
+| 1750–2950 | Sip & Hot Oops | Tiny surprise → cozy squint | `22°` deliberate sip tilt, rising curved ribbons | `p=0.00, t=+0.08` | `fx_sip`, `fx_nemo_surprise`, `fx_nemo_happy` |
+| 2950–4500 | Settle | Satisfied smile → blink | Controlled set-down & fade | `p=0.00, t=0.00` | `fx_ceramic_set` |

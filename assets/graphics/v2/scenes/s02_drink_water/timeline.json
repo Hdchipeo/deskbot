@@ -23,8 +23,8 @@
     "audio_runtime": "offline_multibus_plus_2ch_sd_target",
     "servo_runtime": "normalized_cue_not_wired_to_director",
     "gaps": [
-      "New P5-B canary scene: requires V2SceneId expansion in GraphicsV2Director",
-      "Single-layer L2 budget fits cleanly under 160 KiB PSRAM reserve"
+      "New P5-B.1 canary scene: requires V2SceneId expansion in GraphicsV2Director",
+      "Single-layer L2 budget fits cleanly with dedicated glass/water Foley"
     ]
   },
   "tracks": {
@@ -45,7 +45,7 @@
         "gaze_x": 0.04,
         "gaze_y": 0.28,
         "blink": 0,
-        "note": "Look down at water glass"
+        "note": "Look down at open glass"
       },
       {
         "at_ms": 1150,
@@ -81,14 +81,14 @@
         "end_ms": 3320,
         "layer": "L2",
         "ref": "p002",
-        "action": "lift_tilt_drain_cheers_set",
+        "action": "hollow_glass_horizontal_drain",
         "anchor_xy_px": [
-          246,
-          316
+          240,
+          326
         ],
         "opacity": 1.0,
         "easing": "cubic_ease_in_out",
-        "note": "Stylized glass with horizontal liquid meniscus drain"
+        "note": "Open-rim clear glass, exterior grip, gravity-horizontal draining water"
       }
     ],
     "motion": [
@@ -127,35 +127,35 @@
     ],
     "foley": [
       {
-        "at_ms": 380,
+        "at_ms": 360,
         "event_id": "glass_lift",
-        "clip": "fx_ceramic_lift",
+        "clip": "fx_glass_lift",
+        "bus": "foley",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 1000,
+        "event_id": "water_slosh",
+        "clip": "fx_water_slosh",
         "bus": "foley",
         "gain_db": -11,
         "loop": false
       },
       {
-        "at_ms": 1020,
-        "event_id": "water_slosh",
-        "clip": "fx_water_slosh",
-        "bus": "foley",
-        "gain_db": -12,
-        "loop": false
-      },
-      {
-        "at_ms": 1460,
+        "at_ms": 1440,
         "event_id": "water_gulp",
         "clip": "fx_gulp",
         "bus": "foley",
-        "gain_db": -10,
+        "gain_db": -9,
         "loop": false
       },
       {
-        "at_ms": 3040,
+        "at_ms": 3020,
         "event_id": "glass_set",
-        "clip": "fx_ceramic_set",
+        "clip": "fx_glass_set",
         "bus": "foley",
-        "gain_db": -10,
+        "gain_db": -9,
         "loop": false
       }
     ],
@@ -186,22 +186,28 @@
         "note": "Eyes glance down at glass"
       },
       {
+        "at_ms": 1020,
+        "beat": "2_tilt_slosh",
+        "kind": "action",
+        "note": "Water stays horizontal as glass tilts"
+      },
+      {
         "at_ms": 1460,
-        "beat": "2_gulp_contact",
+        "beat": "3_gulp_drain",
         "kind": "contact",
-        "note": "Refreshing sip complete"
+        "note": "Water drains cleanly after gulp"
       },
       {
         "at_ms": 2080,
-        "beat": "3_cheers_payoff",
+        "beat": "4_cheers_payoff",
         "kind": "payoff",
         "note": "Friendly glass toast"
       },
       {
         "at_ms": 3180,
-        "beat": "4_settle",
+        "beat": "5_settle",
         "kind": "settle",
-        "note": "Set down & blink idle"
+        "note": "Glass clink set-down & blink idle"
       }
     ]
   }

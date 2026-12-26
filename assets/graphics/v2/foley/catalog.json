@@ -79,6 +79,30 @@
       "description": "Gentle muffled ceramic set-down thump."
     },
     {
+      "id": "fx_glass_lift",
+      "bus": "foley",
+      "variations": 2,
+      "loop": false,
+      "gain_db": -10,
+      "duration_ms": 240,
+      "provenance": "original_nemo_synth",
+      "license": "original_nemo",
+      "status": "authored",
+      "description": "Crisp resonant drinking glass lift with light crystalline shimmer."
+    },
+    {
+      "id": "fx_glass_set",
+      "bus": "foley",
+      "variations": 2,
+      "loop": false,
+      "gain_db": -9,
+      "duration_ms": 240,
+      "provenance": "original_nemo_synth",
+      "license": "original_nemo",
+      "status": "authored",
+      "description": "Clear hollow glass tumbler set-down clink on wooden desk."
+    },
+    {
       "id": "fx_sip",
       "bus": "foley",
       "variations": 3,

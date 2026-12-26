@@ -31,8 +31,8 @@
   },
   "dimensions": {
     "scale_class": "prop_96_128",
-    "native_w_px": 86,
-    "native_h_px": 112,
+    "native_w_px": 102,
+    "native_h_px": 128,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null
@@ -40,11 +40,11 @@
   "placement_466": {
     "anchor_xy_px": [
       233,
-      316
+      338
     ],
     "anchor_norm": [
       0.5,
-      0.68
+      0.73
     ],
     "safe_circle_r_px": 200,
     "eyes_visible_min_pct": 90,
@@ -76,9 +76,9 @@
     "layer_split": "single_l2"
   },
   "budget": {
-    "bytes_per_frame_l2": 28896,
+    "bytes_per_frame_l2": 39168,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 56.4,
+    "psram_ring2_kib": 76.5,
     "psram_reserve_kib": 160,
     "codec_target": "nga1_lz4"
   },
@@ -94,6 +94,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-B rendered (86x112, bin=28908 B, edge_opaque=0, fringe_suspect=0). Ready for Bro Art Gate review.",
+  "qa_notes": "P5-B.1 refined (102x128, bin=39180 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
   "reviewer_feedback": null
 }

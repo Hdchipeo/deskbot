@@ -31,8 +31,8 @@
   },
   "dimensions": {
     "scale_class": "hero_160_208",
-    "native_w_px": 188,
-    "native_h_px": 128,
+    "native_w_px": 204,
+    "native_h_px": 140,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null
@@ -40,11 +40,11 @@
   "placement_466": {
     "anchor_xy_px": [
       233,
-      316
+      346
     ],
     "anchor_norm": [
       0.5,
-      0.68
+      0.74
     ],
     "safe_circle_r_px": 200,
     "eyes_visible_min_pct": 90,
@@ -77,9 +77,9 @@
     "layer_split": "single_l2"
   },
   "budget": {
-    "bytes_per_frame_l2": 72192,
+    "bytes_per_frame_l2": 85680,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 141.0,
+    "psram_ring2_kib": 167.3,
     "psram_reserve_kib": 160,
     "codec_target": "nga1_lz4"
   },
@@ -91,11 +91,9 @@
     },
     "notes": "No audio fired while static; cues trigger only on explicit action onset."
   },
-  "scene_refs": [
-    "s08_bedtime"
-  ],
+  "scene_refs": [],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-B rendered (188x128, bin=72204 B, edge_opaque=0, fringe_suspect=0). Ready for Bro Art Gate review.",
+  "qa_notes": "P5-B.1 refined (204x140, bin=85692 B, edge_opaque=0, eye_occ=0.05%, fringe_suspect=0).",
   "reviewer_feedback": null
 }

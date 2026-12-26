@@ -159,24 +159,46 @@ def _gen_steam_puff(v: int) -> np.ndarray:
     return _normalize_clip(hiss, -6.0, fade_in_ms=25, fade_out_ms=30)
 
 
+def _gen_glass_lift(v: int) -> np.ndarray:
+    rng = _rng(f"glass_lift_{v}")
+    t = _t(0.24)
+    ping1 = np.sin(2 * np.pi * (2180 + v * 145) * t) * np.exp(-t * 36.0) * 0.55
+    ping2 = np.sin(2 * np.pi * (3420 + v * 180) * t) * np.exp(-t * 48.0) * 0.28
+    touch = _simple_bp(rng.standard_normal(len(t)).astype(np.float32), 1800, 5200) * np.exp(-t * 58.0) * 0.30
+    return _normalize_clip(_simple_lp(ping1 + ping2 + touch, 6800), -4.0, fade_in_ms=4, fade_out_ms=22)
+
+
+def _gen_glass_set(v: int) -> np.ndarray:
+    rng = _rng(f"glass_set_{v}")
+    t = _t(0.24)
+    desk = _sine_sweep(0.24, 240 + v * 16, 108) * np.exp(-t * 34.0) * 0.52
+    ring1 = np.sin(2 * np.pi * (1960 + v * 110) * t) * np.exp(-t * 30.0) * 0.58
+    ring2 = np.sin(2 * np.pi * (3120 + v * 150) * t) * np.exp(-t * 44.0) * 0.26
+    tap = _simple_bp(rng.standard_normal(len(t)).astype(np.float32), 1500, 4800) * np.exp(-t * 68.0) * 0.32
+    return _normalize_clip(_simple_lp(desk + ring1 + ring2 + tap, 6800), -3.0, fade_in_ms=3, fade_out_ms=24)
+
+
 def _gen_water_slosh(v: int) -> np.ndarray:
     rng = _rng(f"slosh_{v}")
-    t = _t(0.32)
-    env = np.exp(-((t - 0.14) / 0.09) ** 2)
-    sw = _simple_bp(rng.standard_normal(len(t)).astype(np.float32), 380, 1800) * env * 0.6
-    bl = _sine_sweep(0.32, 340 + v * 35, 620 + v * 40) * env * 0.3
-    return _normalize_clip(sw + bl, -4.5, fade_in_ms=12, fade_out_ms=24)
+    t = _t(0.36)
+    env = np.exp(-((t - 0.13) / 0.085) ** 2) + 0.55 * np.exp(-((t - 0.24) / 0.065) ** 2)
+    sw = _simple_bp(rng.standard_normal(len(t)).astype(np.float32), 420, 2100) * env * 0.65
+    bl = _sine_sweep(0.36, 360 + v * 40, 740 + v * 45) * env * (0.28 + 0.12 * np.sin(2 * np.pi * 19.0 * t))
+    return _normalize_clip(sw + bl, -4.0, fade_in_ms=10, fade_out_ms=24)
 
 
 def _gen_gulp(v: int) -> np.ndarray:
-    t = _t(0.28)
-    s1 = _sine_sweep(0.14, 290 + v * 20, 620 + v * 30) * np.exp(-_t(0.14) * 18.0)
+    t = _t(0.32)
+    s1 = _sine_sweep(0.14, 280 + v * 22, 690 + v * 32) * np.exp(-_t(0.14) * 16.0)
     y = np.zeros_like(t)
-    y[: len(s1)] += s1 * 0.8
-    s2 = _sine_sweep(0.15, 520 + v * 25, 220) * np.exp(-_t(0.15) * 20.0)
-    off = int(0.08 * MASTER_SR)
-    y[off : off + len(s2)] += s2[: len(y) - off] * 0.65
-    return _normalize_clip(_simple_lp(y, 1800), -3.5)
+    y[: len(s1)] += s1 * 0.85
+    s2 = _sine_sweep(0.16, 560 + v * 25, 210) * np.exp(-_t(0.16) * 18.0)
+    off = int(0.09 * MASTER_SR)
+    y[off : off + len(s2)] += s2[: len(y) - off] * 0.72
+    s3 = _sine_sweep(0.09, 410 + v * 20, 720) * np.exp(-_t(0.09) * 28.0)
+    off2 = int(0.19 * MASTER_SR)
+    y[off2 : off2 + len(s3)] += s3[: len(y) - off2] * 0.42
+    return _normalize_clip(_simple_lp(y, 2100), -3.0)
 
 
 def _gen_whoosh_soft(v: int) -> np.ndarray:
@@ -405,6 +427,8 @@ def _gen_amb_night_quiet(_v: int) -> np.ndarray:
 P5B_GENERATORS: dict[str, tuple[str, int, Callable[[int], np.ndarray]]] = {
     "fx_ceramic_lift": ("foley", 2, _gen_ceramic_lift),
     "fx_ceramic_set": ("foley", 2, _gen_ceramic_set),
+    "fx_glass_lift": ("foley", 2, _gen_glass_lift),
+    "fx_glass_set": ("foley", 2, _gen_glass_set),
     "fx_sip": ("foley", 3, _gen_sip),
     "fx_steam_puff": ("foley", 2, _gen_steam_puff),
     "fx_water_slosh": ("foley", 2, _gen_water_slosh),

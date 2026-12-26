@@ -1,14 +1,12 @@
-# Storyboard — `s08_bedtime` (Đi ngủ êm dịu)
+# Storyboard — `s08_bedtime` (Đi ngủ êm dịu, P5-B.1)
 
-- **Target Batch:** `P5-B` (canary new scene)
-- **Duration:** `5500 ms`
-- **Clock / FPS:** `scene_monotonic_ms`, master `30 fps`, device `~12 fps`
-- **Interrupt:** `voice_preempts_scene`
-- **Story (4 Beats):** Mí rũ mệt mỏi → gối cream và giường gọn hiện lên, Nemo kéo chăn lên → ngáp dài mềm mại → mí nhắm êm, `Zzz` trôi nhẹ lên trong im lặng ấm áp.
+- **Revision:** `P5-B.1` (`review_required`)
+- **Duration:** `5500 ms` | **Clock:** `scene_monotonic_ms` | **Interrupt:** `voice_preempts_scene`
+- **Spatial Fix:** **Bỏ giường khỏi scene** (giữ `p081` trong catalog và `props/p081/card.json`). Dùng **gối mềm `p082`** ở đáy foreground (`[233, 360]`). Diễn tiến cảm xúc rõ: **tỉnh → ngáp → mí rũ → nhắm êm → `Zzz` nhỏ góc phải trên** (`[336, 128]`, 0% đè mắt).
 
-| Time (ms) | Beat | Eyes (L1) | Prop (L2/L3) | Pan/Tilt (norm) | Audio Cue |
+| Time (ms) | Beat | Eyes (L1) | Props (L2/L3) | Head (norm) | Audio Cue |
 | ---: | --- | --- | --- | --- | --- |
-| 0–900 | Anticipation | Heavy sleepy lids droop | `p081` bed & `p082` pillow enter `[233, 338]` | Slow tilt droop `(-0.10)` | `amb_night_quiet` |
-| 900–2500 | Action (Tuck in) | Soft glance down-center | `p083` blanket slides upward smoothly | Gentle settle down `(-0.18)` | `fx_pillow_thump`, `fx_fabric_swish` |
-| 2500–3900 | Twist / Yawn | Slow cute yawn squint | Blanket breathes gently | Tiny head dip + lean | `fx_nemo_yawn` |
-| 3900–5500 | Settle / Sleep | Peaceful closed curve | `p080` Zzz floats upward (`L3`) | Still resting pose | intentional silence |
+| 0–900 | Awake | Neutral open, soft blink | Soft pillow `p082` gently appears | `p=0.00, t=0.00` | `amb_night_quiet` |
+| 900–2300 | Yawn | Wide → cozy squint yawn | Pillow gently squashes (`1180 ms`) | `p=-0.04, t=+0.08 → -0.06` | `fx_nemo_yawn`, `fx_pillow_thump` |
+| 2300–3800 | Drooping Lids | `sleepy` drooping slow blink | Pillow rests calmly with soft breath | `p=-0.12, t=-0.16` | silence |
+| 3800–5500 | Peaceful Sleep | Closed resting lids | Small `p080 Zzz` drifts up-right (off eyes) | `p=-0.14, t=-0.20` | intentional silence |

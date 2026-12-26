@@ -8,7 +8,7 @@
   "batch": "P5-B",
   "style": "stylized_2p5d_stage_v1",
   "version": "1.0-p5a",
-  "review_state": "approved",
+  "review_state": "review_required",
   "source": {
     "type": "blender",
     "path": "assets/graphics/v2/p5b/blender/nemo_p5b_builder.py",
@@ -32,20 +32,20 @@
   },
   "dimensions": {
     "scale_class": "prop_96_128",
-    "native_w_px": 112,
-    "native_h_px": 82,
+    "native_w_px": 128,
+    "native_h_px": 96,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null
   },
   "placement_466": {
     "anchor_xy_px": [
-      206,
-      328
+      233,
+      344
     ],
     "anchor_norm": [
-      0.44,
-      0.7
+      0.5,
+      0.74
     ],
     "safe_circle_r_px": 200,
     "eyes_visible_min_pct": 85,
@@ -78,9 +78,9 @@
     "layer_split": "single_l2"
   },
   "budget": {
-    "bytes_per_frame_l2": 27552,
+    "bytes_per_frame_l2": 36864,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 53.8,
+    "psram_ring2_kib": 72.0,
     "psram_reserve_kib": 160,
     "codec_target": "nga1_lz4"
   },
@@ -96,6 +96,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-B rendered (112x82, bin=27564 B, edge_opaque=0, fringe_suspect=0). Rev.4 approved pilot anchor.",
+  "qa_notes": "P5-B.1 refined (128x96, bin=36876 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
   "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
 }

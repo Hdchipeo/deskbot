@@ -8,10 +8,10 @@
   "batch": "P5-B",
   "style": "stylized_2p5d_stage_v1",
   "version": "1.0-p5a",
-  "review_state": "approved",
+  "review_state": "review_required",
   "source": {
     "type": "blender",
-    "path": "assets/graphics/v2/stage_25d_rev4/blender/nemo_stage_rev4_builder.py",
+    "path": "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py",
     "provenance": "original_nemo",
     "license": "original_nemo",
     "pilot_anchor": "stage_25d_rev4/workout_rev4.json"
@@ -32,8 +32,8 @@
   },
   "dimensions": {
     "scale_class": "hero_160_208",
-    "native_w_px": 208,
-    "native_h_px": 160,
+    "native_w_px": 210,
+    "native_h_px": 100,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null
@@ -41,11 +41,11 @@
   "placement_466": {
     "anchor_xy_px": [
       233,
-      335
+      346
     ],
     "anchor_norm": [
       0.5,
-      0.72
+      0.74
     ],
     "safe_circle_r_px": 200,
     "eyes_visible_min_pct": 90,
@@ -84,9 +84,9 @@
     "layer_split": "single_l2"
   },
   "budget": {
-    "bytes_per_frame_l2": 99840,
+    "bytes_per_frame_l2": 63000,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 195.0,
+    "psram_ring2_kib": 123.0,
     "psram_reserve_kib": 160,
     "codec_target": "nga1_lz4"
   },
@@ -104,6 +104,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-B rendered (204x142, bin=86916 B, edge_opaque=0, fringe_suspect=0). Rev.4 approved pilot anchor.",
+  "qa_notes": "P5-B.1 refined (210x100, bin=63012 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
   "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
 }

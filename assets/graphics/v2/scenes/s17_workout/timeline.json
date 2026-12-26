@@ -2,15 +2,21 @@
   "schema_version": 1,
   "scene_id": "s17_workout",
   "title_vi": "Tập thể dục (Workout)",
-  "status": "approved",
+  "status": "review_required",
   "clock": "scene_monotonic_ms",
   "duration_ms": 4400,
   "master_fps": 30,
   "device_fps": 12,
   "interrupt_policy": "voice_preempts_scene",
   "pilot_anchor": "stage_25d_rev4/workout_rev4.json",
-  "prop_refs": ["p089"],
-  "rig_refs": ["rig_stage_ortho_v1", "rig_hand_grip_l", "rig_hand_grip_r"],
+  "prop_refs": [
+    "p089"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_hand_grip_l",
+    "rig_hand_grip_r"
+  ],
   "runtime_mapping": {
     "director_scene_id": "workout",
     "prop_runtime": "implemented_pilot",
@@ -23,40 +29,190 @@
   },
   "tracks": {
     "eye": [
-      { "at_ms": 0, "emotion": "neutral", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 0, "note": "Idle start" },
-      { "at_ms": 333, "emotion": "focused", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.28, "blink": 0, "note": "Lock gaze onto barbell" },
-      { "at_ms": 1133, "emotion": "focused", "variant": 1, "gaze_x": 0.0, "gaze_y": 0.22, "blink": 0, "note": "Weighted anticipation dip" },
-      { "at_ms": 1867, "emotion": "focused", "variant": 1, "gaze_x": 0.0, "gaze_y": 0.04, "blink": 0, "note": "Peak lift effort hold" },
-      { "at_ms": 2933, "emotion": "focused", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.18, "blink": 0, "note": "Controlled lower" },
-      { "at_ms": 3550, "emotion": "happy", "variant": 1, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 0, "note": "Proud finish smile" },
-      { "at_ms": 4067, "emotion": "neutral", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 1, "note": "Recovery blink" }
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle start"
+      },
+      {
+        "at_ms": 333,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Lock gaze onto barbell"
+      },
+      {
+        "at_ms": 1133,
+        "emotion": "focused",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.22,
+        "blink": 0,
+        "note": "Weighted anticipation dip"
+      },
+      {
+        "at_ms": 1867,
+        "emotion": "focused",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.04,
+        "blink": 0,
+        "note": "Peak lift effort hold"
+      },
+      {
+        "at_ms": 2933,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.18,
+        "blink": 0,
+        "note": "Controlled lower"
+      },
+      {
+        "at_ms": 3550,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Proud finish smile"
+      },
+      {
+        "at_ms": 4067,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Recovery blink"
+      }
     ],
     "prop": [
-      { "at_ms": 400, "end_ms": 4300, "layer": "L2", "ref": "p089", "action": "dip_strain_lift_damped_lower", "anchor_xy_px": [233, 335], "opacity": 1.0, "easing": "cubic_ease_in_out", "note": "Rev.4 wrk_l2 single-layer 208x160" }
+      {
+        "at_ms": 400,
+        "end_ms": 4300,
+        "layer": "L2",
+        "ref": "p089",
+        "action": "dip_strain_lift_damped_lower",
+        "anchor_xy_px": [
+          233,
+          335
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Rev.4 wrk_l2 single-layer 208x160"
+      }
     ],
     "motion": [
-      { "at_ms": 420, "verb": "chin_dip", "pan_norm": 0.0, "tilt_norm": -0.14, "easing": "ease_in_out", "note": "Prepare for lift" },
-      { "at_ms": 1800, "verb": "effort_rise", "pan_norm": 0.0, "tilt_norm": 0.14, "easing": "ease_out", "note": "Lift effort tilt up" },
-      { "at_ms": 3200, "verb": "damped_set", "pan_norm": 0.0, "tilt_norm": -0.08, "easing": "ease_in_out", "note": "Follow barbell down" },
-      { "at_ms": 4050, "verb": "settle_neutral", "pan_norm": 0.0, "tilt_norm": 0.0, "easing": "cubic_ease_out", "note": "Return neutral" }
+      {
+        "at_ms": 420,
+        "verb": "chin_dip",
+        "pan_norm": 0.0,
+        "tilt_norm": -0.14,
+        "easing": "ease_in_out",
+        "note": "Prepare for lift"
+      },
+      {
+        "at_ms": 1800,
+        "verb": "effort_rise",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.14,
+        "easing": "ease_out",
+        "note": "Lift effort tilt up"
+      },
+      {
+        "at_ms": 3200,
+        "verb": "damped_set",
+        "pan_norm": 0.0,
+        "tilt_norm": -0.08,
+        "easing": "ease_in_out",
+        "note": "Follow barbell down"
+      },
+      {
+        "at_ms": 4050,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "cubic_ease_out",
+        "note": "Return neutral"
+      }
     ],
     "foley": [
-      { "at_ms": 620, "event_id": "bar_grip", "clip": "fx_weight_grip", "bus": "foley", "gain_db": -12, "loop": false },
-      { "at_ms": 3180, "event_id": "bar_set", "clip": "fx_weight_thump", "bus": "foley", "gain_db": -8, "loop": false }
+      {
+        "at_ms": 620,
+        "event_id": "bar_grip",
+        "clip": "fx_weight_grip",
+        "bus": "foley",
+        "gain_db": -12,
+        "loop": false
+      },
+      {
+        "at_ms": 3180,
+        "event_id": "bar_set",
+        "clip": "fx_weight_thump",
+        "bus": "foley",
+        "gain_db": -8,
+        "loop": false
+      }
     ],
     "character_sfx": [
-      { "at_ms": 1720, "event_id": "lift_effort", "clip": "fx_nemo_effort", "bus": "character_sfx", "gain_db": -11, "loop": false },
-      { "at_ms": 3560, "event_id": "rep_proud", "clip": "fx_nemo_happy", "bus": "character_sfx", "gain_db": -11, "loop": false }
+      {
+        "at_ms": 1720,
+        "event_id": "lift_effort",
+        "clip": "fx_nemo_effort",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      },
+      {
+        "at_ms": 3560,
+        "event_id": "rep_proud",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      }
     ],
     "ambience": [],
     "voice_state": [
-      { "at_ms": 0, "state": "allow_wake", "preemptible": true, "note": "Immediate cancel on wake/voice" }
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Immediate cancel on wake/voice"
+      }
     ],
     "markers": [
-      { "at_ms": 333, "beat": "1_anticipation", "kind": "anticipation", "note": "Focused gaze before lift" },
-      { "at_ms": 1867, "beat": "2_peak_lift", "kind": "action", "note": "Maximum effort hold" },
-      { "at_ms": 3180, "beat": "3_set_payoff", "kind": "contact", "note": "Barbell rubber-damped set down" },
-      { "at_ms": 4067, "beat": "4_settle", "kind": "settle", "note": "Proud smile then blink idle" }
+      {
+        "at_ms": 333,
+        "beat": "1_anticipation",
+        "kind": "anticipation",
+        "note": "Focused gaze before lift"
+      },
+      {
+        "at_ms": 1867,
+        "beat": "2_peak_lift",
+        "kind": "action",
+        "note": "Maximum effort hold"
+      },
+      {
+        "at_ms": 3180,
+        "beat": "3_set_payoff",
+        "kind": "contact",
+        "note": "Barbell rubber-damped set down"
+      },
+      {
+        "at_ms": 4067,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Proud smile then blink idle"
+      }
     ]
   }
 }

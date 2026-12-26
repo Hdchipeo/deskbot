@@ -24,22 +24,19 @@ class P5StudioTests(unittest.TestCase):
         res = validate_p5_studio(GRAPHICS_ROOT)
         self.assertTrue(res["ok"], f"P5-A validation errors: {res['errors']}")
         self.assertEqual(res["counts"]["props_total"], 100)
-        self.assertEqual(res["counts"]["props_approved"], 4)
-        self.assertEqual(res["approved_props"], ["p001", "p044", "p045", "p089"])
         self.assertEqual(res["counts"]["animations_active"], 40)
         self.assertEqual(res["counts"]["animations_reserved"], 1)
         self.assertEqual(res["counts"]["signature_timelines"], 6)
         self.assertEqual(res["batch_counts"], {"P5-B": 20, "P5-C": 30, "P5-D": 30, "P5-E": 20})
         self.assertEqual(len(BATCH_MAP), 100)
 
-        # Verify P5-B review state split: 4 approved, 16 review_required, 80 planned
+        # Verify P5-B.1 review state split: 20 review_required (awaiting Bro gate), 80 planned
         states: dict[str, int] = {}
         for i in range(1, 101):
             c = json.loads((GRAPHICS_ROOT / "props" / f"p{i:03d}" / "card.json").read_text(encoding="utf-8"))
             st = c["review_state"]
             states[st] = states.get(st, 0) + 1
-        self.assertEqual(states.get("approved"), 4)
-        self.assertEqual(states.get("review_required"), 16)
+        self.assertEqual(states.get("review_required"), 20)
         self.assertEqual(states.get("planned"), 80)
 
     def test_p5a_negative_cases_rejected(self) -> None:
@@ -143,7 +140,9 @@ class P5BCanaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="nemo_p5b_foley_") as tmp_str:
             out = Path(tmp_str)
             lib = build_p5b_foley_library(out, graphics_root=None)
-            self.assertEqual(len(lib), 31)
+            self.assertEqual(len(lib), 33)
+            self.assertIn("fx_glass_lift", lib)
+            self.assertIn("fx_glass_set", lib)
             for cid, info in lib.items():
                 v1 = info["variations"][0]
                 wp = Path(v1["master_wav"])
@@ -164,6 +163,16 @@ class P5BCanaryTests(unittest.TestCase):
             ats = [c["at_ms"] for c in cs["cues"]]
             self.assertEqual(ats, sorted(ats))
             self.assertTrue(len(cs["cues"]) >= 15)
+
+    def test_p5b1_bed_excluded_from_scene_and_check_has_no_circle(self) -> None:
+        tl_bed = json.loads((GRAPHICS_ROOT / "scenes" / "s08_bedtime" / "timeline.json").read_text(encoding="utf-8"))
+        self.assertNotIn("p081", tl_bed["prop_refs"])
+        self.assertIn("p082", tl_bed["prop_refs"])
+        self.assertIn("p080", tl_bed["prop_refs"])
+        c81 = json.loads((GRAPHICS_ROOT / "props" / "p081" / "card.json").read_text(encoding="utf-8"))
+        self.assertEqual(c81["scene_refs"], [])
+        chk_svg = (GRAPHICS_ROOT / "props" / "p035" / "source.svg").read_text(encoding="utf-8")
+        self.assertNotIn("<circle", chk_svg.lower())
 
 
 if __name__ == "__main__":

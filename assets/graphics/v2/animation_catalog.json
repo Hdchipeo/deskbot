@@ -400,12 +400,11 @@
       "kind": "mini_scene",
       "target_fps": 20,
       "icon_refs": [
-        "p081",
         "p082",
         "p080"
       ],
-      "action_vi": "Tựa gối, mí nhắm, Zzz nổi",
-      "review_status": "planned"
+      "action_vi": "Tỉnh → ngáp → mí rũ → nhắm êm trên gối mềm, Zzz nhỏ góc phải",
+      "review_status": "review_required"
     },
     {
       "id": "s09_alarm_wakeup",

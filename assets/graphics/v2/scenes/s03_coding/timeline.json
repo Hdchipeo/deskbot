@@ -19,6 +19,8 @@
   "rig_refs": [
     "rig_stage_ortho_v1",
     "rig_laptop_hinge",
+    "rig_hand_grip_l",
+    "rig_hand_grip_r",
     "rig_tabletop_edge"
   ],
   "runtime_mapping": {
@@ -27,9 +29,8 @@
     "audio_runtime": "offline_multibus_plus_2ch_sd_target",
     "servo_runtime": "normalized_cue_not_wired_to_director",
     "gaps": [
-      "New P5-B canary scene: requires V2SceneId expansion and kMaxScenes > 4 in GraphicsV2Director",
-      "Dual-layer coding (laptop L2 + bug/checkmark L3) needs admission profiling against 160 KiB reserve",
-      "Multi-cue typing/bug/success audio requires pre-mixed stem or sequential sfx_ch scheduling"
+      "New P5-B.1 canary scene: requires V2SceneId expansion and kMaxScenes > 4 in GraphicsV2Director",
+      "Dual-layer coding requires admission profiling against 160 KiB PSRAM reserve"
     ]
   },
   "tracks": {
@@ -57,43 +58,43 @@
         "emotion": "focused",
         "variant": 0,
         "gaze_x": -0.14,
-        "gaze_y": 0.24,
+        "gaze_y": 0.28,
         "blink": 0,
-        "note": "Scan code left"
+        "note": "Read code left"
       },
       {
         "at_ms": 1450,
         "emotion": "focused",
         "variant": 0,
         "gaze_x": 0.14,
-        "gaze_y": 0.24,
+        "gaze_y": 0.28,
         "blink": 0,
-        "note": "Scan code right"
+        "note": "Read code right"
       },
       {
         "at_ms": 2240,
         "emotion": "surprise",
         "variant": 0,
-        "gaze_x": 0.22,
-        "gaze_y": 0.1,
+        "gaze_x": 0.24,
+        "gaze_y": 0.26,
         "blink": 0,
-        "note": "Spot bug crawling out!"
+        "note": "Spot bug on laptop rim"
       },
       {
         "at_ms": 2760,
         "emotion": "focused",
         "variant": 1,
         "gaze_x": 0.3,
-        "gaze_y": 0.14,
+        "gaze_y": 0.28,
         "blink": 0,
-        "note": "Track bug path"
+        "note": "Track bug along laptop edge"
       },
       {
         "at_ms": 3200,
         "emotion": "determined",
         "variant": 1,
-        "gaze_x": 0.0,
-        "gaze_y": 0.22,
+        "gaze_x": 0.06,
+        "gaze_y": 0.28,
         "blink": 0,
         "note": "Squint lock onto Enter"
       },
@@ -104,7 +105,7 @@
         "gaze_x": 0.0,
         "gaze_y": 0.0,
         "blink": 0,
-        "note": "Bug gone! Proud laugh"
+        "note": "Bug gone! Proud smile"
       },
       {
         "at_ms": 5320,
@@ -122,42 +123,42 @@
         "end_ms": 5650,
         "layer": "L2",
         "ref": "p011",
-        "action": "rise_open_type_close_lower",
+        "action": "laptop_3q_nemo_typing_hands",
         "anchor_xy_px": [
           233,
-          326
+          354
         ],
         "opacity": 1.0,
         "easing": "cubic_ease_in_out",
-        "note": "Laptop with integrated p012 keyboard and p014 minimal code pane"
+        "note": "3/4 laptop facing Nemo with dual typing robot hands on keys"
       },
       {
         "at_ms": 2200,
         "end_ms": 3620,
         "layer": "L3",
         "ref": "p015",
-        "action": "crawl_out_twitch_flee",
+        "action": "small_bug_on_laptop_rim",
         "anchor_xy_px": [
-          298,
-          224
+          326,
+          286
         ],
         "opacity": 1.0,
         "easing": "ease_out",
-        "note": "Playful geometric bug exits frame after Enter"
+        "note": "Small bug on right laptop edge, zero eye overlap"
       },
       {
         "at_ms": 3740,
         "end_ms": 5120,
         "layer": "L3",
         "ref": "p035",
-        "action": "checkmark_pop_fade",
+        "action": "matte_check_pop_on_rim",
         "anchor_xy_px": [
-          312,
-          168
+          326,
+          286
         ],
         "opacity": 1.0,
         "easing": "back_out",
-        "note": "Success badge after bug flees (sequential L3 slot)"
+        "note": "Matte checkmark (no circular badge) on right laptop edge"
       }
     ],
     "motion": [
@@ -167,7 +168,7 @@
         "pan_norm": 0.0,
         "tilt_norm": -0.14,
         "easing": "ease_in_out",
-        "note": "Follow eyes to laptop"
+        "note": "Follow eyes down to laptop"
       },
       {
         "at_ms": 1350,
@@ -175,15 +176,15 @@
         "pan_norm": 0.04,
         "tilt_norm": -0.1,
         "easing": "ease_in_out",
-        "note": "Subtle coding rhythm"
+        "note": "Subtle typing rhythm"
       },
       {
         "at_ms": 2280,
         "verb": "bug_recoil",
         "pan_norm": 0.14,
-        "tilt_norm": 0.08,
+        "tilt_norm": 0.06,
         "easing": "ease_out",
-        "note": "Surprise head tilt & pull-back"
+        "note": "Tiny recoil spotting bug"
       },
       {
         "at_ms": 3240,
@@ -305,28 +306,34 @@
         "note": "Eyes glance down before lid opens"
       },
       {
-        "at_ms": 840,
-        "beat": "2_typing_action",
+        "at_ms": 1350,
+        "beat": "2_typing_hands",
         "kind": "action",
-        "note": "Typing ramps up"
+        "note": "Dual robot hands tapping keys"
       },
       {
-        "at_ms": 2260,
-        "beat": "3_bug_twist",
+        "at_ms": 2550,
+        "beat": "3_bug_on_rim",
         "kind": "payoff",
-        "note": "Bug skitters out of screen"
+        "note": "Small bug on right laptop edge (0% eye overlap)"
       },
       {
         "at_ms": 3210,
-        "beat": "4_enter_contact",
+        "beat": "4_enter_hit",
         "kind": "contact",
-        "note": "Decisive Enter key thump"
+        "note": "Right hand strikes Enter key"
+      },
+      {
+        "at_ms": 4150,
+        "beat": "5_check_pop",
+        "kind": "payoff",
+        "note": "Matte checkmark on rim (no circle badge)"
       },
       {
         "at_ms": 5320,
-        "beat": "5_settle",
+        "beat": "6_settle",
         "kind": "settle",
-        "note": "Laptop closed & blink idle"
+        "note": "Laptop closes & blink idle"
       }
     ]
   }
