@@ -2,6 +2,7 @@
 #include "deskbot_graphics_v2_compositor.h"
 #include "deskbot_graphics_v2_director.h"
 #include "deskbot_nga1_reader.h"
+#include "deskbot_v2_cue_arbiter.h"
 #include "deskbot_v2_pilot_pull_spec.h"
 #include "../../../firmware/xiaozhi-esp32/main/boards/waveshare/esp32-s3-touch-amoled-1.75-deskbot/deskbot_power_policy.h"
 #include "../../../firmware/xiaozhi-esp32/main/boards/waveshare/esp32-s3-touch-amoled-1.75-deskbot/deskbot_r12_bench.h"
@@ -3382,6 +3383,340 @@ bool TestU2Approved6AndCueSink() {
     return true;
 }
 
+bool TestU21OwnerScopedCueArbiter() {
+    auto check = [](bool cond, const char* msg) {
+        if (!cond) {
+            std::fprintf(stderr, "[FAIL] U2.1: %s\n", msg);
+            return false;
+        }
+        return true;
+    };
+
+    // Faithful model of DeskbotAudioManager Channel A/B + WaveshareAmoled175Deskbot servo ownership.
+    struct FakeBoardCueBackend final : public deskbot::IV2CueBackend {
+        // Channel A (BGM: Jukebox / Alarm / V2 Ambience)
+        bool ch_a_playing = false;
+        uint32_t ch_a_v2_gen = 0U;
+        uint8_t ch_a_vol = 0U;
+        std::string ch_a_owner = "none";
+
+        // Channel B (SFX: Alarm / WakeAck / Library50 / Legacy / V2 Foley / CharacterSFX)
+        bool ch_b_playing = false;
+        uint32_t ch_b_v2_gen = 0U;
+        uint8_t ch_b_prio = 0U;
+        std::string ch_b_owner = "none";
+
+        // Voice / TTS / Alarm flags
+        bool tts_busy = false;
+        bool wake_ack_grace = false;
+        bool alarm_ringing = false;
+        bool jukebox_playing = false;
+        bool stop_all_ever_called = false;
+
+        // Servo ownership + calibration
+        bool servo_confirmed = true;
+        bool manual_detached = false;
+        bool library50_servo_owned = false;
+        uint32_t servo_owner_gen = 0U;
+        float pan_deg = 0.0f;
+        float tilt_deg = 0.0f;
+        uint16_t last_dur_ms = 0U;
+        bool last_hw_feedback = true;
+        int servo_release_neutral_calls = 0;
+        int servo_release_hold_calls = 0;
+        int stop_ambience_calls = 0;
+        int stop_sfx_calls = 0;
+
+        bool IsVoiceOrTtsBusy() const override { return tts_busy || wake_ack_grace; }
+        bool IsAlarmRinging() const override { return alarm_ringing; }
+        bool IsNonV2BgmActive() const override {
+            return jukebox_playing || (ch_a_playing && ch_a_v2_gen == 0U);
+        }
+
+        void StartJukebox(uint8_t vol) {
+            jukebox_playing = true;
+            ch_a_playing = true;
+            ch_a_v2_gen = 0U;
+            ch_a_vol = vol;
+            ch_a_owner = "jukebox";
+        }
+        void StartAlarmLoop(uint8_t vol) {
+            alarm_ringing = true;
+            ch_a_playing = true;
+            ch_a_v2_gen = 0U;
+            ch_a_vol = vol;
+            ch_a_owner = "alarm";
+        }
+        void StartLegacyChB(const char* who, uint8_t prio) {
+            ch_b_playing = true;
+            ch_b_v2_gen = 0U;
+            ch_b_prio = prio;
+            ch_b_owner = who;
+        }
+        void EnterQuietListenServo() {
+            servo_owner_gen = 0U;
+            pan_deg = 0.0f;
+            tilt_deg = 9.0f;
+        }
+
+        bool StartV2Ambience(uint32_t generation, const char* /*rel_path*/, uint8_t vol, bool, uint32_t) override {
+            if (generation == 0U || IsVoiceOrTtsBusy() || IsNonV2BgmActive()) return false;
+            ch_a_playing = true;
+            ch_a_v2_gen = generation;
+            ch_a_vol = vol;
+            ch_a_owner = "v2_ambience";
+            return true;
+        }
+        bool SetV2AmbienceVolume(uint32_t generation, uint8_t vol) override {
+            if (generation == 0U || ch_a_v2_gen != generation || !ch_a_playing) return false;
+            ch_a_vol = vol;
+            return true;
+        }
+        bool StopV2Ambience(uint32_t generation) override {
+            if (generation == 0U || ch_a_v2_gen != generation) return false;
+            ch_a_playing = false;
+            ch_a_v2_gen = 0U;
+            ch_a_owner = "none";
+            ++stop_ambience_calls;
+            return true;
+        }
+        bool PlayV2Sfx(uint32_t generation, deskbot::V2AudioBus, const char*, uint8_t, uint8_t prio) override {
+            if (generation == 0U || IsVoiceOrTtsBusy()) return false;
+            if (ch_b_playing && prio < ch_b_prio) return false;
+            ch_b_playing = true;
+            ch_b_v2_gen = generation;
+            ch_b_prio = prio;
+            ch_b_owner = "v2_sfx";
+            return true;
+        }
+        bool StopV2Sfx(uint32_t generation) override {
+            if (generation == 0U || ch_b_v2_gen != generation) return false;
+            ch_b_playing = false;
+            ch_b_v2_gen = 0U;
+            ch_b_prio = 0U;
+            ch_b_owner = "none";
+            ++stop_sfx_calls;
+            return true;
+        }
+        bool ApplyV2ServoCue(uint32_t generation, const deskbot::V2ServoCue& cue) override {
+            if (generation == 0U || !servo_confirmed || manual_detached || library50_servo_owned) return false;
+            const auto mapped = deskbot::MapNormalizedServoCue(cue, pan_deg, tilt_deg, -45.0f, 45.0f, -25.0f, 25.0f, 90.0f, 240.0f);
+            pan_deg = mapped.pan_deg;
+            tilt_deg = mapped.tilt_deg;
+            last_dur_ms = mapped.duration_ms;
+            last_hw_feedback = mapped.hardware_feedback_available;
+            servo_owner_gen = generation;
+            return true;
+        }
+        bool ReleaseV2Servo(uint32_t generation, bool return_to_neutral) override {
+            if (generation == 0U || servo_owner_gen != generation) return false;
+            servo_owner_gen = 0U;
+            if (return_to_neutral && servo_confirmed && !manual_detached && !library50_servo_owned) {
+                const deskbot::V2ServoCue neutral{0U, 0.0f, 0.0f, 320U};
+                const auto mapped = deskbot::MapNormalizedServoCue(neutral, pan_deg, tilt_deg, -45.0f, 45.0f, -25.0f, 25.0f, 90.0f, 240.0f);
+                pan_deg = mapped.pan_deg;
+                tilt_deg = mapped.tilt_deg;
+                last_dur_ms = mapped.duration_ms;
+                last_hw_feedback = mapped.hardware_feedback_available;
+                ++servo_release_neutral_calls;
+            } else {
+                ++servo_release_hold_calls;
+            }
+            return true;
+        }
+    };
+
+    deskbot::V2AudioCue amb_cue{0, 4100, deskbot::V2AudioBus::kAmbience, 35, true, "relax/amb_morning_room.ogg"};
+    deskbot::V2AudioCue foley_cue{100, 0, deskbot::V2AudioBus::kFoley, 72, false, "sfx/fx_sip.ogg"};
+    deskbot::V2AudioCue char_cue{200, 0, deskbot::V2AudioBus::kCharacterSfx, 68, false, "sfx/fx_nemo_happy.ogg"};
+    deskbot::V2ServoCue servo_cue{50, 0.5f, -0.4f, 350};
+
+    // 1. scene -> voice: V2 Ambience + Foley stopped, TTS/WakeAck untouched, servo does NOT override Quiet-Listen.
+    {
+        FakeBoardCueBackend be;
+        deskbot::V2CueArbiter arb(&be);
+        arb.OnAudioCue(1, amb_cue);
+        arb.OnAudioCue(1, foley_cue);
+        arb.OnServoCue(1, servo_cue);
+        if (!check(be.ch_a_v2_gen == 1 && be.ch_b_v2_gen == 1 && be.servo_owner_gen == 1, "S1 scene owns A/B/servo")) return false;
+        if (!check(!be.last_hw_feedback && be.last_dur_ms >= 120U, "S1 open-loop servo bounds")) return false;
+        be.tts_busy = true;
+        be.EnterQuietListenServo();
+        arb.OnAudioCancel(1, true);
+        arb.OnServoCancel(1, true);
+        if (!check(!be.ch_a_playing && !be.ch_b_playing && !be.stop_all_ever_called, "S1 V2 A/B stopped without StopAll")) return false;
+        if (!check(be.tts_busy && be.tilt_deg == 9.0f && be.pan_deg == 0.0f, "S1 TTS and Quiet-Listen pose preserved")) return false;
+        if (!check(arb.Stats().servo_cancels_noop == 1U, "S1 non-owned servo cancel is noop")) return false;
+    }
+
+    // 1b. Direct voice preemption where V2 still owned servo: release must NOT return to neutral.
+    {
+        FakeBoardCueBackend be;
+        deskbot::V2CueArbiter arb(&be);
+        arb.OnServoCue(2, servo_cue);
+        arb.OnServoCancel(2, true);
+        if (!check(be.servo_release_hold_calls == 1 && be.servo_release_neutral_calls == 0, "S1b voice preempt suppresses neutral yank")) return false;
+    }
+
+    // 2. scene -> scene via director: Coffee -> Coding stops Coffee, rejects stale cues/cancels/async ready.
+    {
+        FakeBoardCueBackend be;
+        deskbot::V2CueArbiter arb(&be);
+        deskbot::GraphicsV2Director dir;
+        dir.Init(nullptr, nullptr);
+        dir.SetCueSink(&arb);
+        dir.RegisterBuiltinPilotTimelines();
+        dir.SetEnabled(true, 0);
+        if (!check(dir.RequestPlay(deskbot::V2SceneId::kCoffee, 0, false, false, false), "S2 Coffee start")) return false;
+        const uint32_t cof_gen = dir.Generation();
+        dir.Tick(600);
+        if (!check(be.ch_a_v2_gen == cof_gen && be.ch_b_v2_gen == cof_gen && be.servo_owner_gen == cof_gen, "S2 Coffee owns A/B/servo")) return false;
+        if (!check(dir.RequestPlay(deskbot::V2SceneId::kCoding, 700, false, false, false), "S2 switch to Coding")) return false;
+        const uint32_t cod_gen = dir.Generation();
+        dir.Tick(1500);
+        if (!check(cod_gen > cof_gen && be.ch_b_v2_gen == cod_gen && !be.ch_a_playing, "S2 Coding owns Foley, Coffee ambience stopped")) return false;
+        const uint32_t stale_cues_before = arb.Stats().stale_cues_ignored;
+        const uint32_t stale_cancels_before = arb.Stats().stale_cancels_ignored;
+        arb.OnAudioCue(cof_gen, amb_cue);
+        arb.OnAudioDuck(cof_gen, 0.2f);
+        arb.OnAudioCancel(cof_gen, true);
+        arb.OnServoCue(cof_gen, servo_cue);
+        arb.OnServoCancel(cof_gen, false);
+        if (!check(arb.Stats().stale_cues_ignored == stale_cues_before + 3U, "S2 stale cues/duck ignored")) return false;
+        if (!check(arb.Stats().stale_cancels_ignored == stale_cancels_before + 2U, "S2 stale cancels ignored")) return false;
+        if (!check(be.ch_b_v2_gen == cod_gen && be.servo_owner_gen == cod_gen, "S2 Coding unaffected by stale gen")) return false;
+        if (!check(!dir.OnAsyncPropReady(cof_gen, true, nullptr) && dir.Status().stale_callbacks_ignored == 1U, "S2 director ignores stale async callback")) return false;
+    }
+
+    // 3. Jukebox + scene + voice: Jukebox stays untouched at 72% across scene start and voice preempt.
+    {
+        FakeBoardCueBackend be;
+        deskbot::V2CueArbiter arb(&be);
+        be.StartJukebox(72);
+        arb.OnAudioCue(1, amb_cue);   // blocked (Jukebox owns Ch A)
+        arb.OnAudioCue(1, foley_cue); // accepted on Ch B
+        if (!check(be.ch_a_owner == "jukebox" && be.ch_a_vol == 72 && be.ch_b_v2_gen == 1, "S3 Jukebox kept, Foley allowed")) return false;
+        arb.OnAudioDuck(1, 0.25f);
+        if (!check(be.ch_a_vol == 72 && arb.Stats().duck_ignored == 1U, "S3 duck ignored for Jukebox")) return false;
+        be.tts_busy = true;
+        arb.OnAudioCancel(1, true);
+        if (!check(be.jukebox_playing && be.ch_a_playing && be.ch_a_owner == "jukebox" && be.ch_a_vol == 72, "S3 Jukebox survives voice preempt cancel")) return false;
+        if (!check(!be.ch_b_playing && be.stop_ambience_calls == 0 && be.stop_sfx_calls == 1, "S3 only V2 Foley stopped")) return false;
+    }
+
+    // 4. Alarm + scene: (a) ringing alarm blocks V2; (b) alarm preempting active scene survives cancel.
+    {
+        FakeBoardCueBackend be;
+        deskbot::V2CueArbiter arb(&be);
+        be.StartAlarmLoop(90);
+        arb.OnAudioCue(1, amb_cue);
+        arb.OnAudioCue(1, foley_cue);
+        arb.OnServoCue(1, servo_cue);
+        if (!check(be.ch_a_owner == "alarm" && be.ch_a_vol == 90 && !be.ch_b_playing && be.servo_owner_gen == 0, "S4a alarm blocks V2 cues")) return false;
+        arb.OnAudioCancel(1, true);
+        arb.OnServoCancel(1, false);
+        if (!check(be.alarm_ringing && be.ch_a_playing && be.ch_a_owner == "alarm", "S4a alarm survives V2 cancel")) return false;
+
+        // (b) Alarm steals Channel A/B mid-scene
+        be.alarm_ringing = false;
+        be.ch_a_playing = false;
+        be.ch_a_owner = "none";
+        arb.OnAudioCue(2, amb_cue);
+        arb.OnAudioCue(2, foley_cue);
+        be.StartAlarmLoop(95);
+        be.StartLegacyChB("alarm_oneshot", 30);
+        arb.OnAudioCancel(2, true);
+        if (!check(be.ch_a_owner == "alarm" && be.ch_a_vol == 95 && be.ch_b_owner == "alarm_oneshot", "S4b alarm steals & survives scene cancel")) return false;
+    }
+
+    // 5. Legacy / Library50 higher-priority Channel B audio survives V2 scene & cancel.
+    {
+        FakeBoardCueBackend be;
+        deskbot::V2CueArbiter arb(&be);
+        be.StartLegacyChB("library50_voice", 24);
+        arb.OnAudioCue(1, foley_cue); // prio 20 < 24 -> blocked
+        arb.OnAudioCue(1, char_cue);  // prio 16 < 24 -> blocked
+        arb.OnAudioCancel(1, true);
+        if (!check(be.ch_b_playing && be.ch_b_owner == "library50_voice" && be.stop_sfx_calls == 0, "S5 Library50 audio protected")) return false;
+    }
+
+    // 6. Ducking & owner volume restoration, plus stale duck blocked after Jukebox steals Channel A.
+    {
+        FakeBoardCueBackend be;
+        deskbot::V2CueArbiter arb(&be);
+        arb.OnAudioCue(1, amb_cue); // 35%
+        arb.OnAudioDuck(1, 0.3f);
+        if (!check(be.ch_a_vol == 11U, "S6 duck 35% * 0.3 == 11%")) return false;
+        arb.OnAudioDuck(1, 1.0f);
+        if (!check(be.ch_a_vol == 35U, "S6 restore 35%")) return false;
+        be.StartJukebox(75);
+        arb.OnAudioDuck(1, 0.1f);
+        if (!check(be.ch_a_vol == 75U && arb.AmbienceOwnerGen() == 0U, "S6 stolen Channel A clears V2 owner & preserves 75%")) return false;
+    }
+
+    // 7. Repeated cancels & gen=0 rejected cleanly.
+    {
+        FakeBoardCueBackend be;
+        deskbot::V2CueArbiter arb(&be);
+        arb.OnAudioCue(0, foley_cue);
+        arb.OnAudioCancel(0, true);
+        arb.OnServoCue(0, servo_cue);
+        arb.OnServoCancel(0, false);
+        arb.OnAudioCue(5, foley_cue);
+        arb.OnAudioCancel(5, false);
+        arb.OnAudioCancel(5, true);
+        arb.OnAudioCancel(5, false);
+        if (!check(be.stop_sfx_calls == 1 && arb.Stats().stale_cancels_ignored == 4U && arb.Stats().stale_cues_ignored == 2U, "S7 repeated & gen=0 ignored")) return false;
+    }
+
+    // 8. Servo non-voice cancel returns to (0,0) bounded; manual/detached/unconfirmed blocks V2 servo.
+    {
+        FakeBoardCueBackend be;
+        deskbot::V2CueArbiter arb(&be);
+        be.servo_confirmed = false;
+        arb.OnServoCue(1, servo_cue);
+        arb.OnServoCancel(1, false);
+        if (!check(be.servo_release_neutral_calls == 0 && be.servo_owner_gen == 0, "S8 unconfirmed servo blocked")) return false;
+        be.servo_confirmed = true;
+        be.manual_detached = true;
+        arb.OnServoCue(2, servo_cue);
+        arb.OnServoCancel(2, false);
+        if (!check(be.servo_release_neutral_calls == 0, "S8 manual-detached servo blocked")) return false;
+        be.manual_detached = false;
+        arb.OnServoCue(3, deskbot::V2ServoCue{0, 1.5f, -1.5f, 100});
+        if (!check(be.pan_deg == 45.0f && be.tilt_deg == -25.0f && !be.last_hw_feedback, "S8 soft-limit clamp + no fake feedback")) return false;
+        arb.OnServoCancel(3, false);
+        if (!check(be.servo_release_neutral_calls == 1 && be.pan_deg == 0.0f && be.tilt_deg == 0.0f, "S8 non-voice cancel returns bounded neutral")) return false;
+    }
+
+    // 9. Fallback: failing prop adapter emits no V2 cues and leaves Jukebox/Alarm/Servo untouched.
+    {
+        struct FailPropAdapter final : public deskbot::IPropLayerAdapter {
+            bool BeginScene(const deskbot::V2SceneTimeline&, uint32_t, deskbot::V2SourceMode&) override { return false; }
+            void UpdateScene(uint32_t, uint32_t, uint32_t&) override {}
+            void CancelScene(uint32_t, bool) override {}
+            const char* PackRevision() const override { return "fail"; }
+            const char* LastError() const override { return "psram_low"; }
+        } fail_prop;
+        FakeBoardCueBackend be;
+        be.StartJukebox(64);
+        deskbot::V2CueArbiter arb(&be);
+        deskbot::GraphicsV2Director dir;
+        dir.Init(nullptr, &fail_prop);
+        dir.SetCueSink(&arb);
+        dir.RegisterBuiltinPilotTimelines();
+        dir.SetEnabled(true, 0);
+        const bool ok = dir.RequestPlay(deskbot::V2SceneId::kCoffee, 0, false, false, false);
+        if (!check(ok && dir.Status().state == deskbot::V2DirectorState::kFallback, "S9 enters kFallback")) return false;
+        dir.RequestStop(100, "fallback_stop");
+        if (!check(arb.Stats().audio_cues_accepted == 0 && arb.Stats().servo_cues_accepted == 0, "S9 no cues emitted on fallback")) return false;
+        if (!check(be.jukebox_playing && be.ch_a_vol == 64 && be.servo_release_neutral_calls == 0, "S9 Jukebox & servo untouched")) return false;
+    }
+
+    std::puts("[PASS] U2.1: Owner/generation-scoped V2 audio & servo cancel (scene->voice, scene->scene, Jukebox, alarm, Library50, ducking, stale, servo, fallback)");
+    return true;
+}
+
 int main(int argc, char** argv) {
     lv_init();
     TestFb fb{kW, kH, std::vector<uint16_t>(static_cast<size_t>(kW) * kH, 0)};
@@ -3410,6 +3745,7 @@ int main(int argc, char** argv) {
     if (!TestR12BenchAsyncSupervisorAndFaults()) return 12;
     if (!TestR12BSdfParityAndDirtyTileBands()) return 13;
     if (!TestU2Approved6AndCueSink()) return 17;
+    if (!TestU21OwnerScopedCueArbiter()) return 18;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);

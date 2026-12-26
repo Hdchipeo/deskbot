@@ -65,6 +65,24 @@ public:
     void StopAll();
     bool SubmitSceneVoice(const deskbot::VoiceCommand& command);
 
+    // Owner/generation-scoped V2 scene audio APIs (never touch Jukebox/Alarm/Legacy/TTS).
+    bool PlayV2Sfx(uint32_t generation,
+                   const char* rel_path,
+                   uint8_t volume_pct = 75U,
+                   uint8_t priority = 20U);
+    bool StopV2Sfx(uint32_t generation);
+    bool StartV2Ambience(uint32_t generation,
+                         const char* rel_path,
+                         uint8_t volume_pct = 35U,
+                         bool loop = true,
+                         uint32_t sleep_timer_ms = 0U);
+    bool SetV2AmbienceVolume(uint32_t generation, uint8_t volume_pct);
+    bool StopV2Ambience(uint32_t generation);
+    bool IsNonV2BgmActive() const {
+        return bgm_playing_.load(std::memory_order_acquire) &&
+               v2_bgm_owner_gen_.load(std::memory_order_acquire) == 0U;
+    }
+
     // Channel A (BGM / Relax / Music / Alarm) controls
     bool StartBgm(const char* rel_path,
                   uint8_t volume_pct = 75U,
@@ -142,6 +160,8 @@ private:
     bool sd_audio_ready_ = false;
     std::atomic<bool> sd_playing_{false};
     std::atomic<bool> bgm_playing_{false};
+    std::atomic<uint32_t> v2_sfx_owner_gen_{0U};
+    std::atomic<uint32_t> v2_bgm_owner_gen_{0U};
     std::atomic<bool> stop_bgm_req_{false};
     std::atomic<bool> stop_all_req_{false};
     std::atomic<bool> explicit_playing_{false};

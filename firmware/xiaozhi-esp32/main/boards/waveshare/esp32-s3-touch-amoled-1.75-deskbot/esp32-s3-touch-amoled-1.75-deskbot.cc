@@ -29,6 +29,7 @@
 #include "deskbot_sd_scenarios.h"
 #include "deskbot_sd_storage.h"
 #include "deskbot_servo_hal.h"
+#include "deskbot_v2_cue_arbiter.h"
 #include "deskbot_v2_pilot_pull.h"
 #include "deskbot_voice_gateway.h"
 #include "deskbot_wifi_config_service.h"
@@ -198,74 +199,147 @@ private:
     deskbot_fw::DeskbotRtcScheduler rtc_scheduler_{};
     deskbot_fw::DeskbotCloudBridge cloud_bridge_{};
     deskbot_fw::DeskbotV2PilotPuller v2_pilot_puller_{};
-    std::atomic<bool> v2_owns_bgm_{false};
-    uint8_t v2_bgm_base_vol_ = 35U;
+    std::atomic<uint32_t> v2_servo_owner_gen_{0U};
 
-    class BoardV2CueSink final : public deskbot::IV2CueSink {
+    bool IsServoAvailableForV2Locked() const {
+        return servo_confirmed_ &&
+               !manual_detached_ &&
+               !manual_open_ &&
+               !needs_rest_ &&
+               !servo_test_hold_ &&
+               !auto_panel_ &&
+               !Auto::Running(auto_stage_) &&
+               !overlay_servos_detached_.load(std::memory_order_acquire) &&
+               !imu_was_detached_ &&
+               imu_safety_detach_ticks_ == 0U &&
+               esp_timer_get_time() >= resume_after_us_.load(std::memory_order_acquire) &&
+               !motion_.IsSceneOwned();
+    }
+
+    class BoardV2CueBackend final : public deskbot::IV2CueBackend {
     public:
-        explicit BoardV2CueSink(WaveshareAmoled175Deskbot* b) : board_(b) {}
-        void OnServoCue(uint32_t /*generation*/, const deskbot::V2ServoCue& cue) override {
-            if (!board_ || !board_->servo_confirmed_ || board_->manual_detached_) return;
-            if (board_->motion_mutex_ && xSemaphoreTake(board_->motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
-                const auto& cal = board_->motion_.GetCalibration();
-                const auto& tel = board_->motion_.GetTelemetry();
-                const auto mapped = deskbot::MapNormalizedServoCue(
-                    cue,
-                    tel.pan_deg,
-                    tel.tilt_deg,
-                    static_cast<float>(cal.pan_min_decideg) * 0.1f,
-                    static_cast<float>(cal.pan_max_decideg) * 0.1f,
-                    static_cast<float>(cal.tilt_min_decideg) * 0.1f,
-                    static_cast<float>(cal.tilt_max_decideg) * 0.1f,
-                    90.0f,
-                    240.0f);
-                board_->motion_.SetTargetPose(mapped.pan_deg, mapped.tilt_deg,
-                                              static_cast<float>(mapped.duration_ms),
-                                              deskbot::EaseType::kMinJerk);
-                xSemaphoreGive(board_->motion_mutex_);
-            }
+        explicit BoardV2CueBackend(WaveshareAmoled175Deskbot* b) : board_(b) {}
+
+        bool IsVoiceOrTtsBusy() const override {
+            if (!board_) return true;
+            if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) return true;
+            if (board_->audio_codec_ && board_->audio_codec_->HasRecentTts(250000LL)) return true;
+            return board_->audio_mgr_.IsWakeAckInGrace();
         }
-        void OnServoCancel(uint32_t /*generation*/, bool /*voice_preempt*/) override {
-            if (!board_ || !board_->servo_confirmed_ || board_->manual_detached_) return;
-            if (board_->motion_mutex_ && xSemaphoreTake(board_->motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
-                board_->motion_.SetTargetPose(0.0f, 0.0f, 320.0f, deskbot::EaseType::kMinJerk);
-                xSemaphoreGive(board_->motion_mutex_);
-            }
+
+        bool IsAlarmRinging() const override {
+            if (!board_) return false;
+            return board_->rtc_scheduler_.IsRinging() ||
+                   board_->active_alert_ringing_.load(std::memory_order_acquire);
         }
-        void OnAudioCue(uint32_t /*generation*/, const deskbot::V2AudioCue& cue) override {
-            if (!board_ || cue.asset_path[0] == '\0') return;
-            // Voice always preempts V2 scene Foley/ambience.
-            if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) return;
-            if (board_->audio_codec_ && board_->audio_codec_->HasRecentTts(250000LL)) return;
-            if (cue.bus == deskbot::V2AudioBus::kAmbience) {
-                if (board_->jukebox_.IsPlaying() || board_->audio_mgr_.IsBgmPlaying()) return;
-                board_->v2_bgm_base_vol_ = cue.volume_pct;
-                if (board_->audio_mgr_.StartBgm(cue.asset_path, cue.volume_pct, cue.loop, cue.stop_ms)) {
-                    board_->v2_owns_bgm_.store(true, std::memory_order_release);
+
+        bool IsNonV2BgmActive() const override {
+            if (!board_) return false;
+            return board_->jukebox_.IsPlaying() ||
+                   board_->local_bgm_active_.load(std::memory_order_acquire) ||
+                   board_->audio_mgr_.IsNonV2BgmActive();
+        }
+
+        bool StartV2Ambience(uint32_t generation,
+                             const char* rel_path,
+                             uint8_t volume_pct,
+                             bool loop,
+                             uint32_t stop_ms) override {
+            if (!board_) return false;
+            return board_->audio_mgr_.StartV2Ambience(generation, rel_path, volume_pct, loop, stop_ms);
+        }
+
+        bool SetV2AmbienceVolume(uint32_t generation, uint8_t volume_pct) override {
+            if (!board_) return false;
+            return board_->audio_mgr_.SetV2AmbienceVolume(generation, volume_pct);
+        }
+
+        bool StopV2Ambience(uint32_t generation) override {
+            if (!board_) return false;
+            return board_->audio_mgr_.StopV2Ambience(generation);
+        }
+
+        bool PlayV2Sfx(uint32_t generation,
+                       deskbot::V2AudioBus /*bus*/,
+                       const char* rel_path,
+                       uint8_t volume_pct,
+                       uint8_t priority) override {
+            if (!board_) return false;
+            return board_->audio_mgr_.PlayV2Sfx(generation, rel_path, volume_pct, priority);
+        }
+
+        bool StopV2Sfx(uint32_t generation) override {
+            if (!board_) return false;
+            return board_->audio_mgr_.StopV2Sfx(generation);
+        }
+
+        bool ApplyV2ServoCue(uint32_t generation, const deskbot::V2ServoCue& cue) override {
+            if (!board_ || generation == 0U || !board_->motion_mutex_) return false;
+            bool applied = false;
+            if (xSemaphoreTake(board_->motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                if (board_->IsServoAvailableForV2Locked()) {
+                    const auto& cal = board_->motion_.GetCalibration();
+                    const auto& tel = board_->motion_.GetTelemetry();
+                    const auto mapped = deskbot::MapNormalizedServoCue(
+                        cue,
+                        tel.pan_deg,
+                        tel.tilt_deg,
+                        static_cast<float>(cal.pan_min_decideg) * 0.1f,
+                        static_cast<float>(cal.pan_max_decideg) * 0.1f,
+                        static_cast<float>(cal.tilt_min_decideg) * 0.1f,
+                        static_cast<float>(cal.tilt_max_decideg) * 0.1f,
+                        90.0f,
+                        240.0f);
+                    board_->motion_.SetTargetPose(mapped.pan_deg, mapped.tilt_deg,
+                                                  static_cast<float>(mapped.duration_ms),
+                                                  deskbot::EaseType::kMinJerk);
+                    board_->v2_servo_owner_gen_.store(generation, std::memory_order_release);
+                    applied = true;
                 }
-            } else {
-                const uint8_t prio = (cue.bus == deskbot::V2AudioBus::kFoley) ? 20U : 16U;
-                (void)board_->audio_mgr_.PlaySdFile(cue.asset_path, cue.volume_pct, true, prio);
+                xSemaphoreGive(board_->motion_mutex_);
             }
+            return applied;
         }
-        void OnAudioDuck(uint32_t /*generation*/, float scale) override {
-            if (!board_ || !board_->v2_owns_bgm_.load(std::memory_order_acquire)) return;
-            const float s = std::clamp(scale, 0.0f, 1.0f);
-            board_->audio_mgr_.SetBgmVolume(static_cast<uint8_t>(board_->v2_bgm_base_vol_ * s));
-        }
-        void OnAudioCancel(uint32_t /*generation*/, bool voice_preempt) override {
-            if (!board_) return;
-            if (board_->v2_owns_bgm_.exchange(false, std::memory_order_acq_rel)) {
-                board_->audio_mgr_.StopBgm();
+
+        bool ReleaseV2Servo(uint32_t generation, bool return_to_neutral) override {
+            if (!board_ || generation == 0U || !board_->motion_mutex_) return false;
+            if (board_->v2_servo_owner_gen_.load(std::memory_order_acquire) != generation) {
+                return false;
             }
-            if (voice_preempt) {
-                board_->audio_mgr_.StopAll();
+            bool released = false;
+            if (xSemaphoreTake(board_->motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                if (board_->v2_servo_owner_gen_.load(std::memory_order_acquire) == generation) {
+                    board_->v2_servo_owner_gen_.store(0U, std::memory_order_release);
+                    if (return_to_neutral && board_->IsServoAvailableForV2Locked()) {
+                        const auto& cal = board_->motion_.GetCalibration();
+                        const auto& tel = board_->motion_.GetTelemetry();
+                        const deskbot::V2ServoCue neutral_cue{0U, 0.0f, 0.0f, 320U};
+                        const auto mapped = deskbot::MapNormalizedServoCue(
+                            neutral_cue,
+                            tel.pan_deg,
+                            tel.tilt_deg,
+                            static_cast<float>(cal.pan_min_decideg) * 0.1f,
+                            static_cast<float>(cal.pan_max_decideg) * 0.1f,
+                            static_cast<float>(cal.tilt_min_decideg) * 0.1f,
+                            static_cast<float>(cal.tilt_max_decideg) * 0.1f,
+                            90.0f,
+                            240.0f);
+                        board_->motion_.SetTargetPose(mapped.pan_deg, mapped.tilt_deg,
+                                                      static_cast<float>(mapped.duration_ms),
+                                                      deskbot::EaseType::kMinJerk);
+                    }
+                    released = true;
+                }
+                xSemaphoreGive(board_->motion_mutex_);
             }
+            return released;
         }
+
     private:
         WaveshareAmoled175Deskbot* board_;
     };
-    BoardV2CueSink v2_cue_sink_{this};
+    BoardV2CueBackend v2_cue_backend_{this};
+    deskbot::V2CueArbiter v2_cue_arbiter_{&v2_cue_backend_};
     bool music_search_ = false;
     uint32_t lookup_generation_ = 0;
     unsigned requested_assets_ = 0;
@@ -498,6 +572,7 @@ private:
             if (motion_mutex_ && xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(15)) == pdTRUE) {
                 dance_engine_.Reset(false);
                 motion_.ClearMusicDanceOverride();
+                v2_servo_owner_gen_.store(0U, std::memory_order_release);
                 motion_.SetDeviceState(deskbot::DeviceUiState::kSleepy);
                 xSemaphoreGive(motion_mutex_);
             }
@@ -724,6 +799,7 @@ private:
 
         display_->SetEmotionCallback([this](deskbot::EmotionId emo) {
             if (motion_mutex_ && xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(15)) == pdTRUE) {
+                v2_servo_owner_gen_.store(0U, std::memory_order_release);
                 motion_.PlayEmotion(emo);
                 xSemaphoreGive(motion_mutex_);
             }
@@ -1040,6 +1116,9 @@ private:
                     }
                 }
                 if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                    if (ui_state != deskbot::DeviceUiState::kIdle || waking_up) {
+                        v2_servo_owner_gen_.store(0U, std::memory_order_release);
+                    }
                     motion_.SetDeviceState(ui_state);
                     if (waking_up) {
                         motion_.PlayGesture(deskbot::GestureId::kWakeUp);
@@ -1310,6 +1389,7 @@ private:
                              imu_unsafe_orientation || imu_safety_detach_ticks_ > 0);
                     manual_detached_ = false;
                 } else if (hold) {
+                    v2_servo_owner_gen_.store(0U, std::memory_order_release);
                     if (!manual_detached_) motion_.EmergencyDetach();
                     manual_detached_ = true;
                     imu_was_detached_ = true;
@@ -1318,6 +1398,7 @@ private:
                     if (imu_safety_detach_ticks_ > 0U) {
                         imu_safety_detach_ticks_--;
                     }
+                    v2_servo_owner_gen_.store(0U, std::memory_order_release);
                     motion_.EmergencyDetach();
                     imu_was_detached_ = true;
                     imu_pose_return_ticks_ = 0U;
@@ -1327,6 +1408,7 @@ private:
                     if (!overlay_servos_detached_.load(std::memory_order_acquire)) {
                         uint8_t ticks_left = overlay_detach_ticks_.load(std::memory_order_acquire);
                         if (ticks_left == 20U) {
+                            v2_servo_owner_gen_.store(0U, std::memory_order_release);
                             motion_.ClearMusicDanceOverride();
                             motion_.SetTargetPose(0.0f, servo_confirmed_ ? 0.0f : 5.0f, 320.0f, deskbot::EaseType::kMinJerk);
                         }
@@ -1335,6 +1417,7 @@ private:
                             overlay_detach_ticks_.store(ticks_left - 1U, std::memory_order_release);
                         } else if (!servo_confirmed_ || !drawer_until_ ||
                                    int32_t(drawer_until_.load() - CalibrationMs()) <= 0) {
+                            v2_servo_owner_gen_.store(0U, std::memory_order_release);
                             motion_.EmergencyDetach();
                             overlay_servos_detached_.store(true, std::memory_order_release);
                         }
@@ -1354,8 +1437,12 @@ private:
                             motion_.SetDeviceState(deskbot::DeviceUiState::kIdle);
                         }
                     }
-                    if (has_scene_ref) motion_.SetSceneReference(scene_ref);
+                    if (has_scene_ref) {
+                        v2_servo_owner_gen_.store(0U, std::memory_order_release);
+                        motion_.SetSceneReference(scene_ref);
+                    }
                     if (has_sc_motion && !has_scene_ref) {
+                        v2_servo_owner_gen_.store(0U, std::memory_order_release);
                         motion_.SetTargetPose(sc_pan, sc_tilt, sc_dur, sc_ease);
                     }
                     if (idle_ready) {
@@ -3399,7 +3486,7 @@ private:
 
     __attribute__((noinline)) void InitializeCloudBridge() {
         if (display_ != nullptr) {
-            display_->SetGraphicsV2CueSink(&v2_cue_sink_);
+            display_->SetGraphicsV2CueSink(&v2_cue_arbiter_);
         }
         v2_pilot_puller_.Init(
             &sd_storage_,
@@ -3492,6 +3579,7 @@ private:
                 return false;
             }
             ota_hold_.store(true,std::memory_order_release);
+            v2_servo_owner_gen_.store(0U, std::memory_order_release);
             motion_.EmergencyDetach();
             imu_was_detached_ = true;
             imu_pose_return_ticks_ = 0;
@@ -3659,6 +3747,7 @@ private:
                         else if (name == "wake_up") gid = deskbot::GestureId::kWakeUp;
                         if(display_)display_->StopScenario(false);
                         if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
+                            v2_servo_owner_gen_.store(0U, std::memory_order_release);
                             motion_.PlayGesture(gid);
                             xSemaphoreGive(motion_mutex_);
                         }
@@ -3678,6 +3767,7 @@ private:
                         const int dur = props["duration_ms"].value<int>();
                         if(display_)display_->StopScenario(false);
                         if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
+                            v2_servo_owner_gen_.store(0U, std::memory_order_release);
                             motion_.SetTargetPose(static_cast<float>(pan), static_cast<float>(tilt),
                                                   static_cast<float>(dur));
                             xSemaphoreGive(motion_mutex_);
@@ -4763,6 +4853,7 @@ private:
         if (test.stage == Auto::Countdown) auto_progress_ = std::max(1, 3 - int((now-test.start)/1000));
         if (test.stage == Auto::Still) auto_progress_ = test.count;
         if (test.stage == Auto::Pan || test.stage == Auto::Tilt) {
+            v2_servo_owner_gen_.store(0U, std::memory_order_release);
             motion_.ClearMusicDanceOverride();
             motion_.SetTargetPose(test.pan + (test.stage == Auto::Pan ? test.offset : 0),
                                   test.tilt + (test.stage == Auto::Tilt ? test.offset : 0),
@@ -4779,6 +4870,7 @@ private:
             }
         }
         if (!Auto::Running(test.stage)) {
+            v2_servo_owner_gen_.store(0U, std::memory_order_release);
             motion_.EmergencyDetach();
             auto_finished_ms_ = CalibrationMs();
             imu_was_detached_ = true;
@@ -4959,6 +5051,7 @@ private:
                         power_save_timer_->WakeUp();
                     }
                     if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                        v2_servo_owner_gen_.store(0U, std::memory_order_release);
                         motion_.PlayGesture(deskbot::GestureId::kWakeUp);
                         xSemaphoreGive(motion_mutex_);
                     }
@@ -4968,12 +5061,14 @@ private:
                 if (app_state == kDeviceStateIdle) {
                     if (ev.tap_combo >= 4U) {
                         if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                            v2_servo_owner_gen_.store(0U, std::memory_order_release);
                             motion_.PlayGesture(deskbot::GestureId::kShakeNo);
                             xSemaphoreGive(motion_mutex_);
                         }
                         audio_mgr_.PlayCue(deskbot::SoundCueId::kEmoAngry, 88U, 0, false, 22U);
                     } else if (ev.zone == deskbot::TouchZone::kEyeLeft || ev.zone == deskbot::TouchZone::kEyeRight) {
                         if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                            v2_servo_owner_gen_.store(0U, std::memory_order_release);
                             const float pan = (ev.zone == deskbot::TouchZone::kEyeLeft) ? 10.0f : -10.0f;
                             motion_.SetTargetPose(pan, 6.0f, 220.0f, deskbot::EaseType::kMinJerk);
                             xSemaphoreGive(motion_mutex_);
@@ -4981,6 +5076,7 @@ private:
                         audio_mgr_.PlayCue(deskbot::SoundCueId::kPokeReact, 88U, 0, false, 22U);
                     } else {
                         if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                            v2_servo_owner_gen_.store(0U, std::memory_order_release);
                             motion_.PlayGesture(deskbot::GestureId::kNodYes);
                             xSemaphoreGive(motion_mutex_);
                         }
@@ -5004,6 +5100,7 @@ private:
                 }
                 if (app_state == kDeviceStateIdle && display_ != nullptr && display_->StopActiveScenarioOrMedia()) {
                     if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                        v2_servo_owner_gen_.store(0U, std::memory_order_release);
                         motion_.PlayGesture(deskbot::GestureId::kHome);
                         xSemaphoreGive(motion_mutex_);
                     }
@@ -5035,12 +5132,14 @@ private:
                     }
                     SyncLocalMediaIsland();
                     if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                        v2_servo_owner_gen_.store(0U, std::memory_order_release);
                         motion_.SetTargetPose(left ? -12.0f : 12.0f, 4.0f, 200.0f, deskbot::EaseType::kMinJerk);
                         xSemaphoreGive(motion_mutex_);
                     }
                     audio_mgr_.PlayCue(deskbot::SoundCueId::kEyeLook, 75U, 0, false, 20U);
                 } else {
                     if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                        v2_servo_owner_gen_.store(0U, std::memory_order_release);
                         motion_.SetTargetPose(left ? -18.0f : 18.0f, 0.0f, 220.0f, deskbot::EaseType::kMinJerk);
                         xSemaphoreGive(motion_mutex_);
                     }
@@ -5117,6 +5216,7 @@ private:
         if (plan.emergency_detach_servos) {
             const uint16_t ticks = static_cast<uint16_t>((plan.detach_hold_ms + 19U) / 20U);
             if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                v2_servo_owner_gen_.store(0U, std::memory_order_release);
                 motion_.EmergencyDetach();
                 imu_safety_detach_ticks_ = std::max(imu_safety_detach_ticks_, ticks);
                 imu_was_detached_ = true;
@@ -5165,12 +5265,14 @@ private:
         if (!plan.emergency_detach_servos && imu_safety_detach_ticks_ == 0U) {
             if (plan.gesture != deskbot::ImuReactionGesture::kNone) {
                 if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                    v2_servo_owner_gen_.store(0U, std::memory_order_release);
                     motion_.PlayGesture(MapImuReactionGesture(plan.gesture));
                     imu_pose_return_ticks_ = 0U;
                     xSemaphoreGive(motion_mutex_);
                 }
             } else if (plan.set_target_pose) {
                 if (xSemaphoreTake(motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                    v2_servo_owner_gen_.store(0U, std::memory_order_release);
                     motion_.SetTargetPose(plan.target_pan_deg,
                                           plan.target_tilt_deg,
                                           260.0f,
