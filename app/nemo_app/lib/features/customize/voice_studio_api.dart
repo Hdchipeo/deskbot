@@ -12,9 +12,11 @@ class VoiceStudioPreset {
         voice = json['voice'] as String,
         language = json['language'] as String,
         profile = json['dsp_profile'] as String? ?? 'bypass',
+        description = json['description'] as String?,
         hasPreview = json['has_preview'] == true;
 
   final String id, label, voice, language, profile;
+  final String? description;
   final int revision;
   final bool hasPreview;
 }
@@ -45,14 +47,24 @@ class VoiceStudioConfig {
       desired['snapshot_hash'] is String &&
       applied?['snapshot_hash'] == desired['snapshot_hash'];
 
-  String state({required bool online}) {
-    if (!online || !matchingAck) return 'Đang chờ · Pending';
+  VoiceStudioStatus status({required bool online}) {
+    if (!online || !matchingAck) return VoiceStudioStatus.pending;
     return switch (applied?['status']) {
-      'applied' => 'Đã áp dụng · Applied',
-      'degraded' => 'Đang dùng dự phòng · Degraded',
-      _ => 'Đang chờ · Pending',
+      'applied' => VoiceStudioStatus.applied,
+      'degraded' when applied?['actual_dsp'] == 'bypass' =>
+        VoiceStudioStatus.original,
+      _ => VoiceStudioStatus.pending,
     };
   }
+}
+
+enum VoiceStudioStatus {
+  applied('Đã áp dụng'),
+  pending('Chờ áp dụng'),
+  original('Đang dùng giọng gốc');
+
+  const VoiceStudioStatus(this.label);
+  final String label;
 }
 
 class VoiceStudioApi {

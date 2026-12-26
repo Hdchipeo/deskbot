@@ -9,8 +9,8 @@ import 'voice_preview_player.dart';
 
 typedef VoiceConfigLoader = Future<VoiceAssistantConfig> Function(
     String deviceId);
-typedef VoiceConfigSaver
-    = Future<({VoiceAssistantConfig config, bool pushed})> Function(
+typedef VoiceConfigSaver = Future<({VoiceAssistantConfig config, bool pushed})>
+    Function(
   String deviceId,
   Map<String, dynamic> payload,
 );
@@ -30,6 +30,7 @@ class VoiceAssistantCard extends StatefulWidget {
     this.loadConfig,
     this.saveConfig,
     this.previewVoice,
+    this.showPreview = true,
   });
 
   final String deviceId;
@@ -38,6 +39,7 @@ class VoiceAssistantCard extends StatefulWidget {
   final VoiceConfigLoader? loadConfig;
   final VoiceConfigSaver? saveConfig;
   final VoicePreviewHandler? previewVoice;
+  final bool showPreview;
 
   @override
   State<VoiceAssistantCard> createState() => _VoiceAssistantCardState();
@@ -254,7 +256,8 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
         );
     } catch (error) {
       if (!mounted || req != _reqSeq || widget.deviceId != targetId) return;
-      final conflict = error is DioException && error.response?.statusCode == 409;
+      final conflict =
+          error is DioException && error.response?.statusCode == 409;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
@@ -286,8 +289,9 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
 
     final usedMin = ((cfg?.usageToday.usedSec ?? 0) / 60.0).ceil();
     final limitSec = cfg?.usageToday.limitSec ?? 1800;
-    final limitMin =
-        limitSec > 0 ? (limitSec / 60.0).round() : (cfg?.dailyMinutesLimit ?? 30);
+    final limitMin = limitSec > 0
+        ? (limitSec / 60.0).round()
+        : (cfg?.dailyMinutesLimit ?? 30);
     final progress = limitSec > 0
         ? ((cfg?.usageToday.usedSec ?? 0) / limitSec).clamp(0.0, 1.0)
         : 0.0;
@@ -338,7 +342,8 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(_error!, style: const TextStyle(color: NemoTheme.inkMuted)),
+                  Text(_error!,
+                      style: const TextStyle(color: NemoTheme.inkMuted)),
                   const SizedBox(height: 8),
                   OutlinedButton(
                     onPressed: _load,
@@ -423,22 +428,25 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: _togglePreview,
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
+                    if (widget.showPreview)
+                      TextButton.icon(
+                        onPressed: _togglePreview,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                        ),
+                        icon: _previewing
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(CupertinoIcons.speaker_2_fill,
+                                size: 16),
+                        label: Text(_previewing ? 'Dừng' : 'Nghe thử'),
                       ),
-                      icon: _previewing
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(CupertinoIcons.speaker_2_fill, size: 16),
-                      label: Text(_previewing ? 'Dừng' : 'Nghe thử'),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -493,7 +501,8 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                   maxLength: 500,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    hintText: 'VD: Xưng hô thân mật, trả lời ngắn gọn, vui vẻ...',
+                    hintText:
+                        'VD: Xưng hô thân mật, trả lời ngắn gọn, vui vẻ...',
                     isDense: true,
                     suffixIcon: _promptCtrl.text.isEmpty
                         ? null

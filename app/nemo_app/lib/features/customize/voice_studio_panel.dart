@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/network/ws_client.dart';
+import '../../core/theme/nemo_theme.dart';
 import 'voice_preview_player.dart';
 import 'voice_studio_api.dart';
 
@@ -41,7 +42,9 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   bool _accessLost = false, _loadingAudio = false;
   int? _editVersion, _playing, _paused;
   int _playGeneration = 0;
-  ({Uint8List raw, Uint8List processed})? _clips;
+  final Map<bool, Uint8List> _clips = {};
+  VoiceStudioPreset? _audition;
+  bool _compare = false, _raw = false;
 
   @override
   void initState() {
@@ -106,7 +109,9 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   void _clearAudio() {
     _previewRequest?.cancel();
     _loadingAudio = false;
-    _clips = null;
+    _clips.clear();
+    _audition = null;
+    _compare = _raw = false;
     _stopPlayback();
   }
 
@@ -124,14 +129,10 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     _editVersion = config.version;
   }
 
-  VoiceStudioPreset? get _previewPreset {
-    final id =
-        _presetId ?? (_presetEdited ? null : _config?.desired['preset_id']);
+  VoiceStudioPreset? _findPreset(Object? id, [Object? revision]) {
     for (final preset in _catalog) {
-      if (preset.id == id) {
-        final pinned = _presetEdited ? null : _config?.pinnedRevision;
-        return pinned == null || pinned == preset.revision ? preset : null;
-      }
+      if (preset.id == id && (revision == null || preset.revision == revision))
+        return preset;
     }
     return null;
   }
@@ -152,7 +153,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       final presets = results.last as List<VoiceStudioPreset>;
       if (!mounted) return;
       final previous = _config;
-      final revision = _previewPreset?.revision;
+      final audition = _audition;
       setState(() {
         _accessLost = false;
         _config = config;
@@ -170,7 +171,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
         }
         if (previous?.desired['snapshot_hash'] !=
                 config.desired['snapshot_hash'] ||
-            revision != _previewPreset?.revision) {
+            (audition != null &&
+                _findPreset(audition.id, audition.revision) == null)) {
           _clearAudio();
         }
         if (conflict && _dirty) {
@@ -254,10 +256,22 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
         _ => 'Chưa kết nối được dịch vụ. Hãy thử lại.',
       };
 
-  Future<void> _loadAudio() async {
-    final preset = _previewPreset;
-    if (preset == null || !preset.hasPreview || _loadingAudio) return;
-    _clearAudio();
+  bool _usesOriginal(VoiceStudioPreset preset) =>
+      preset.profile == 'bypass' ||
+      (_override == 'bypass' &&
+          preset.id == (_presetId ?? _config?.desired['preset_id']));
+
+  Future<void> _listen(VoiceStudioPreset preset) async {
+    if (_audition?.id != preset.id || _audition?.revision != preset.revision) {
+      setState(() {
+        _clearAudio();
+        _audition = preset;
+        _raw = _usesOriginal(preset);
+      });
+    }
+    final raw = _raw;
+    if (_clips.containsKey(raw)) return _play(raw ? 0 : 1);
+    if (_loadingAudio) return;
     final token = CancelToken();
     _previewRequest = token;
     setState(() {
@@ -265,34 +279,43 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       _notice = null;
     });
     try {
-      final raw =
-          widget.api.preview(widget.deviceId, preset, raw: true, token: token);
-      final processed = preset.profile == 'bypass' || _override == 'bypass'
-          ? raw
-          : widget.api
-              .preview(widget.deviceId, preset, raw: false, token: token);
-      final samples = await Future.wait([raw, processed], eagerError: true);
-      if (!mounted ||
-          token.isCancelled ||
-          token != _previewRequest ||
-          !_foreground ||
-          !_visible) return;
-      setState(() => _clips = (raw: samples.first, processed: samples.last));
+      final sample = await widget.api
+          .preview(widget.deviceId, preset, raw: raw, token: token);
+      if (mounted &&
+          !token.isCancelled &&
+          token == _previewRequest &&
+          _foreground &&
+          _visible) {
+        setState(() => _clips[raw] = sample);
+      }
     } on DioException catch (error) {
       if (!mounted || token != _previewRequest || token.isCancelled) return;
       setState(() => _notice = _error(error.response?.statusCode));
-      if ([401, 403, 409].contains(error.response?.statusCode))
+      if ([401, 403, 409].contains(error.response?.statusCode)) {
         unawaited(_refresh());
+      }
     } finally {
-      if (mounted && token == _previewRequest)
+      if (mounted && token == _previewRequest) {
         setState(() => _loadingAudio = false);
+      }
       token.cancel();
     }
   }
 
+  void _changeVariant(bool raw) {
+    if (raw == _raw) return;
+    setState(() {
+      _previewRequest?.cancel();
+      _previewRequest = null;
+      _loadingAudio = false;
+      _stopPlayback();
+      _raw = raw;
+    });
+  }
+
   Future<void> _play(int clip) async {
-    final clips = _clips;
-    if (clips == null) return;
+    final bytes = _clips[clip == 0];
+    if (bytes == null) return;
     if (_playing == clip) {
       _playback?.cancel();
       setState(() {
@@ -304,7 +327,6 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     }
     final resume = _paused == clip;
     if (!resume) setState(_stopPlayback);
-    final bytes = clip == 0 ? clips.raw : clips.processed;
     final generation = ++_playGeneration;
     setState(() {
       _playing = clip;
@@ -334,126 +356,385 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   String _revision(Map<String, dynamic>? snapshot) =>
       snapshot?['revision'] == null ? '—' : 'r${snapshot!['revision']}';
 
-  @override
-  Widget build(BuildContext context) {
-    final config = _config;
-    final preset = _previewPreset;
-    final expectedPresetMissing =
-        _presetId != null && !_catalog.any((item) => item.id == _presetId);
-    return Card(
+  String _description(VoiceStudioPreset preset) {
+    final text = preset.description?.trim();
+    if (text?.isNotEmpty == true) return text!;
+    return switch (preset.voice.toLowerCase()) {
+      'zephyr' => 'Ấm áp, gần gũi cho những cuộc trò chuyện hằng ngày.',
+      'sadachbia' => 'Điềm tĩnh, giữ nguyên màu giọng gốc.',
+      _ => 'Một cách khác để Nemo trò chuyện cùng bạn.',
+    };
+  }
+
+  Widget _hero(BuildContext context, VoiceStudioConfig? config) {
+    final colors = Theme.of(context).colorScheme;
+    final status = config?.status(online: widget.online);
+    final saved = config?.desired;
+    final applied = config?.applied;
+    final confirmed = _findPreset(applied?['preset_id'], applied?['revision']);
+    final desired = _findPreset(saved?['preset_id'], saved?['revision']);
+    final shown = confirmed ?? desired;
+    final rawName = saved?['voice'];
+    final title = shown?.label ??
+        (rawName is String && rawName.isNotEmpty ? rawName : 'Giọng mặc định');
+    final supporting = switch (status) {
+      VoiceStudioStatus.applied => 'Nemo đã nhận giọng này.',
+      VoiceStudioStatus.original => 'Nemo đang dùng bản giọng gốc của preset.',
+      VoiceStudioStatus.pending when confirmed != null =>
+        'Đây là giọng xác nhận gần nhất. Thay đổi sẽ dùng ở cuộc trò chuyện mới.',
+      VoiceStudioStatus.pending =>
+        'Nemo sẽ nhận giọng đã chọn khi bắt đầu cuộc trò chuyện mới.',
+      null => 'Chọn giọng phù hợp với cách bạn muốn Nemo trò chuyện.',
+    };
+    final (statusIcon, statusColor) = switch (status) {
+      VoiceStudioStatus.applied => (
+          Icons.check_circle_rounded,
+          colors.tertiary
+        ),
+      VoiceStudioStatus.original => (
+          Icons.graphic_eq_rounded,
+          colors.onSurfaceVariant
+        ),
+      _ => (
+          Icons.schedule_rounded,
+          Theme.of(context).brightness == Brightness.light
+              ? NemoTheme.accentDeep
+              : colors.primary
+        ),
+    };
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(25),
+        border: Border.all(color: colors.outlineVariant),
+        gradient: LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [
+            Color.alphaBlend(
+                colors.primary.withValues(alpha: .10), colors.surface),
+            colors.surface,
+          ],
+        ),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             const Expanded(
                 child: Text('Giọng của Nemo',
                     style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
             IconButton(
-                tooltip: 'Tải lại giọng Nemo',
-                onPressed: _busy ? null : () => _refresh(),
-                icon: const Icon(Icons.refresh)),
-          ]),
-          if (_notice != null)
-            Text(_notice!, key: const ValueKey('voice-studio-notice')),
-          if (config == null) ...[
-            if (_busy && !_accessLost) const LinearProgressIndicator(),
-          ] else ...[
-            Wrap(spacing: 8, runSpacing: 4, children: [
-              Chip(
-                  label: Text('Đã lưu (Desired) ${_revision(config.desired)}')),
-              Chip(label: Text('ACK (Applied) ${_revision(config.applied)}')),
-            ]),
-            Text(config.state(online: widget.online),
-                key: const ValueKey('voice-studio-status')),
-            if (!widget.online)
-              const Text(
-                  'Robot đang ngoại tuyến. Bạn vẫn có thể lưu khi máy chủ truy cập được.'),
-            if (config.applied?['actual_dsp'] case final String profile)
-              Text(profile == 'bypass'
-                  ? 'DSP theo ACK: bypass'
-                  : 'DSP theo ACK: $profile'),
-            const SizedBox(height: 12),
-            DropdownButton<String>(
-              key: const ValueKey('voice-studio-preset'),
-              isExpanded: true,
-              value: _presetId ?? '',
-              items: [
-                const DropdownMenuItem(
-                    value: '', child: Text('Mặc định của hệ thống')),
-                if (expectedPresetMissing)
-                  DropdownMenuItem(
-                      value: _presetId,
-                      child: Text('Preset hiện tại ($_presetId)')),
-                for (final item in _catalog)
-                  DropdownMenuItem(
-                      value: item.id,
-                      child: Text('${item.label} · r${item.revision}',
-                          overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: _busy
-                  ? null
-                  : (value) => setState(() {
-                        _clearAudio();
-                        _presetId = value == '' ? null : value;
-                        _presetEdited = _presetId != config.presetId ||
-                            config.pinnedRevision != null;
-                      }),
+              tooltip: 'Tải lại giọng Nemo',
+              onPressed: _busy ? null : () => _refresh(),
+              icon: const Icon(Icons.refresh_rounded, size: 19),
             ),
-            if (preset != null)
-              Text(
-                  '${preset.voice} · ${preset.language} · ${preset.profile == 'bypass' ? 'Giọng gốc (bypass)' : 'Profile DSP đã duyệt'}'),
-            SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Dùng giọng gốc (bypass DSP)'),
-                value: _override == 'bypass',
-                onChanged: _busy
-                    ? null
-                    : (enabled) => setState(() {
-                          _clearAudio();
-                          _override = enabled ? 'bypass' : null;
-                          _overrideEdited = _override != config.override;
-                        })),
-            const Text('Cao độ và độ sáng dùng cấu hình của profile đã duyệt.'),
-            const SizedBox(height: 8),
-            if (_loadingAudio) const LinearProgressIndicator(),
-            if (preset?.hasPreview == true)
-              Wrap(spacing: 8, runSpacing: 4, children: [
-                OutlinedButton(
-                    onPressed: _loadingAudio ? null : _loadAudio,
-                    child: const Text('Tải mẫu A/B')),
-                for (final (index, label) in [
-                  (0, 'A · Raw'),
-                  (1, 'B · Processed')
-                ])
-                  OutlinedButton.icon(
-                      onPressed: _clips == null ? null : () => _play(index),
-                      icon: Icon(
-                          _playing == index ? Icons.pause : Icons.play_arrow),
-                      label: Text(label)),
-              ])
-            else
-              const Text('Chưa có mẫu nghe cho phiên bản này.'),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, children: [
-              FilledButton(
-                  onPressed: _busy || !_dirty ? null : _save,
-                  child: const Text('Áp dụng')),
-              TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() {
-                            _clearAudio();
-                            _presetId = _override = null;
-                            _presetEdited = config.presetId != null ||
-                                config.pinnedRevision != null;
-                            _overrideEdited = config.override != null;
-                          }),
-                  child: const Text('Về mặc định')),
-            ]),
+          ]),
+          const SizedBox(height: 10),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox.square(
+              dimension: 65,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(19),
+                child: Image.asset('assets/images/nemo_app_icon_1024.png',
+                    fit: BoxFit.cover,
+                    cacheWidth: 192,
+                    excludeFromSemantics: true),
+              ),
+            ),
+            const SizedBox(width: 15),
+            Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                  Text(title,
+                      style: const TextStyle(
+                          fontSize: 25,
+                          height: 1.14,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Text(shown == null ? supporting : _description(shown),
+                      style: TextStyle(
+                          fontSize: 14,
+                          height: 1.4,
+                          color: colors.onSurfaceVariant)),
+                ])),
+          ]),
+          if (status != null) ...[
+            const SizedBox(height: 18),
+            Semantics(
+                liveRegion: true,
+                child: Wrap(
+                  spacing: 7,
+                  runSpacing: 3,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Icon(statusIcon, size: 17, color: statusColor),
+                    Text(status.label,
+                        key: const ValueKey('voice-studio-status'),
+                        style: TextStyle(
+                            color: statusColor, fontWeight: FontWeight.w700)),
+                  ],
+                )),
+            const SizedBox(height: 5),
+            Text(supporting,
+                style: TextStyle(
+                    fontSize: 13, height: 1.4, color: colors.onSurfaceVariant)),
+          ],
+          if (config == null && _busy && !_accessLost) ...[
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(),
           ],
         ]),
       ),
     );
+  }
+
+  Widget _voiceCard(BuildContext context, VoiceStudioPreset preset) {
+    final colors = Theme.of(context).colorScheme;
+    final selected = preset.id ==
+        (_presetId ?? (_presetEdited ? null : _config?.desired['preset_id']));
+    final listening = _audition?.id == preset.id;
+    final loading = listening && _loadingAudio;
+    final ready = listening && _clips.containsKey(_raw);
+    final playing = listening && _playing != null;
+    final playLabel = playing
+        ? 'Tạm dừng'
+        : ready
+            ? 'Phát mẫu'
+            : 'Nghe thử';
+    return Material(
+      color: selected
+          ? Color.alphaBlend(
+              colors.primary.withValues(alpha: .07), colors.surface)
+          : colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+            color: selected ? colors.primary : colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Row(children: [
+          Expanded(
+            child: Semantics(
+                selected: selected,
+                child: InkWell(
+                  key: ValueKey('voice-preset-${preset.id}'),
+                  borderRadius: BorderRadius.circular(13),
+                  onTap: _busy
+                      ? null
+                      : () => setState(() {
+                            _clearAudio();
+                            _presetId = preset.id;
+                            _presetEdited = _presetId != _config?.presetId ||
+                                _config?.pinnedRevision != null;
+                          }),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 9, 4, 9),
+                    child: Row(children: [
+                      Icon(
+                          selected
+                              ? Icons.check_circle_rounded
+                              : Icons.graphic_eq_rounded,
+                          size: 22,
+                          color: selected
+                              ? colors.primary
+                              : colors.onSurfaceVariant),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                            Text(preset.label,
+                                style: const TextStyle(
+                                    fontSize: 16, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 3),
+                            Text(_description(preset),
+                                style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 13,
+                                    height: 1.35)),
+                          ])),
+                    ]),
+                  ),
+                )),
+          ),
+          IconButton(
+            key: ValueKey('voice-listen-${preset.id}'),
+            tooltip: loading
+                ? 'Đang tải mẫu ${preset.label}'
+                : !preset.hasPreview
+                    ? 'Chưa có mẫu ${preset.label}'
+                    : '$playLabel ${preset.label}',
+            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+            onPressed:
+                preset.hasPreview && !loading ? () => _listen(preset) : null,
+            icon: loading
+                ? const SizedBox.square(
+                    dimension: 17,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(playing
+                    ? Icons.pause_rounded
+                    : ready
+                        ? Icons.play_arrow_rounded
+                        : Icons.headphones_rounded),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _compareView(BuildContext context, VoiceStudioPreset preset) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(color: colors.outlineVariant)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextButton.icon(
+            onPressed: () => setState(() => _compare = !_compare),
+            icon: Icon(
+                _compare ? Icons.expand_less_rounded : Icons.tune_rounded,
+                size: 18),
+            label: const Text('So sánh hai bản nghe'),
+          ),
+          if (_compare)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(spacing: 8, runSpacing: 4, children: [
+                      ChoiceChip(
+                          label: const Text('Bản gốc'),
+                          selected: _raw,
+                          onSelected: (_) => _changeVariant(true)),
+                      ChoiceChip(
+                          label: const Text('Bản Nemo'),
+                          selected: !_raw,
+                          onSelected: (_) => _changeVariant(false)),
+                    ]),
+                    Text(
+                        'Đang chọn mẫu ${preset.label}. Bấm biểu tượng nghe trên thẻ để tải hoặc phát.',
+                        style: TextStyle(
+                            fontSize: 12, color: colors.onSurfaceVariant)),
+                  ]),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final config = _config;
+    final colors = Theme.of(context).colorScheme;
+    final presets = [
+      ..._catalog.where((preset) => preset.voice == 'Zephyr'),
+      ..._catalog.where((preset) => preset.voice != 'Zephyr'),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _hero(context, config),
+      if (config != null) ...[
+        const SizedBox(height: 22),
+        if (!widget.online)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 14),
+            child: Text(
+                'Robot đang ngoại tuyến. Bạn vẫn có thể lưu, Nemo sẽ nhận khi kết nối lại.'),
+          ),
+        const Text('Chọn giọng',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        if (presets.isEmpty)
+          const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('Chưa có giọng nào để chọn.')),
+        LayoutBuilder(builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 575 &&
+                  MediaQuery.textScalerOf(context).scale(16) < 24
+              ? 2
+              : 1;
+          final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
+          return Wrap(spacing: 10, runSpacing: 9, children: [
+            for (final preset in presets)
+              SizedBox(width: width, child: _voiceCard(context, preset)),
+          ]);
+        }),
+        if (_audition case final preset? when !_usesOriginal(preset)) ...[
+          const SizedBox(height: 10),
+          _compareView(context, preset),
+        ],
+      ],
+      if (_notice != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(1, 14, 1, 3),
+          child: Semantics(
+              liveRegion: true,
+              child: Text(_notice!,
+                  key: const ValueKey('voice-studio-notice'),
+                  style: TextStyle(color: colors.onSurfaceVariant))),
+        ),
+      if (config != null) ...[
+        const SizedBox(height: 15),
+        FilledButton(
+          onPressed: _busy || !_dirty ? null : _save,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          child: const Text('Áp dụng'),
+        ),
+        Align(
+          alignment: Alignment.center,
+          child: TextButton(
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                      _clearAudio();
+                      _presetId = _override = null;
+                      _presetEdited = config.presetId != null ||
+                          config.pinnedRevision != null;
+                      _overrideEdited = config.override != null;
+                    }),
+            child: const Text('Khôi phục mặc định'),
+          ),
+        ),
+        ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 3),
+          title:
+              const Text('Chi tiết nâng cao', style: TextStyle(fontSize: 14)),
+          children: [
+            ListTile(
+                title: const Text('Revision đã lưu'),
+                trailing: Text(_revision(config.desired))),
+            ListTile(
+                title: const Text('Revision Gateway xác nhận'),
+                trailing: Text(_revision(config.applied)),
+                subtitle: Text(config.matchingAck
+                    ? 'ACK hiện hành'
+                    : 'Chưa có ACK hiện hành')),
+            if (config.applied?['actual_dsp'] case final String profile)
+              ListTile(
+                  title: const Text('Profile theo ACK'),
+                  subtitle: Text(profile)),
+            SwitchListTile(
+              title: const Text('Luôn dùng bản gốc'),
+              subtitle: const Text('Bỏ qua xử lý giọng (bypass).'),
+              value: _override == 'bypass',
+              onChanged: _busy
+                  ? null
+                  : (enabled) => setState(() {
+                        _clearAudio();
+                        _override = enabled ? 'bypass' : null;
+                        _overrideEdited = _override != config.override;
+                      }),
+            ),
+          ],
+        ),
+      ],
+    ]);
   }
 }

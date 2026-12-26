@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nemo_app/core/network/api_client.dart';
 import 'package:nemo_app/core/network/ws_client.dart';
@@ -17,6 +19,8 @@ class StudioFixture extends VoiceStudioApi {
   int epoch = 1;
   String? selected;
   String? ackHash;
+  bool degraded = false;
+  final previews = <(String, bool)>[];
   bool forbidden = false;
   final List<Map<String, dynamic>> writes = [];
 
@@ -28,7 +32,17 @@ class StudioFixture extends VoiceStudioApi {
           'label': 'Zephyr B',
           'voice': 'Zephyr',
           'language': 'vi-VN',
-          'dsp_profile': 'zephyr-38-8-p2-f103-v1'
+          'dsp_profile': 'zephyr-38-8-p2-f103-v1',
+          'has_preview': true
+        }),
+        VoiceStudioPreset({
+          'id': 'sadachbia',
+          'revision': 2,
+          'label': 'Sadachbia 06',
+          'voice': 'Sadachbia',
+          'language': 'vi-VN',
+          'dsp_profile': 'bypass',
+          'has_preview': true,
         }),
       ];
 
@@ -51,9 +65,17 @@ class StudioFixture extends VoiceStudioApi {
               'snapshot_hash': ackHash,
               'preset_id': selected,
               'revision': 2,
-              'status': 'applied'
+              'status': degraded ? 'degraded' : 'applied',
+              'actual_dsp': degraded ? 'bypass' : 'zephyr-38-8-p2-f103-v1'
             },
     });
+  }
+
+  @override
+  Future<Uint8List> preview(String device, VoiceStudioPreset preset,
+      {required bool raw, required CancelToken token}) async {
+    previews.add((preset.id, raw));
+    return Uint8List(48);
   }
 
   DioException failure(int status) {
@@ -92,23 +114,23 @@ void main() {
           VoiceStudioPanel(deviceId: 'robot-a', api: api, ws: ws, online: true),
     ))));
     await tester.pumpAndSettle();
-    expect(find.text('Đang chờ · Pending'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('voice-studio-preset')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Zephyr B · r2').last);
+    expect(find.text('Chờ áp dụng'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('voice-preset-zephyr-b')));
     await tester.pumpAndSettle();
     api.version = 2;
+    await tester.ensureVisible(find.text('Áp dụng'));
     await tester.tap(find.text('Áp dụng'));
     await tester.pumpAndSettle();
     expect(api.writes.single,
         {'expected_config_version': 1, 'sound_preset_id': 'zephyr-b'});
     expect(find.textContaining('bấm Áp dụng lại'), findsOneWidget);
-    expect(find.text('Zephyr B · r2'), findsOneWidget);
+    expect(find.text('Zephyr B'), findsWidgets);
+    await tester.ensureVisible(find.text('Áp dụng'));
     await tester.tap(find.text('Áp dụng'));
     await tester.pumpAndSettle();
     expect(api.writes.last,
         {'expected_config_version': 2, 'sound_preset_id': 'zephyr-b'});
-    expect(find.text('Đang chờ · Pending'), findsOneWidget);
+    expect(find.text('Chờ áp dụng'), findsOneWidget);
     api.ackHash = 'version-2';
     ws.live.add({
       'type': 'voice_config_updated',
@@ -116,7 +138,7 @@ void main() {
       'ownership_epoch': 1
     });
     await tester.pumpAndSettle();
-    expect(find.text('Đang chờ · Pending'), findsOneWidget);
+    expect(find.text('Chờ áp dụng'), findsOneWidget);
     api.ackHash = 'version-3';
     ws.live.add({
       'type': 'voice_config_updated',
@@ -124,7 +146,16 @@ void main() {
       'ownership_epoch': 1
     });
     await tester.pumpAndSettle();
-    expect(find.text('Đã áp dụng · Applied'), findsOneWidget);
+    expect(find.text('Đã áp dụng'), findsOneWidget);
+    api.degraded = true;
+    ws.live.add({
+      'type': 'voice_config_updated',
+      'device_id': 'robot-a',
+      'ownership_epoch': 1
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Đang dùng giọng gốc'), findsOneWidget);
+    expect(find.text('Revision đã lưu'), findsNothing);
     api.forbidden = true;
     ws.live.add({
       'type': 'voice_config_updated',
@@ -132,9 +163,84 @@ void main() {
       'ownership_epoch': 2
     });
     await tester.pumpAndSettle();
-    expect(find.text('Đã áp dụng · Applied'), findsNothing);
-    expect(find.text('Zephyr B · r2'), findsNothing);
+    expect(find.text('Đã áp dụng'), findsNothing);
+    expect(find.text('Zephyr B'), findsNothing);
     await tester.pumpWidget(const SizedBox());
+    await ws.live.close();
+    await ws.dispose();
+  });
+  testWidgets(
+      'preview is independent of selection and stops before another voice',
+      (tester) async {
+    final api = StudioFixture();
+    final ws = StudioSocket();
+    final calls = <String>[];
+    const channel = MethodChannel('store.chotdiy.nemo/phone_bridge');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'isPreviewPlaying') calls.add(call.method);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+          body: SingleChildScrollView(
+        child: VoiceStudioPanel(
+            deviceId: 'robot-a', api: api, ws: ws, online: true),
+      )),
+    ));
+    await tester.pumpAndSettle();
+    final zephyr = find.byKey(const ValueKey('voice-listen-zephyr-b'));
+    final sad = find.byKey(const ValueKey('voice-listen-sadachbia'));
+    await tester.tap(zephyr);
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    expect(api.previews.single, ('zephyr-b', false));
+    await tester.tap(zephyr);
+    await tester.pumpAndSettle();
+    expect(calls, ['playAudioBytes']);
+    await tester.tap(sad);
+    await tester.pumpAndSettle();
+    expect(calls, ['playAudioBytes', 'stopPreviewAudio']);
+    expect(api.previews.last, ('sadachbia', true));
+    expect(api.writes, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await ws.live.close();
+    await ws.dispose();
+  });
+
+  testWidgets('cards fit mobile, tablet and desktop in light and dark themes',
+      (tester) async {
+    final api = StudioFixture();
+    final ws = StudioSocket();
+    for (final width in [390.0, 768.0, 1320.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 1000));
+      for (final brightness in Brightness.values) {
+        await tester.pumpWidget(MaterialApp(
+          key: ValueKey((width, brightness)),
+          theme: ThemeData(brightness: brightness),
+          home: Scaffold(
+              body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: SingleChildScrollView(
+              child: VoiceStudioPanel(
+                  deviceId: 'robot-a', api: api, ws: ws, online: false),
+            ),
+          )),
+        ));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('Robot đang ngoại tuyến'), findsOneWidget);
+        final first = tester
+            .getTopLeft(find.byKey(const ValueKey('voice-preset-zephyr-b')));
+        final second = tester
+            .getTopLeft(find.byKey(const ValueKey('voice-preset-sadachbia')));
+        expect(second.dy == first.dy, width >= 768);
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.binding.setSurfaceSize(null);
     await ws.live.close();
     await ws.dispose();
   });

@@ -447,13 +447,6 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
         // 2. Trợ lý giọng nói Nemo
         if (device.activeDeviceId != null &&
             device.activeDeviceId!.isNotEmpty) ...[
-          VoiceAssistantCard(
-            key: ValueKey('voice_${device.activeDeviceId}'),
-            deviceId: device.activeDeviceId!,
-            online: wsConnected,
-            api: ref.read(apiClientProvider),
-          ),
-          const SizedBox(height: 8),
           VoiceStudioPanel(
             key: ValueKey((
               ref.watch(authControllerProvider).user?.id,
@@ -463,6 +456,20 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             api: VoiceStudioApi(ref.read(apiClientProvider)),
             ws: ref.watch(wsClientProvider),
             online: device.ready,
+          ),
+          ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(horizontal: 3),
+            title: const Text('Cách Nemo trò chuyện'),
+            subtitle: const Text('Vai trò, ngôn ngữ và luyện tiếng Anh'),
+            children: [
+              VoiceAssistantCard(
+                key: ValueKey('voice_${device.activeDeviceId}'),
+                deviceId: device.activeDeviceId!,
+                online: wsConnected,
+                api: ref.read(apiClientProvider),
+                showPreview: false,
+              ),
+            ],
           ),
           const SizedBox(height: 12),
         ],

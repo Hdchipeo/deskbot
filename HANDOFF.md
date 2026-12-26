@@ -35,3 +35,10 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 - Smoke loopback dùng D1/R2/DO mới, Gateway mock/native và auth giả lập. Hai owner/hai robot qua đổi preset, override, reset, `409`, đổi chủ, Pending/Applied/Degraded, cache/quota và publish/rollback. Staging từ xa cần xác minh đủ D1/R2/DO, Gateway, auth và dữ liệu riêng trước khi dùng cùng fixture.
 - Gate P4 còn mở gồm chạy Web/App thật qua staging, nghiệm thu DB-001, rollback và pilot 3–5 người. Chạy lại các ca quyền sở hữu, snapshot và ACK ở staging trước pilot.
 - Artifact CI [APK](https://github.com/Hdchipeo/deskbot/actions/runs/51983430483/artifacts/17925851907), [AAB](https://github.com/Hdchipeo/deskbot/actions/runs/51983430483/artifacts/17926066513) và [IPA](https://github.com/Hdchipeo/deskbot/actions/runs/51983430537/artifacts/17925419866). GitHub giữ các gói đến 25/01/2027 UTC.
+
+## P3.2 · Giao diện Giọng của Nemo
+
+- Web và native dùng cùng panel Flutter. Hero tóm tắt giọng và trạng thái ACK bằng tiếng Việt. Thẻ giọng cho phép chọn và nghe độc lập. Nút Áp dụng ghi thay đổi, còn Khôi phục mặc định chỉ chuẩn bị bản nháp. Khi offline hoặc gặp `409`, panel báo trạng thái và giữ bản chỉnh sửa thích hợp.
+- Chạm Nghe thử để tải mẫu và chạm Phát mẫu để phát. So sánh bản gốc/bản Nemo nằm trong mục mở rộng. Chuyển mẫu, đổi thiết bị hoặc rời màn hình sẽ dừng phát. Revision, ACK và tùy chọn bypass nằm trong Chi tiết nâng cao.
+- Vai trò, locale và luyện tiếng Anh ở Cách Nemo trò chuyện. Cao độ/độ sáng vẫn khóa theo gate parity. REST, WebSocket, cache, feature flag và cấu hình Gateway kế thừa nguyên trạng.
+- Dùng CI của commit P3.2 cho các bước ký bản thử. Staging cô lập, thiết bị native thật và DB-001 vẫn là gate trước beta. Các artifact release từ CI hiện dùng cấu hình unsigned.
