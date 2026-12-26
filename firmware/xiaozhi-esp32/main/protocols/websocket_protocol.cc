@@ -5,6 +5,7 @@
 #include "system_info.h"
 
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <arpa/inet.h>
 #include <cJSON.h>
 #include <cstring>
@@ -13,6 +14,11 @@
 #define TAG "WS"
 
 WebsocketProtocol::WebsocketProtocol() { event_group_handle_ = xEventGroupCreate(); }
+
+WebsocketProtocol::WebsocketProtocol(WebsocketOverrideConfig override_cfg)
+    : override_cfg_(std::move(override_cfg)) {
+    event_group_handle_ = xEventGroupCreate();
+}
 
 WebsocketProtocol::~WebsocketProtocol() { vEventGroupDelete(event_group_handle_); }
 
@@ -77,15 +83,34 @@ void WebsocketProtocol::CloseAudioChannel(bool send_goodbye) {
 }
 
 bool WebsocketProtocol::OpenAudioChannel() {
-    Settings settings("websocket", false);
-    std::string url = settings.GetString("url");
-    std::string token = settings.GetString("token");
-    int version = settings.GetInt("version");
-    if (version != 0) {
-        version_ = version;
+    std::string url;
+    std::string token;
+    int hello_timeout_ms = 10000;
+    if (override_cfg_.enabled) {
+        url = override_cfg_.url;
+        token = override_cfg_.token;
+        if (override_cfg_.version >= 1 && override_cfg_.version <= 3) {
+            version_ = override_cfg_.version;
+        }
+        if (override_cfg_.hello_timeout_ms >= 1000 && override_cfg_.hello_timeout_ms <= 10000) {
+            hello_timeout_ms = override_cfg_.hello_timeout_ms;
+        }
+        if (url.empty()) {
+            ESP_LOGE(TAG, "Override websocket URL is empty");
+            return false;
+        }
+    } else {
+        Settings settings("websocket", false);
+        url = settings.GetString("url");
+        token = settings.GetString("token");
+        int version = settings.GetInt("version");
+        if (version != 0) {
+            version_ = version;
+        }
     }
 
     error_occurred_ = false;
+    xEventGroupClearBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);
 
     auto network = Board::GetInstance().GetNetwork();
     websocket_ = network->CreateWebSocket(1);
@@ -104,32 +129,57 @@ bool WebsocketProtocol::OpenAudioChannel() {
     websocket_->SetHeader("Protocol-Version", std::to_string(version_).c_str());
     websocket_->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
     websocket_->SetHeader("Client-Id", Board::GetInstance().GetUuid().c_str());
+    if (override_cfg_.enabled && !override_cfg_.extra_device_id.empty()) {
+        websocket_->SetHeader("X-Nemo-Device-Id", override_cfg_.extra_device_id.c_str());
+    }
 
     websocket_->OnData([this](const char* data, size_t len, bool binary) {
         if (binary) {
             if (on_incoming_audio_ != nullptr) {
                 if (version_ == 2) {
-                    BinaryProtocol2* bp2 = (BinaryProtocol2*)data;
-                    bp2->version = ntohs(bp2->version);
-                    bp2->type = ntohs(bp2->type);
-                    bp2->timestamp = ntohl(bp2->timestamp);
-                    bp2->payload_size = ntohl(bp2->payload_size);
-                    auto payload = (uint8_t*)bp2->payload;
+                    if (len < sizeof(BinaryProtocol2)) {
+                        ESP_LOGW(TAG, "Drop short v2 binary packet: len=%u",
+                                 static_cast<unsigned>(len));
+                        return;
+                    }
+                    BinaryProtocol2 hdr{};
+                    memcpy(&hdr, data, sizeof(hdr));
+                    uint32_t timestamp = ntohl(hdr.timestamp);
+                    uint32_t payload_size = ntohl(hdr.payload_size);
+                    if (ntohs(hdr.version) != 2 || ntohs(hdr.type) != 0 ||
+                        payload_size > len - sizeof(BinaryProtocol2)) {
+                        ESP_LOGW(TAG, "Drop malformed v2 binary packet: len=%u payload=%lu",
+                                 static_cast<unsigned>(len),
+                                 static_cast<unsigned long>(payload_size));
+                        return;
+                    }
+                    auto payload = reinterpret_cast<const uint8_t*>(data + sizeof(BinaryProtocol2));
                     on_incoming_audio_(std::make_unique<AudioStreamPacket>(AudioStreamPacket{
                         .sample_rate = server_sample_rate_,
                         .frame_duration = server_frame_duration_,
-                        .timestamp = bp2->timestamp,
-                        .payload = std::vector<uint8_t>(payload, payload + bp2->payload_size)}));
+                        .timestamp = timestamp,
+                        .payload = std::vector<uint8_t>(payload, payload + payload_size)}));
                 } else if (version_ == 3) {
-                    BinaryProtocol3* bp3 = (BinaryProtocol3*)data;
-                    bp3->type = bp3->type;
-                    bp3->payload_size = ntohs(bp3->payload_size);
-                    auto payload = (uint8_t*)bp3->payload;
+                    if (len < sizeof(BinaryProtocol3)) {
+                        ESP_LOGW(TAG, "Drop short v3 binary packet: len=%u",
+                                 static_cast<unsigned>(len));
+                        return;
+                    }
+                    BinaryProtocol3 hdr{};
+                    memcpy(&hdr, data, sizeof(hdr));
+                    uint16_t payload_size = ntohs(hdr.payload_size);
+                    if (hdr.type != 0 || payload_size > len - sizeof(BinaryProtocol3)) {
+                        ESP_LOGW(TAG, "Drop malformed v3 binary packet: len=%u payload=%u",
+                                 static_cast<unsigned>(len),
+                                 static_cast<unsigned>(payload_size));
+                        return;
+                    }
+                    auto payload = reinterpret_cast<const uint8_t*>(data + sizeof(BinaryProtocol3));
                     on_incoming_audio_(std::make_unique<AudioStreamPacket>(AudioStreamPacket{
                         .sample_rate = server_sample_rate_,
                         .frame_duration = server_frame_duration_,
                         .timestamp = 0,
-                        .payload = std::vector<uint8_t>(payload, payload + bp3->payload_size)}));
+                        .payload = std::vector<uint8_t>(payload, payload + payload_size)}));
                 } else {
                     on_incoming_audio_(std::make_unique<AudioStreamPacket>(AudioStreamPacket{
                         .sample_rate = server_sample_rate_,
@@ -177,28 +227,39 @@ bool WebsocketProtocol::OpenAudioChannel() {
     });
 
     ESP_LOGI(TAG, "Connecting to websocket server: %s with version: %d", url.c_str(), version_);
+    const int64_t t0_us = esp_timer_get_time();
     if (auto connected = websocket_->Connect(url.c_str()); !connected) {
         ESP_LOGE(TAG, "Failed to connect to websocket server: %s",
                  connected.error().ToString().c_str());
         SetError(Lang::Strings::SERVER_NOT_CONNECTED, url);
         return false;
     }
+    const int64_t ws_connected_us = esp_timer_get_time();
 
     // Send hello message to describe the client
     auto message = GetHelloMessage();
     if (!SendText(message)) {
+        websocket_.reset();
         return false;
     }
 
     // Wait for server hello
     EventBits_t bits =
         xEventGroupWaitBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT, pdTRUE,
-                            pdFALSE, pdMS_TO_TICKS(10000));
+                            pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
+    const int64_t done_us = esp_timer_get_time();
     if (!(bits & WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT)) {
-        ESP_LOGE(TAG, "Failed to receive server hello");
+        ESP_LOGE(TAG, "Failed to receive server hello (ws_connect_ms=%ld, hello_ms=%ld)",
+                 static_cast<long>((ws_connected_us - t0_us) / 1000LL),
+                 static_cast<long>((done_us - ws_connected_us) / 1000LL));
+        websocket_.reset();
         SetError(Lang::Strings::SERVER_TIMEOUT);
         return false;
     }
+    ESP_LOGI(TAG, "WS channel opened (ws_connect_ms=%ld, hello_ms=%ld, total_ms=%ld)",
+             static_cast<long>((ws_connected_us - t0_us) / 1000LL),
+             static_cast<long>((done_us - ws_connected_us) / 1000LL),
+             static_cast<long>((done_us - t0_us) / 1000LL));
 
     if (on_audio_channel_opened_ != nullptr) {
         on_audio_channel_opened_();

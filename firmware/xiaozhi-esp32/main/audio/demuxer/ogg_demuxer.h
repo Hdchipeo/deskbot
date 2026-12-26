@@ -2,6 +2,7 @@
 #define OGG_DEMUXER_H_
 
 #include <functional>
+#include <limits>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -47,8 +48,12 @@ public:
     
     void Reset();
     
-    size_t Process(const uint8_t* data, size_t size);
+    // With a packet limit, stop after a complete audio packet and return the
+    // number of consumed bytes. Pass the untouched suffix on the next call.
+    size_t Process(const uint8_t* data, size_t size,
+                   size_t max_packets = std::numeric_limits<size_t>::max());
 
+    size_t PacketCount() const { return packet_count_; }
     bool Finish() const;
     bool HasError() const { return has_error_; }
 

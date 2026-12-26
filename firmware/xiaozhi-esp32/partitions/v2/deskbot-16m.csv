@@ -1,0 +1,8 @@
+# Deskbot S3, 16 MiB. Keep NVS, otadata and ota_0 start unchanged.
+# Name, Type, SubType, Offset, Size, Flags
+nvs,      data, nvs,     0x9000,   0x4000,
+otadata,  data, ota,     0xd000,   0x2000,
+phy_init, data, phy,     0xf000,   0x1000,
+ota_0,    app,  ota_0,   0x20000,  0x580000,
+ota_1,    app,  ota_1,   0x5a0000, 0x580000,
+assets,   data, spiffs,  0xb20000, 0x4e0000,

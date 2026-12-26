@@ -1,9 +1,11 @@
 #pragma once
 
 #include "deskbot_eyes.h"
+#include "deskbot_acting.h"
 #include "deskbot_icon_atlas.h"
 #include "deskbot_music_types.h"
 #include "deskbot_scenario_types.h"
+#include "deskbot_voice_plan.h"
 #include <array>
 #include <cstdint>
 
@@ -20,6 +22,11 @@ const ScenarioDef& GetBuiltinScenario(ScenarioId id);
 class ScenarioEngine {
 public:
     using MotionCommandFn = void (*)(float pan_deg, float tilt_deg, float duration_ms, EaseType ease, void* user_data);
+    using ServoReferenceFn = void (*)(const SceneServoReference&, void*);
+    using ServoPoseFn = void (*)(float&, float&, float&, float&, void*);
+    using PlaybackObserverFn = void (*)(const char* name, bool started, bool completed, uint8_t priority, void* user);
+    void SetPlaybackObserver(PlaybackObserverFn observer, void* user) { playback_observer_ = observer; playback_observer_user_ = user; }
+    void SetServoCallbacks(ServoReferenceFn reference, ServoPoseFn pose, void* user) { servo_cb_=reference; servo_pose_cb_=pose; servo_user_=user; }
     using AudioCommandFn = void (*)(SoundCueId cue, uint8_t volume_pct, int8_t pitch_semitones, bool is_idle_scenario, void* user_data);
     using AudioAssetCommandFn = void (*)(SoundCueId fallback_cue,
                                          const char* asset_path,
@@ -39,6 +46,9 @@ public:
     bool Init(DeskbotEyes* eyes, MotionCommandFn motion_cb = nullptr, void* motion_user_data = nullptr);
     void SetAudioCallback(AudioCommandFn audio_cb, void* audio_user_data = nullptr);
     void SetAudioAssetCallback(AudioAssetCommandFn audio_asset_cb, void* audio_asset_user_data = nullptr);
+    using VoiceCommandFn = bool (*)(const VoiceCommand&, void*);
+    void SetVoiceCallback(VoiceCommandFn callback, void* user = nullptr) { voice_cb_=callback; voice_user_=user; }
+    bool IsSceneVoiceActive() const { return voice_inflight_; }
     void SetMediaCallback(MediaCommandFn media_cb, void* media_user_data = nullptr);
     void SetBgMediaCallback(BgMediaCommandFn bg_media_cb, void* bg_media_user_data = nullptr);
 
@@ -63,11 +73,24 @@ public:
     void Tick(uint32_t dt_ms, DeviceUiState device_state);
 
     bool IsActive() const { return active_; }
+    bool CanAutoplay() const { return initialized_ && eyes_ && eyes_->GetDeviceState() == DeviceUiState::kIdle && !external_music_mode_; }
+    uint32_t GetAuthoredDurationMs() const { return active_ ? active_def_.duration_ms : 0; }
+    bool IsLooping() const { return active_ && active_def_.loop; }
+    uint32_t GetPlaybackBudgetMs() const { return playback_budget_ms_; }
+    uint32_t GetServoPrepareMs() const { return (static_cast<uint32_t>(servo_prepare_ms_)+19U)/20U*20U; }
+    bool IsPreparingServo() const { return servo_prepare_elapsed_ < servo_prepare_ms_; }
     ScenarioId GetActiveScenarioId() const { return active_ ? active_def_.id : ScenarioId::kNone; }
     const char* GetActiveScenarioName() const { return active_ ? active_def_.name : "none"; }
     bool IsControllingGaze() const { return controlling_gaze_; }
+    void SetRigInputs(const ActingRig::Inputs& inputs) { rig_inputs_=inputs; }
+    bool IsActingMotionless() const { return acting_.IsMotionless(); }
+    const ActingRig::Diagnostics& GetActingDiagnostics() const { return acting_.GetDiagnostics(); }
+    bool IsActing() const { return acting_.IsActive(); }
+    bool ActingHasOverflow() const { return acting_.HasOverflow(); }
 
 private:
+    PlaybackObserverFn playback_observer_ = nullptr;
+    void* playback_observer_user_ = nullptr;
     struct ParticleSlot {
         lv_obj_t* obj = nullptr;
         bool      active = false;
@@ -96,6 +119,28 @@ private:
     uint32_t NextRand();
 
     DeskbotEyes*    eyes_ = nullptr;
+    ActingRig      acting_{};
+    ActingRig::Inputs rig_inputs_{};
+    void EmitSceneServo();
+    void TickVoice(DeviceUiState state);
+    void CancelVoice(const char* reason);
+    VoiceCommandFn voice_cb_ = nullptr;
+    void* voice_user_ = nullptr;
+    const VoicePlan* voice_plan_ = nullptr;
+    uint64_t voice_clock_ms_ = 0, voice_end_ms_ = 0;
+    uint64_t voice_last_start_[64]{};
+    uint64_t voice_seen_ = 0;
+    uint32_t voice_generation_ = 0;
+    uint8_t voice_fired_ = 0, voice_index_ = 0;
+    bool voice_inflight_ = false, voice_cooldown_ = false, voice_blocked_ = false;
+    ServoReferenceFn servo_cb_ = nullptr;
+    ServoPoseFn servo_pose_cb_ = nullptr;
+    void* servo_user_ = nullptr;
+    const ServoPlan* servo_plan_ = nullptr;
+    uint32_t servo_generation_ = 0, servo_loops_ = 0, playback_budget_ms_ = 0, playback_total_ms_ = 0;
+    float servo_entry_pan_ = 0, servo_entry_tilt_ = 0, servo_prepare_ms_ = 0, servo_prepare_elapsed_ = 0;
+    float servo_beat_accum_ = 0, servo_last_beat_ = 0, servo_music_tilt_ = 0;
+    bool servo_beat_valid_ = false;
     MotionCommandFn motion_cb_ = nullptr;
     void*           motion_user_data_ = nullptr;
     AudioCommandFn      audio_cb_ = nullptr;

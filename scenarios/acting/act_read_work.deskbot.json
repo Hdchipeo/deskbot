@@ -1,0 +1,199 @@
+{
+  "schema_version": 3,
+  "name": "act_read_work",
+  "family": "emo_acting",
+  "category": "work_search",
+  "context_mode": "full",
+  "duration_ms": 48000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "acting,emo_reference",
+  "description": "Đọc sách rồi gõ bàn phím",
+  "renderer": "portable_rig_v3",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "",
+  "eye_keys": [],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "notify_chime",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 14000,
+      "cue": "curious",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 23000,
+      "cue": "data_scan",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 34000,
+      "cue": "data_scan",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 40000,
+      "cue": "sigh_relief",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    }
+  ],
+  "rig_recipe": "act_read_work",
+  "eye_policy": "deskbot_native",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Hai tay mở sách"
+    },
+    {
+      "t_ms": 5000,
+      "action": "Lật trang bằng tay phải"
+    },
+    {
+      "t_ms": 13000,
+      "action": "Chuyển sang trang báo"
+    },
+    {
+      "t_ms": 20000,
+      "action": "Đọc dòng cuối và khép trang"
+    },
+    {
+      "t_ms": 23000,
+      "action": "Đưa tay xuống bàn phím"
+    },
+    {
+      "t_ms": 30000,
+      "action": "Hai bàn tay mở cong, các ngón hạ lần lượt xuống phím, cổ tay ở phía trên keyboard"
+    },
+    {
+      "t_ms": 37000,
+      "action": "Đọc lại kết quả với biểu cảm thinking"
+    },
+    {
+      "t_ms": 44000,
+      "action": "Dừng gõ và thu bàn phím"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "gentle",
+    "max_vel_dps": 50,
+    "max_acc_dps2": 180,
+    "duration_ms": 48000,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 2000,
+        "pan_deg": -9,
+        "tilt_deg": -8,
+        "event": "book.read"
+      },
+      {
+        "at_ms": 4000,
+        "pan_deg": 8,
+        "tilt_deg": -8,
+        "event": "book.line_end"
+      },
+      {
+        "at_ms": 5000,
+        "pan_deg": 8,
+        "tilt_deg": -7,
+        "event": "page.turn"
+      },
+      {
+        "at_ms": 8000,
+        "pan_deg": -8,
+        "tilt_deg": -8,
+        "event": "book.read2"
+      },
+      {
+        "at_ms": 12000,
+        "pan_deg": 8,
+        "tilt_deg": -8,
+        "event": "line.end2"
+      },
+      {
+        "at_ms": 13000,
+        "pan_deg": -9,
+        "tilt_deg": -7,
+        "event": "paper.read"
+      },
+      {
+        "at_ms": 18000,
+        "pan_deg": 9,
+        "tilt_deg": -7,
+        "event": "paper.line_end"
+      },
+      {
+        "at_ms": 20000,
+        "pan_deg": 0,
+        "tilt_deg": -4,
+        "event": "page.close"
+      },
+      {
+        "at_ms": 23000,
+        "pan_deg": 0,
+        "tilt_deg": -8,
+        "event": "keyboard.enter"
+      },
+      {
+        "at_ms": 30000,
+        "pan_deg": -3,
+        "tilt_deg": -8,
+        "event": "typing.phrase"
+      },
+      {
+        "at_ms": 34000,
+        "pan_deg": 3,
+        "tilt_deg": -8,
+        "event": "typing.phrase2"
+      },
+      {
+        "at_ms": 37000,
+        "pan_deg": 0,
+        "tilt_deg": 2,
+        "event": "result.review"
+      },
+      {
+        "at_ms": 42000,
+        "pan_deg": 0,
+        "tilt_deg": 2,
+        "event": "review.hold"
+      },
+      {
+        "at_ms": 44000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "keyboard.close"
+      },
+      {
+        "at_ms": 48000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
+}

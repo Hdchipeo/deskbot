@@ -336,6 +336,7 @@ bool DeskbotMusicJukebox::StartTrackLocked(size_t idx,
     sleep_min_ = sleep_min;
     active_ = true;
     paused_ = false;
+    playing_atomic_.store(true, std::memory_order_release);
     ScenarioFamilyForGenre(tr.genre, out_scenario_family, fam_sz);
     return true;
 }
@@ -468,6 +469,7 @@ void DeskbotMusicJukebox::Pause() {
     if (active_ && audio_mgr_ != nullptr) {
         audio_mgr_->PauseBgm();
         paused_ = true;
+        playing_atomic_.store(false, std::memory_order_release);
     }
     xSemaphoreGive(mutex_);
 }
@@ -479,6 +481,7 @@ void DeskbotMusicJukebox::Resume() {
     if (active_ && audio_mgr_ != nullptr) {
         audio_mgr_->ResumeBgm();
         paused_ = false;
+        playing_atomic_.store(true, std::memory_order_release);
     }
     xSemaphoreGive(mutex_);
 }
@@ -489,6 +492,7 @@ void DeskbotMusicJukebox::Stop() {
     }
     active_ = false;
     paused_ = false;
+    playing_atomic_.store(false, std::memory_order_release);
     if (audio_mgr_ != nullptr) {
         audio_mgr_->StopBgm();
     }
@@ -524,6 +528,37 @@ bool DeskbotMusicJukebox::Tick(char* out_scenario_family, size_t fam_sz) {
     }
     xSemaphoreGive(mutex_);
     return advanced;
+}
+
+bool DeskbotMusicJukebox::IsActive() const {
+    if (!initialized_ || mutex_ == nullptr) {
+        return false;
+    }
+    bool res = false;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(25)) == pdTRUE) {
+        res = active_;
+        xSemaphoreGive(mutex_);
+    }
+    return res;
+}
+
+bool DeskbotMusicJukebox::GetCurrentTrackInfo(JukeboxTrack& out_track,
+                                              bool& out_playing,
+                                              bool& out_paused) const {
+    std::memset(&out_track, 0, sizeof(out_track));
+    out_playing = false;
+    out_paused = false;
+    if (!initialized_ || mutex_ == nullptr || xSemaphoreTake(mutex_, pdMS_TO_TICKS(30)) != pdTRUE) {
+        return false;
+    }
+    const bool has_cur = active_ && current_idx_ >= 0 && static_cast<size_t>(current_idx_) < track_count_;
+    if (has_cur) {
+        out_track = tracks_[current_idx_];
+        out_paused = paused_;
+        out_playing = !paused_ && (audio_mgr_ != nullptr) && audio_mgr_->IsBgmPlaying();
+    }
+    xSemaphoreGive(mutex_);
+    return has_cur;
 }
 
 std::string DeskbotMusicJukebox::ListTracksJson(const char* genre_filter, size_t max_items) const {

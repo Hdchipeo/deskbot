@@ -9,6 +9,8 @@
 #include "deskbot_scenario_engine.h"
 #include "round_display_bridge.h"
 #include "sdl_music_input.h"
+#include "sd_bundle_media.h"
+#include <array>
 
 #include <SDL.h>
 #include <lvgl.h>
@@ -35,7 +37,7 @@ public:
     bool Init(SDL_Renderer* renderer, int32_t window_x, int32_t window_y,
               deskbot::DeskbotEyes* eyes, deskbot::MotionEngine* motion,
               deskbot::ScenarioEngine* scenarios, deskbot::IdleDirector* idle_director,
-              deskbot::AudioEngine* audio = nullptr);
+              deskbot::AudioEngine* audio = nullptr, SdBundleMedia* sd_media = nullptr);
 
     void SetMusicSubsystems(deskbot::MusicAnalyzer* music_az,
                             deskbot::DanceEngine* dance,
@@ -51,6 +53,7 @@ public:
     bool HitTest(int32_t win_x, int32_t win_y, int32_t& out_x, int32_t& out_y) const;
     void SetPointerState(int32_t local_x, int32_t local_y, bool pressed);
 
+    void ScrollLibrary(int32_t pixels);
     void SetActiveTab(int tab_index);
     int GetActiveTab() const { return active_tab_; }
 
@@ -63,6 +66,8 @@ public:
                          const deskbot::MotionTelemetry& mot, float current_ma,
                          bool debug_overlay);
     void RefreshActiveHighlights();
+    void ToggleEyeDemo();
+    void TickEyeDemo();
 
     bool IsDebugOverlayEnabled() const { return debug_overlay_enabled_; }
     void SetDebugOverlayEnabled(bool enabled);
@@ -77,6 +82,14 @@ private:
     static void PointerReadCb(lv_indev_t* indev, lv_indev_data_t* data);
 
     void BuildUi();
+    void BuildSdPage(lv_obj_t* parent);
+    void RefreshSdPage();
+    void PlaySdRow(size_t row);
+
+    bool eye_demo_enabled_ = false;
+    size_t next_eye_demo_clip_ = 0;
+    lv_obj_t* eye_demo_button_label_ = nullptr;
+    lv_obj_t* eye_demo_status_ = nullptr;
 
     lv_display_t* disp_ = nullptr;
     lv_indev_t* indev_ = nullptr;
@@ -85,6 +98,16 @@ private:
     deskbot::ScenarioEngine* scenarios_ = nullptr;
     deskbot::IdleDirector* idle_director_ = nullptr;
     deskbot::AudioEngine* audio_ = nullptr;
+    SdBundleMedia* sd_media_ = nullptr;
+    lv_obj_t* sd_page_ = nullptr;
+    lv_obj_t* sd_status_ = nullptr;
+    lv_obj_t* sd_page_label_ = nullptr;
+    lv_obj_t* tab_btn_3_ = nullptr;
+    std::array<lv_obj_t*, 10> sd_rows_{};
+    std::array<lv_obj_t*, 3> sd_modes_{};
+    std::array<size_t, 10> sd_entry_indices_{};
+    size_t sd_page_index_ = 0;
+    int sd_mode_ = 0; // scenarios / foreground media / background media
     deskbot::MusicAnalyzer* music_az_ = nullptr;
     deskbot::DanceEngine* dance_ = nullptr;
     SdlMusicInput* music_in_ = nullptr;
@@ -116,6 +139,7 @@ private:
     lv_obj_t* tab_btn_1_ = nullptr;
     lv_obj_t* tab_btn_2_ = nullptr;
     lv_obj_t* emotions_page_ = nullptr;
+    lv_obj_t* scenario_grid_ = nullptr;
     lv_obj_t* scenarios_page_ = nullptr;
     lv_obj_t* music_page_ = nullptr;
 
@@ -137,7 +161,7 @@ private:
 
     std::vector<std::pair<deskbot::EmotionId, lv_obj_t*>> emotion_buttons_;
     std::vector<std::pair<deskbot::DeviceUiState, lv_obj_t*>> state_buttons_;
-    std::vector<std::pair<deskbot::ScenarioId, lv_obj_t*>> scenario_buttons_;
+    std::vector<std::pair<const char*, lv_obj_t*>> scenario_buttons_;
     std::vector<std::pair<deskbot::WeatherCondition, lv_obj_t*>> weather_buttons_;
     std::vector<std::pair<uint8_t, lv_obj_t*>> music_source_buttons_;
     std::vector<std::pair<deskbot::DanceStyle, lv_obj_t*>> dance_style_buttons_;

@@ -2,7 +2,7 @@
 
 #include "deskbot_audio_types.h"
 #include "deskbot_sd_storage.h"
-#include "ogg_demuxer.h"
+#include "deskbot_ogg_input.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -101,6 +101,7 @@ private:
         std::unique_ptr<OggDemuxer> demuxer{};
         void*        opus_dec = nullptr;
         uint8_t*     file_buf = nullptr;
+        OggInput     ogg_input{};
         int16_t*     pcm_ring = nullptr;
         int16_t*     opus_out_buf = nullptr;
 

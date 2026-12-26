@@ -1,4 +1,5 @@
 #include "deskbot_audio_manager.h"
+#include "deskbot_rig_registry.h"
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -27,6 +28,7 @@ bool DeskbotAudioManager::Init(DeskbotAudioCodec* codec, DeskbotLcdDisplay* disp
         return true;
     }
     codec_ = codec;
+    voice_sd_=sd;
     display_ = display;
     api_mutex_ = xSemaphoreCreateMutex();
     if (api_mutex_ == nullptr) {
@@ -43,8 +45,9 @@ bool DeskbotAudioManager::Init(DeskbotAudioCodec* codec, DeskbotLcdDisplay* disp
             char saved_pack[32]{};
             if (LoadSoundPackFromNvs(saved_pack, sizeof(saved_pack))) {
                 sd_audio_.SetSoundPack(saved_pack);
-            } else if (!sd_audio_.SetSoundPack("deskbot_core") || sd_audio_.GetPackCueCount() == 0U) {
-                // First boot with SD mounted but no NVS pack choice yet: prefer deskbot_core if populated, else synth.
+            } else if ((!sd_audio_.SetSoundPack("nemo_cyber_future") || sd_audio_.GetPackCueCount() == 0U) &&
+                       (!sd_audio_.SetSoundPack("deskbot_core") || sd_audio_.GetPackCueCount() == 0U)) {
+                // First boot with SD mounted but no NVS pack choice yet: prefer nemo_cyber_future, then deskbot_core, else synth.
                 sd_audio_.SetSoundPack("synth");
             }
         }
@@ -155,6 +158,7 @@ bool DeskbotAudioManager::PlayCue(deskbot::SoundCueId cue,
     if (!initialized_.load(std::memory_order_acquire) || api_mutex_ == nullptr) {
         return false;
     }
+    if (voice_owner_.load()!=0) return false;
     if (codec_ != nullptr && codec_->HasRecentTts(kTtsPreemptWindowUs)) {
         return false;
     }
@@ -202,6 +206,7 @@ bool DeskbotAudioManager::PlayExplicitCueByName(const char* name,
     if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(25)) != pdTRUE) {
         return false;
     }
+    CancelSceneVoiceLocked();
     if (!IsAudioAllowedLocked(false, true)) {
         xSemaphoreGive(api_mutex_);
         return false;
@@ -254,6 +259,7 @@ bool DeskbotAudioManager::PlayExplicitSdFile(const char* rel_path,
     if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(25)) != pdTRUE) {
         return false;
     }
+    CancelSceneVoiceLocked();
     if (!IsAudioAllowedLocked(false, true)) {
         xSemaphoreGive(api_mutex_);
         return false;
@@ -304,8 +310,10 @@ bool DeskbotAudioManager::PlaySdFile(const char* rel_path,
     if (codec_ != nullptr && codec_->HasRecentTts(kTtsPreemptWindowUs)) {
         return false;
     }
+    if(voice_owner_.load()!=0 && priority<=24U)return false;
     bool started = false;
     if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(25)) == pdTRUE) {
+        if(priority>24U)CancelSceneVoiceLocked();
         if (IsAudioAllowedLocked(is_idle_scenario)) {
             char resolved[112]{};
             if (sd_audio_.ResolveAssetPath(rel_path, resolved, sizeof(resolved))) {
@@ -329,6 +337,176 @@ bool DeskbotAudioManager::PlaySdFile(const char* rel_path,
     return started;
 }
 
+bool DeskbotAudioManager::SubmitSceneVoice(const deskbot::VoiceCommand& command) {
+    if (command.kind == deskbot::VoiceCommand::Kind::kSkip)
+        return true;
+    if (!initialized_.load() || !sd_audio_ready_)
+        return false;
+    taskENTER_CRITICAL(&voice_mux_);
+    if (command.generation < voice_latest_generation_) {
+        taskEXIT_CRITICAL(&voice_mux_);
+        return false;
+    }
+    voice_latest_generation_ = command.generation;
+    pending_voice_ = command;
+    voice_pending_ = true;
+    voice_submitted_us_ = esp_timer_get_time();
+    voice_serial_.fetch_add(1);
+    taskEXIT_CRITICAL(&voice_mux_);
+    WakeTask();
+    return true;
+}
+
+void DeskbotAudioManager::CancelSceneVoiceLocked() {
+    taskENTER_CRITICAL(&voice_mux_);
+    voice_pending_ = false;
+    voice_serial_.fetch_add(1);
+    taskEXIT_CRITICAL(&voice_mux_);
+    if (voice_owner_.exchange(0)) {
+        sd_audio_.Stop();
+        sd_playing_.store(false);
+    }
+    sd_audio_.SetBgmDucking(latest_device_state_ == deskbot::DeviceUiState::kIdle &&
+                                    !engine_.IsExternalMusicActive()
+                                ? 1.0f
+                                : 0.0f);
+}
+
+bool DeskbotAudioManager::ValidateSceneVoiceAsset(const deskbot::VoiceCue& cue, char* resolved,
+                                                  size_t capacity) {
+    if (!voice_sd_ || !voice_sd_->IsMounted())
+        return false;
+    char identity[100]{};
+    size_t identity_bytes = 0;
+    char expected[100]{};
+    std::snprintf(expected, sizeof(expected), "%u %s", deskbot::kRigRegistryVersion,
+                  deskbot::kRigRegistrySha256);
+    if (!voice_sd_->ReadFile("config/rig-registry.txt", reinterpret_cast<uint8_t*>(identity),
+                             sizeof(identity) - 1, identity_bytes))
+        return false;
+    while (identity_bytes &&
+           (identity[identity_bytes - 1] == '\n' || identity[identity_bytes - 1] == '\r'))
+        identity[--identity_bytes] = 0;
+    if (std::strcmp(identity, expected) != 0 ||
+        !sd_audio_.ResolveAssetPath(cue.asset, resolved, capacity))
+        return false;
+    char absolute[160]{};
+    if (!DeskbotSdStorage::BuildSafePath(resolved, absolute, sizeof(absolute)))
+        return false;
+    if (xSemaphoreTake(voice_sd_->GetIoMutex(), pdMS_TO_TICKS(10)) != pdTRUE)
+        return false;
+    FILE* file = std::fopen(absolute, "rb");
+    uint32_t crc = 0xFFFFFFFFU;
+    size_t bytes = 0;
+    bool ok = file != nullptr;
+    if (file) {
+        size_t count;
+        while ((count = std::fread(voice_verify_buffer_, 1, sizeof(voice_verify_buffer_), file)) >
+               0) {
+            bytes += count;
+            if (bytes > cue.bytes) {
+                ok = false;
+                break;
+            }
+            crc = deskbot::VoiceCrc32Update(crc, voice_verify_buffer_, count);
+        }
+        ok = ok && !std::ferror(file);
+        std::fclose(file);
+    }
+    xSemaphoreGive(voice_sd_->GetIoMutex());
+    return ok && bytes == cue.bytes && (crc ^ 0xFFFFFFFFU) == cue.crc32;
+}
+
+void DeskbotAudioManager::ServiceSceneVoiceLocked() {
+    if (voice_owner_.load() &&
+        (!sd_audio_.IsPlaying() || esp_timer_get_time() >= voice_deadline_us_)) {
+        if (sd_audio_.IsPlaying()) {
+            sd_audio_.Stop();
+            sd_playing_.store(false);
+        }
+        voice_owner_ = 0;
+        sd_audio_.SetBgmDucking(latest_device_state_ == deskbot::DeviceUiState::kIdle &&
+                                        !engine_.IsExternalMusicActive()
+                                    ? 1.0f
+                                    : 0.0f);
+    }
+    deskbot::VoiceCommand command{};
+    uint32_t serial = 0;
+    int64_t submitted = 0;
+    bool pending = false;
+    taskENTER_CRITICAL(&voice_mux_);
+    if (voice_pending_) {
+        command = pending_voice_;
+        submitted = voice_submitted_us_;
+        serial = voice_serial_.load();
+        voice_pending_ = false;
+        pending = true;
+    }
+    taskEXIT_CRITICAL(&voice_mux_);
+    if (!pending)
+        return;
+    if (command.kind == deskbot::VoiceCommand::Kind::kCancel) {
+        if (voice_owner_.load() != 0 && voice_owner_.load() <= command.generation) {
+            sd_audio_.Stop();
+            sd_playing_.store(false);
+            voice_owner_ = 0;
+            sd_audio_.SetBgmDucking(latest_device_state_ == deskbot::DeviceUiState::kIdle ? 1.0f
+                                                                                          : 0.0f);
+        }
+        return;
+    }
+    // A new start is a complete desired state. It may have coalesced a replace/cancel
+    // in the mailbox, so retire our previous voice even if the new asset fails validation.
+    if (voice_owner_.exchange(0) != 0) {
+        sd_audio_.Stop();
+        sd_playing_.store(false);
+        sd_audio_.SetBgmDucking(latest_device_state_ == deskbot::DeviceUiState::kIdle ? 1.0f : 0.0f);
+    }
+    if (!command.cue || !IsAudioAllowedLocked(command.is_idle) ||
+        latest_device_state_ != deskbot::DeviceUiState::kIdle ||
+        (codec_ && codec_->HasRecentTts(kTtsPreemptWindowUs)))
+        return;
+    char path[112]{};
+    const int64_t queue_age_us = esp_timer_get_time() - submitted;
+    if (serial != voice_serial_.load() || queue_age_us > 120000LL ||
+        (codec_ && codec_->HasRecentTts(kTtsPreemptWindowUs))) {
+        ESP_LOGW(kTag, "Scene voice skipped before verify (%s): age=%lldms serial_ok=%d",
+                 command.cue->asset, static_cast<long long>(queue_age_us / 1000LL),
+                 serial == voice_serial_.load() ? 1 : 0);
+        return;
+    }
+    const int64_t verify_start_us = esp_timer_get_time();
+    if (!ValidateSceneVoiceAsset(*command.cue, path, sizeof(path))) {
+        ESP_LOGW(kTag, "Scene voice skipped: invalid/crc asset %s (bytes=%lu)",
+                 command.cue->asset, static_cast<unsigned long>(command.cue->bytes));
+        return;
+    }
+    const int64_t verify_ms = (esp_timer_get_time() - verify_start_us) / 1000LL;
+    const int64_t total_age_us = esp_timer_get_time() - submitted;
+    if (serial != voice_serial_.load() || total_age_us > 1500000LL ||
+        (codec_ && codec_->HasRecentTts(kTtsPreemptWindowUs))) {
+        ESP_LOGW(kTag, "Scene voice skipped after verify (%s): verify=%lldms age=%lldms serial_ok=%d",
+                 command.cue->asset, static_cast<long long>(verify_ms),
+                 static_cast<long long>(total_age_us / 1000LL),
+                 serial == voice_serial_.load() ? 1 : 0);
+        return;
+    }
+    const auto cfg = engine_.GetConfig();
+    uint8_t volume = command.cue->volume_pct;
+    if (command.is_idle)
+        volume = static_cast<uint8_t>(volume * cfg.idle_volume_pct / 100U);
+    if (sd_audio_.StartFile(path, volume, 24U)) {
+        engine_.StopAll();
+        voice_owner_ = command.generation;
+        sd_playing_ = true;
+        explicit_playing_ = false;
+        voice_deadline_us_ = esp_timer_get_time() + int64_t(command.cue->duration_ms + 80) * 1000;
+        sd_audio_.SetBgmDucking(.25f);
+        ESP_LOGI(kTag, "Scene voice start gen=%lu %s",
+                 static_cast<unsigned long>(command.generation), command.cue->asset);
+    }
+}
+
 bool DeskbotAudioManager::PlayScenarioAudio(deskbot::SoundCueId fallback_cue,
                                             const char* asset_path,
                                             uint8_t volume_pct,
@@ -347,6 +525,7 @@ bool DeskbotAudioManager::PlayScenarioAudio(deskbot::SoundCueId fallback_cue,
 }
 
 bool DeskbotAudioManager::PlayEmotion(deskbot::EmotionId emotion) {
+    if(voice_owner_.load()!=0)return false;
     if (!initialized_.load(std::memory_order_acquire) || api_mutex_ == nullptr) {
         return false;
     }
@@ -379,6 +558,7 @@ bool DeskbotAudioManager::PlayWakeAck() {
     }
     bool queued = false;
     if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(15)) == pdTRUE) {
+        CancelSceneVoiceLocked();
         // Wakeup acknowledgement stays concise & warm right after wake-word fires
         if (engine_.GetDeviceState() != deskbot::DeviceUiState::kListening &&
             engine_.GetDeviceState() != deskbot::DeviceUiState::kSpeaking) {
@@ -427,6 +607,15 @@ void DeskbotAudioManager::OnEyeBlink(deskbot::BlinkKind kind) {
 
     bool queued = false;
     if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(5)) == pdTRUE) {
+        // A voice start may be queued before the foreground stream has opened.
+        taskENTER_CRITICAL(&voice_mux_);
+        const bool voice_start_pending = voice_pending_ &&
+            pending_voice_.kind == deskbot::VoiceCommand::Kind::kStart;
+        taskEXIT_CRITICAL(&voice_mux_);
+        if (voice_start_pending || voice_owner_.load(std::memory_order_acquire) != 0U) {
+            xSemaphoreGive(api_mutex_);
+            return;
+        }
         const auto cfg = engine_.GetConfig();
         if (cfg.enabled != 0U && cfg.idle_sfx_enabled != 0U && cfg.volume_pct > 0U &&
             !sd_audio_.IsPlaying() && !engine_.IsPlaying()) {
@@ -457,8 +646,10 @@ bool DeskbotAudioManager::StartBgm(const char* rel_path,
     if (!initialized_.load(std::memory_order_acquire) || api_mutex_ == nullptr || !sd_audio_ready_) {
         return false;
     }
+    stop_bgm_req_.store(false, std::memory_order_release);
+    stop_all_req_.store(false, std::memory_order_release);
     bool ok = false;
-    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(30)) == pdTRUE) {
+    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
         char resolved[112]{};
         if (sd_audio_.ResolveAssetPath(rel_path, resolved, sizeof(resolved))) {
             ok = sd_audio_.StartBgm(resolved, volume_pct, loop, sleep_timer_ms);
@@ -480,9 +671,11 @@ void DeskbotAudioManager::StopBgm() {
     if (!initialized_.load(std::memory_order_acquire) || api_mutex_ == nullptr) {
         return;
     }
-    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(20)) == pdTRUE) {
+    stop_bgm_req_.store(true, std::memory_order_release);
+    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
         sd_audio_.StopBgm();
         bgm_playing_.store(false, std::memory_order_release);
+        stop_bgm_req_.store(false, std::memory_order_release);
         xSemaphoreGive(api_mutex_);
     }
     WakeTask();
@@ -546,6 +739,7 @@ void DeskbotAudioManager::OnTouch(int32_t x, int32_t y, bool pressed, int32_t sc
         return;
     }
     if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(8)) == pdTRUE) {
+        if(pressed)CancelSceneVoiceLocked();
         engine_.OnTouch(x, y, pressed, screen_size_px);
         xSemaphoreGive(api_mutex_);
     }
@@ -560,6 +754,7 @@ void DeskbotAudioManager::SetDeviceState(deskbot::DeviceUiState state) {
     }
     if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
         latest_device_state_ = state;
+        if(state!=deskbot::DeviceUiState::kIdle)CancelSceneVoiceLocked();
         const bool keep_explicit =
             (state == deskbot::DeviceUiState::kListening && explicit_playing_.load(std::memory_order_acquire));
         if (!keep_explicit) {
@@ -588,6 +783,7 @@ void DeskbotAudioManager::SetExternalMusicActive(bool active) {
         return;
     }
     if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+        if(active)CancelSceneVoiceLocked();
         engine_.SetExternalMusicActive(active);
         if (active) {
             pending_explicit_.kind = PendingExplicitAudio::Kind::kNone;
@@ -611,7 +807,9 @@ void DeskbotAudioManager::StopAll() {
     if (!initialized_.load(std::memory_order_acquire) || api_mutex_ == nullptr) {
         return;
     }
-    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(15)) == pdTRUE) {
+    stop_all_req_.store(true, std::memory_order_release);
+    if (xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(150)) == pdTRUE) {
+        CancelSceneVoiceLocked();
         pending_explicit_.kind = PendingExplicitAudio::Kind::kNone;
         explicit_playing_.store(false, std::memory_order_release);
         sd_audio_.Stop();
@@ -619,6 +817,8 @@ void DeskbotAudioManager::StopAll() {
         sd_playing_.store(false, std::memory_order_release);
         bgm_playing_.store(false, std::memory_order_release);
         engine_.StopAll();
+        stop_bgm_req_.store(false, std::memory_order_release);
+        stop_all_req_.store(false, std::memory_order_release);
         xSemaphoreGive(api_mutex_);
     }
     WakeTask();
@@ -776,6 +976,7 @@ void DeskbotAudioManager::RunTaskLoop() {
         if (display_ == nullptr) {
             return;
         }
+        display_->SetSceneVoiceActive(voice_owner_.load()!=0);
         if (std::abs(rms - last_rms_sent) > 0.008f || (rms == 0.0f && last_rms_sent != 0.0f)) {
             display_->SetAudioRms(rms);
             last_rms_sent = rms;
@@ -790,6 +991,22 @@ void DeskbotAudioManager::RunTaskLoop() {
         }
 
         if (api_mutex_ != nullptr && xSemaphoreTake(api_mutex_, pdMS_TO_TICKS(5)) == pdTRUE) {
+            if (stop_all_req_.exchange(false, std::memory_order_acq_rel)) {
+                CancelSceneVoiceLocked();
+                pending_explicit_.kind = PendingExplicitAudio::Kind::kNone;
+                explicit_playing_.store(false, std::memory_order_release);
+                sd_audio_.Stop();
+                sd_audio_.StopBgm();
+                sd_playing_.store(false, std::memory_order_release);
+                bgm_playing_.store(false, std::memory_order_release);
+                engine_.StopAll();
+                stop_bgm_req_.store(false, std::memory_order_release);
+                sd_live_rms_ = 0.0f;
+            } else if (stop_bgm_req_.exchange(false, std::memory_order_acq_rel)) {
+                sd_audio_.StopBgm();
+                bgm_playing_.store(false, std::memory_order_release);
+            }
+            ServiceSceneVoiceLocked();
             if (TryDispatchPendingExplicitLocked()) {
                 woken_with_cue = true;
             }

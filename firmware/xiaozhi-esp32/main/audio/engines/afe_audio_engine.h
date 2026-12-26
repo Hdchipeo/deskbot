@@ -75,6 +75,9 @@ private:
     std::atomic<bool> reset_pending_{false};
     // Deferred WakeNet/AEC toggles, applied by ProcessingTask (see ApplyAfeControls)
     std::atomic<bool> afe_control_dirty_{false};
+    std::atomic<bool> ref_audio_active_{false};
+    int aec_ref_hold_frames_ = 0;
+    bool aec_currently_enabled_ = false;
     // Deferred output_buffer_ clear, performed by the output-producing task
     std::atomic<bool> output_reset_pending_{false};
     // Incremented whenever an active AFE session is invalidated. ProcessingTask
@@ -83,6 +86,11 @@ private:
     WakeDetector wake_detector_ = WakeDetector::kNone;
 
     std::unique_ptr<CustomWakeWord> custom_wake_word_;
+    int multinet_vad_hangover_frames_ = 0;
+    bool multinet_was_active_ = false;
+    int multinet_backlog_frames_ = 0;
+    int barge_in_speech_frames_ = 0;
+    int barge_in_hangover_frames_ = 0;
     std::vector<std::string> wake_words_;
     std::string last_detected_wake_word_;
     std::vector<int16_t> input_buffer_;
@@ -107,7 +115,7 @@ private:
     void ApplyAfeControls();
     void ApplyPendingReset();
     void OutputRawAudio(const std::vector<int16_t>& data);
-    void HandleWakeWordResult(const afe_fetch_result_t* result);
+    void HandleWakeWordResult(const afe_fetch_result_t* result, bool skip_multinet);
     void HandleVoiceResult(const afe_fetch_result_t* result);
 };
 

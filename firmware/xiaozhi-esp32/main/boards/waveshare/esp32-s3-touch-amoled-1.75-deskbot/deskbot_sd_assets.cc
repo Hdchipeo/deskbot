@@ -1,4 +1,8 @@
 #include "deskbot_sd_assets.h"
+#include "deskbot_sd_font.h"
+#include <strings.h>
+
+LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
 
 #include "application.h"
 #include "display/lvgl_display/lvgl_font.h"
@@ -125,7 +129,7 @@ DeskbotSdAssets::~DeskbotSdAssets() {
 void DeskbotSdAssets::Init(DeskbotSdStorage* sd) {
     sd_ = sd;
     LoadNvsStr(kNvsModelKey, active_model_, sizeof(active_model_), "flash");
-    LoadNvsStr(kNvsFontKey, active_font_, sizeof(active_font_), "flash");
+    LoadNvsStr(kNvsFontKey, active_font_, sizeof(active_font_), kCommonFont);
     ESP_LOGI(kTag, "SD assets config loaded (model=%s, font=%s)", active_model_, active_font_);
 }
 
@@ -189,6 +193,14 @@ bool DeskbotSdAssets::ApplyFontFromSd(const char* filename, Display* display) {
     if (sd_ == nullptr || !sd_->IsMounted() || display == nullptr || !IsValidAssetName(filename)) {
         return false;
     }
+    if (strcasecmp(filename, kCommonFont) == 0) {
+        DisplayLockGuard lock(display);
+        auto font = OpenCommonFont(sd_);
+        if (!font || !font->font() || !display->SetTextFont(font)) return false;
+        sd_font_loaded_.store(true, std::memory_order_release);
+        ESP_LOGI(kTag, "Noto Common SD fallback ready (16 glyph cache)");
+        return true;
+    }
     char rel_path[96]{};
     std::snprintf(rel_path, sizeof(rel_path), "fonts/%s", filename);
     size_t sz = 0U;
@@ -243,6 +255,9 @@ bool DeskbotSdAssets::SetActiveModel(const char* name, bool persist_nvs) {
 
 bool DeskbotSdAssets::SetActiveFont(const char* name, Display* display, bool persist_nvs) {
     if (name == nullptr || name[0] == '\0' || std::strcmp(name, "flash") == 0) {
+        if (display && !display->SetTextFont(std::make_shared<LvglBuiltInFont>(&BUILTIN_TEXT_FONT))) {
+            return false;
+        }
         std::snprintf(active_font_, sizeof(active_font_), "%s", "flash");
         sd_font_loaded_.store(false, std::memory_order_release);
         if (persist_nvs) {

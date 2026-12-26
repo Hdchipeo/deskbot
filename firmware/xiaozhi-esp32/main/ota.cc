@@ -21,6 +21,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <charconv>
 #include <cstring>
 #include <expected>
@@ -73,6 +74,9 @@ std::unique_ptr<Http> Ota::SetupHttp() {
     auto& board = Board::GetInstance();
     auto network = board.GetNetwork();
     auto http = network->CreateHttp(0);
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    http->SetTimeout(6000);
+#endif
     auto user_agent = SystemInfo::GetUserAgent();
     http->SetHeader("Activation-Version", has_serial_number_ ? "2" : "1");
     http->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
@@ -90,6 +94,7 @@ std::unique_ptr<Http> Ota::SetupHttp() {
 
 // Device-facing OTA contract: docs/ota.md.
 NetworkResult<> Ota::CheckVersion() {
+    captive_portal_detected_ = false;
     auto& board = Board::GetInstance();
     auto app_desc = esp_app_get_description();
 
@@ -138,10 +143,17 @@ NetworkResult<> Ota::CheckVersion() {
         return std::unexpected(status_code.error());
     }
     if (*status_code != 200) {
-        ESP_LOGE(TAG, "Failed to check version, status code: %d", *status_code);
+        if (*status_code == 301 || *status_code == 302 || *status_code == 303 ||
+            *status_code == 307 || *status_code == 308 || *status_code == 511) {
+            captive_portal_detected_ = true;
+            ESP_LOGW(TAG, "Captive portal redirect/auth detected (HTTP %d)", *status_code);
+        } else {
+            ESP_LOGE(TAG, "Failed to check version, status code: %d", *status_code);
+        }
         return std::unexpected(NetworkError::HttpFailed(*status_code));
     }
 
+    std::string content_type = http->GetResponseHeader("Content-Type");
     data = http->ReadAll();
     http->Close();
 
@@ -151,7 +163,23 @@ NetworkResult<> Ota::CheckVersion() {
     
     cJSON *root = cJSON_Parse(data.c_str());
     if (root == NULL) {
-        ESP_LOGE(TAG, "Failed to parse JSON response");
+        auto to_lower = [](std::string s) {
+            std::transform(s.begin(), s.end(), s.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return s;
+        };
+        const std::string ct_lower = to_lower(content_type);
+        const std::string sample_lower = to_lower(data.substr(0, 512));
+        if (ct_lower.find("text/html") != std::string::npos ||
+            sample_lower.find("<html") != std::string::npos ||
+            sample_lower.find("<!doctype") != std::string::npos ||
+            sample_lower.find("<head") != std::string::npos ||
+            sample_lower.find("<script") != std::string::npos) {
+            captive_portal_detected_ = true;
+            ESP_LOGW(TAG, "Captive portal HTML intercepted OTA response");
+        } else {
+            ESP_LOGE(TAG, "Failed to parse JSON response");
+        }
         return std::unexpected(NetworkError::ProtocolError());
     }
 
@@ -225,17 +253,21 @@ NetworkResult<> Ota::CheckVersion() {
     cJSON *server_time = cJSON_GetObjectItem(root, "server_time");
     if (cJSON_IsObject(server_time)) {
         cJSON *timestamp = cJSON_GetObjectItem(server_time, "timestamp");
+#if !CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
         cJSON *timezone_offset = cJSON_GetObjectItem(server_time, "timezone_offset");
+#endif
         
         if (cJSON_IsNumber(timestamp)) {
             // 设置系统时间
             struct timeval tv;
             double ts = timestamp->valuedouble;
             
-            // 如果有时区偏移，计算本地时间
+            // Deskbot RTC stores UTC and converts to local time at presentation.
+#if !CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
             if (cJSON_IsNumber(timezone_offset)) {
-                ts += (timezone_offset->valueint * 60 * 1000); // 转换分钟为毫秒
+                ts += (timezone_offset->valueint * 60 * 1000);
             }
+#endif
             
             tv.tv_sec = (time_t)(ts / 1000);  // 转换毫秒为秒
             tv.tv_usec = (suseconds_t)((long long)ts % 1000) * 1000;  // 剩余的毫秒转换为微秒
@@ -281,6 +313,9 @@ NetworkResult<> Ota::CheckVersion() {
 }
 
 void Ota::MarkCurrentVersionValid() {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    return;
+#endif
     auto partition = esp_ota_get_running_partition();
     if (strcmp(partition->label, "factory") == 0) {
         ESP_LOGI(TAG, "Running from factory partition, skipping");
@@ -301,6 +336,9 @@ void Ota::MarkCurrentVersionValid() {
 }
 
 bool Ota::Upgrade(const std::string& firmware_url, std::function<void(int progress, size_t speed)> callback) {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    return false;
+#endif
     ESP_LOGI(TAG, "Upgrading firmware from %s", firmware_url.c_str());
     esp_ota_handle_t update_handle = 0;
     auto update_partition = esp_ota_get_next_update_partition(NULL);

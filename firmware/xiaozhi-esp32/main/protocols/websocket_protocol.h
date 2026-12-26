@@ -10,9 +10,19 @@
 
 #define WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT (1 << 0)
 
+struct WebsocketOverrideConfig {
+    bool enabled = false;
+    std::string url;
+    std::string token;
+    int version = 1;
+    int hello_timeout_ms = 10000;
+    std::string extra_device_id;
+};
+
 class WebsocketProtocol : public Protocol {
 public:
     WebsocketProtocol();
+    explicit WebsocketProtocol(WebsocketOverrideConfig override_cfg);
     ~WebsocketProtocol();
 
     bool Start() override;
@@ -24,6 +34,7 @@ public:
 private:
     EventGroupHandle_t event_group_handle_;
     std::shared_ptr<WebSocket> websocket_;
+    WebsocketOverrideConfig override_cfg_{};
     int version_ = 1;
 
     void ParseServerHello(const cJSON* root);

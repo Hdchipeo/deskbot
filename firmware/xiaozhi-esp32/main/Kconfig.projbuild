@@ -580,9 +580,6 @@ choice BOARD_TYPE
     config BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_43C
         bool "Waveshare ESP32-S3-Touch-AMOLED-1.43C"
         depends on IDF_TARGET_ESP32S3
-    config BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
-        bool "Waveshare ESP32-S3-Touch-AMOLED-1.75 (Deskbot-2)"
-        depends on IDF_TARGET_ESP32S3
     config BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75
         bool "Waveshare ESP32-S3-Touch-AMOLED-1.75"
         depends on IDF_TARGET_ESP32S3
@@ -1044,6 +1041,14 @@ config CUSTOM_WAKE_WORD_THRESHOLD
     depends on USE_CUSTOM_WAKE_WORD
     help
         Custom Wake Word Threshold, range 1-99, the smaller the more sensitive, default 20
+
+config OPUS_TASK_STACK_PSRAM
+    bool "Use a PSRAM stack for the Opus codec task"
+    depends on SPIRAM && FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
+    default n
+    help
+        Reserve internal memory for DMA. Only enable on boards where codec
+        callbacks never perform flash operations with the cache disabled.
 
 config SEND_WAKE_WORD_DATA
     bool "Send Wake Word Data"

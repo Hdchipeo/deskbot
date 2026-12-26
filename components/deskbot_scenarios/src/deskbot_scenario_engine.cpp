@@ -101,6 +101,7 @@ bool ScenarioEngine::Init(DeskbotEyes* eyes, MotionCommandFn motion_cb, void* mo
     lv_obj_center(badge_label_);
     lv_label_set_text(badge_label_, "");
 
+    if (!acting_.Init(fg)) return false;
     initialized_ = true;
     return true;
 }
@@ -186,7 +187,25 @@ bool ScenarioEngine::PlayCustomScenario(const ScenarioDef& def, uint8_t priority
         return false;
     }
 
+    if (IsRetiredLibraryName(def.name) && !ResolveLibraryName(def.name)) return false;
+    eyes_->StopEyeMotion();
+    if (active_ && playback_observer_) playback_observer_(active_def_.name, false, false, active_priority_, playback_observer_user_);
+    if (servo_plan_ && servo_cb_) {
+        SceneServoReference release{}; release.generation=++servo_generation_; servo_cb_(release,servo_user_);
+    }
+    CancelVoice("replace");
+    acting_.Stop(active_ && active_def_.context_mode==ScenarioContextMode::kListenQuiet ? nullptr : eyes_);
     active_def_ = def;
+    if (FindRigRecipe(def.name)) {
+        // Ignore old icon/media timelines arriving through an alias or old DBS.
+        // Canonical native eye/audio cues and rig metadata come from one registry.
+        if (!LoadLibraryScenario(def.name,active_def_)) return false;
+        active_def_.id=def.id;
+        // Caller overrides (preview/controller) remain explicit, never persisted.
+        if(duration_override_ms==0 && def.duration_ms!=0 && std::strcmp(def.name,active_def_.name)==0)
+            active_def_.duration_ms=def.duration_ms;
+        active_def_.loop=def.loop;
+    }
     if (duration_override_ms > 0U) {
         active_def_.duration_ms = duration_override_ms;
         active_def_.loop = false;
@@ -194,11 +213,47 @@ bool ScenarioEngine::PlayCustomScenario(const ScenarioDef& def, uint8_t priority
     if (active_def_.id == ScenarioId::kNone) {
         active_def_.id = kCustomScenarioId;
     }
+    const auto* recipe = FindRigRecipe(active_def_.name);
+    eyes_->SetSceneSparklesSuppressed(recipe && recipe->action == RigAction::Music && recipe->variant >= 10);
+    // The auto music scene supplies visuals only. Claiming the servo here
+    // would cause MotionEngine to reject every live dance command.
+    const bool auto_music = external_music_mode_ && priority == 16U &&
+                            active_def_.category == ScenarioCategory::kMusic;
+    servo_plan_ = recipe && !auto_music ? recipe->servo : nullptr;
+    voice_plan_ = recipe ? recipe->voice : nullptr;
+    voice_fired_ = 0; voice_inflight_ = voice_blocked_ = false; ++voice_generation_;
+    voice_cooldown_ = false;
+    if (recipe) {
+        for (size_t i=0;i<kPreviewSceneCount;++i) if (&RigRecipeAt(i)==recipe) voice_index_=static_cast<uint8_t>(i);
+        voice_cooldown_ = voice_index_<kLibrarySceneCount && (voice_seen_ & (uint64_t{1}<<voice_index_)) && voice_clock_ms_-voice_last_start_[voice_index_]<60000;
+    }
+    playback_budget_ms_ = 0;
+    if (servo_plan_) {
+        const uint32_t requested=duration_override_ms ? duration_override_ms :
+            (def.duration_ms != servo_plan_->duration_ms ? def.duration_ms : 0U);
+        playback_budget_ms_=requested;
+        active_def_.duration_ms=servo_plan_->duration_ms;
+    }
+    CancelVoice("begin"); // Generation barrier also cancels old pending starts before this scene's first cue.
     active_priority_ = priority;
     active_ = true;
     auto_thinking_active_ = (def.id == ScenarioId::kDeepThinking);
 
     ResetTimelineState();
+    ++servo_generation_; servo_loops_=playback_total_ms_=0;
+    servo_prepare_elapsed_=servo_prepare_ms_=servo_entry_pan_=servo_entry_tilt_=0;
+    servo_beat_accum_=servo_last_beat_=servo_music_tilt_=0; servo_beat_valid_=false;
+    if (servo_plan_ && servo_pose_cb_) {
+        float pan_velocity=0,tilt_velocity=0;
+        servo_pose_cb_(servo_entry_pan_,servo_entry_tilt_,pan_velocity,tilt_velocity,servo_user_);
+        const auto first=SampleServoPlan(*servo_plan_,0,servo_generation_);
+        if(servo_plan_->mode==SceneServoMode::kTrack)
+            servo_prepare_ms_=ServoTransitionMs(first.pan_deg-servo_entry_pan_,first.tilt_deg-servo_entry_tilt_,first.max_vel_dps,first.max_acc_dps2);
+        const float speed=std::max(std::fabs(pan_velocity),std::fabs(tilt_velocity));
+        if(speed>.5f)servo_prepare_ms_=std::max(servo_prepare_ms_,250.0f+1300.0f*speed/std::max(1.0f,first.max_acc_dps2>0?first.max_acc_dps2:180.0f));
+    }
+    if (servo_cb_) EmitSceneServo();
+    if (acting_.Start(active_def_.name,active_def_.duration_ms)) controlling_gaze_ = true;
     UpdateBadge();
 
     if (bg_media_active_ && bg_media_cb_ != nullptr) {
@@ -217,13 +272,137 @@ bool ScenarioEngine::PlayCustomScenario(const ScenarioDef& def, uint8_t priority
         media_cb_(active_def_.media_asset, active_def_.media_placement, true, media_user_data_);
         media_active_ = true;
     }
+    if (playback_observer_) playback_observer_(active_def_.name, true, false, active_priority_, playback_observer_user_);
     return true;
+}
+
+void ScenarioEngine::EmitSceneServo() {
+    if (!servo_plan_) return;
+    const ServoPlan* plan=servo_plan_;
+    WeatherCondition weather=rig_inputs_.weather==WeatherCondition::kUnknown ? weather_cond_ : rig_inputs_.weather;
+    if(active_def_.id==ScenarioId::kWeatherSnowCold)weather=WeatherCondition::kSnow;
+    if(active_def_.id==ScenarioId::kWeatherStorm)weather=WeatherCondition::kStorm;
+    if(active_def_.id==ScenarioId::kWeatherCloudy)weather=WeatherCondition::kCloudy;
+    if (weather!=WeatherCondition::kUnknown && active_def_.category==ScenarioCategory::kWeather) {
+        const bool sunny=weather==WeatherCondition::kSunny || weather==WeatherCondition::kHot;
+        const auto* weather=FindRigRecipe(sunny ? "weather_sunny__v1" : "weather_rainy__v1");
+        if(weather) plan=weather->servo;
+    }
+    auto ref=SampleServoPlan(*plan,elapsed_ms_,servo_generation_,servo_loops_);
+    if(active_def_.category==ScenarioCategory::kWeather && (weather==WeatherCondition::kCold || weather==WeatherCondition::kSnow)) {
+        ref.pan_deg*=.25f;ref.tilt_deg=-std::fabs(ref.tilt_deg)*.6f;
+    }
+    if (servo_prepare_elapsed_<servo_prepare_ms_) {
+        float u=servo_prepare_elapsed_/servo_prepare_ms_;
+        u=u*u*u*(10+u*(-15+6*u));
+        ref.pan_deg=servo_entry_pan_+(ref.pan_deg-servo_entry_pan_)*u;
+        ref.tilt_deg=servo_entry_tilt_+(ref.tilt_deg-servo_entry_tilt_)*u;
+    }
+    if (plan->music && servo_prepare_elapsed_>=servo_prepare_ms_) {
+        const float phase=std::clamp(music_frame_.beat_phase,0.0f,1.0f);
+        float desired=0;
+        if(music_frame_.external_music_active) {
+            if(servo_beat_valid_) {
+                float delta=phase-servo_last_beat_; if(delta<-.5f)delta+=1; if(delta>.5f)delta-=1;
+                servo_beat_accum_+=std::clamp(delta,0.0f,.25f);
+            } else servo_beat_accum_=phase;
+            desired=1.2f*std::clamp(music_frame_.energy,0.0f,1.0f)*std::sin(servo_beat_accum_*1.57079633f);
+        }
+        servo_beat_valid_=music_frame_.external_music_active;servo_last_beat_=phase;
+        servo_music_tilt_+=std::clamp(desired-servo_music_tilt_,-.06f,.06f);
+        ref.tilt_deg=std::clamp(ref.tilt_deg+servo_music_tilt_,-12.0f,12.0f);
+    }
+    if(eyes_->GetDeviceState()==DeviceUiState::kSpeaking) {ref.pan_deg*=.35f;ref.tilt_deg*=.35f;}
+    if(servo_cb_) servo_cb_(ref,servo_user_);
+    else if(ref.mode==SceneServoMode::kTrack && motion_cb_)
+        motion_cb_(ref.pan_deg,ref.tilt_deg,20.0f,EaseType::kLinearClamped,motion_user_data_);
+}
+
+void ScenarioEngine::CancelVoice(const char* reason) {
+    if (voice_cb_ && voice_plan_) {
+        VoiceCommand command{};
+        command.generation = voice_generation_;
+        command.scene_ms = elapsed_ms_;
+        command.reason = reason;
+        voice_cb_(command, voice_user_);
+    }
+    voice_inflight_ = false;
+}
+
+void ScenarioEngine::TickVoice(DeviceUiState state) {
+    if (!voice_plan_ || !voice_cb_)
+        return;
+    WeatherCondition weather =
+        rig_inputs_.weather == WeatherCondition::kUnknown ? weather_cond_ : rig_inputs_.weather;
+    if (active_def_.id == ScenarioId::kWeatherSnowCold)
+        weather = WeatherCondition::kSnow;
+    if (active_def_.id == ScenarioId::kWeatherStorm)
+        weather = WeatherCondition::kStorm;
+    if (active_def_.id == ScenarioId::kWeatherCloudy)
+        weather = WeatherCondition::kCloudy;
+    const bool weather_scene = active_def_.category == ScenarioCategory::kWeather;
+    const bool weather_unvoiced = weather_scene && (weather == WeatherCondition::kCold ||
+                                                    weather == WeatherCondition::kSnow ||
+                                                    weather == WeatherCondition::kCloudy);
+    if (weather_scene && !voice_fired_ && weather != WeatherCondition::kUnknown &&
+        !weather_unvoiced) {
+        const bool sun = weather == WeatherCondition::kSunny || weather == WeatherCondition::kHot;
+        const auto* effective = FindRigRecipe(sun ? "weather_sunny__v1" : "weather_rainy__v1");
+        if (effective)
+            voice_plan_ = effective->voice;
+    }
+    const bool blocked = state != DeviceUiState::kIdle || external_music_mode_ ||
+                         weather_unvoiced ||
+                         active_def_.context_mode == ScenarioContextMode::kListenQuiet;
+    if ((blocked && !voice_blocked_) || (voice_inflight_ && voice_clock_ms_ >= voice_end_ms_))
+        CancelVoice(blocked ? "preempt" : "end");
+    voice_blocked_ = blocked;
+    if (servo_loops_)
+        return;  // Voice is intro-only; its fired mask never resets on a visual loop.
+    for (uint8_t i = 0; i < voice_plan_->count; ++i) {
+        const auto& cue = voice_plan_->cues[i];
+        if ((voice_fired_ & (1U << i)) || elapsed_ms_ < cue.at_ms)
+            continue;
+        voice_fired_ |= static_cast<uint8_t>(1U << i);
+        VoiceCommand command{};
+        command.cue = &cue;
+        command.generation = voice_generation_;
+        command.scene_ms = elapsed_ms_;
+        command.is_idle = active_priority_ <= 15;
+        const bool late = elapsed_ms_ - cue.at_ms > 120;
+        command.kind = (blocked || voice_cooldown_ || late) ? VoiceCommand::Kind::kSkip
+                                                            : VoiceCommand::Kind::kStart;
+        command.reason = blocked ? "busy" : voice_cooldown_ ? "cooldown" : late ? "late" : "cue";
+        if (voice_cb_(command, voice_user_) && command.kind == VoiceCommand::Kind::kStart) {
+            voice_inflight_ = true;
+            voice_end_ms_ = voice_clock_ms_ + cue.duration_ms + 80;
+            voice_seen_ |= uint64_t{1} << voice_index_;
+            voice_last_start_[voice_index_] = voice_clock_ms_;
+        }
+    }
 }
 
 void ScenarioEngine::StopScenario(bool smooth_return) {
     if (!initialized_) {
         return;
     }
+    if (active_ && playback_observer_) {
+        const bool completed = !active_def_.loop && elapsed_ms_ >= active_def_.duration_ms;
+        playback_observer_(active_def_.name, false, completed, active_priority_, playback_observer_user_);
+    }
+    CancelVoice("stop");
+    voice_plan_=nullptr;
+    const bool quiet = active_ && active_def_.context_mode == ScenarioContextMode::kListenQuiet;
+    const bool motionless=quiet || acting_.IsMotionless();
+    if (servo_plan_ && servo_cb_) {
+        SceneServoReference release{}; release.generation=++servo_generation_;
+        release.return_to_neutral=smooth_return && !motionless && eyes_->GetDeviceState()==DeviceUiState::kIdle;
+        servo_cb_(release,servo_user_);
+    }
+    const bool had_servo_plan=servo_plan_!=nullptr;
+    servo_plan_=nullptr;
+    acting_.Stop(quiet ? nullptr : eyes_);
+    eyes_->SetSceneSparklesSuppressed(false);
     if (bg_media_active_ && bg_media_cb_ != nullptr) {
         bg_media_cb_("", 255U, false, bg_media_user_data_);
     }
@@ -261,13 +440,13 @@ void ScenarioEngine::StopScenario(bool smooth_return) {
         eyes_->ClearGazeOverride();
     }
     controlling_gaze_ = false;
-    if (eyes_ != nullptr) {
+    if (!quiet && eyes_ != nullptr) {
         eyes_->SetMouthOverride(KawaiiMouthType::kNone, false);
     }
 
-    if (smooth_return && eyes_ != nullptr) {
+    if (smooth_return && !quiet && eyes_ != nullptr && eyes_->GetDeviceState() == DeviceUiState::kIdle) {
         eyes_->SetEmotion(EmotionId::kNeutral);
-        if (motion_cb_ != nullptr) {
+        if (!motionless && motion_cb_ != nullptr && !(had_servo_plan && servo_cb_)) {
             motion_cb_(0.0f, 0.0f, 450.0f, EaseType::kMinJerk, motion_user_data_);
         }
     }
@@ -314,7 +493,7 @@ void ScenarioEngine::OnUserActivity() {
         return;
     }
     // Immediately yield IDLE / ambient scenarios so touch, voice or manual controls feel instantaneous
-    if (active_priority_ <= 15U) {
+    if (acting_.IsActive() || active_priority_ <= 15U) {
         StopScenario(false);
     }
 }
@@ -386,10 +565,15 @@ void ScenarioEngine::Tick(uint32_t dt_ms, DeviceUiState device_state) {
     if (!initialized_) {
         return;
     }
-
+    voice_clock_ms_ += dt_ms;
     const float dt_s = ClampF(static_cast<float>(dt_ms) * 0.001f, 0.001f, 0.050f);
     anim_time_s_ += dt_s;
 
+    // Full performances yield immediately to voice/error regardless of priority.
+    if (acting_.IsActive() && active_def_.context_mode == ScenarioContextMode::kFull &&
+        device_state != DeviceUiState::kIdle) {
+        StopScenario(false);
+    }
     // 1. Automatic DeviceUiState coordination & safety preemption
     const bool keep_talking = (device_state == DeviceUiState::kSpeaking && active_ &&
                                active_def_.context_mode == ScenarioContextMode::kTalkOverlay);
@@ -399,13 +583,14 @@ void ScenarioEngine::Tick(uint32_t dt_ms, DeviceUiState device_state) {
     if (device_state == DeviceUiState::kError ||
         ((device_state == DeviceUiState::kListening || device_state == DeviceUiState::kSpeaking) &&
          !keep_talking && !keep_listening)) {
-        if (active_ && active_priority_ <= 20U) {
+        if (active_ && (acting_.IsActive() || active_priority_ <= 20U)) {
             StopScenario(false);
         }
         return;
     }
 
-    if (device_state == DeviceUiState::kThinking) {
+    if (device_state == DeviceUiState::kThinking &&
+        !(active_ && active_def_.context_mode == ScenarioContextMode::kListenQuiet)) {
         if (!active_ || (active_priority_ < 24U)) {
             PlayScenario(ScenarioId::kDeepThinking, 0, 24);
         }
@@ -437,12 +622,22 @@ void ScenarioEngine::Tick(uint32_t dt_ms, DeviceUiState device_state) {
         return;
     }
 
-    // 2. Advance timeline and handle completion / loop wrap
+    // Pre-roll is physical transition time, never compression of the scene story.
+    if (servo_plan_ && servo_prepare_elapsed_ < servo_prepare_ms_) {
+        servo_prepare_elapsed_=std::min(servo_prepare_ms_,servo_prepare_elapsed_+dt_ms);
+        EmitSceneServo();
+        return;
+    }
+    // 2. Advance the authored clock. A short override is a playback budget only.
+    playback_total_ms_ += dt_ms;
+    if (playback_budget_ms_ && playback_total_ms_ >= playback_budget_ms_) { StopScenario(true); return; }
     elapsed_ms_ += dt_ms;
     const uint32_t dur = std::max<uint32_t>(500U, active_def_.duration_ms);
     if (elapsed_ms_ >= dur) {
         if (active_def_.loop) {
             elapsed_ms_ %= dur;
+            ++servo_loops_;
+            if(acting_.IsActive()) acting_.Start(active_def_.name,dur);
             for (size_t i = 0; i < kMaxEyeKeyframes; ++i) {
                 eye_key_fired_[i] = false;
             }
@@ -458,14 +653,17 @@ void ScenarioEngine::Tick(uint32_t dt_ms, DeviceUiState device_state) {
         }
     }
 
+    TickVoice(device_state);
+
     // 3. Fire Eye Keyframes
     const uint8_t ek_cnt = std::min<uint8_t>(active_def_.eye_key_count, kMaxEyeKeyframes);
     for (uint8_t i = 0; i < ek_cnt; ++i) {
         if (!eye_key_fired_[i] && elapsed_ms_ >= active_def_.eye_keys[i].t_ms) {
             eye_key_fired_[i] = true;
+            if(active_def_.context_mode==ScenarioContextMode::kListenQuiet)continue;
             const auto& kf = active_def_.eye_keys[i];
-            eyes_->SetEmotion(kf.emotion);
-            if (!keep_talking) {
+            if (active_def_.context_mode != ScenarioContextMode::kListenQuiet && !keep_talking) eyes_->SetEmotion(kf.emotion);
+            if (!keep_talking && active_def_.context_mode != ScenarioContextMode::kListenQuiet) {
                 eyes_->SetMouthOverride(kf.mouth_override, kf.use_mouth_override);
             }
             active_follow_prop_ = kf.follow_prop_idx;
@@ -486,7 +684,7 @@ void ScenarioEngine::Tick(uint32_t dt_ms, DeviceUiState device_state) {
     for (uint8_t i = 0; i < mk_cnt; ++i) {
         if (!motion_key_fired_[i] && elapsed_ms_ >= active_def_.motion_keys[i].t_ms) {
             motion_key_fired_[i] = true;
-            if (!external_music_mode_ && !keep_listening && motion_cb_ != nullptr) {
+            if (!servo_plan_ && !external_music_mode_ && active_def_.context_mode != ScenarioContextMode::kListenQuiet && !keep_listening && motion_cb_ != nullptr) {
                 const auto& mk = active_def_.motion_keys[i];
                 motion_cb_(mk.pan_deg, mk.tilt_deg, static_cast<float>(mk.duration_ms), mk.ease, motion_user_data_);
             }
@@ -498,7 +696,7 @@ void ScenarioEngine::Tick(uint32_t dt_ms, DeviceUiState device_state) {
     for (uint8_t i = 0; i < ak_cnt; ++i) {
         if (!audio_key_fired_[i] && elapsed_ms_ >= active_def_.audio_keys[i].t_ms) {
             audio_key_fired_[i] = true;
-            if (!external_music_mode_ && !keep_talking && !keep_listening) {
+            if (!voice_inflight_ && !external_music_mode_ && active_def_.context_mode != ScenarioContextMode::kListenQuiet && !keep_talking && !keep_listening) {
                 const auto& ak = active_def_.audio_keys[i];
                 const bool is_idle = (active_priority_ <= 15U);
                 if (audio_asset_cb_ != nullptr) {
@@ -507,6 +705,30 @@ void ScenarioEngine::Tick(uint32_t dt_ms, DeviceUiState device_state) {
                     audio_cb_(ak.cue, ak.volume_pct, ak.pitch_semitones, is_idle, audio_user_data_);
                 }
             }
+        }
+    }
+
+    if (servo_plan_) EmitSceneServo();
+    if (acting_.IsActive()) {
+        ActingRig::Inputs inputs=rig_inputs_;
+        if(inputs.weather==WeatherCondition::kUnknown) inputs.weather=weather_cond_;
+        switch(active_def_.id) {
+            case ScenarioId::kWeatherSnowCold: inputs.weather=WeatherCondition::kSnow;break;
+            case ScenarioId::kWeatherStorm: inputs.weather=WeatherCondition::kStorm;break;
+            case ScenarioId::kWeatherCloudy: inputs.weather=WeatherCondition::kCloudy;break;
+            case ScenarioId::kIdleCatWalk: inputs.pet_kind=0;break;
+            case ScenarioId::kIdleButterfly: inputs.pet_kind=2;break;
+            case ScenarioId::kIdleDogPlay: inputs.pet_kind=1;break;
+            case ScenarioId::kIdleFishSwim: inputs.pet_kind=3;break;
+            default:break;
+        }
+        inputs.beat_phase=music_frame_.beat_phase;inputs.energy=music_frame_.energy; inputs.voice_rms=audio_rms_;
+        acting_.SetInputs(inputs);
+        const bool quiet=active_def_.context_mode==ScenarioContextMode::kListenQuiet;
+        const auto command = acting_.Tick(elapsed_ms_, *eyes_,quiet,keep_talking);
+        controlling_gaze_ = !quiet;
+        if (!servo_plan_ && command.issue && !external_music_mode_ && motion_cb_ != nullptr) {
+            motion_cb_(command.pan, command.tilt, command.duration_ms, EaseType::kMinJerk, motion_user_data_);
         }
     }
 

@@ -23,6 +23,7 @@ inline float SmoothStep01(float t) {
 
 void DanceEngine::Init(const MusicConfigNvs& cfg) {
     SetConfig(cfg);
+    nod_locked_ = false;
     blend_alpha_ = 0.0f;
     continuous_dance_s_ = 0.0f;
     thermal_load_ema_ = 0.0f;
@@ -44,6 +45,7 @@ void DanceEngine::SetStyleOverride(DanceStyle style) {
 
 void DanceEngine::Reset(bool smooth_fade) {
     if (!smooth_fade) {
+        nod_locked_ = false;
         blend_alpha_ = 0.0f;
         fading_out_ = false;
         last_pose_.blend_alpha = 0.0f;
@@ -52,27 +54,83 @@ void DanceEngine::Reset(bool smooth_fade) {
     }
 }
 
-DanceStyle DanceEngine::ResolveStyle(DanceStyle override_style, MusicVibe vibe, float bpm) {
-    if (override_style != DanceStyle::kAuto &&
-        static_cast<uint8_t>(override_style) < static_cast<uint8_t>(DanceStyle::kCount)) {
-        return override_style;
+void DanceEngine::StepBeatNod(const MusicFrame& frame, float dt_s, float gain) {
+    // Advance both axes together, independently of the manual styles' lead_phase.
+    const uint8_t meter = std::clamp<uint8_t>(frame.beats_per_bar, 2, 4);
+    const float hz = frame.bpm / 60.0f;
+    if (!nod_locked_) {
+        nod_phase_ = frame.beat_phase;
+        nod_amplitude_ = 0.0f;
+        pan_gain_ = 0.0f;
+        phrase_meter_ = meter;
+        phrase_beat_ = frame.bar_beat % meter;
+        nod_locked_ = true;
+    } else {
+        // Predict between audio updates. Pull toward the nearest beat across
+        // the 1 -> 0 boundary without reversing on PLL corrections.
+        const float advance = hz * dt_s;
+        nod_phase_ += advance;
+        float error = frame.beat_phase - nod_phase_;
+        error -= std::round(error);
+        const float limit = 0.12f * advance;
+        nod_phase_ += ClampF(error * dt_s / (0.080f + dt_s), -limit, limit);
+        if (nod_phase_ >= 1.0f) {
+            nod_phase_ -= 1.0f;
+            // Re-align the phrase only where all patterns meet at rest.
+            if (++phrase_beat_ == 8 * phrase_meter_) {
+                phrase_meter_ = meter;
+                // The audio snapshot may still refer to the preceding beat.
+                // If the meter shifted, keep nodding at center until beat one.
+                const int index = (frame.bar_beat + (frame.beat_phase > 0.5f ? 1 : 0)) % meter;
+                phrase_beat_ = frame.meter_conf >= 0.45f && index ? index - meter : 0;
+            }
+        }
     }
-    switch (vibe) {
-        case MusicVibe::kLofiChill:     return DanceStyle::kLofiSway;
-        case MusicVibe::kPopGroove:     return DanceStyle::kPopBounce;
-        case MusicVibe::kNeonParty:
-        case MusicVibe::kRockEnergy:    return DanceStyle::kPartyFigure8;
-        case MusicVibe::kDiscoFunk:     return DanceStyle::kFunkDoubleTap;
-        case MusicVibe::kAcousticDream: return DanceStyle::kAcousticDrift;
-        case MusicVibe::kWaltz:         return DanceStyle::kWaltzGlide;
-        case MusicVibe::kSwingShuffle:  return DanceStyle::kSwingSway;
-        case MusicVibe::kNone:
-        default:
-            if (bpm < 80.0f) return DanceStyle::kAcousticDrift;
-            if (bpm < 96.0f) return DanceStyle::kLofiSway;
-            if (bpm >= 124.0f) return DanceStyle::kPartyFigure8;
-            return DanceStyle::kPopBounce;
+
+    // For a sinusoid peak acceleration = A * omega^2. Reserve margin below
+    // the 520 deg/s² motion limit for phase correction and gain changes.
+    const float omega = kTwoPi * hz;
+    const float cap = std::min(4.8f, 440.0f / (omega * omega));
+    const float target = cap * gain;
+    nod_amplitude_ += (target - nod_amplitude_) * dt_s / (0.120f + dt_s);
+    nod_amplitude_ = std::min(nod_amplitude_, cap);
+
+    const float phase = nod_phase_ + hz * kNodLeadMs * 0.001f;
+    // Four two-bar gestures. End each at center with zero lateral speed.
+    // Only the pan pattern changes, so every kick still gets a full nod.
+    const float pair = std::max(0.0f, phrase_beat_ + phase) / (2.0f * phrase_meter_);
+    const float u = pair - std::floor(pair);
+    const float a = kTwoPi * u;
+    const float pair_rate = omega / (2.0f * phrase_meter_);
+    float shape, curvature;
+    switch (static_cast<unsigned>(pair) % 4U) {
+        case 0: { // Turn left, then right, peaking halfway through each bar.
+            const float side = std::sin(a);
+            shape = -side * std::fabs(side);
+            curvature = 2.0f;
+            break;
+        }
+        case 1: // Weave twice with an envelope strongest near the bar change.
+            shape = 0.5f * (1.0f - std::cos(a)) * std::sin(2.0f * a);
+            curvature = 4.5f;
+            break;
+        case 2: { // Two taps to each side.
+            const float tap = std::sin(2.0f * a);
+            shape = (u < 0.5f ? -1.0f : 1.0f) * tap * tap;
+            curvature = 8.0f;
+            break;
+        }
+        default: // Long sweep with a still point on the next downbeat.
+            shape = 0.5f * (1.0f - std::cos(a));
+            curvature = 0.5f;
+            break;
     }
+    const float pan_cap = std::min(14.0f, 350.0f / (curvature * pair_rate * pair_rate));
+    pan_gain_ += (gain - pan_gain_) * dt_s / (0.250f + dt_s);
+    last_pose_ = DancePoseOut{};
+    last_pose_.pan_deg = pan_gain_ * pan_cap * shape;
+    last_pose_.tilt_deg = 3.0f * (cfg_.dance_intensity_pct / 100.0f)
+                          - nod_amplitude_ * std::cos(kTwoPi * phase);
 }
 
 DancePoseOut DanceEngine::Step(const MusicFrame& frame, float est_current_ma, uint32_t dt_ms) {
@@ -80,9 +138,11 @@ DancePoseOut DanceEngine::Step(const MusicFrame& frame, float est_current_ma, ui
     const bool active_music =
         (cfg_.enabled != 0U) && frame.external_music_active && (frame.state != MusicDetectState::kSuspended);
 
+    const bool tempo_ready = style_override_ != DanceStyle::kAuto ||
+        (frame.bpm >= 58.0f && frame.bpm <= 185.0f && std::isfinite(frame.beat_phase));
     // 400 ms zero-jump fade-in / fade-out envelope
     constexpr float kBlendRate = 2.5f; // 1 / 0.4 s
-    if (active_music && !fading_out_) {
+    if (active_music && tempo_ready && !fading_out_) {
         blend_alpha_ = ClampF(blend_alpha_ + kBlendRate * dt_s, 0.0f, 1.0f);
     } else {
         blend_alpha_ = ClampF(blend_alpha_ - kBlendRate * dt_s, 0.0f, 1.0f);
@@ -107,6 +167,7 @@ DancePoseOut DanceEngine::Step(const MusicFrame& frame, float est_current_ma, ui
     thermal_scale_ += (target_thermal - thermal_scale_) * ClampF(dt_s * 0.8f, 0.0f, 1.0f);
 
     if (blend_alpha_ <= 0.001f) {
+        nod_locked_ = false;
         last_pose_ = DancePoseOut{};
         last_pose_.thermal_scale = thermal_scale_;
         return last_pose_;
@@ -118,7 +179,21 @@ DancePoseOut DanceEngine::Step(const MusicFrame& frame, float est_current_ma, ui
                             thermal_scale_ * holdover_scale *
                             ClampF(0.55f + 0.50f * frame.energy, 0.35f, 1.05f);
 
-    const DanceStyle style = ResolveStyle(style_override_, frame.vibe, frame.bpm);
+    const DanceStyle style = style_override_;
+    if (style == DanceStyle::kAuto) {
+        // Keep the pulse across genre changes and every eighth bar. On loss
+        // of tempo fade the last valid pose instead of synthesizing a beat.
+        if (active_music && tempo_ready && !fading_out_) {
+            const float gain = (cfg_.dance_intensity_pct / 100.0f) * thermal_scale_ * holdover_scale;
+            StepBeatNod(frame, dt_s, gain);
+        } else {
+            nod_locked_ = false;
+        }
+        last_pose_.blend_alpha = blend_alpha_;
+        last_pose_.thermal_scale = thermal_scale_;
+        return last_pose_;
+    }
+    nod_locked_ = false;
     const float ph = ClampF(frame.lead_phase, 0.0f, 0.9999f);
     const uint8_t bpb = (frame.beats_per_bar >= 2U && frame.beats_per_bar <= 4U) ? frame.beats_per_bar : 4U;
     const uint8_t b_cur = static_cast<uint8_t>(frame.bar_beat % bpb);

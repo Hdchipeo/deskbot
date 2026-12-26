@@ -74,7 +74,7 @@ void ApplyPartCached(CompositeIconWidget& slot,
     const int32_t cw = std::max<int32_t>(1, w);
     const int32_t ch = std::max<int32_t>(1, h);
     const int32_t eff_rot = kAllowPartRotation ? rot_decideg : 0;
-    const lv_opa_t eff_opa = (!kUseSoftShadow && bg_opa >= 200U) ? LV_OPA_COVER : bg_opa;
+    const lv_opa_t eff_opa = (!kUseSoftShadow && bg_opa >= 200U) ? static_cast<lv_opa_t>(LV_OPA_COVER) : bg_opa;
 
     if (force || !pc.vis) {
         SetVis(p, true);

@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "purpose": "Contextual hand poses and props, native shared vector rig",
+  "items": [
+    {
+      "name": "bat",
+      "file": "rig-v3/bat.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "1fa133009c0a0f450af09a7bdaa5dd3c4fa58d22098cc07c6b6afad8530ee8e3",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "bulb",
+      "file": "rig-v3/bulb.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "faa2b7e6fa5ea6cf57abe2f46f6ba56f64943fa7578088fb372502204a4b7faa",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "coin-back",
+      "file": "rig-v3/coin-back.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "e83769b237a7cf99e4ee7ab9ca25a2935d73345e5fe1c28005bef9da97fcd6fa",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "coin",
+      "file": "rig-v3/coin.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "5d63f748410ab448bae64bf6cb822533d798463c67ac8a55802a2c3c3f978b50",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "dice",
+      "file": "rig-v3/dice.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "b6f88b8925395fe83b932cfe49d415593c9eee5a83500040decd3d7b855009d2",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-clap",
+      "file": "rig-v3/hand-clap.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "b37a2116f9559f1da6e88f57fa55e42da59a283b89a4716813dd7e4d86f4b494",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-fist",
+      "file": "rig-v3/hand-fist.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "29ad0a92558b155378ea713e505943c8bab5a8707a63745cd5e3a9909fc7e7f9",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-handle",
+      "file": "rig-v3/hand-handle.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "1345937d560cb72bfe210ff8a3100e119a4b4bd1509867e3bbe0d0f1ff531e4a",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-open",
+      "file": "rig-v3/hand-open.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "5a3cd30c878d845111675718a7a254cf9a20c4e8823522d78b6600f79e54e3a1",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-palm-up",
+      "file": "rig-v3/hand-palm-up.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "0167919d5fca06f99509c375ae73c0552563198fba5b439d18cbd70eb5f3deda",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-pinch",
+      "file": "rig-v3/hand-pinch.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "d14feb1bdb0267ddda05ba9cfcdf8540ff1cd807baf8babc61d1d3a16a1cc9db",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-pluck",
+      "file": "rig-v3/hand-pluck.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "6f2b72dfcef19197c1427fc546b448c1fa0a923d1351fe7b207fe248a303c786",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-point",
+      "file": "rig-v3/hand-point.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "ffa527d6dd296e0b40b78da6ef86d731d8c8f65fb531a1da0fbdc991fb9240ed",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-scissors",
+      "file": "rig-v3/hand-scissors.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "104c0ff3ee784a75a29a0555ddfbe8d53126f8fe9b630fcf7889ec6de89aefca",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-scratch",
+      "file": "rig-v3/hand-scratch.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "e47c206c7e0379ffd09bff691a49685b6e4e05e7bf7f2c8b0846d0c100fa45de",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-thumb-up",
+      "file": "rig-v3/hand-thumb-up.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "fb3fe3b2ce28c0228b53884a9e628e51c03c4e789c096e95f0892adbd825acd1",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "hand-type",
+      "file": "rig-v3/hand-type.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "ad3b7da42bedef5557d69870a153d6b87edaa6a3d10bb86045b548a40da59868",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "lantern-star",
+      "file": "rig-v3/lantern-star.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "62ab8a6fb053f2a3346222fb12ded43159cd51ff2d4d78c1b645e8425130ee84",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "pumpkin",
+      "file": "rig-v3/pumpkin.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "e4605de1beb2f4663131062d6d4931af9703f7d3c94141c0e628111055829c3e",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "sunglasses",
+      "file": "rig-v3/sunglasses.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "84666a450e168188e65e9b29717985720a47d5cb7baff6fec41b8d8e583280c7",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    },
+    {
+      "name": "umbrella",
+      "file": "rig-v3/umbrella.svg",
+      "provider": "Deskbot original vector artwork",
+      "sha256": "8c7fdd7eebb6f6279c5ceecc8aeb33c7125ee526482c487cf704f3d8bfa58617",
+      "license": "Original artwork authored for the Deskbot project; no third-party assets in this file"
+    }
+  ]
+}

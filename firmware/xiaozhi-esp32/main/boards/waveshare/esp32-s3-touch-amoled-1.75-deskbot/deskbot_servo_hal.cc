@@ -1,4 +1,5 @@
 #include "deskbot_servo_hal.h"
+#include "deskbot_nvs.h"
 
 #include <esp_log.h>
 #include <nvs.h>
@@ -70,7 +71,8 @@ void Esp32ServoHal::Detach(deskbot::ServoAxis axis) {
     ledc_stop(kSpeedMode, kChannels[idx], 0);
 }
 
-deskbot::ServoCalibrationNvs Esp32ServoHal::LoadCalibrationFromNvs() {
+deskbot::ServoCalibrationNvs Esp32ServoHal::LoadCalibrationFromNvs(bool* restored) {
+    if (restored) *restored = false;
     nvs_handle_t handle = 0;
     esp_err_t err = nvs_open(kNvsNamespace, NVS_READONLY, &handle);
     if (err != ESP_OK) {
@@ -93,6 +95,7 @@ deskbot::ServoCalibrationNvs Esp32ServoHal::LoadCalibrationFromNvs() {
              cal.pan_center_us, cal.pan_min_decideg, cal.pan_max_decideg,
              cal.tilt_center_us, cal.tilt_min_decideg, cal.tilt_max_decideg,
              cal.quiet_listen);
+    if (restored) *restored = true;
     return cal;
 }
 
@@ -101,23 +104,7 @@ bool Esp32ServoHal::SaveCalibrationToNvs(const deskbot::ServoCalibrationNvs& cal
         ESP_LOGE(kTag, "Refusing to save invalid ServoCalibrationNvs");
         return false;
     }
-    nvs_handle_t handle = 0;
-    esp_err_t err = nvs_open(kNvsNamespace, NVS_READWRITE, &handle);
-    if (err != ESP_OK) {
-        ESP_LOGE(kTag, "nvs_open RW failed: %s", esp_err_to_name(err));
-        return false;
-    }
-    err = nvs_set_blob(handle, kNvsCalKey, &cal, sizeof(cal));
-    if (err == ESP_OK) {
-        err = nvs_commit(handle);
-    }
-    nvs_close(handle);
-    if (err != ESP_OK) {
-        ESP_LOGE(kTag, "Failed to persist servo calibration: %s", esp_err_to_name(err));
-        return false;
-    }
-    ESP_LOGI(kTag, "Persisted servo calibration to NVS (CRC32=0x%08lx)", static_cast<unsigned long>(cal.crc32));
-    return true;
+    return SaveVerifiedNvsBlob(kNvsNamespace, kNvsCalKey, cal);
 }
 
 } // namespace deskbot_fw

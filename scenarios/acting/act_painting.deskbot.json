@@ -1,0 +1,169 @@
+{
+  "schema_version": 3,
+  "name": "act_painting",
+  "family": "emo_acting",
+  "category": "idle_play",
+  "context_mode": "full",
+  "duration_ms": 48000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "acting,emo_reference",
+  "description": "Vẽ tranh trên giá vẽ",
+  "renderer": "portable_rig_v3",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "",
+  "eye_keys": [],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "curious",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 12000,
+      "cue": "data_scan",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 34000,
+      "cue": "idea_ding",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 40000,
+      "cue": "ta_da",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    }
+  ],
+  "rig_recipe": "act_painting",
+  "eye_policy": "deskbot_native",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Mở giá vẽ và cầm cọ"
+    },
+    {
+      "t_ms": 3000,
+      "action": "Tay kẹp cọ giữa ngón cái và ngón trỏ, đầu cọ chạm vải"
+    },
+    {
+      "t_ms": 8000,
+      "action": "Nét sao xuất hiện theo đúng đầu cọ"
+    },
+    {
+      "t_ms": 14000,
+      "action": "Chuyển cọ xuống vẽ đường núi"
+    },
+    {
+      "t_ms": 22000,
+      "action": "Nét vẽ bám đầu cọ, tay còn lại nắm đúng mép bảng màu"
+    },
+    {
+      "t_ms": 23000,
+      "action": "Lùi cọ và nhìn tác phẩm"
+    },
+    {
+      "t_ms": 34000,
+      "action": "Đón tia sao, biểu cảm confident"
+    },
+    {
+      "t_ms": 44000,
+      "action": "Hạ cọ và thu giá vẽ"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "tracking",
+    "max_vel_dps": 60,
+    "max_acc_dps2": 200,
+    "duration_ms": 48000,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 3000,
+        "pan_deg": 12,
+        "tilt_deg": 6,
+        "event": "brush.touch"
+      },
+      {
+        "at_ms": 8000,
+        "pan_deg": -12,
+        "tilt_deg": 6,
+        "event": "stroke.star"
+      },
+      {
+        "at_ms": 14000,
+        "pan_deg": -12,
+        "tilt_deg": -6,
+        "event": "stroke.mountain"
+      },
+      {
+        "at_ms": 22000,
+        "pan_deg": 12,
+        "tilt_deg": -6,
+        "event": "stroke.finish"
+      },
+      {
+        "at_ms": 23000,
+        "pan_deg": 12,
+        "tilt_deg": -6,
+        "event": "brush.lift"
+      },
+      {
+        "at_ms": 27000,
+        "pan_deg": 0,
+        "tilt_deg": 1,
+        "event": "artwork.watch"
+      },
+      {
+        "at_ms": 34000,
+        "pan_deg": 0,
+        "tilt_deg": 7,
+        "event": "artwork.reveal"
+      },
+      {
+        "at_ms": 41000,
+        "pan_deg": 0,
+        "tilt_deg": 5,
+        "event": "proud.hold"
+      },
+      {
+        "at_ms": 44000,
+        "pan_deg": 0,
+        "tilt_deg": -4,
+        "event": "brush.lower"
+      },
+      {
+        "at_ms": 46000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "bow.recover"
+      },
+      {
+        "at_ms": 48000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
+}

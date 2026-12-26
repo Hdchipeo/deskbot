@@ -8,8 +8,8 @@
   "loop": false,
   "priority": 27,
   "idle_weight": 0,
-  "show_weather_badge": true,
-  "badge_text": "ROCK PAPER!",
+  "show_weather_badge": false,
+  "badge_text": "",
   "tags": "rps,oan tu ti,keo bua bao",
   "eye_keys": [
     {
@@ -33,60 +33,9 @@
       "mouth_override": "open_laugh"
     }
   ],
-  "motion_keys": [
-    {
-      "t_ms": 0,
-      "pan_deg": -10.0,
-      "tilt_deg": 6.0,
-      "duration_ms": 380,
-      "ease": "ease_out_back"
-    },
-    {
-      "t_ms": 1800,
-      "pan_deg": 8.0,
-      "tilt_deg": 3.0,
-      "duration_ms": 420,
-      "ease": "min_jerk"
-    },
-    {
-      "t_ms": 3600,
-      "pan_deg": 0.0,
-      "tilt_deg": 0.0,
-      "duration_ms": 380,
-      "ease": "min_jerk"
-    }
-  ],
-  "props": [
-    {
-      "icon": "pix_gamepad",
-      "foreground": true,
-      "color_hex": "#35DCFF",
-      "accent_hex": "#FF4D8D",
-      "path": "bob_vertical",
-      "cx": 356.0,
-      "cy": 118.0,
-      "amp_x": 10.0,
-      "amp_y": 8.0,
-      "freq_hz": 0.45,
-      "phase": 0.0,
-      "scale": 0.9,
-      "start_ms": 0,
-      "end_ms": 0
-    }
-  ],
-  "emitters": [
-    {
-      "type": "disco_confetti",
-      "count": 8,
-      "color_hex": "#35DCFF",
-      "accent_hex": "#FF4D8D",
-      "origin_x": 233.0,
-      "origin_y": 110.0,
-      "spread_x": 160.0,
-      "speed_y": 54.0,
-      "attach_prop_idx": -1
-    }
-  ],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
   "audio_keys": [
     {
       "t_ms": 120,
@@ -96,8 +45,105 @@
       "asset": "sfx/whoosh_swipe.ogg"
     }
   ],
-  "media_asset": "sprites/neon/gamepad.bin",
+  "media_asset": "",
   "media_placement": "top",
-  "bg_media_asset": "gifs/bg/disco_lights.gif",
-  "bg_media_opacity": 175
+  "bg_media_asset": "",
+  "bg_media_opacity": 175,
+  "renderer": "portable_rig_v3",
+  "rig_recipe": "game.rps",
+  "eye_policy": "deskbot_native",
+  "description": "Oẳn tù tì",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Nắm tay đếm ba nhịp"
+    },
+    {
+      "t_ms": 1625,
+      "action": "Demo búa: các ngón nắm rõ khớp"
+    },
+    {
+      "t_ms": 3250,
+      "action": "Demo bao: năm ngón xòe rõ"
+    },
+    {
+      "t_ms": 4875,
+      "action": "Demo kéo: hai ngón tách chữ V; controller chỉ giữ kết quả đã cấp"
+    }
+  ],
+  "game_mode": "demo",
+  "demo_result": 3,
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "expressive",
+    "max_vel_dps": 75,
+    "max_acc_dps2": 280,
+    "duration_ms": 6500,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 292,
+        "pan_deg": 0,
+        "tilt_deg": -1.5,
+        "event": "rps.count1"
+      },
+      {
+        "at_ms": 585,
+        "pan_deg": 0,
+        "tilt_deg": 1.5,
+        "event": "rps.up1"
+      },
+      {
+        "at_ms": 878,
+        "pan_deg": 0,
+        "tilt_deg": -1.5,
+        "event": "rps.count2"
+      },
+      {
+        "at_ms": 1170,
+        "pan_deg": 0,
+        "tilt_deg": 1.5,
+        "event": "rps.up2"
+      },
+      {
+        "at_ms": 1462,
+        "pan_deg": 0,
+        "tilt_deg": -1.5,
+        "event": "rps.count3"
+      },
+      {
+        "at_ms": 1755,
+        "pan_deg": 0,
+        "tilt_deg": 2,
+        "event": "rps.reveal"
+      },
+      {
+        "at_ms": 4095,
+        "pan_deg": 0,
+        "tilt_deg": 2,
+        "event": "rps.hold"
+      },
+      {
+        "at_ms": 5395,
+        "pan_deg": 3,
+        "tilt_deg": 4,
+        "event": "rps.result"
+      },
+      {
+        "at_ms": 6500,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
 }

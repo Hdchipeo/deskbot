@@ -1,0 +1,22 @@
+{
+  "survey_date": "2026-12-12",
+  "preference": "free sources, complete attribution",
+  "style_references": [
+    {"provider": "Flaticon", "url": "https://www.flaticon.com/free-icons/neon", "status": "reference only; SVG premium noted at https://www.flaticon.com/pricing"},
+    {"provider": "Vecteezy", "url": "https://www.vecteezy.com/free-vector/neon-outline", "status": "reference only; individual download/license not acquired"},
+    {"provider": "Icons8", "url": "https://icons8.com/icons/neon", "status": "primary style reference; SVG not downloaded"},
+    {"provider": "Icons8", "url": "https://icons8.com/icons/set/popular--style-neon", "status": "free SVG category shortlist; attribution required"},
+    {"provider": "Icons8", "url": "https://icons8.com/icon/o7QfaHqY10cB/idea", "status": "idea motif reference"},
+    {"provider": "Icons8", "url": "https://icons8.com/icon/4u0IqaGcsPdK/music", "status": "music motif reference"},
+    {"provider": "Icons8", "url": "https://icons8.com/icon/Hu8w667wMDEa/clock", "status": "clock motif reference"}
+  ],
+  "selected_svg_source": "Lucide sources pinned in icon-sources.json; restyled for Deskbot",
+  "giphy_selection": "2 classic reactions, 2 items with recent trending_datetime from live homepage data, 1 homepage recommendation. Metadata and exact source hashes in giphy-sources.json.",
+  "licenses": [
+    "https://lucide.dev/license",
+    "https://icons8.com/license",
+    "https://chat.icons8.com/hc/icons8-support/articles/4725631-do-you-have-free-icons-in-svg",
+    "https://www.vecteezy.com/licensing-agreement",
+    "https://support.giphy.com/hc/en-us/articles/360020027752-GIPHY-User-Terms-of-Service"
+  ]
+}

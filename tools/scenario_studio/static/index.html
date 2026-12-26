@@ -311,7 +311,7 @@ async function init() {
   });
   await refreshList();
   if (SCENARIOS.length > 0) {
-    await loadScenario(SCENARIOS[0].name);
+    await loadScenario(SCENARIOS[0].file);
   } else {
     newScenario();
   }
@@ -330,18 +330,23 @@ function renderList() {
   SCENARIOS.forEach(s => {
     const d = document.createElement("div");
     d.className = "scen-item" + (CURRENT && CURRENT.name === s.name ? " active" : "");
-    d.innerHTML = `<div class="nm">${s.name}</div><div class="sub">${s.category} · ${s.duration_ms} ms</div>`;
-    d.onclick = () => loadScenario(s.name);
+    const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = s.name;
+    const sub = document.createElement("div"); sub.className = "sub"; sub.textContent = `${s.file} · ${s.duration_ms} ms`;
+    d.append(nm, sub);
+    d.onclick = () => loadScenario(s.file);
     box.appendChild(d);
   });
 }
 
-async function loadScenario(name) {
-  CURRENT = await api(`/api/scenarios/${encodeURIComponent(name)}`);
+let CURRENT_FILE = null;
+async function loadScenario(file) {
+  CURRENT = await api(`/api/scenarios/${encodeURIComponent(file)}`);
+  CURRENT_FILE = file;
   renderAll();
 }
 
 function newScenario() {
+  CURRENT_FILE = null;
   CURRENT = {
     schema_version: 1,
     name: "my_custom_scene",
@@ -745,7 +750,8 @@ async function pushWeather() {
 
 async function saveScenario() {
   try {
-    const r = await api("/api/scenarios/save", "POST", CURRENT);
+    const r = await api("/api/scenarios/save", "POST", {...CURRENT, source_file: CURRENT_FILE});
+    CURRENT_FILE = r.path.replace(/^scenarios\//, "");
     await refreshList();
     toast(`Saved ${r.path}`);
   } catch (e) { toast(e.message, true); }

@@ -11,6 +11,8 @@ namespace deskbot {
 class DanceEngine {
 public:
     DanceEngine() = default;
+    // Initial mechanical compensation from the MG90S simulation.
+    static constexpr float kNodLeadMs = 40.0f;
 
     void Init(const MusicConfigNvs& cfg = MakeDefaultMusicConfig());
     void SetConfig(const MusicConfigNvs& cfg);
@@ -27,7 +29,14 @@ public:
     float GetContinuousDanceSeconds() const { return continuous_dance_s_; }
 
 private:
-    static DanceStyle ResolveStyle(DanceStyle override_style, MusicVibe vibe, float bpm);
+    void StepBeatNod(const MusicFrame& frame, float dt_s, float gain);
+
+    float nod_phase_ = 0.0f;
+    float nod_amplitude_ = 0.0f;
+    float pan_gain_ = 0.0f;
+    int8_t phrase_beat_ = 0;
+    uint8_t phrase_meter_ = 4;
+    bool nod_locked_ = false;
 
     MusicConfigNvs cfg_ = MakeDefaultMusicConfig();
     DanceStyle style_override_ = DanceStyle::kAuto;

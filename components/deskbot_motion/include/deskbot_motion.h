@@ -57,8 +57,13 @@ public:
     void SetTargetPose(float pan_deg, float tilt_deg, float duration_ms = 350.0f,
                        EaseType ease = EaseType::kMinJerk);
 
+    // Immediately detach both servo axes and reset internal velocity/clip state for physical safety.
+    void EmergencyDetach();
+
     // Audio RMS [0..1] drives subtle organic head bobbing while Speaking.
     void SetAudioRms(float rms);
+    void SetSceneReference(const SceneServoReference& reference);
+    bool IsSceneOwned() const { return scene_mode_ != SceneServoMode::kRelease || scene_recovery_; }
 
     // Beat-locked 2-DOF dance override (active only in DeviceUiState::kIdle).
     void SetMusicDanceOverride(bool active, float pan_deg, float tilt_deg,
@@ -86,6 +91,8 @@ private:
         float start_deg = 0.0f;
         float target_deg = 0.0f;
         float settle_timer_s = 0.0f;
+        float scene_filter_input_deg = 0.0f;
+        float scene_filter_output_deg = 0.0f;
         bool  attached = false;
     };
 
@@ -130,6 +137,12 @@ private:
     float music_gaze_y_ = 0.0f;
     float music_blend_alpha_ = 0.0f;
 
+    SceneServoMode scene_mode_ = SceneServoMode::kRelease;
+    bool scene_recovery_ = false;
+    float scene_recovery_settle_ = 0;
+    uint32_t scene_generation_ = 0;
+    float scene_pan_ = 0, scene_tilt_ = 0;
+    MotionLimits scene_limits_{};
     MotionTelemetry telemetry_{};
 };
 

@@ -1,0 +1,536 @@
+{
+  "schema_version": 1,
+  "collected_on": "2026-12-12",
+  "icons": [
+    {
+      "name": "coffee",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/coffee.svg",
+      "page": "https://lucide.dev/icons/coffee",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "970595bdafac0df42c00b847d53fd00c2283ecc3b83881274de2aa7dbce2bbc8",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/coffee.svg"
+    },
+    {
+      "name": "cup-soda",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/cup-soda.svg",
+      "page": "https://lucide.dev/icons/cup-soda",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "30a13d8d625d19458457b207759f1145256c96ebfe609ce5e01026b893d51b43",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/cup-soda.svg"
+    },
+    {
+      "name": "soup",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/soup.svg",
+      "page": "https://lucide.dev/icons/soup",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "56d1ac2d74c03973f8f932735d609e2fd1d8e75c689b679150994cd4566f52b5",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/soup.svg"
+    },
+    {
+      "name": "pizza",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/pizza.svg",
+      "page": "https://lucide.dev/icons/pizza",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "6ef052b3d1fee883d6c8526545661f6e87b0f3e45db8a4beab92413f2c958c41",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/pizza.svg"
+    },
+    {
+      "name": "cake-slice",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/cake-slice.svg",
+      "page": "https://lucide.dev/icons/cake-slice",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "c390127e7b3297f0f2340f8ff8dbb9d410094abdd10388b2dd0eff3bd998c0e4",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/cake-slice.svg"
+    },
+    {
+      "name": "heart",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/heart.svg",
+      "page": "https://lucide.dev/icons/heart",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "70af5f30be9fcb500b852556b38dcdf8c04a4ba81fd262534fb0336bd39b3b52",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/heart.svg"
+    },
+    {
+      "name": "star",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/star.svg",
+      "page": "https://lucide.dev/icons/star",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "73c8521c50398ce241799f246689dc65909cb57c884788289278385f7cbd1532",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/star.svg"
+    },
+    {
+      "name": "zap",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/zap.svg",
+      "page": "https://lucide.dev/icons/zap",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "49f6813cc6f15731294eff8122a294659b9a67c664c78cdfdc88d4a975d43161",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/zap.svg"
+    },
+    {
+      "name": "flame",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/flame.svg",
+      "page": "https://lucide.dev/icons/flame",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "cede1462a46a7a3b3daf9d101f0b59484b1d882a4c42a75670810a6d4f8d42fb",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/flame.svg"
+    },
+    {
+      "name": "crown",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/crown.svg",
+      "page": "https://lucide.dev/icons/crown",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "544c1b6181749ae4b4c98861a5a6ed1242940239cda97cc13c74e84a03fd68c0",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/crown.svg"
+    },
+    {
+      "name": "trophy",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/trophy.svg",
+      "page": "https://lucide.dev/icons/trophy",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "c641553befdb899b2eb01075c0962c73b4b0e0d1835d9d407f5d5d4d70f77d03",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/trophy.svg"
+    },
+    {
+      "name": "eighth-notes",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/eighth-notes.svg",
+      "page": "https://lucide.dev/icons/eighth-notes",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "528230f1df292eff5cdd6d20f80e80123676ca1efcc043e51b11e25222f7a4e9",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/eighth-notes.svg"
+    },
+    {
+      "name": "headphones",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/headphones.svg",
+      "page": "https://lucide.dev/icons/headphones",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "7719585dafa921805aefc21fc3262bbcc621507610a653b84e1632236650b35a",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/headphones.svg"
+    },
+    {
+      "name": "gamepad-2",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/gamepad-2.svg",
+      "page": "https://lucide.dev/icons/gamepad-2",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "99cf9d41689d0bb12dc7e2eed41716d26399c7486a8a80ba70b0d38406741598",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/gamepad-2.svg"
+    },
+    {
+      "name": "laptop",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/laptop.svg",
+      "page": "https://lucide.dev/icons/laptop",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "b8389056d3b7125670b60a4bd03e6d4ecc440e228f4140e7b66c4e97dcb0dc70",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/laptop.svg"
+    },
+    {
+      "name": "bug",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/bug.svg",
+      "page": "https://lucide.dev/icons/bug",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "c4fddf0d43b4c4f0b8fc52eb8810173c8d8bd25618034a70f162d85e8189d69d",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/bug.svg"
+    },
+    {
+      "name": "rocket",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/rocket.svg",
+      "page": "https://lucide.dev/icons/rocket",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "2b7887d9a5623f2e5e4a5d32716f93829d61b458e03b6eae33a6df648b9eb855",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/rocket.svg"
+    },
+    {
+      "name": "orbit",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/orbit.svg",
+      "page": "https://lucide.dev/icons/orbit",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "e2b8b7d7f82044181860cbc2dab9b7e8d3c4778fbbce9a62f5c4038175f4faf4",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/orbit.svg"
+    },
+    {
+      "name": "sun",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/sun.svg",
+      "page": "https://lucide.dev/icons/sun",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "a3955c8b0425fcc5c9ba12d2bdd77fe53b2cd5dd05e7742a56f342e996fb2ef8",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/sun.svg"
+    },
+    {
+      "name": "moon",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/moon.svg",
+      "page": "https://lucide.dev/icons/moon",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "205b959e940d5841f0ce1d09c933153da9d9c94130a54d5cc0c68c2af1d403da",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/moon.svg"
+    },
+    {
+      "name": "cloud-rain",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/cloud-rain.svg",
+      "page": "https://lucide.dev/icons/cloud-rain",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "4230ba9d28d0a02c088ec0b21079b63aed9f2b7ee8493588adf34ee144bc307b",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/cloud-rain.svg"
+    },
+    {
+      "name": "umbrella",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/umbrella.svg",
+      "page": "https://lucide.dev/icons/umbrella",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "c1c21ec8b289676b8b984ffa4cd76ef1a011aedb2f2082460656a8fb1d2eb8a9",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/umbrella.svg"
+    },
+    {
+      "name": "alarm-clock",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/alarm-clock.svg",
+      "page": "https://lucide.dev/icons/alarm-clock",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "28b99c01c718b004fbeb35afd06a7deb5d854ae81d4dc31fe043c8074353d45d",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/alarm-clock.svg"
+    },
+    {
+      "name": "gift",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/gift.svg",
+      "page": "https://lucide.dev/icons/gift",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "bc0651476bc7fdefa8d033f7b7572f9c8712aaca3b9196488442e6b4e76ed2a4",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/gift.svg"
+    },
+    {
+      "name": "book-open",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/book-open.svg",
+      "page": "https://lucide.dev/icons/book-open",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "b9098657785d03b85d2b51edbd373ba63c8326551fc9677014562ec5bb1de2ae",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/book-open.svg"
+    },
+    {
+      "name": "cat",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/cat.svg",
+      "page": "https://lucide.dev/icons/cat",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "712bdaae239d4812d02e91318b21529b953fb26399f93054f65561d5113518f6",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/cat.svg"
+    },
+    {
+      "name": "circle-check",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/circle-check.svg",
+      "page": "https://lucide.dev/icons/circle-check",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "9711e045a5999f8a3b0782eb88e09b04e0559bc7b379dcc0a4ae645223e10345",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/circle-check.svg"
+    },
+    {
+      "name": "clapperboard",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/clapperboard.svg",
+      "page": "https://lucide.dev/icons/clapperboard",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "e4d78946cda7812f13c431c68b6d4d0077a92217c7f468667a203f237e247d7e",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/clapperboard.svg"
+    },
+    {
+      "name": "cloud-lightning",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/cloud-lightning.svg",
+      "page": "https://lucide.dev/icons/cloud-lightning",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "9966e87d16d255878fd34efa1174cf1756fb5755c1f63e7ff1df4db5d2fefc36",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/cloud-lightning.svg"
+    },
+    {
+      "name": "cloud-sun",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/cloud-sun.svg",
+      "page": "https://lucide.dev/icons/cloud-sun",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "8412d8ad76b5cbe125fba208c87d97b5d7b05506514203f821819072dbc49062",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/cloud-sun.svg"
+    },
+    {
+      "name": "compass",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/compass.svg",
+      "page": "https://lucide.dev/icons/compass",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "c5a4d147bf48424f48b514712dd61c1b07cb689612a7baef87c88870092c1659",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/compass.svg"
+    },
+    {
+      "name": "disc-3",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/disc-3.svg",
+      "page": "https://lucide.dev/icons/disc-3",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "93b3102c857a46d590ffc268a8d9ea740abf9bfb30f76de42b9899e34bbba438",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/disc-3.svg"
+    },
+    {
+      "name": "droplet",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/droplet.svg",
+      "page": "https://lucide.dev/icons/droplet",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "9f5a9c4c7189a0fa684ea418c266551c874cecb16fd2038c63dca800a8ec08ae",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/droplet.svg"
+    },
+    {
+      "name": "fish",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/fish.svg",
+      "page": "https://lucide.dev/icons/fish",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "199bcedbb3cf603b4588892f3cb9938cb7cc6c6ac99573ffb8483ba9aa88bee6",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/fish.svg"
+    },
+    {
+      "name": "lightbulb",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/lightbulb.svg",
+      "page": "https://lucide.dev/icons/lightbulb",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "e33bbec15b1e64cca958e086850f951c0dc2201cd5778bb3695fda3cb6ea457d",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/lightbulb.svg"
+    },
+    {
+      "name": "map",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/map.svg",
+      "page": "https://lucide.dev/icons/map",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "41300a8ef2c2a4cf36ec3f8a730bcb4754543889eb23b98e7435de7a0757752d",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/map.svg"
+    },
+    {
+      "name": "party-popper",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/party-popper.svg",
+      "page": "https://lucide.dev/icons/party-popper",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "f0e825a29403a2139e8f156ad5c186f6665aa29ea9ea7ee29a06c708957c4a74",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/party-popper.svg"
+    },
+    {
+      "name": "paw-print",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/paw-print.svg",
+      "page": "https://lucide.dev/icons/paw-print",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "38f22286e6a3244b2e0b228b2a021add2128f8cc9121da3e745e34fd8b317126",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/paw-print.svg"
+    },
+    {
+      "name": "search",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/search.svg",
+      "page": "https://lucide.dev/icons/search",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "283d371c2e433817bb9c0c8310caa6c77fa4177c0f4f1168d9c83b97af7389dc",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/search.svg"
+    },
+    {
+      "name": "sunrise",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/sunrise.svg",
+      "page": "https://lucide.dev/icons/sunrise",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "b9aa7f6ade725a20f56a0af4c77e41062244879065af966ba7fd3b4461b69925",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/sunrise.svg"
+    },
+    {
+      "name": "tent",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/tent.svg",
+      "page": "https://lucide.dev/icons/tent",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "6915cac45dc3f1a4490c089c209078eaa44ccfef7b01023d3fd59ea4213a9d0a",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/tent.svg"
+    },
+    {
+      "name": "timer",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/timer.svg",
+      "page": "https://lucide.dev/icons/timer",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "6771297be65225d462c930865b6f9ee1617aa453885be4c8116a7512a77ac2b6",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/timer.svg"
+    },
+    {
+      "name": "trees",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/trees.svg",
+      "page": "https://lucide.dev/icons/trees",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "500f14f95f8723eb12433d6e86042129a7eee82dfa94cdffbfabb1189141c065",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/trees.svg"
+    },
+    {
+      "name": "utensils",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/utensils.svg",
+      "page": "https://lucide.dev/icons/utensils",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "a820d15d949092986197027f9a1c4d2c6434e033b1f23ce829b5dd5003ad9d1b",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/utensils.svg"
+    },
+    {
+      "name": "volume-2",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/volume-2.svg",
+      "page": "https://lucide.dev/icons/volume-2",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "fb404f9c128a0579de67b399177631e5edb3502fdc247ceb30e8b15754b46071",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/volume-2.svg"
+    },
+    {
+      "name": "wind",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/wind.svg",
+      "page": "https://lucide.dev/icons/wind",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "eb35f6f00125b779a993c21ee761432faf8fc3210272c94448f63e2196d419b7",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/wind.svg"
+    },
+    {
+      "name": "dog",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/dog.svg",
+      "page": "https://lucide.dev/icons/dog",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "699fa8e83a78504c4e31fd5f324c99fb0244d029052f0de1800d4dbf687b2099",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/dog.svg"
+    },
+    {
+      "name": "rabbit",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/rabbit.svg",
+      "page": "https://lucide.dev/icons/rabbit",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "a2ba3f784d17ade190834ce239d8deabb0af917837bb36946d33a119078487fc",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/rabbit.svg"
+    },
+    {
+      "name": "guitar",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/guitar.svg",
+      "page": "https://lucide.dev/icons/guitar",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "ca2026598763ff4c8991912524f8050326e24307ea241ea2a0735af529f7e67f",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/guitar.svg"
+    },
+    {
+      "name": "coins",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/coins.svg",
+      "page": "https://lucide.dev/icons/coins",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "bcfec9236fd10d0aadbf90951f61dd31ec7cedc72dd38d2639f95c2b8437b9f1",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/coins.svg"
+    },
+    {
+      "name": "dice-5",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/dice-5.svg",
+      "page": "https://lucide.dev/icons/dice-5",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "0a06cfd9beaf4aaab9623283c840e6b396bbc5fd24077be80c9a4ad7520ca244",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/dice-5.svg"
+    },
+    {
+      "name": "ghost",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/ghost.svg",
+      "page": "https://lucide.dev/icons/ghost",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "0839a84926921a072b703717e17f3fc505bf4adb5db420d56acc02eb7a994fa8",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/ghost.svg"
+    },
+    {
+      "name": "hand-metal",
+      "provider": "Lucide",
+      "url": "https://raw.githubusercontent.com/lucide-icons/lucide/bc3f40176b3c9a1a1a926652a1c4de414d8d6356/icons/hand-metal.svg",
+      "page": "https://lucide.dev/icons/hand-metal",
+      "revision": "bc3f40176b3c9a1a1a926652a1c4de414d8d6356",
+      "sha256": "619213dc1e51fc242b19b8bd3a81b3aea1478a7a554b67865668bb80a8d302ca",
+      "license": "ISC / Feather MIT where applicable",
+      "file": "neon/source/hand-metal.svg"
+    }
+  ]
+}

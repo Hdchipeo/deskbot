@@ -19,6 +19,9 @@ sim/macos_deskbot_sim/third_party/lvgl/
 sim/mujoco_sim/.venv/
 sim/mujoco_sim/assets/raw_parts/
 tools/asset_pipeline/.venv/
+services/nemo-voice-gateway/.venv/
+services/nemo-voice-gateway/*.wav
+services/nemo-voice-gateway/*.aiff
 **/__pycache__/
 firmware/xiaozhi-esp32/build/
 firmware/xiaozhi-esp32/managed_components/

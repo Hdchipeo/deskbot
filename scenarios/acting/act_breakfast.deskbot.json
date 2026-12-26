@@ -1,0 +1,187 @@
+{
+  "schema_version": 3,
+  "name": "act_breakfast",
+  "family": "emo_acting",
+  "category": "food",
+  "context_mode": "full",
+  "duration_ms": 48000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "acting,emo_reference",
+  "description": "Ăn sáng và nhấp trà",
+  "renderer": "portable_rig_v3",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "",
+  "eye_keys": [],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "curious",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 5000,
+      "cue": "steam_sip",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 18000,
+      "cue": "yummy_munch",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 24000,
+      "cue": "yummy_munch",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 32000,
+      "cue": "steam_sip",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 43000,
+      "cue": "sigh_relief",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    }
+  ],
+  "rig_recipe": "act_breakfast",
+  "eye_policy": "deskbot_native",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Chuẩn bị cốc và nhìn hơi nóng"
+    },
+    {
+      "t_ms": 2000,
+      "action": "Hai tay nâng cốc; mắt nhìn miệng cốc"
+    },
+    {
+      "t_ms": 5000,
+      "action": "Nghiêng cốc nhấp trà; cổ cúi nhẹ"
+    },
+    {
+      "t_ms": 17000,
+      "action": "Tay trái lấy bánh; tay phải giữ cốc"
+    },
+    {
+      "t_ms": 22000,
+      "action": "Đưa bánh lên cắn; dùng biểu cảm delicious gốc"
+    },
+    {
+      "t_ms": 29000,
+      "action": "Hạ bánh và nâng lại cốc"
+    },
+    {
+      "t_ms": 38000,
+      "action": "Nhấp trà lần cuối rồi hạ cốc"
+    },
+    {
+      "t_ms": 44000,
+      "action": "Thu đạo cụ và trở về mặt nghỉ"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "gentle",
+    "max_vel_dps": 50,
+    "max_acc_dps2": 180,
+    "duration_ms": 48000,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 2000,
+        "pan_deg": 3,
+        "tilt_deg": -4,
+        "event": "cup.lift"
+      },
+      {
+        "at_ms": 5000,
+        "pan_deg": 3,
+        "tilt_deg": -8,
+        "event": "tea.sip"
+      },
+      {
+        "at_ms": 14000,
+        "pan_deg": 3,
+        "tilt_deg": -8,
+        "event": "sip.hold"
+      },
+      {
+        "at_ms": 17000,
+        "pan_deg": -7,
+        "tilt_deg": -4,
+        "event": "bread.take"
+      },
+      {
+        "at_ms": 22000,
+        "pan_deg": -4,
+        "tilt_deg": -7,
+        "event": "bread.bite"
+      },
+      {
+        "at_ms": 27000,
+        "pan_deg": -4,
+        "tilt_deg": -3,
+        "event": "chew"
+      },
+      {
+        "at_ms": 29000,
+        "pan_deg": 4,
+        "tilt_deg": -6,
+        "event": "tea.resip"
+      },
+      {
+        "at_ms": 35000,
+        "pan_deg": 4,
+        "tilt_deg": -6,
+        "event": "sip.hold2"
+      },
+      {
+        "at_ms": 38000,
+        "pan_deg": 4,
+        "tilt_deg": -8,
+        "event": "tea.final_sip"
+      },
+      {
+        "at_ms": 42000,
+        "pan_deg": 0,
+        "tilt_deg": 3,
+        "event": "content"
+      },
+      {
+        "at_ms": 44000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "props.lower"
+      },
+      {
+        "at_ms": 48000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
+}

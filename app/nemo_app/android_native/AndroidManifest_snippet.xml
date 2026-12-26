@@ -1,0 +1,13 @@
+<!-- Copy into android/app/src/main/AndroidManifest.xml after running `flutter create` -->
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+<service
+    android:name=".NemoNotificationService"
+    android:label="Nemo Deskbot Notification Bridge"
+    android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+    android:exported="true">
+    <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+    </intent-filter>
+</service>

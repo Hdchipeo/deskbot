@@ -19,7 +19,7 @@ public:
     void Detach(deskbot::ServoAxis axis) override;
 
     // Persist and restore versioned + CRC32-checked calibration across reboots/OTA
-    static deskbot::ServoCalibrationNvs LoadCalibrationFromNvs();
+    static deskbot::ServoCalibrationNvs LoadCalibrationFromNvs(bool* restored = nullptr);
     static bool SaveCalibrationToNvs(const deskbot::ServoCalibrationNvs& cal);
 
 private:

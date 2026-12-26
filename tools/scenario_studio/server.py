@@ -40,6 +40,29 @@ def sanitize_name(raw: str) -> str:
     return cleaned[:31]
 
 
+def scenario_path(raw: str) -> Path:
+    """Accept relative library paths while keeping reads/writes inside scenarios/."""
+    rel = Path(raw)
+    if rel.is_absolute() or ".." in rel.parts or "dist" in rel.parts:
+        raise ValueError("Invalid scenario path")
+    if not raw.endswith(".deskbot.json"):
+        rel = rel.with_name(sanitize_name(rel.name) + ".deskbot.json")
+    catalog_path=SCENARIOS_DIR/'catalog.library50.json'
+    if catalog_path.is_file():
+        catalog=json.loads(catalog_path.read_text())
+        if catalog.get('status')=='active':
+            name=rel.name.removesuffix('.deskbot.json')
+            aliases=json.loads((SCENARIOS_DIR/'library50-aliases.json').read_text())['aliases']
+            name=aliases.get(name,name)
+            entry=next((e for e in catalog['entries'] if e['canonical_id']==name),None)
+            if entry is None:raise ValueError('Scenario not_available in library50')
+            rel=Path(entry['source']).relative_to('scenarios')
+    result = (SCENARIOS_DIR / rel).resolve()
+    if not result.is_relative_to(SCENARIOS_DIR.resolve()):
+        raise ValueError("Scenario path escapes library")
+    return result
+
+
 class UdpClient:
     def __init__(self, host: str = "127.0.0.1", port: int = 19877) -> None:
         self.addr = (host, port)
@@ -92,14 +115,16 @@ def make_handler(udp_client: UdpClient):
             if path == "/api/scenarios":
                 SCENARIOS_DIR.mkdir(parents=True, exist_ok=True)
                 items = []
-                for p in sorted(SCENARIOS_DIR.glob("*.deskbot.json")):
+                for p in sorted(SCENARIOS_DIR.rglob("*.deskbot.json")):
+                    if "dist" in p.relative_to(SCENARIOS_DIR).parts:
+                        continue
                     try:
                         data = json.loads(p.read_text(encoding="utf-8"))
                         items.append({
                             "name": data.get("name", p.stem.replace(".deskbot", "")),
                             "category": data.get("category", "idle_play"),
                             "duration_ms": data.get("duration_ms", 7000),
-                            "file": p.name,
+                            "file": p.relative_to(SCENARIOS_DIR).as_posix(),
                         })
                     except Exception:
                         continue
@@ -109,11 +134,10 @@ def make_handler(udp_client: UdpClient):
             if path.startswith("/api/scenarios/"):
                 raw_name = unquote(path[len("/api/scenarios/"):])
                 try:
-                    name = sanitize_name(raw_name)
+                    fp = scenario_path(raw_name)
                 except ValueError as exc:
                     self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                     return
-                fp = SCENARIOS_DIR / f"{name}.deskbot.json"
                 if not fp.is_file():
                     self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
                     return
@@ -158,12 +182,23 @@ def make_handler(udp_client: UdpClient):
             if path == "/api/scenarios/save":
                 try:
                     name = sanitize_name(str(body.get("name", "custom_scenario")))
+                    source_file = str(body.pop("source_file", "") or "")
+                    source_path = scenario_path(source_file) if source_file else None
+                    out_path = scenario_path(name)
+                    # Keep the nested file on edits. Renames still resolve via the active catalog.
+                    if source_path and source_path.name == out_path.name:
+                        out_path = source_path
+                    name=out_path.name.removesuffix('.deskbot.json')
                 except ValueError as exc:
                     self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                     return
                 body["name"] = name
+                if out_path.is_file():
+                    previous=json.loads(out_path.read_text())
+                    for field in ('renderer','rig_recipe','eye_policy','beats','game_mode','demo_result','description'):
+                        if field not in body and field in previous:body[field]=previous[field]
                 SCENARIOS_DIR.mkdir(parents=True, exist_ok=True)
-                out_path = SCENARIOS_DIR / f"{name}.deskbot.json"
+                out_path.parent.mkdir(parents=True, exist_ok=True)
                 out_path.write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                 self._send_json({"ok": True, "path": str(out_path.relative_to(REPO_ROOT)), "name": name})
                 return
@@ -198,7 +233,7 @@ def make_handler(udp_client: UdpClient):
 
             if path == "/api/export/sd_bundle":
                 raw_target = str(body.get("target_dir", "")).strip()
-                target_dir = Path(raw_target).expanduser() if raw_target else (DIST_DIR / "sdcard_bundle")
+                target_dir = Path(raw_target).expanduser() if raw_target else (DIST_DIR / "library50")
                 audio_raw = str(body.get("audio_src_dir", "")).strip()
                 audio_dir = Path(audio_raw).expanduser() if audio_raw else None
                 try:

@@ -132,10 +132,11 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
 
     afe_config->aec_init = codec_->input_reference();
     afe_config->aec_mode = AEC_MODE_FD_LOW_COST;
-    afe_config->aec_nlp_level = AEC_NLP_LEVEL_VERYAGGR;
+    // AGGR preserves double-talk speech so "Nemo" barge-in survives speaker playback.
+    afe_config->aec_nlp_level = AEC_NLP_LEVEL_AGGR;
     afe_config->ns_init = false;
     afe_config->vad_init = kUseAfeForVoiceProcessing;
-    afe_config->vad_mode = VAD_MODE_0;
+    afe_config->vad_mode = VAD_MODE_1;
     afe_config->vad_min_noise_ms = 100;
     if (vad_model_name != nullptr) {
         afe_config->vad_model_name = vad_model_name;
@@ -206,6 +207,9 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
     }
     if (codec_->input_reference()) {
         afe_iface_->disable_aec(afe_data_);
+        aec_currently_enabled_ = false;
+        aec_ref_hold_frames_ = 0;
+        ref_audio_active_.store(false, std::memory_order_release);
     }
     afe_iface_->print_pipeline(afe_data_);
 
@@ -225,6 +229,17 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
         return false;
     }
 
+#if CONFIG_SOC_CPU_CORES_NUM > 1
+    // Pin AFE + MultiNet away from Core 1 so priority-3 audio inference never preempts LVGL/scenarios.
+    processing_task_ = xTaskCreateStaticPinnedToCore(
+        [](void* arg) {
+            auto* engine = static_cast<AfeAudioEngine*>(arg);
+            engine->ProcessingTask();
+            vTaskDelete(nullptr);
+        },
+        "audio_afe", kProcessingTaskStackSize, this, 3, processing_task_stack_,
+        processing_task_buffer_, 0);
+#else
     processing_task_ = xTaskCreateStatic(
         [](void* arg) {
             auto* engine = static_cast<AfeAudioEngine*>(arg);
@@ -233,6 +248,7 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
         },
         "audio_afe", kProcessingTaskStackSize, this, 3, processing_task_stack_,
         processing_task_buffer_);
+#endif
     if (processing_task_ == nullptr) {
         ESP_LOGE(TAG, "Failed to create AFE processing task, internal free=%u largest=%u",
                  heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
@@ -246,7 +262,8 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
     const char* detector = wake_detector_ == WakeDetector::kWakeNet
                                ? "WakeNet"
                                : (wake_detector_ == WakeDetector::kMultiNet ? "MultiNet" : "none");
-    ESP_LOGI(TAG, "Initialized FD AFE, detector: %s, NS: off, feed: %d, fetch: %d", detector,
+    ESP_LOGI(TAG, "Initialized FD AFE, detector: %s, vad_mode: %d, NS: off, feed: %d, fetch: %d", detector,
+             static_cast<int>(VAD_MODE_1),
              afe_iface_->get_feed_chunksize(afe_data_), afe_iface_->get_fetch_chunksize(afe_data_));
     ESP_LOGI(TAG, "After AFE create: free=%u min=%u largest=%u",
              heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
@@ -269,8 +286,35 @@ void AfeAudioEngine::Feed(std::vector<int16_t>&& data) {
         return;
     }
     input_buffer_.insert(input_buffer_.end(), data.begin(), data.end());
-    size_t chunk_size = afe_iface_->get_feed_chunksize(afe_data_) * codec_->input_channels();
+    const size_t feed_frames = static_cast<size_t>(afe_iface_->get_feed_chunksize(afe_data_));
+    const size_t channels = static_cast<size_t>(std::max(1, codec_->input_channels()));
+    const size_t chunk_size = feed_frames * channels;
+    const bool has_ref = codec_->input_reference() && channels >= 2U;
     while (input_buffer_.size() >= chunk_size) {
+        if (has_ref) {
+            bool ref_hot = false;
+            const size_t ref_offset = channels - 1U;
+            for (size_t f = 0; f < feed_frames; f += 2U) {
+                const int32_t v = static_cast<int32_t>(input_buffer_[f * channels + ref_offset]);
+                if (v >= 128 || v <= -128) {
+                    ref_hot = true;
+                    break;
+                }
+            }
+            if (ref_hot) {
+                aec_ref_hold_frames_ = 30; // ~960 ms speaker tail hangover
+                if (!ref_audio_active_.load(std::memory_order_relaxed)) {
+                    ref_audio_active_.store(true, std::memory_order_release);
+                    afe_control_dirty_.store(true, std::memory_order_release);
+                }
+            } else if (aec_ref_hold_frames_ > 0) {
+                --aec_ref_hold_frames_;
+                if (aec_ref_hold_frames_ == 0) {
+                    ref_audio_active_.store(false, std::memory_order_release);
+                    afe_control_dirty_.store(true, std::memory_order_release);
+                }
+            }
+        }
         afe_iface_->feed(afe_data_, input_buffer_.data());
         input_buffer_.erase(input_buffer_.begin(), input_buffer_.begin() + chunk_size);
     }
@@ -285,12 +329,16 @@ void AfeAudioEngine::EnableWakeWordDetection(bool enable) {
     // (see ApplyAfeControls), driven by the kWakeWordEnabled bit.
     if (enable) {
         if (wake_detector_ == WakeDetector::kMultiNet) {
+            multinet_vad_hangover_frames_ = 0;
+            multinet_was_active_ = false;
             custom_wake_word_->Start();
         }
         xEventGroupSetBits(event_group_, kWakeWordEnabled);
     } else {
         xEventGroupClearBits(event_group_, kWakeWordEnabled);
         if (wake_detector_ == WakeDetector::kMultiNet) {
+            multinet_vad_hangover_frames_ = 0;
+            multinet_was_active_ = false;
             custom_wake_word_->Stop();
         }
     }
@@ -303,6 +351,8 @@ void AfeAudioEngine::EnableVoiceProcessing(bool enable) {
     } else {
         xEventGroupClearBits(event_group_, kVoiceProcessingEnabled);
         is_speaking_ = false;
+        barge_in_speech_frames_ = 0;
+        barge_in_hangover_frames_ = 0;
     }
     UpdateActiveState();
 }
@@ -359,6 +409,8 @@ void AfeAudioEngine::UpdateActiveState() {
         control_generation_.fetch_add(1);
         std::lock_guard<std::mutex> lock(input_buffer_mutex_);
         input_buffer_.clear();
+        aec_ref_hold_frames_ = 0;
+        ref_audio_active_.store(false, std::memory_order_release);
         if (afe_data_ != nullptr) {
             // Don't call reset_buffer() here: this runs in the main task while
             // ProcessingTask may be inside fetch_with_delay() on the same AFE
@@ -392,12 +444,16 @@ void AfeAudioEngine::ApplyAfeControls() {
         }
     }
     if (codec_->input_reference()) {
-        const bool enable_aec = (bits & kWakeWordEnabled) ||
-                                (device_aec_enabled_.load() && (bits & kVoiceProcessingEnabled));
-        if (enable_aec) {
-            afe_iface_->enable_aec(afe_data_);
-        } else {
-            afe_iface_->disable_aec(afe_data_);
+        const bool aec_permitted = (bits & kWakeWordEnabled) ||
+                                   (device_aec_enabled_.load() && (bits & kVoiceProcessingEnabled));
+        const bool enable_aec = aec_permitted && ref_audio_active_.load(std::memory_order_acquire);
+        if (enable_aec != aec_currently_enabled_) {
+            if (enable_aec) {
+                afe_iface_->enable_aec(afe_data_);
+            } else {
+                afe_iface_->disable_aec(afe_data_);
+            }
+            aec_currently_enabled_ = enable_aec;
         }
     }
 }
@@ -410,6 +466,8 @@ void AfeAudioEngine::ApplyPendingReset() {
     // serializes the reset against Feed(); fetch/reset both run in this task.
     std::lock_guard<std::mutex> lock(input_buffer_mutex_);
     input_buffer_.clear();
+    barge_in_speech_frames_ = 0;
+    barge_in_hangover_frames_ = 0;
     afe_iface_->reset_buffer(afe_data_);
 }
 
@@ -426,7 +484,9 @@ void AfeAudioEngine::ProcessingTask() {
             ApplyAfeControls();
         }
         const uint32_t generation = control_generation_.load();
+        const int64_t fetch_start_us = esp_timer_get_time();
         auto* result = afe_iface_->fetch_with_delay(afe_data_, portMAX_DELAY);
+        const int64_t fetch_wait_us = esp_timer_get_time() - fetch_start_us;
         if (generation != control_generation_.load() ||
             (xEventGroupGetBits(event_group_) & kAfeActive) == 0) {
             // A disable/re-enable may make an old blocked fetch return after the
@@ -441,19 +501,66 @@ void AfeAudioEngine::ProcessingTask() {
             continue;
         }
 
+        if (fetch_wait_us < 2000) {
+            ++multinet_backlog_frames_;
+        } else {
+            multinet_backlog_frames_ = 0;
+        }
+        const bool skip_multinet = (multinet_backlog_frames_ >= 4);
+
         EventBits_t bits = xEventGroupGetBits(event_group_);
         if (bits & kWakeWordEnabled) {
-            HandleWakeWordResult(result);
+            HandleWakeWordResult(result, skip_multinet);
         }
         if (kUseAfeForVoiceProcessing && (bits & kVoiceProcessingEnabled)) {
             HandleVoiceResult(result);
         }
+        if (skip_multinet && (multinet_backlog_frames_ % 8) == 0) {
+            vTaskDelay(1);
+        }
     }
 }
 
-void AfeAudioEngine::HandleWakeWordResult(const afe_fetch_result_t* result) {
+void AfeAudioEngine::HandleWakeWordResult(const afe_fetch_result_t* result, bool skip_multinet) {
     if (wake_detector_ == WakeDetector::kMultiNet) {
-        custom_wake_word_->FeedMono(result->data, result->data_size / sizeof(int16_t));
+        if (skip_multinet) {
+            return;
+        }
+        if constexpr (kUseAfeForVoiceProcessing) {
+            if (ref_audio_active_.load(std::memory_order_relaxed)) {
+                // During active speaker playback, bypass WebRTC VAD gating so AEC double-talk
+                // attenuation never starves "Nemo" barge-in detection in MultiNet6.
+                multinet_was_active_ = true;
+                multinet_vad_hangover_frames_ = 16;
+                custom_wake_word_->FeedMono(result->data, result->data_size / sizeof(int16_t));
+            } else {
+                if (result->vad_state == VAD_SPEECH) {
+                    if (!multinet_was_active_) {
+                        multinet_was_active_ = true;
+                        if (result->vad_cache != nullptr && result->vad_cache_size > 0) {
+                            const size_t cache_samples = static_cast<size_t>(result->vad_cache_size) / sizeof(int16_t);
+                            constexpr size_t kMaxVadCacheSamples = 4096; // 256 ms @ 16 kHz (async O(1) ringbuffer push)
+                            const size_t offset = cache_samples > kMaxVadCacheSamples
+                                                      ? (cache_samples - kMaxVadCacheSamples)
+                                                      : 0;
+                            custom_wake_word_->FeedMono(result->vad_cache + offset, cache_samples - offset);
+                        }
+                    }
+                    multinet_vad_hangover_frames_ = 16; // ~512 ms at 32 ms/frame
+                }
+                if (multinet_vad_hangover_frames_ > 0) {
+                    if (result->vad_state != VAD_SPEECH) {
+                        --multinet_vad_hangover_frames_;
+                    }
+                    custom_wake_word_->FeedMono(result->data, result->data_size / sizeof(int16_t));
+                } else if (multinet_was_active_) {
+                    multinet_was_active_ = false;
+                    custom_wake_word_->ResetDetector();
+                }
+            }
+        } else {
+            custom_wake_word_->FeedMono(result->data, result->data_size / sizeof(int16_t));
+        }
         return;
     }
 
@@ -498,7 +605,43 @@ void AfeAudioEngine::HandleVoiceResult(const afe_fetch_result_t* result) {
     }
 
     size_t samples = result->data_size / sizeof(int16_t);
-    output_buffer_.insert(output_buffer_.end(), result->data, result->data + samples);
+    if (device_aec_enabled_.load(std::memory_order_relaxed) &&
+        ref_audio_active_.load(std::memory_order_acquire)) {
+        // Echo-safe double-talk gate during active speaker playback: require 2 consecutive
+        // post-AEC speech frames (64 ms) before opening uplink (with pre-speech cache)
+        // so faint residual echo cannot false-trigger Gemini Live server VAD.
+        if (result->vad_state == VAD_SPEECH) {
+            ++barge_in_speech_frames_;
+            if (barge_in_speech_frames_ == 2 && barge_in_hangover_frames_ == 0 &&
+                result->vad_cache != nullptr && result->vad_cache_size > 0) {
+                const size_t cache_samples =
+                    static_cast<size_t>(result->vad_cache_size) / sizeof(int16_t);
+                constexpr size_t kMaxVadCacheSamples = 4096;  // 256 ms @ 16 kHz
+                const size_t offset = cache_samples > kMaxVadCacheSamples
+                                          ? (cache_samples - kMaxVadCacheSamples)
+                                          : 0;
+                output_buffer_.insert(output_buffer_.end(), result->vad_cache + offset,
+                                      result->vad_cache + cache_samples);
+            }
+            if (barge_in_speech_frames_ >= 2) {
+                barge_in_hangover_frames_ = 25;  // ~800 ms hangover at 32 ms/frame
+            }
+        } else {
+            barge_in_speech_frames_ = 0;
+            if (barge_in_hangover_frames_ > 0) {
+                --barge_in_hangover_frames_;
+            }
+        }
+        if (barge_in_hangover_frames_ > 0) {
+            output_buffer_.insert(output_buffer_.end(), result->data, result->data + samples);
+        } else {
+            output_buffer_.insert(output_buffer_.end(), samples, 0);
+        }
+    } else {
+        barge_in_speech_frames_ = 0;
+        barge_in_hangover_frames_ = 0;
+        output_buffer_.insert(output_buffer_.end(), result->data, result->data + samples);
+    }
     while (output_buffer_.size() >= static_cast<size_t>(frame_samples_)) {
         if (output_buffer_.size() == static_cast<size_t>(frame_samples_)) {
             output_callback_(std::move(output_buffer_));

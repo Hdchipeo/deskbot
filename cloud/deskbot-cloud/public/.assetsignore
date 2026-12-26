@@ -1,0 +1,4 @@
+# The dashboard is served by the authenticated Worker, not as a static HTML asset.
+/index.html
+**/.DS_Store
+**/.env*

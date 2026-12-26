@@ -4,7 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/sync_ui.mjs && node --check src/worker.mjs",
-    "check": "node --check src/worker.mjs"
+    "build": "node scripts/sync_fonts.mjs && node scripts/sync_icons.mjs && node scripts/sync_ui.mjs && node --check src/worker.mjs",
+    "check": "node --check src/worker.mjs",
+    "preview": "node scripts/preview.mjs",
+    "test": "node --test --test-timeout=15000 tests/*.test.mjs",
+    "test:runtime:config": "node scripts/test_config_runtime.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "jsdom": "31.1.0",
+    "lucide-static": "1.90.0",
+    "ws": "8.23.2"
+  },
+  "dependencies": {
+    "jpeg-js": "^0.4.4"
   }
 }

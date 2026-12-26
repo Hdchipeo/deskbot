@@ -30,16 +30,22 @@ struct EyeSdfParams {
     uint32_t pupil_color_hex = 0x0A101AU;
     bool     cool_sheen = false;
     float    sheen_phase = -2.0f;
+    bool     spiral_active = false;
+    float    spiral_phase = 0.0f;
     bool     enable_inner_depth = true;
     bool     scanline_fx = false;
+    float    roll_deg = 0.0f;
 };
 
 // Rasterizes one eye centered inside a kEyeBufW x kEyeBufH RGB565 buffer (black = 0x0000).
-// Optional out_vis_y0 / out_vis_h report the tight visible row band so LVGL only blits non-black scanlines.
+// Optional out_vis_y0 / out_vis_h / out_vis_x0 / out_vis_w report the tight visible bounding box
+// so blitting only touches non-black pixels inside [vis_x0..vis_x0+vis_w, vis_y0..vis_y0+vis_h].
 void RenderEyeSdfRgb565(const EyeSdfParams& params,
                         uint16_t out_rgb565[kEyeBufPixels],
                         int32_t* out_vis_y0 = nullptr,
-                        int32_t* out_vis_h = nullptr);
+                        int32_t* out_vis_h = nullptr,
+                        int32_t* out_vis_x0 = nullptr,
+                        int32_t* out_vis_w = nullptr);
 
 // Mirrors only the visible horizontal band [y0, y0 + h) so symmetric emotions compute SDF only once.
 void MirrorEyeRgb565HorizontalRows(const uint16_t src_rgb565[kEyeBufPixels],

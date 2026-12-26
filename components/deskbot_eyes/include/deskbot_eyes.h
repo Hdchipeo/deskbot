@@ -23,14 +23,30 @@ public:
     // High-level control inputs (safe to call while holding LVGL lock).
     void SetEmotion(EmotionId emotion);
     void SetEmotion(const char* emotion_name);
+    static uint8_t GetEmotionVariantCount(EmotionId emotion);
+    void SetEmotionVariant(EmotionId emotion, uint8_t variant);
+    uint8_t GetEmotionVariant() const { return current_emotion_variant_; }
+    EmotionId TriggerWakeExpression();
     void SetDeviceState(DeviceUiState state);
 
     // External gaze override (e.g., from touch drag, face tracking, or servo look-ahead).
+    static size_t EyeMotionCount();
+    static const char* EyeMotionName(size_t index);
+    static uint32_t EyeMotionDurationMs(size_t index);
+    bool PlayEyeMotion(const char* name);
+    bool IsEyeMotionPlaying() const { return eye_motion_index_ >= 0; }
+    void StopEyeMotion() { eye_motion_index_ = -1; }
     void SetGazeTarget(float gaze_x, float gaze_y, bool override_idle = true);
     void ClearGazeOverride();
+    // Smoothly shift eyes downward & glance upward toward Dynamic Island (0=idle, 1=compact/music, 2=notification).
+    void SetDynamicIslandMode(uint8_t mode);
+    void SetNotificationLookUp(bool active);
 
     // Audio RMS in [0.0, 1.0] for reactive listening / speaking bounce.
     void SetAudioRms(float rms);
+    // Mouth-only audio activity in Idle; never changes user config or device/servo state.
+    void SetSceneVoiceActive(bool active) { scene_voice_active_=active; }
+    void SetSceneSparklesSuppressed(bool suppress) { scene_sparkles_suppressed_ = suppress; }
 
     // Music-reactive eye beat-thump & sing-along mouth bounce (active only in kIdle).
     void SetMusicReactive(bool active, float bass_pulse, float beat_phase,
@@ -53,6 +69,20 @@ public:
     bool IsKawaiiFaceEnabled() const { return cfg_.enable_kawaii_face; }
     void SetMouthOverride(KawaiiMouthType mouth, bool active);
 
+    // IMU-driven visual variants (spiral dizzy, nauseous vomit) and real-time gravity drop/float.
+    void TriggerImuEyeEffect(ImuEyeEffect fx, uint32_t duration_ms = 2800U);
+    void ClearImuEyeEffect();
+    ImuEyeEffect GetActiveImuEyeEffect() const { return imu_fx_; }
+    void SetImuGravity(float ax_g, float ay_g, float az_g, bool falling);
+
+    // Read-only anchors from the native face. Props adapt to the face, never vice versa.
+    struct FaceLayout {
+        float left_x = 155, right_x = 311, eye_y = 233;
+        float left_width = 86, right_width = 86, left_height = 122, right_height = 122;
+        float mouth_x = 233, mouth_y = 305;
+    };
+    const FaceLayout& GetFaceLayout() const { return face_layout_; }
+
     // Advance procedural animation state and apply updates to LVGL widgets.
     void Tick(uint32_t dt_ms);
 
@@ -60,6 +90,13 @@ public:
     DeviceUiState GetDeviceState() const { return device_state_; }
     const EyePose& GetCurrentPose() const { return current_pose_; }
     const EyesConfig& GetConfig() const { return cfg_; }
+    // Keep scene timing running underneath an opaque media panel without
+    // invalidating the display on every eye animation frame.
+    void SetCovered(bool covered) {
+        if (root_ && lv_obj_has_flag(root_, LV_OBJ_FLAG_HIDDEN) != covered) {
+            lv_obj_set_flag(root_, LV_OBJ_FLAG_HIDDEN, covered);
+        }
+    }
     lv_obj_t* GetBackgroundLayer() const { return bg_layer_; }
     lv_obj_t* GetForegroundLayer() const { return fg_layer_; }
 
@@ -73,21 +110,25 @@ private:
 
     struct AppliedEyeCache {
         bool valid = false;
-        int32_t img_x = -9999;
-        int32_t img_y = -9999;
+        bool blush_visible = false;
         int32_t blush_x = 0;
         int32_t blush_y = 0;
         uint8_t blush_opa = 0;
     };
 
     struct SingleEyeWidgets {
-        lv_obj_t* eye_img = nullptr;    // Single 1:1 RGB565 Smooth-SDF canvas (zero rotation layers)
         lv_image_dsc_t img_dsc{};
         alignas(4) uint16_t pixels[kEyeBufPixels]{};
         EyeSdfParams last_sdf{};
+        int32_t vis_x0 = 0;
+        int32_t vis_w = kEyeBufW;
         int32_t vis_y0 = 0;
         int32_t vis_h = kEyeBufH;
+        int32_t draw_x = 0;
+        int32_t draw_y = 0;
+        int32_t prev_x1 = 466, prev_y1 = 466, prev_x2 = -1, prev_y2 = -1;
         bool sdf_valid = false;
+        bool pixels_dirty = false;
 
         lv_obj_t* blush = nullptr;      // Soft cheek blush ellipse
         lv_obj_t* tear = nullptr;       // Animated falling teardrop (crying)
@@ -96,10 +137,13 @@ private:
         AppliedEyeCache cache{};
     };
 
-    static EyePose GetPresetPose(EmotionId emotion);
+    static EyePose GetPresetPose(EmotionId emotion, uint8_t variant = 0U);
     void ApplyThemeToPose(EyePose& pose, EmotionId emotion) const;
     void ResetSprings(const EyePose& pose);
-    void CreateEyeWidgets(lv_obj_t* parent, SingleEyeWidgets& eye);
+    void CreateEyeBlush(lv_obj_t* parent, SingleEyeWidgets& eye);
+    void CreateEyeAccents(lv_obj_t* parent, SingleEyeWidgets& eye);
+    static void DrawEyesCb(lv_event_t* event);
+    void RenderEyesToLayer(lv_layer_t* layer) const;
     EyeSdfParams BuildEyeSdfParams(float width_px,
                                    float height_px,
                                    float top_radius_px,
@@ -109,7 +153,9 @@ private:
                                    float brow_angle_deg,
                                    uint32_t eye_color_hex,
                                    bool is_right_eye,
-                                   float cool_sheen_phase) const;
+                                   float cool_sheen_phase,
+                                   bool spiral_active,
+                                   float spiral_phase) const;
     void ApplyEyePositionAndBlush(SingleEyeWidgets& eye,
                                   int32_t cx,
                                   int32_t cy,
@@ -117,16 +163,18 @@ private:
                                   int32_t h,
                                   uint8_t blush_opa);
     void UpdateAccents(int32_t left_cx, int32_t right_cx, int32_t eye_cy, float dt_s);
-    KawaiiMouthType DefaultMouthForEmotion(EmotionId emotion) const;
+    KawaiiMouthType DefaultMouthForEmotion(EmotionId emotion, uint8_t variant = 0U) const;
     void UpdateKawaiiFace(int32_t left_cx, int32_t right_cx, int32_t eye_cy,
                           uint32_t eye_color_hex, uint8_t blush_opa);
     uint32_t NextRand();
 
     EyesConfig cfg_{};
+    FaceLayout face_layout_{};
     bool initialized_ = false;
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* bg_layer_ = nullptr;
+    lv_obj_t* eyes_canvas_ = nullptr;
     lv_obj_t* fg_layer_ = nullptr;
     lv_obj_t* cool_bridge_ = nullptr;    // Sunglasses bridge for kCool
     lv_obj_t* sweat_drop_ = nullptr;     // Temple sweat drop for kEmbarrassed
@@ -135,6 +183,7 @@ private:
     lv_obj_t* mouth_ring_ = nullptr;     // Kawaii 'o' / open laugh D-mouth shape
     lv_obj_t* mouth_tongue_ = nullptr;   // Warm pink tongue inside D-laugh mouth
     lv_obj_t* mouth_top_mask_ = nullptr; // Clean flat upper-lip clip mask for D-laugh
+    lv_obj_t* vomit_drops_[3]{};         // Pre-allocated animated green droplets for kVomitStream
     lv_obj_t* left_blush_lines_[3]{};    // Anime '///' slanted cheek blush
     lv_obj_t* right_blush_lines_[3]{};
     lv_point_precise_t mouth_pts_[25]{};
@@ -146,6 +195,7 @@ private:
         bool valid = false;
         bool enabled = true;
         KawaiiMouthType mtype = KawaiiMouthType::kNone;
+        KawaiiMouthType cached_visible_mode = KawaiiMouthType::kNone;
         KawaiiMouthType cached_mouth_shape = KawaiiMouthType::kNone;
         int32_t cached_mouth_speak_drop = -1;
         int32_t left_cx = 0;
@@ -153,9 +203,13 @@ private:
         int32_t eye_cy = 0;
         int32_t speak_drop = 0;
         uint32_t eye_color_hex = 0xFFFFFFFFU;
+        uint32_t cached_mouth_color_hex = 0xFFFFFFFFU;
         uint8_t blush_opa = 0;
+        bool cached_blush_vis = false;
+        uint8_t cached_blush_lines_opa = 255U;
     };
     KawaiiFaceCache kawaii_cache_{};
+    bool right_uses_left_mirror_ = false;
 
     struct AccentCache {
         bool valid = false;
@@ -181,6 +235,9 @@ private:
     SingleEyeWidgets right_eye_{};
 
     EmotionId current_emotion_ = EmotionId::kNeutral;
+    uint8_t current_emotion_variant_ = 0U;
+    uint8_t last_variant_per_emotion_[static_cast<size_t>(EmotionId::kCount)]{};
+    uint8_t wake_cycle_index_ = 0U;
     DeviceUiState device_state_ = DeviceUiState::kIdle;
 
     EyePose target_pose_{};
@@ -202,23 +259,41 @@ private:
     SpringScalar sp_gaze_x_{};
     SpringScalar sp_gaze_y_{};
     SpringScalar sp_blush_{};
+    SpringScalar sp_grav_x_{};
+    SpringScalar sp_grav_y_{};
+    SpringScalar sp_grav_tilt_y_{};
+    SpringScalar sp_notify_y_{};
+    SpringScalar sp_notify_scale_{};
+    uint8_t island_mode_ = 0U;
+
+    ImuEyeEffect imu_fx_ = ImuEyeEffect::kNone;
+    float imu_fx_timer_s_ = 0.0f;
+    bool  imu_grav_active_ = false;
+    float imu_grav_ax_ = 0.0f;
+    float imu_grav_ay_ = 0.0f;
+    float imu_grav_az_ = 1.0f;
+    bool  imu_falling_ = false;
 
     float cur_color_r_ = 53.0f;
     float cur_color_g_ = 220.0f;
     float cur_color_b_ = 255.0f;
 
+    int eye_motion_index_ = -1;
+    uint32_t eye_motion_ms_ = 0;
+
     float anim_time_s_ = 0.0f;
     float audio_rms_ = 0.0f;
+    bool scene_voice_active_ = false;
+    bool scene_sparkles_suppressed_ = false;
     float smooth_audio_rms_ = 0.0f;
     bool  music_reactive_active_ = false;
     float music_bass_pulse_ = 0.0f;
     float music_beat_phase_ = 0.0f;
     float music_vocal_energy_ = 0.0f;
     float music_energy_ = 0.0f;
-    uint32_t sdf_tick_accum_ms_ = 33U;
 
     // Blink state machine
-    float blink_timer_s_ = 2.8f;
+    float blink_timer_s_ = 6.0f;
     float blink_phase_ = -1.0f;
     float blink_duration_s_ = 0.19f;
     float blink_max_close_ = 1.0f;

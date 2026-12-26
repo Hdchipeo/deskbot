@@ -8,8 +8,8 @@
   "loop": true,
   "priority": 23,
   "idle_weight": 9,
-  "show_weather_badge": true,
-  "badge_text": "SYNTHWAVE",
+  "show_weather_badge": false,
+  "badge_text": "",
   "tags": "synthwave,retro,neon,80s",
   "eye_keys": [
     {
@@ -33,60 +33,9 @@
       "mouth_override": "smile_arc"
     }
   ],
-  "motion_keys": [
-    {
-      "t_ms": 0,
-      "pan_deg": -10.0,
-      "tilt_deg": 6.0,
-      "duration_ms": 380,
-      "ease": "ease_out_back"
-    },
-    {
-      "t_ms": 1800,
-      "pan_deg": 8.0,
-      "tilt_deg": 3.0,
-      "duration_ms": 420,
-      "ease": "min_jerk"
-    },
-    {
-      "t_ms": 3600,
-      "pan_deg": 0.0,
-      "tilt_deg": 0.0,
-      "duration_ms": 380,
-      "ease": "min_jerk"
-    }
-  ],
-  "props": [
-    {
-      "icon": "pix_dj_deck",
-      "foreground": true,
-      "color_hex": "#FF2E93",
-      "accent_hex": "#35DCFF",
-      "path": "bob_vertical",
-      "cx": 356.0,
-      "cy": 118.0,
-      "amp_x": 10.0,
-      "amp_y": 8.0,
-      "freq_hz": 0.45,
-      "phase": 0.0,
-      "scale": 0.9,
-      "start_ms": 0,
-      "end_ms": 0
-    }
-  ],
-  "emitters": [
-    {
-      "type": "beat_rings",
-      "count": 8,
-      "color_hex": "#FF2E93",
-      "accent_hex": "#35DCFF",
-      "origin_x": 233.0,
-      "origin_y": 110.0,
-      "spread_x": 160.0,
-      "speed_y": 54.0,
-      "attach_prop_idx": -1
-    }
-  ],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
   "audio_keys": [
     {
       "t_ms": 120,
@@ -96,8 +45,73 @@
       "asset": "sfx/laser_zap.ogg"
     }
   ],
-  "media_asset": "sprites/scifi/headphones.bin",
+  "media_asset": "",
   "media_placement": "top",
-  "bg_media_asset": "gifs/bg/cyber_tunnel.gif",
-  "bg_media_opacity": 175
+  "bg_media_asset": "",
+  "bg_media_opacity": 175,
+  "renderer": "portable_rig_v3",
+  "rig_recipe": "music.synthwave",
+  "eye_policy": "deskbot_native",
+  "description": "Chơi synthwave",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Đưa hai cổ tay lên trên keyboard"
+    },
+    {
+      "t_ms": 1625,
+      "action": "Ngón tay trái hạ xuống các phím"
+    },
+    {
+      "t_ms": 3250,
+      "action": "Ngón tay phải gõ xen kẽ"
+    },
+    {
+      "t_ms": 4875,
+      "action": "Đổi hàng phím theo nhịp"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "music",
+    "max_vel_dps": 65,
+    "max_acc_dps2": 240,
+    "duration_ms": 6500,
+    "music": true,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 1625,
+        "pan_deg": -9,
+        "tilt_deg": -3,
+        "event": "synth.phrase"
+      },
+      {
+        "at_ms": 3250,
+        "pan_deg": 0,
+        "tilt_deg": 4,
+        "event": "music.bar"
+      },
+      {
+        "at_ms": 4875,
+        "pan_deg": 9,
+        "tilt_deg": -3,
+        "event": "synth.register_change"
+      },
+      {
+        "at_ms": 6500,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "seam"
+      }
+    ]
+  }
 }

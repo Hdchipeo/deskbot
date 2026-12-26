@@ -1,3 +1,4 @@
+#include "deskbot_nvs.h"
 #include "deskbot_audio_codec.h"
 #include "deskbot_scenario_types.h"
 
@@ -176,18 +177,8 @@ MicConfigNvs DeskbotAudioCodec::LoadConfigFromNvs() {
     return cfg;
 }
 
-void DeskbotAudioCodec::SaveConfigToNvs(const MicConfigNvs& cfg) {
-    if (!ValidateMicConfig(cfg)) {
-        return;
-    }
-    nvs_handle_t handle = 0;
-    if (nvs_open(kNvsNs, NVS_READWRITE, &handle) != ESP_OK) {
-        return;
-    }
-    if (nvs_set_blob(handle, kNvsKey, &cfg, sizeof(cfg)) == ESP_OK) {
-        nvs_commit(handle);
-    }
-    nvs_close(handle);
+bool DeskbotAudioCodec::SaveConfigToNvs(const MicConfigNvs& cfg) {
+    return ValidateMicConfig(cfg) && SaveVerifiedNvsBlob(kNvsNs, kNvsKey, cfg);
 }
 
 DeskbotAudioCodec::DeskbotAudioCodec(void* i2c_master_handle,
@@ -460,15 +451,12 @@ bool DeskbotAudioCodec::ApplyMicConfig(const MicConfigNvs& cfg, bool persist_nvs
     MicConfigNvs clean = cfg;
     FinalizeMicConfig(clean);
 
+    if (persist_nvs && !SaveConfigToNvs(clean)) return false;
     {
         std::lock_guard<std::mutex> lock(cfg_mutex_);
         cfg_ = clean;
         input_gain_ = clean.mic1_gain_db;
         SyncDspAtomicsFromCfgLocked();
-    }
-
-    if (persist_nvs) {
-        SaveConfigToNvs(clean);
     }
 
     std::lock_guard<std::mutex> lock(data_if_mutex_);
@@ -502,6 +490,23 @@ void DeskbotAudioCodec::SetInputGain(float gain) {
     ApplyMicConfig(cfg, true);
 }
 
+// esp_codec_dev set_fmt stops the channel before reconfiguration. RX also
+// reconfigures the shared TX clock when the startup sound has closed the DAC.
+// Check the hardware state: the duplex driver can defer a close until its peer stops.
+void DeskbotAudioCodec::PrepareI2sForOpenLocked(bool capture) {
+    auto ensure_running = [](i2s_chan_handle_t channel) {
+        i2s_chan_info_t info{};
+        ESP_ERROR_CHECK(i2s_channel_get_info(channel, &info));
+        if (!info.is_enabled) {
+            ESP_ERROR_CHECK(i2s_channel_enable(channel));
+        }
+    };
+    ensure_running(tx_handle_);
+    if (capture) {
+        ensure_running(rx_handle_);
+    }
+}
+
 void DeskbotAudioCodec::EnableInput(bool enable) {
     std::lock_guard<std::mutex> lock(data_if_mutex_);
     if (enable == input_enabled_) {
@@ -521,6 +526,7 @@ void DeskbotAudioCodec::EnableInput(bool enable) {
             .sample_rate = static_cast<uint32_t>(input_sample_rate_),
             .mclk_multiple = 0,
         };
+        PrepareI2sForOpenLocked(true);
         ESP_ERROR_CHECK(esp_codec_dev_open(input_dev_, &fs));
         hpf_x1_ = 0.0f;
         hpf_y1_ = 0.0f;
@@ -528,6 +534,7 @@ void DeskbotAudioCodec::EnableInput(bool enable) {
         hpf_y2_ = 0.0f;
         gate_env_sq_ = 0.0f;
         gate_gain_ = 1.0f;
+        aec_dig_gain_ = dsp_gain_lin_.load(std::memory_order_acquire);
         gate_hold_samples_ = 0U;
         last_ref_active_us_ = 0LL;
         ApplyHardwareGainsInternalLocked();
@@ -565,6 +572,7 @@ void DeskbotAudioCodec::EnableOutput(bool enable) {
             .sample_rate = static_cast<uint32_t>(output_sample_rate_),
             .mclk_multiple = 0,
         };
+        PrepareI2sForOpenLocked(false);
         ESP_ERROR_CHECK(esp_codec_dev_open(output_dev_, &fs));
         ESP_ERROR_CHECK(esp_codec_dev_set_out_vol(output_dev_, output_volume_));
     } else {
@@ -717,7 +725,12 @@ bool DeskbotAudioCodec::InputData(std::vector<int16_t>& data) {
             music_io_buf_[f * 2U + 0U] = static_cast<int16_t>(music_clamped);
             music_io_buf_[f * 2U + 1U] = ref_raw;
 
-            float boosted = combined * gain_lin;
+            // Cap digital boost at <= 0 dB during speaker playback to preserve AEC linearity.
+            const float target_dig_gain = aec_linear_zone ? std::min(gain_lin, 1.0f) : gain_lin;
+            const float dig_alpha = (target_dig_gain < aec_dig_gain_) ? 0.015f : 0.0005f;
+            aec_dig_gain_ += (target_dig_gain - aec_dig_gain_) * dig_alpha;
+
+            float boosted = combined * aec_dig_gain_;
 
             // AEC-safe soft downward expander: only attenuates idle silence when speaker playback + tail are quiet
             const float norm = boosted / 32768.0f;
@@ -817,6 +830,7 @@ bool DeskbotAudioCodec::WriteSfxBlock(const int16_t* pcm, size_t samples) {
                 .sample_rate = static_cast<uint32_t>(output_sample_rate_),
                 .mclk_multiple = 0,
             };
+            PrepareI2sForOpenLocked(false);
             if (esp_codec_dev_open(output_dev_, &fs) == ESP_CODEC_DEV_OK) {
                 esp_codec_dev_set_out_vol(output_dev_, output_volume_);
                 AudioCodec::EnableOutput(true);

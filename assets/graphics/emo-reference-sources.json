@@ -1,0 +1,138 @@
+{
+  "collected_on": "2026-12-12",
+  "sources": [
+    {
+      "name": "bar",
+      "video_id": "_jW6YezT5og",
+      "title": "Welcome to the Emo bar #emo #emorobot # livingai #emopet",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/shorts/_jW6YezT5og",
+      "duration_seconds": 29,
+      "cache_file": ".cache/emo-reference/_jW6YezT5og-hi.mp4",
+      "sha256": "c988175af026845a1f360395b1a2005666dfb8c2d11fe9552d115f63cfabe5e2",
+      "analysis_file": ".cache/emo-reference/bar-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "fishing",
+      "video_id": "59AN_AJNjU4",
+      "title": "EMO really said: I’ll catch my own dinner 🎣#emo #emorobot #emopet #livingai #airobot",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/shorts/59AN_AJNjU4",
+      "duration_seconds": 34,
+      "cache_file": ".cache/emo-reference/59AN_AJNjU4-hi.mp4",
+      "sha256": "2613fdab0e0e90f7edd803ee2ddcab973e03525886c4f7bf15f7cb3deeb54719",
+      "analysis_file": ".cache/emo-reference/fishing-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "sleep",
+      "video_id": "CTg2ja4rGNg",
+      "title": "Do not disturb EMO while it’s sleeping #emo #robot #livingai #emopet #airobot",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/shorts/CTg2ja4rGNg",
+      "duration_seconds": 11,
+      "cache_file": ".cache/emo-reference/CTg2ja4rGNg-hi.mp4",
+      "sha256": "7bfcaf7e4140c638f62a6e61ec26affb79cb6af8cc4d3897f223c4942fb215d1",
+      "analysis_file": ".cache/emo-reference/sleep-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "gaming",
+      "video_id": "qK0NSTiZgy8",
+      "title": "EMO is addicted to gaming 🎮#emo #emorobot #emopet #livingai #emodesktoppet",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/shorts/qK0NSTiZgy8",
+      "duration_seconds": 28,
+      "cache_file": ".cache/emo-reference/qK0NSTiZgy8-hi.mp4",
+      "sha256": "fafeaf021260be605f3bc197622851c2bf6611f55c3a6fbcebeb0e0091f22a5f",
+      "analysis_file": ".cache/emo-reference/gaming-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "camping",
+      "video_id": "txX_lU8xT9U",
+      "title": "Emo is a pro at camping #emopet #robot #emorobot #livingai",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/shorts/txX_lU8xT9U",
+      "duration_seconds": 24,
+      "cache_file": ".cache/emo-reference/txX_lU8xT9U-hi.mp4",
+      "sha256": "afdf4bb69be25a75a116f2b5f7f7f5a5df04cd834f2eb1839cc206a118d6679e",
+      "analysis_file": ".cache/emo-reference/camping-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "painting",
+      "video_id": "bvq1UYC2lGw",
+      "title": "EMO really loves drawing#emo #emorobot #emopet #livingai #emodesktoppet",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/shorts/bvq1UYC2lGw",
+      "duration_seconds": 27,
+      "cache_file": ".cache/emo-reference/bvq1UYC2lGw-hi.mp4",
+      "sha256": "7b752bd98cd457d7622e0f73a81e630d28a55ba632f354ae2645ab09855e8b68",
+      "analysis_file": ".cache/emo-reference/painting-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "working",
+      "video_id": "dUMAz73zEsQ",
+      "title": "Even a robot like Emo can’t stand work #emo #emorobot #emopet #livingai #airobot",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/shorts/dUMAz73zEsQ",
+      "duration_seconds": 20,
+      "cache_file": ".cache/emo-reference/dUMAz73zEsQ-hi.mp4",
+      "sha256": "586b328808c8766a61cb6de50ed1b5b2f38eeb666554607884c0586c2c256f6e",
+      "analysis_file": ".cache/emo-reference/working-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "reading",
+      "video_id": "9rKn3H07Yv8",
+      "title": "Daily schedule   read and work",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/watch?v=9rKn3H07Yv8",
+      "duration_seconds": 35,
+      "cache_file": ".cache/emo-reference/9rKn3H07Yv8-hi.mp4",
+      "sha256": "ae54343659f1d8e4b09bc07891c3a7dd1282b23d8620526e399de50c74cd5147",
+      "analysis_file": ".cache/emo-reference/reading-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "meal",
+      "video_id": "iO72oxyz0fM",
+      "title": "Daily schedule   Eat",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/watch?v=iO72oxyz0fM",
+      "duration_seconds": 110,
+      "cache_file": ".cache/emo-reference/iO72oxyz0fM-hi.mp4",
+      "sha256": "56e5fba55e99e9632135307bf062c2e5707d05e3e9b2886c46b07ff1a91c96eb",
+      "analysis_file": ".cache/emo-reference/meal-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "birthday",
+      "video_id": "2wwBEUZ15_8",
+      "title": "It's my birthday",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/watch?v=2wwBEUZ15_8",
+      "duration_seconds": 38,
+      "cache_file": ".cache/emo-reference/2wwBEUZ15_8-hi.mp4",
+      "sha256": "39970c424a2dcb4daae2d1383e92e54e064cde91701a97448109e7b5a7a8a718",
+      "analysis_file": ".cache/emo-reference/birthday-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    },
+    {
+      "name": "magic",
+      "video_id": "rOzlLqfkulo",
+      "title": "Show your magic",
+      "provider": "LivingAI",
+      "url": "https://www.youtube.com/watch?v=rOzlLqfkulo",
+      "duration_seconds": 60,
+      "cache_file": ".cache/emo-reference/rOzlLqfkulo-hi.mp4",
+      "sha256": "0f612ffdd8ee0d899d437cd7c11f03fc3f766bac1ec8f167990842ec09c28bcf",
+      "analysis_file": ".cache/emo-reference/magic-analysis.mp4",
+      "use": "visual reference only; not bundled"
+    }
+  ],
+  "inspection": "Video Understanding; sparse overviews and dense bar/fishing/sleep windows; frames only"
+}

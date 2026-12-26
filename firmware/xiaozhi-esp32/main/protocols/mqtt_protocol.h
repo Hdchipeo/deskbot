@@ -44,8 +44,9 @@ private:
     std::string publish_topic_;
 
     mutable std::mutex channel_mutex_;
+    mutable std::mutex mqtt_mutex_;
     std::mutex crypto_mutex_;
-    std::unique_ptr<Mqtt> mqtt_;
+    std::shared_ptr<Mqtt> mqtt_;
     // Shared so SendAudio() can hold a reference and call Send() without
     // holding channel_mutex_; the UDP receive callback (run on the modem's
     // AT event task) also needs that mutex, so holding it across a blocking

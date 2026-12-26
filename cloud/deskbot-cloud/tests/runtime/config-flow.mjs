@@ -1,0 +1,144 @@
+// End-to-end contract check against `wrangler dev --local`, never production.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {JSDOM} from 'jsdom';
+const origin=new URL(process.env.LOCAL_CONFIG_ORIGIN||'http://127.0.0.1:19882');
+if(origin.protocol!=='http:'||origin.hostname!=='127.0.0.1')throw Error('Local loopback runtime only');
+const base=origin.origin,device='local-config-flow';
+const checks=[],sockets=[];let dom,heartbeat,dev,cookie;
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(predicate,label){const start=Date.now();while(!predicate()){if(Date.now()-start>8000)throw Error('Timeout: '+label);await delay(20)}}
+const pass=name=>{checks.push(name);console.log('PASS',name)};
+async function open(path,headers){const socket=new WebSocket(base.replace('http:','ws:')+path,{headers});sockets.push(socket);await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',e=>reject(Error(e.message||'WS error')),{once:true})});return socket;}
+const disk={theme:'emo_classic',mic:{mic_mode:'dual_sum',mic1_gain_db:24,mic2_gain_db:24,ref_gain_db:24,digital_gain_db:3,speaker_volume:75,hpf_enabled:true,noise_gate_enabled:true,noise_gate_db:-48,limiter_enabled:false,aec_enabled:true},sub:{enabled:true,translate_to_vi:false,font_family:'flash',font_size:20,display_mode:'wrap',scroll_speed:40,text_color:'#FFFFFF',bg_opacity:170}};
+let runtime=structuredClone(disk),mode='verified';const commands=[];
+function status(){return {type:'telemetry',theme:runtime.theme,batt:70,heap:500000,psram:2000000,sd_mounted:true,sd_free_mb:1000,scenarios:0,pack:'deskbot_core'}}
+async function robot(){
+  dev=await open('/ws/device?device='+device,{Authorization:'Bearer '+'0'.repeat(43)});
+  dev.addEventListener('message',e=>{
+    const m=JSON.parse(e.data);if(m.type!=='rpc')return;commands.push(m);let data={},ok=true,error;
+    if(m.cmd==='get_status')data=status();
+    else if(m.cmd==='set_eye_theme'){
+      if(mode==='nvs-fail'){ok=false;error='NVS commit failed (local fault injection)'}
+      else if(mode==='mismatch')data={theme:'emo_classic',persisted:true};
+      else {disk.theme=runtime.theme=m.params.theme;data=mode==='empty'?{}:{theme:runtime.theme,...(mode==='verified'?{persisted:true}:{})};}
+    }else if(m.cmd==='mic_debug'){
+      if(m.params.action==='set_config'){const {action,...p}=m.params;disk.mic={...disk.mic,...p};runtime.mic=structuredClone(disk.mic);}
+      data={...runtime.mic,...(m.params.action==='set_config'?{persisted:true,persisted_scope:'mic_dsp'}:{})};
+    }else if(m.cmd==='subtitle_config'){
+      if(m.params.action==='set'){const {action,...p}=m.params;disk.sub={...disk.sub,...p,text_color:p.text_color.toUpperCase()};runtime.sub=structuredClone(disk.sub);}
+      data={...runtime.sub,...(m.params.action==='set'?{persisted:true}:{})};
+    }else if(m.cmd==='list_scenarios')data={sd_families:[]};
+    else if(m.cmd==='sd_list')data={items:[]};
+    dev.send(JSON.stringify({type:'rpc_reply',req_id:m.req_id,ok,...(ok?{data}:{error})}));
+  });
+  dev.send(JSON.stringify(status()));
+}
+try{
+  let response=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:'local-config-test-admin'})});assert.equal(response.status,200);cookie=response.headers.get('set-cookie').split(';')[0];pass('local session auth');
+  assert.equal((await fetch(base+"/api/fleet/mcp-check")).status,403);
+  const report=await (await fetch(base+'/api/fleet/mcp-check',{headers:{cookie}})).json();
+  assert.equal(report.ok,true,JSON.stringify(report));
+  assert.equal(report.hub_count,1);assert(!JSON.stringify(report).includes('fixture-endpoint'));
+  pass('admin-only inventory checks a local Hub without exposing endpoints');
+  await robot();
+  const other=await open('/ws/device?device=local-b',{Authorization:'Bearer '+'1'.repeat(43)});
+  const call=(path,id,key,method='GET',body)=>fetch(base+path,{method,headers:{'X-Device-Id':id,Authorization:'Bearer '+key.repeat(43)},body});
+  for(const [path,method,body] of [['/ws/device?device=local-b','GET'],['/device/pull/local-b/abc12345','GET'],['/device/push/local-b/abc12345','POST','bytes'],['/device/pairing-code','POST',JSON.stringify({device_id:'local-b'})]]){
+    assert.equal((await call(path,'local-b','0',method,body)).status,401);
+    assert.equal((await call(path,device,'0',method,body)).status,401);
+  }
+  assert.equal((await fetch(base+'/ws/client')).status,400);
+  for(const [id,key] of [[device,'0'],['local-b','1']]){
+    assert.equal((await call('/device/push/'+id+'/abc12345',id,key,'POST',id)).status,200);
+    assert.equal((await call('/device/pairing-code',id,key,'POST',JSON.stringify({device_id:id}))).status,200);
+  }
+  for(const [id,key] of [[device,'0'],['local-b','1']]){
+    assert.equal(await (await call('/device/pull/'+id+'/abc12345',id,key)).text(),id);
+  }
+  assert.equal(other.readyState,1);assert.equal(dev.readyState,1);
+  const pair=async()=> (await (await call('/device/pairing-code','local-b','1','POST',JSON.stringify({device_id:'local-b'}))).json()).code;
+  const register=async n=>{
+    const r=await fetch(base+'/api/v1/auth/register',{method:'POST',body:JSON.stringify({email:n+'@example.com',password:'Test-local-123!'})});
+    assert.equal(r.status,201);return (await r.json()).access_token;
+  };
+  const claim=(token,code)=>fetch(base+'/api/v1/devices/claim',{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify({code})});
+  const a=await register('one'), b=await register('two'), stale=await pair(), current=await pair();
+  assert.equal((await claim(a,stale)).status,404);
+  const race=await Promise.all([claim(a,current),claim(b,current)]);
+  assert.equal(race.filter(r=>r.status===200).length,1);
+  assert.equal((await claim(race[0].ok?b:a,await pair())).status,409);
+  pass('D1 pairing replacement, atomic concurrent claim, owner protected');
+  pass('two authenticated devices, cross-key rejection, no default ID, same file ID isolated in R2');
+
+  const owner=race[0].ok?a:b, stranger=race[0].ok?b:a;
+  const codeA=(await (await call('/device/pairing-code',device,'0','POST',JSON.stringify({device_id:device}))).json()).code;
+  assert.equal((await claim(owner,codeA)).status,200);
+  const api=(id,route,body,token=owner,method=body?'POST':'GET')=>fetch(base+'/api/v1/devices/'+id+route,{
+    method,headers:{Authorization:'Bearer '+token},body:JSON.stringify(body)});
+  for(const id of [device,'local-b']){
+    assert.equal((await api(id,'/schedules',{title:id,kind:'alarm',payload:{hour:9}})).status,201);
+    const saved=await api(id,'/memories',{category:'note',content:id});
+    assert.equal(saved.status,201);
+    assert.equal((await saved.json()).memory.sync_status,'pending_link');
+  }
+  for(const id of [device,'local-b']){
+    const schedules=await (await api(id,'/schedules/bundle')).json();
+    assert.equal(schedules.device_id,id);
+    assert.deepEqual(schedules.items.map(x=>x.title),[id]);
+    assert.deepEqual((await (await api(id,'/memories')).json()).items.map(x=>x.content),[id]);
+    assert.equal((await api(id,'/memories',undefined,stranger)).status,403);
+    assert.equal((await api(id,'',{mcp_device_id:'foreign'},owner,'PATCH')).status,403);
+  }
+  pass('one owner, two separate schedule bundles and memories, unlinked MCP');
+  const client1=await open('/ws/client?device='+device,{Authorization:'Bearer '+owner});
+  const client2=await open('/ws/client?device='+device,{Cookie:cookie});
+  const received=[[],[]];
+  for(const [i,client] of [client1,client2].entries()){
+    client.addEventListener('message',e=>{const msg=JSON.parse(e.data);if(msg.type==='rpc_reply')received[i].push(msg)});
+    client.send(JSON.stringify({type:'rpc',cmd:'get_status',req_id:'same',device_id:device}));
+  }
+  await until(()=>received.every(r=>r.length>0),'both clients receive reply');
+  await delay(80);
+  for(const messages of received){
+    assert.equal(messages.length,1);
+    assert.equal(messages[0].req_id,'same');
+    assert.equal(messages[0].device_id,device);
+  }
+  const beforeWrong=commands.length;
+  client1.send(JSON.stringify({type:'rpc',cmd:'get_status',req_id:'wrong',device_id:'local-b'}));
+  await delay(80);assert.equal(commands.length,beforeWrong);
+  assert.equal((await api(device,'',undefined,owner,'DELETE')).status,200);
+  await until(()=>client1.readyState===3,'former owner disconnected');
+  pass('same request ID isolated by socket, wrong target rejected, unbind closes client');
+  commands.length=0;
+
+  const html=await(await fetch(base+'/')).text();const studio=await(await fetch(base+'/assets/studio.js')).text();
+  assert.ok(!html.includes('__preview/fixture.js'));pass('real Worker HTML/JS, no preview fixture');
+  dom=new JSDOM(html,{url:base+'/',runScripts:'outside-only'});const w=dom.window;
+  const errors=[];w.addEventListener('error',e=>errors.push(String(e.error)));
+  w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};w.crypto.randomUUID=randomUUID;
+  w.document.getElementById('deviceId').value=device;
+  w.fetch=(path,options={})=>{const url=new URL(path,base);assert.equal(url.origin,base);return fetch(url,{...options,headers:{cookie,...options.headers}})};
+  w.WebSocket=class extends WebSocket{constructor(url){super(url,{headers:{cookie}});sockets.push(this)}};
+  w.eval(studio+'\n'+[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).join('\n'));
+  heartbeat=setInterval(()=>{if(dev.readyState===1)dev.send(JSON.stringify(status()))},1000);
+  const text=()=>w.document.getElementById('toast').textContent;
+  await until(()=>w.document.getElementById('devState').textContent==='Sẵn sàng','live dashboard');pass('HTTP status + actual client/device WebSocket');
+  w.chooseTheme('night_red');await w.applyEyeTheme();assert.equal(disk.theme,'night_red');assert.match(w.document.getElementById('homeTheme').textContent,/night red/);assert.match(text(),/lưu.*NVS/);pass('ACK-only confirmed eye save without extra telemetry');
+  mode='nvs-fail';w.chooseTheme('warm_amber');await w.applyEyeTheme();assert.equal(disk.theme,'night_red');assert.equal(runtime.theme,'night_red');assert.match(text(),/NVS commit failed/);pass('NVS failure leaves runtime and stored theme unchanged');
+  mode='mismatch';await w.applyEyeTheme();assert.match(text(),/không khớp/);assert.equal(w.document.getElementById('eyeThemeSel').value,'warm_amber');pass('mismatched firmware ACK preserves draft');
+  mode='legacy';await w.applyEyeTheme();assert.equal(disk.theme,'warm_amber');assert.match(text(),/chưa xác nhận lưu NVS/);pass('legacy ACK is not reported as verified flash save');
+  mode='empty';w.chooseTheme('ice_crystal');const before=commands.length;await w.applyEyeTheme();assert.deepEqual(commands.slice(before).map(c=>c.cmd),['set_eye_theme','get_status']);assert.match(text(),/chưa xác nhận lưu NVS/);pass('empty ACK is read back, with no write retry');
+  mode='verified';w.document.getElementById('micCfgGain1').value='21';await w.saveMicConfig();assert.equal(disk.mic.mic1_gain_db,21);assert.match(text(),/Đã lưu thông số thu âm/);pass('microphone save with explicit persisted scope');
+  w.document.getElementById('subCfgColor').value='#12ab34';await w.saveSubtitleConfig();assert.equal(disk.sub.text_color,'#12AB34');assert.match(text(),/lưu.*NVS/);pass('subtitle save and normalized color readback');
+  // Simulate reboot of the test robot: rebuild RAM from the separate fake disk.
+  dev.close();await until(()=>w.document.getElementById('devState').textContent==='Robot offline','offline');runtime=structuredClone(disk);await robot();await until(()=>w.document.getElementById('eyeThemeSel').value==='ice_crystal'&&w.document.getElementById('devState').textContent==='Sẵn sàng','reconnect');pass('simulated device restart restores stored theme');
+  dev.close();await until(()=>w.document.getElementById('devState').textContent==='Robot offline','offline final');const count=commands.filter(c=>c.cmd==='set_eye_theme').length;await w.applyEyeTheme();assert.equal(commands.filter(c=>c.cmd==='set_eye_theme').length,count);pass('offline configuration sends no write');
+  assert.deepEqual(errors,[]);pass('no dashboard script errors');
+  fs.mkdirSync(new URL('../../design/',import.meta.url),{recursive:true});
+  fs.writeFileSync(new URL('../../design/config-sync-local-runtime-2026-12-13.json',import.meta.url),JSON.stringify({at:new Date().toISOString(),origin:base,production_accessed:false,hardware_flash_tested:false,nvs:'separate fake disk; native NVS helper fault-injection is a separate test',checks,ok:true},null,2)+'\n');
+}finally{
+  clearInterval(heartbeat);dom?.window.close();for(const socket of sockets)socket.close();if(cookie)await fetch(base+'/api/auth/logout',{method:'POST',headers:{cookie}});
+}

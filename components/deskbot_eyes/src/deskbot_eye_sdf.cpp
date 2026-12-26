@@ -9,6 +9,11 @@ namespace deskbot {
 namespace {
 
 constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+// Quantized positive ramp of clamp(-sin(2*pi*k/256) * 2.2, 0, 1) * 255 for 0..19 phase steps
+constexpr uint8_t kSpiralEdgeRamp[20] = {
+    0, 14, 28, 41, 55, 69, 82, 96, 109, 123,
+    136, 150, 163, 176, 189, 202, 215, 227, 240, 252
+};
 
 inline float ClampF(float v, float lo, float hi) {
     return (v < lo) ? lo : ((v > hi) ? hi : v);
@@ -30,16 +35,12 @@ inline float SmoothMax(float a, float b, float k) {
     return std::max(a, b) + (h * h) * (0.25f / k);
 }
 
-inline float SdEyeBox(float px, float py, float hw, float hh, float rt, float rb) {
-    // Fast linear blend between top & bottom radius over [-8, +8] px around midline
-    const float blend = ClampF((py + 8.0f) * (1.0f / 16.0f), 0.0f, 1.0f);
-    const float r = rt + (rb - rt) * blend;
-    const float qx = std::fabs(px) - (hw - r);
-    const float qy = std::fabs(py) - (hh - r);
+// Per-row hoisted rounded-box SDF (avoids recomputing vertical blend, qy, oy, oy2 per pixel).
+inline float SdEyeBoxRow(float px, float hw_r, float qy, float oy, float oy2, float r) {
+    const float qx = std::fabs(px) - hw_r;
     const float ox = (qx > 0.0f) ? qx : 0.0f;
-    const float oy = (qy > 0.0f) ? qy : 0.0f;
     // Skip sqrt completely for ~88% of pixels not on an outer rounded corner
-    const float outside = (ox > 0.0f && oy > 0.0f) ? std::sqrt(ox * ox + oy * oy) : (ox + oy);
+    const float outside = (ox > 0.0f && oy > 0.0f) ? std::sqrt(ox * ox + oy2) : (ox + oy);
     const float inside = (qx > qy) ? qx : qy;
     return ((inside < 0.0f) ? inside : 0.0f) + outside - r;
 }
@@ -49,10 +50,14 @@ inline float SdEyeBox(float px, float py, float hw, float hh, float rt, float rb
 void RenderEyeSdfRgb565(const EyeSdfParams& params,
                         uint16_t out_rgb565[kEyeBufPixels],
                         int32_t* out_vis_y0,
-                        int32_t* out_vis_h) {
+                        int32_t* out_vis_h,
+                        int32_t* out_vis_x0,
+                        int32_t* out_vis_w) {
     if (out_rgb565 == nullptr) {
         if (out_vis_y0 != nullptr) *out_vis_y0 = 0;
         if (out_vis_h != nullptr) *out_vis_h = kEyeBufH;
+        if (out_vis_x0 != nullptr) *out_vis_x0 = 0;
+        if (out_vis_w != nullptr) *out_vis_w = kEyeBufW;
         return;
     }
 
@@ -99,12 +104,19 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
     constexpr float kCx = 0.5f * static_cast<float>(kEyeBufW);
     constexpr float kCy = 0.5f * static_cast<float>(kEyeBufH);
 
-    int32_t x0 = static_cast<int32_t>(std::floor(kCx - hw - 3.0f));
-    int32_t x1 = static_cast<int32_t>(std::ceil(kCx + hw + 3.0f));
-    int32_t y0 = static_cast<int32_t>(std::floor(kCy - hh - 3.0f));
-    int32_t y1 = static_cast<int32_t>(std::ceil(kCy + hh + 3.0f));
+    const bool rolled = std::fabs(params.roll_deg) > 0.03f;
+    const float roll = ClampF(params.roll_deg, -16.0f, 16.0f) * kDegToRad;
+    const float roll_cos = rolled ? std::cos(roll) : 1.0f;
+    const float roll_sin = rolled ? std::sin(roll) : 0.0f;
+    const float bound_w = hw * roll_cos + hh * std::fabs(roll_sin);
+    const float bound_h = hh * roll_cos + hw * std::fabs(roll_sin);
 
-    if (has_upper && ul > 0.12f && std::fabs(brow) < 2.0f && k_up < 8.0f) {
+    int32_t x0 = static_cast<int32_t>(std::floor(kCx - bound_w - 3.0f));
+    int32_t x1 = static_cast<int32_t>(std::ceil(kCx + bound_w + 3.0f));
+    int32_t y0 = static_cast<int32_t>(std::floor(kCy - bound_h - 3.0f));
+    int32_t y1 = static_cast<int32_t>(std::ceil(kCy + bound_h + 3.0f));
+
+    if (!rolled && has_upper && ul > 0.12f && std::fabs(brow) < 2.0f && k_up < 8.0f) {
         y0 = std::max(y0, static_cast<int32_t>(std::floor(kCy + ul_y - k_up - 4.0f)));
     }
 
@@ -113,21 +125,12 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
     y0 = std::clamp<int32_t>(y0, 0, kEyeBufH);
     y1 = std::clamp<int32_t>(y1, 0, kEyeBufH);
 
-    if (y0 > 0) {
-        std::memset(out_rgb565, 0, static_cast<size_t>(y0 * kEyeBufW) * sizeof(uint16_t));
-    }
-    if (y1 < kEyeBufH) {
-        std::memset(out_rgb565 + y1 * kEyeBufW, 0,
-                    static_cast<size_t>((kEyeBufH - y1) * kEyeBufW) * sizeof(uint16_t));
-    }
-
     if (x0 >= x1 || y0 >= y1) {
-        if (y0 < y1) {
-            std::memset(out_rgb565 + y0 * kEyeBufW, 0,
-                        static_cast<size_t>((y1 - y0) * kEyeBufW) * sizeof(uint16_t));
-        }
+        std::memset(out_rgb565, 0, static_cast<size_t>(2 * kEyeBufW) * sizeof(uint16_t));
         if (out_vis_y0 != nullptr) *out_vis_y0 = 0;
         if (out_vis_h != nullptr) *out_vis_h = 2;
+        if (out_vis_x0 != nullptr) *out_vis_x0 = 0;
+        if (out_vis_w != nullptr) *out_vis_w = 2;
         return;
     }
 
@@ -138,6 +141,16 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
     const float pup_r = static_cast<float>((params.pupil_color_hex >> 16) & 0xFFU);
     const float pup_g = static_cast<float>((params.pupil_color_hex >> 8) & 0xFFU);
     const float pup_b = static_cast<float>(params.pupil_color_hex & 0xFFU);
+    const uint16_t pup_solid = PackRgb565(static_cast<uint8_t>(pup_r + 0.5f),
+                                          static_cast<uint8_t>(pup_g + 0.5f),
+                                          static_cast<uint8_t>(pup_b + 0.5f));
+    float spiral_phase_256 = 0.0f;
+    if (params.spiral_active) {
+        spiral_phase_256 = std::fmod(params.spiral_phase * 40.7436654f, 256.0f);
+        if (spiral_phase_256 < 0.0f) {
+            spiral_phase_256 += 256.0f;
+        }
+    }
 
     // Gentle cool-tinted mint-aqua reflection (strictly capped below white)
     constexpr float kSheenR = 148.0f;
@@ -147,6 +160,10 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
     const float inv_hh = 1.0f / std::max(1.0f, hh);
     const float inv_hw = 1.0f / std::max(1.0f, hw);
     const float interior_thresh = -(k_max + 2.5f);
+    const bool sym_x = (!rolled && !params.has_pupil && !params.cool_sheen && !params.spiral_active &&
+                        std::fabs(brow) < 0.05f &&
+                        x0 < (kEyeBufW / 2) && x1 > (kEyeBufW / 2));
+    const int32_t x_loop_end = sym_x ? (kEyeBufW / 2) : x1;
 
     // Stage each scanline in L1 internal SRAM (248 bytes) then burst-memcpy to PSRAM
     uint16_t row_buf[kEyeBufW]{};
@@ -159,6 +176,8 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
 
     int32_t min_lit_y = kEyeBufH;
     int32_t max_lit_y = -1;
+    int32_t min_lit_x = kEyeBufW;
+    int32_t max_lit_x = -1;
 
     for (int32_t y = y0; y < y1; ++y) {
         const float py = (static_cast<float>(y) + 0.5f) - kCy;
@@ -180,100 +199,178 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
                                               static_cast<uint8_t>(row_g + 0.5f),
                                               static_cast<uint8_t>(row_b + 0.5f));
 
+        // Hoist y-invariant rounded-box SDF constants outside the x loop
+        const float blend = ClampF((py + 8.0f) * (1.0f / 16.0f), 0.0f, 1.0f);
+        const float r_row = rt + (rb - rt) * blend;
+        const float hw_r = hw - r_row;
+        const float qy = std::fabs(py) - (hh - r_row);
+        const float oy = (qy > 0.0f) ? qy : 0.0f;
+        const float oy2 = oy * oy;
+
         const float py_min_upper = py - ul_y;
         const float dy_lo = py - ll_cy;
         const float dy_lo2 = dy_lo * dy_lo;
+        const bool fast_up_row = !has_upper || ((py_min_upper * cos_a) > (k_up + 2.0f));
+        const bool fast_lo_row = !has_lower || (dy_lo2 >= lo_outer_r2);
 
-        for (int32_t x = x0; x < x1; ++x) {
-            const float px = (static_cast<float>(x) + 0.5f) - kCx;
-            const float lo_d2 = px * px + dy_lo2;
+        for (int32_t x = x0; x < x_loop_end; ++x) {
+            const float screen_x = (static_cast<float>(x) + 0.5f) - kCx;
+            const float px = rolled ? roll_cos * screen_x + roll_sin * py : screen_x;
+            const float local_y = rolled ? roll_cos * py - roll_sin * screen_x : py;
+            float local_r = r_row;
+            float local_qy = qy;
+            float local_oy = oy;
+            float local_oy2 = oy2;
+            float local_dy_lo2 = dy_lo2;
+            if (rolled) {
+                const float corner_mix = ClampF((local_y + 8.0f) * (1.0f / 16.0f), 0.0f, 1.0f);
+                local_r = rt + (rb - rt) * corner_mix;
+                local_qy = std::fabs(local_y) - (hh - local_r);
+                local_oy = std::max(0.0f, local_qy);
+                local_oy2 = local_oy * local_oy;
+                const float local_dy = local_y - ll_cy;
+                local_dy_lo2 = local_dy * local_dy;
+            }
+            const float lo_d2 = px * px + local_dy_lo2;
+            const float upper_distance = (local_y - ul_y) * cos_a - px * sin_a;
 
+            uint16_t packed = 0U;
             // Instant lower-lid full occlusion check (0 sqrt)
             if (has_lower && lo_d2 <= lo_inner_r2) {
-                row_buf[x] = 0U;
-                continue;
-            }
-
-            float d = SdEyeBox(px, py, hw, hh, rt, rb);
-            if (d >= 1.5f) {
-                row_buf[x] = 0U;
-                continue;
-            }
-
-            // Fast interior path when away from outer rim, lids, pupil, and sheen
-            if (!params.has_pupil && !params.cool_sheen && d < interior_thresh) {
-                const bool safe_up = !has_upper || ((py_min_upper * cos_a - px * sin_a) > (k_up + 2.0f));
-                const bool safe_lo = !has_lower || (lo_d2 >= lo_outer_r2);
-                if (safe_up && safe_lo) {
-                    row_buf[x] = row_solid;
-                    row_has_lit = (row_solid != 0U);
-                    continue;
-                }
-            }
-
-            if (has_upper) {
-                const float d_up = py_min_upper * cos_a - px * sin_a;
-                d = SmoothMax(d, -d_up, k_up);
-            }
-            if (has_lower && d < 1.5f && lo_d2 < lo_outer_r2) {
-                const float d_lo = std::sqrt(lo_d2) - ll_rad;
-                d = SmoothMax(d, -d_lo, k_lo);
-            }
-
-            if (d >= 1.25f) {
-                row_buf[x] = 0U;
-                continue;
-            }
-
-            const float cov = ClampF(0.5f - d * 0.85f, 0.0f, 1.0f);
-
-            float pr = row_r;
-            float pg = row_g;
-            float pb = row_b;
-
-            if (params.cool_sheen) {
-                const float diag = (px * 0.76f + py * 0.65f) * inv_hw;
-                const float dist1 = std::fabs(diag - params.sheen_phase);
-                const float dist2 = std::fabs(diag - (params.sheen_phase - 0.34f));
-                float s_mix = 0.0f;
-                if (dist1 < 0.22f) {
-                    s_mix = std::max(s_mix, (1.0f - dist1 * (1.0f / 0.22f)) * 0.42f);
-                }
-                if (dist2 < 0.11f) {
-                    s_mix = std::max(s_mix, (1.0f - dist2 * (1.0f / 0.11f)) * 0.26f);
-                }
-                if (s_mix > 0.0f) {
-                    pr += (kSheenR - pr) * s_mix;
-                    pg += (kSheenG - pg) * s_mix;
-                    pb += (kSheenB - pb) * s_mix;
-                }
-            }
-
-            if (params.has_pupil) {
-                const float dxp = px - params.pupil_ox;
-                const float dyp = py - params.pupil_oy;
-                const float dp = std::sqrt(dxp * dxp + dyp * dyp) - params.pupil_radius;
-                if (dp < 1.25f) {
-                    const float p_cov = ClampF(0.5f - dp * 0.85f, 0.0f, 1.0f);
-                    pr += (pup_r - pr) * p_cov;
-                    pg += (pup_g - pg) * p_cov;
-                    pb += (pup_b - pb) * p_cov;
-                }
-            }
-
-            uint16_t packed;
-            if (cov >= 0.995f) {
-                packed = PackRgb565(static_cast<uint8_t>(pr + 0.5f),
-                                    static_cast<uint8_t>(pg + 0.5f),
-                                    static_cast<uint8_t>(pb + 0.5f));
+                packed = 0U;
             } else {
-                packed = PackRgb565(static_cast<uint8_t>(pr * cov + 0.5f),
-                                    static_cast<uint8_t>(pg * cov + 0.5f),
-                                    static_cast<uint8_t>(pb * cov + 0.5f));
+                float d = SdEyeBoxRow(px, rolled ? hw - local_r : hw_r, local_qy, local_oy, local_oy2, local_r);
+                if (d >= 1.5f) {
+                    packed = 0U;
+                } else if (!params.has_pupil && !params.cool_sheen && !params.spiral_active &&
+                           d < interior_thresh &&
+                           ((!rolled && fast_up_row) || !has_upper || upper_distance > (k_up + 2.0f)) &&
+                           ((!rolled && fast_lo_row) || !has_lower || lo_d2 >= lo_outer_r2)) {
+                    // Fast interior path when away from outer rim, lids, pupil, and sheen
+                    packed = row_solid;
+                } else {
+                    if (has_upper) {
+                        const float d_up = upper_distance;
+                        d = SmoothMax(d, -d_up, k_up);
+                    }
+                    if (has_lower && d < 1.5f && lo_d2 < lo_outer_r2) {
+                        const float d_lo = std::sqrt(lo_d2) - ll_rad;
+                        d = SmoothMax(d, -d_lo, k_lo);
+                    }
+
+                    if (d >= 1.25f) {
+                        packed = 0U;
+                    } else {
+                        const float cov = ClampF(0.5f - d * 0.85f, 0.0f, 1.0f);
+                        float pr = row_r;
+                        float pg = row_g;
+                        float pb = row_b;
+
+                        if (params.cool_sheen) {
+                            const float diag = (px * 0.76f + local_y * 0.65f) * inv_hw;
+                            const float dist1 = std::fabs(diag - params.sheen_phase);
+                            const float dist2 = std::fabs(diag - (params.sheen_phase - 0.34f));
+                            float s_mix = 0.0f;
+                            if (dist1 < 0.22f) {
+                                s_mix = std::max(s_mix, (1.0f - dist1 * (1.0f / 0.22f)) * 0.42f);
+                            }
+                            if (dist2 < 0.11f) {
+                                s_mix = std::max(s_mix, (1.0f - dist2 * (1.0f / 0.11f)) * 0.26f);
+                            }
+                            if (s_mix > 0.0f) {
+                                pr += (kSheenR - pr) * s_mix;
+                                pg += (kSheenG - pg) * s_mix;
+                                pb += (kSheenB - pb) * s_mix;
+                            }
+                        }
+
+                        uint8_t s_cov_u8 = 0U;
+                        bool spiral_solid_handled = false;
+                        if (params.spiral_active) {
+                            const float ax = std::fabs(px);
+                            const float ay = std::fabs(local_y);
+                            const float mx = (ax >= ay) ? ax : ay;
+                            const float mn = (ax >= ay) ? ay : ax;
+                            float r = 0.0f;
+                            float theta_256 = 0.0f;
+                            if (mx >= 1e-4f) {
+                                // Two-segment alpha-max+beta-min (<1% error, 0 sqrt) + octant atan2 (<0.2 deg error, 1 div)
+                                r = (mn <= 0.41421356f * mx)
+                                        ? (0.99f * mx + 0.197f * mn)
+                                        : (0.84f * mx + 0.561f * mn);
+                                const float t = mn / mx;
+                                const float oct = t * (43.123f - 11.123f * t);
+                                float a = (ax >= ay) ? oct : (64.0f - oct);
+                                if (px < 0.0f) {
+                                    a = 128.0f - a;
+                                }
+                                theta_256 = (local_y < 0.0f) ? (256.0f - a) : a;
+                            }
+                            const int32_t idx =
+                                static_cast<int32_t>(r * 14.66772f - theta_256 - spiral_phase_256 + 1024.0f) & 255;
+                            if (idx >= 128) {
+                                const int32_t edge = std::min(idx - 128, 256 - idx);
+                                s_cov_u8 = (edge >= 20) ? 255U : kSpiralEdgeRamp[edge];
+                            }
+                            if (r < 5.5f) {
+                                const uint8_t center_u8 =
+                                    static_cast<uint8_t>(ClampF((5.5f - r) * 127.5f, 0.0f, 255.0f));
+                                if (center_u8 > s_cov_u8) {
+                                    s_cov_u8 = center_u8;
+                                }
+                            }
+                            if (!params.has_pupil && !params.cool_sheen && cov >= 0.995f &&
+                                (s_cov_u8 == 0U || s_cov_u8 == 255U)) {
+                                packed = (s_cov_u8 == 0U) ? row_solid : pup_solid;
+                                spiral_solid_handled = true;
+                            } else if (s_cov_u8 > 0U) {
+                                const float s_cov = static_cast<float>(s_cov_u8) * (1.0f / 255.0f);
+                                pr += (pup_r - pr) * s_cov;
+                                pg += (pup_g - pg) * s_cov;
+                                pb += (pup_b - pb) * s_cov;
+                            }
+                        }
+
+                        if (!spiral_solid_handled) {
+                            if (params.has_pupil) {
+                                const float dxp = px - params.pupil_ox;
+                                const float dyp = local_y - params.pupil_oy;
+                                const float dp = std::sqrt(dxp * dxp + dyp * dyp) - params.pupil_radius;
+                                if (dp < 1.25f) {
+                                    const float p_cov = ClampF(0.5f - dp * 0.85f, 0.0f, 1.0f);
+                                    pr += (pup_r - pr) * p_cov;
+                                    pg += (pup_g - pg) * p_cov;
+                                    pb += (pup_b - pb) * p_cov;
+                                }
+                            }
+
+                            if (cov >= 0.995f) {
+                                packed = PackRgb565(static_cast<uint8_t>(pr + 0.5f),
+                                                    static_cast<uint8_t>(pg + 0.5f),
+                                                    static_cast<uint8_t>(pb + 0.5f));
+                            } else {
+                                packed = PackRgb565(static_cast<uint8_t>(pr * cov + 0.5f),
+                                                    static_cast<uint8_t>(pg * cov + 0.5f),
+                                                    static_cast<uint8_t>(pb * cov + 0.5f));
+                            }
+                        }
+                    }
+                }
             }
+
             row_buf[x] = packed;
-            if (packed != 0U) {
+            if (sym_x) {
+                const int32_t mx = kEyeBufW - 1 - x;
+                row_buf[mx] = packed;
+                if (packed != 0U) {
+                    row_has_lit = true;
+                    if (x < min_lit_x) min_lit_x = x;
+                    if (mx > max_lit_x) max_lit_x = mx;
+                }
+            } else if (packed != 0U) {
                 row_has_lit = true;
+                if (x < min_lit_x) min_lit_x = x;
+                if (x > max_lit_x) max_lit_x = x;
             }
         }
 
@@ -284,14 +381,22 @@ void RenderEyeSdfRgb565(const EyeSdfParams& params,
         std::memcpy(out_rgb565 + y * kEyeBufW, row_buf, static_cast<size_t>(kEyeBufW) * sizeof(uint16_t));
     }
 
-    if (max_lit_y >= min_lit_y) {
-        const int32_t cy0 = std::clamp<int32_t>(min_lit_y - 1, 0, kEyeBufH - 2);
-        const int32_t ch = std::clamp<int32_t>(max_lit_y - cy0 + 2, 2, kEyeBufH - cy0);
+    if (max_lit_y >= min_lit_y && max_lit_x >= min_lit_x) {
+        const int32_t cy0 = std::clamp<int32_t>(min_lit_y - 1, y0, kEyeBufH - 2);
+        const int32_t cy1 = std::min<int32_t>(y1, max_lit_y + 2);
+        const int32_t ch = std::clamp<int32_t>(cy1 - cy0, 2, kEyeBufH - cy0);
+        const int32_t cx0 = std::clamp<int32_t>(min_lit_x - 1, 0, kEyeBufW - 2);
+        const int32_t cw = std::clamp<int32_t>(max_lit_x - cx0 + 2, 2, kEyeBufW - cx0);
         if (out_vis_y0 != nullptr) *out_vis_y0 = cy0;
         if (out_vis_h != nullptr) *out_vis_h = ch;
+        if (out_vis_x0 != nullptr) *out_vis_x0 = cx0;
+        if (out_vis_w != nullptr) *out_vis_w = cw;
     } else {
+        std::memset(out_rgb565, 0, static_cast<size_t>(2 * kEyeBufW) * sizeof(uint16_t));
         if (out_vis_y0 != nullptr) *out_vis_y0 = 0;
         if (out_vis_h != nullptr) *out_vis_h = 2;
+        if (out_vis_x0 != nullptr) *out_vis_x0 = 0;
+        if (out_vis_w != nullptr) *out_vis_w = 2;
     }
 }
 
@@ -329,9 +434,12 @@ bool AreEyeSdfParamsNearEqual(const EyeSdfParams& a, const EyeSdfParams& b) {
     constexpr float kSheenTol = 0.025f;
 #endif
 
-    if (a.eye_color_hex != b.eye_color_hex ||
+    if (std::fabs(a.roll_deg - b.roll_deg) > 0.15f ||
+        ((a.roll_deg == 0.0f) != (b.roll_deg == 0.0f)) ||
+        a.eye_color_hex != b.eye_color_hex ||
         a.has_pupil != b.has_pupil ||
         a.cool_sheen != b.cool_sheen ||
+        a.spiral_active != b.spiral_active ||
         a.enable_inner_depth != b.enable_inner_depth ||
         a.scanline_fx != b.scanline_fx) {
         return false;
@@ -358,6 +466,9 @@ bool AreEyeSdfParamsNearEqual(const EyeSdfParams& a, const EyeSdfParams& b) {
     if (a.cool_sheen && std::fabs(a.sheen_phase - b.sheen_phase) > kSheenTol) {
         return false;
     }
+    if (a.spiral_active && std::fabs(a.spiral_phase - b.spiral_phase) > 0.14f) {
+        return false;
+    }
     return true;
 }
 
@@ -371,7 +482,10 @@ bool AreEyeSdfParamsHorizontalMirror(const EyeSdfParams& left, const EyeSdfParam
     constexpr float kMirrorLidTol  = 0.004f;
     constexpr float kMirrorBrowTol = 0.25f;
 #endif
-    if (left.has_pupil || right.has_pupil || left.cool_sheen || right.cool_sheen) {
+    if (std::fabs(left.roll_deg + right.roll_deg) > 0.03f ||
+        left.has_pupil || right.has_pupil || left.cool_sheen || right.cool_sheen ||
+        left.spiral_active != right.spiral_active ||
+        (left.spiral_active && std::fabs(left.spiral_phase - right.spiral_phase) > 0.14f)) {
         return false;
     }
     if (left.eye_color_hex != right.eye_color_hex ||

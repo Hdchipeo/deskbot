@@ -1,0 +1,1306 @@
+{
+  "schema_version": 1,
+  "beat_ms": 8000,
+  "stories": [
+    {
+      "name": "story_morning_cafe",
+      "title": "Bình minh ở quán cà phê",
+      "category": "food",
+      "theme": "cafe",
+      "color": "amber",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Thức dậy",
+          "icon": "sunrise",
+          "emotion": "sleepy",
+          "gaze": [
+            0,
+            -0.5
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 6,
+          "motion_duration_ms": 2400,
+          "effect": "sunrise",
+          "cue": "wake_ack"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Chọn cà phê",
+          "icon": "coffee",
+          "emotion": "thinking",
+          "gaze": [
+            -0.5,
+            -0.4
+          ],
+          "pan_deg": -14,
+          "tilt_deg": 3,
+          "motion_duration_ms": 2400,
+          "effect": "chase",
+          "cue": "curious"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Thêm nước",
+          "icon": "droplet",
+          "emotion": "happy",
+          "gaze": [
+            0.5,
+            -0.4
+          ],
+          "pan_deg": 12,
+          "tilt_deg": -4,
+          "motion_duration_ms": 2400,
+          "effect": "pour",
+          "cue": "bubble_blip"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Làm nóng",
+          "icon": "flame",
+          "emotion": "confident",
+          "gaze": [
+            0,
+            -0.6
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "embers",
+          "cue": "power_up"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Cà phê đang pha",
+          "icon": "coffee",
+          "emotion": "relaxed",
+          "gaze": [
+            0,
+            -0.5
+          ],
+          "pan_deg": -8,
+          "tilt_deg": 2,
+          "motion_duration_ms": 2400,
+          "effect": "steam",
+          "cue": "steam_sip"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Nhấp thử",
+          "icon": "coffee",
+          "emotion": "delicious",
+          "gaze": [
+            0,
+            0.4
+          ],
+          "pan_deg": 0,
+          "tilt_deg": -10,
+          "motion_duration_ms": 2400,
+          "effect": "sip",
+          "cue": "yummy_munch"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Tỉnh táo rồi!",
+          "icon": "zap",
+          "emotion": "surprised",
+          "gaze": [
+            0,
+            -0.4
+          ],
+          "pan_deg": 8,
+          "tilt_deg": 8,
+          "motion_duration_ms": 2400,
+          "effect": "burst",
+          "cue": "idea_ding"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Sẵn sàng ngày mới",
+          "icon": "sun",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "sunrise",
+          "cue": "ta_da"
+        }
+      ]
+    },
+    {
+      "name": "story_coding_rescue",
+      "title": "Giải cứu bản build",
+      "category": "work_search",
+      "theme": "code",
+      "color": "cyan",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Mở bản build",
+          "icon": "laptop",
+          "emotion": "confident",
+          "gaze": [
+            0,
+            -0.5
+          ],
+          "pan_deg": 0,
+          "tilt_deg": -4,
+          "motion_duration_ms": 2400,
+          "effect": "scan",
+          "cue": "data_scan"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Ôi! Có lỗi",
+          "icon": "bug",
+          "emotion": "shocked",
+          "gaze": [
+            0.5,
+            -0.3
+          ],
+          "pan_deg": 12,
+          "tilt_deg": 5,
+          "motion_duration_ms": 2400,
+          "effect": "glitch",
+          "cue": "error"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Dò nguyên nhân",
+          "icon": "search",
+          "emotion": "thinking",
+          "gaze": [
+            -0.6,
+            -0.4
+          ],
+          "pan_deg": -18,
+          "tilt_deg": -3,
+          "motion_duration_ms": 2400,
+          "effect": "scan",
+          "cue": "curious"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Tìm tài liệu",
+          "icon": "book-open",
+          "emotion": "thinking",
+          "gaze": [
+            0.5,
+            0.2
+          ],
+          "pan_deg": 15,
+          "tilt_deg": -6,
+          "motion_duration_ms": 2400,
+          "effect": "chase",
+          "cue": "data_scan"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Có ý tưởng!",
+          "icon": "lightbulb",
+          "emotion": "surprised",
+          "gaze": [
+            0,
+            -0.6
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 8,
+          "motion_duration_ms": 2400,
+          "effect": "ignition",
+          "cue": "idea_ding"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Sửa từng dòng",
+          "icon": "laptop",
+          "emotion": "confident",
+          "gaze": [
+            -0.3,
+            0.2
+          ],
+          "pan_deg": -10,
+          "tilt_deg": -5,
+          "motion_duration_ms": 2400,
+          "effect": "scan",
+          "cue": "arcade_beep"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Kiểm tra: xanh!",
+          "icon": "circle-check",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            -0.3
+          ],
+          "pan_deg": 10,
+          "tilt_deg": 5,
+          "motion_duration_ms": 2400,
+          "effect": "burst",
+          "cue": "ack_yes"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Build thành công",
+          "icon": "trophy",
+          "emotion": "cool",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "confetti",
+          "cue": "ta_da"
+        }
+      ]
+    },
+    {
+      "name": "story_space_expedition",
+      "title": "Chuyến thám hiểm vũ trụ",
+      "category": "idle_play",
+      "theme": "space",
+      "color": "pink",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Lên đường khám phá",
+          "icon": "map",
+          "emotion": "thinking",
+          "gaze": [
+            -0.4,
+            -0.5
+          ],
+          "pan_deg": -10,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "scan",
+          "cue": "data_scan"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Kiểm tra phi thuyền",
+          "icon": "rocket",
+          "emotion": "confident",
+          "gaze": [
+            0.4,
+            -0.4
+          ],
+          "pan_deg": 12,
+          "tilt_deg": 6,
+          "motion_duration_ms": 2400,
+          "effect": "chase",
+          "cue": "ack_yes"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Sẵn sàng cất cánh",
+          "icon": "alarm-clock",
+          "emotion": "surprised",
+          "gaze": [
+            0,
+            -0.5
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 8,
+          "motion_duration_ms": 2400,
+          "effect": "countdown",
+          "cue": "drumroll"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Cất cánh!",
+          "icon": "rocket",
+          "emotion": "shocked",
+          "gaze": [
+            0,
+            -0.8
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 12,
+          "motion_duration_ms": 2400,
+          "effect": "launch",
+          "cue": "power_up"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Vào quỹ đạo",
+          "icon": "orbit",
+          "emotion": "relaxed",
+          "gaze": [
+            0.5,
+            -0.2
+          ],
+          "pan_deg": 20,
+          "tilt_deg": 6,
+          "motion_duration_ms": 2400,
+          "effect": "orbit",
+          "cue": "zen_chime"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Hành tinh mới",
+          "icon": "orbit",
+          "emotion": "surprised",
+          "gaze": [
+            -0.6,
+            -0.4
+          ],
+          "pan_deg": -20,
+          "tilt_deg": 8,
+          "motion_duration_ms": 2400,
+          "effect": "orbit",
+          "cue": "gasp_wow"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Ghi lại khám phá",
+          "icon": "book-open",
+          "emotion": "thinking",
+          "gaze": [
+            0,
+            0.4
+          ],
+          "pan_deg": -6,
+          "tilt_deg": -5,
+          "motion_duration_ms": 2400,
+          "effect": "chase",
+          "cue": "data_scan"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Trở về an toàn",
+          "icon": "star",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "burst",
+          "cue": "ta_da"
+        }
+      ]
+    },
+    {
+      "name": "story_rainy_city",
+      "title": "Cơn mưa ngang phố",
+      "category": "weather",
+      "theme": "city",
+      "color": "cyan",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Phố đang nắng",
+          "icon": "sun",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            -0.5
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 5,
+          "motion_duration_ms": 2400,
+          "effect": "sunrise",
+          "cue": "notify_chime"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Mây kéo đến",
+          "icon": "cloud-sun",
+          "emotion": "confused",
+          "gaze": [
+            -0.6,
+            -0.6
+          ],
+          "pan_deg": -14,
+          "tilt_deg": 8,
+          "motion_duration_ms": 2400,
+          "effect": "drift",
+          "cue": "curious"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Gió qua mái nhà",
+          "icon": "wind",
+          "emotion": "surprised",
+          "gaze": [
+            0.6,
+            -0.3
+          ],
+          "pan_deg": 16,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "wind",
+          "cue": "ocean_wave"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Giọt mưa đầu tiên",
+          "icon": "cloud-rain",
+          "emotion": "sad",
+          "gaze": [
+            0,
+            -0.5
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 7,
+          "motion_duration_ms": 2400,
+          "effect": "rain",
+          "cue": "rain_plink"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Mở ô thôi",
+          "icon": "umbrella",
+          "emotion": "confident",
+          "gaze": [
+            -0.3,
+            -0.4
+          ],
+          "pan_deg": -10,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "rain",
+          "cue": "ack_yes"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Sấm xa phía trời",
+          "icon": "cloud-lightning",
+          "emotion": "shocked",
+          "gaze": [
+            0.6,
+            -0.6
+          ],
+          "pan_deg": 18,
+          "tilt_deg": 10,
+          "motion_duration_ms": 2400,
+          "effect": "lightning",
+          "cue": "thunder_rumble"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Mưa đang tạnh",
+          "icon": "droplet",
+          "emotion": "relaxed",
+          "gaze": [
+            0,
+            0.3
+          ],
+          "pan_deg": -8,
+          "tilt_deg": -2,
+          "motion_duration_ms": 2400,
+          "effect": "rain",
+          "cue": "sigh_relief"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Nắng lại lên",
+          "icon": "sunrise",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "sunrise",
+          "cue": "zen_chime"
+        }
+      ]
+    },
+    {
+      "name": "story_neon_dj",
+      "title": "Sân khấu DJ neon",
+      "category": "music",
+      "theme": "stage",
+      "color": "pink",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Đeo tai nghe",
+          "icon": "headphones",
+          "emotion": "cool",
+          "gaze": [
+            0,
+            -0.4
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 3,
+          "motion_duration_ms": 2400,
+          "effect": "ignition",
+          "cue": "wake_ack"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Chọn đĩa nhạc",
+          "icon": "disc-3",
+          "emotion": "thinking",
+          "gaze": [
+            -0.6,
+            -0.3
+          ],
+          "pan_deg": -16,
+          "tilt_deg": -4,
+          "motion_duration_ms": 2400,
+          "effect": "spin",
+          "cue": "data_scan"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Nhịp bắt đầu",
+          "icon": "eighth-notes",
+          "emotion": "happy",
+          "gaze": [
+            0.4,
+            -0.4
+          ],
+          "pan_deg": 14,
+          "tilt_deg": 5,
+          "motion_duration_ms": 2400,
+          "effect": "equalizer",
+          "cue": "groove_beat"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Bass lên nào",
+          "icon": "volume-2",
+          "emotion": "confident",
+          "gaze": [
+            -0.4,
+            0.1
+          ],
+          "pan_deg": -14,
+          "tilt_deg": -4,
+          "motion_duration_ms": 2400,
+          "effect": "equalizer",
+          "cue": "groove_beat"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Theo giai điệu",
+          "icon": "headphones",
+          "emotion": "relaxed",
+          "gaze": [
+            0.4,
+            -0.2
+          ],
+          "pan_deg": 14,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "sway",
+          "cue": "groove_beat"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Đến đoạn solo",
+          "icon": "eighth-notes",
+          "emotion": "funny",
+          "gaze": [
+            -0.4,
+            -0.4
+          ],
+          "pan_deg": -18,
+          "tilt_deg": 6,
+          "motion_duration_ms": 2400,
+          "effect": "orbit",
+          "cue": "arcade_beep"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Cao trào neon",
+          "icon": "disc-3",
+          "emotion": "laughing",
+          "gaze": [
+            0.5,
+            -0.3
+          ],
+          "pan_deg": 18,
+          "tilt_deg": 8,
+          "motion_duration_ms": 2400,
+          "effect": "confetti",
+          "cue": "groove_beat"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Cảm ơn khán giả",
+          "icon": "heart",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "heartbeat",
+          "cue": "ta_da"
+        }
+      ]
+    },
+    {
+      "name": "story_ramen_midnight",
+      "title": "Bếp ramen đêm",
+      "category": "food",
+      "theme": "kitchen",
+      "color": "amber",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Bụng đói rồi",
+          "icon": "utensils",
+          "emotion": "sad",
+          "gaze": [
+            0,
+            0.5
+          ],
+          "pan_deg": 0,
+          "tilt_deg": -7,
+          "motion_duration_ms": 2400,
+          "effect": "sway",
+          "cue": "curious"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Chọn ramen nhé",
+          "icon": "soup",
+          "emotion": "thinking",
+          "gaze": [
+            -0.4,
+            -0.4
+          ],
+          "pan_deg": -14,
+          "tilt_deg": 2,
+          "motion_duration_ms": 2400,
+          "effect": "chase",
+          "cue": "ack_yes"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Đun nước",
+          "icon": "flame",
+          "emotion": "confident",
+          "gaze": [
+            0.4,
+            -0.4
+          ],
+          "pan_deg": 14,
+          "tilt_deg": 5,
+          "motion_duration_ms": 2400,
+          "effect": "embers",
+          "cue": "power_up"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Mì đang chín",
+          "icon": "soup",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            -0.5
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "steam",
+          "cue": "bubble_blip"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Nêm nếm nước dùng",
+          "icon": "soup",
+          "emotion": "surprised",
+          "gaze": [
+            -0.5,
+            -0.2
+          ],
+          "pan_deg": -12,
+          "tilt_deg": 1,
+          "motion_duration_ms": 2400,
+          "effect": "pour",
+          "cue": "arcade_beep"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Nếm một chút",
+          "icon": "utensils",
+          "emotion": "delicious",
+          "gaze": [
+            0,
+            0.3
+          ],
+          "pan_deg": 0,
+          "tilt_deg": -10,
+          "motion_duration_ms": 2400,
+          "effect": "sip",
+          "cue": "yummy_munch"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Ngon tuyệt vời",
+          "icon": "soup",
+          "emotion": "laughing",
+          "gaze": [
+            0.3,
+            -0.3
+          ],
+          "pan_deg": 10,
+          "tilt_deg": 7,
+          "motion_duration_ms": 2400,
+          "effect": "steam",
+          "cue": "emo_delicious"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Dọn bếp gọn gàng",
+          "icon": "circle-check",
+          "emotion": "relaxed",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "burst",
+          "cue": "zen_chime"
+        }
+      ]
+    },
+    {
+      "name": "story_birthday_surprise",
+      "title": "Sinh nhật bất ngờ",
+      "category": "holiday",
+      "theme": "party",
+      "color": "pink",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Giấu món quà",
+          "icon": "gift",
+          "emotion": "winking",
+          "gaze": [
+            -0.6,
+            0.1
+          ],
+          "pan_deg": -16,
+          "tilt_deg": -2,
+          "motion_duration_ms": 2400,
+          "effect": "ignition",
+          "cue": "peekaboo_hide"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Có ai nhìn không?",
+          "icon": "search",
+          "emotion": "thinking",
+          "gaze": [
+            0.6,
+            -0.2
+          ],
+          "pan_deg": 18,
+          "tilt_deg": 3,
+          "motion_duration_ms": 2400,
+          "effect": "scan",
+          "cue": "curious"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Chuẩn bị bánh",
+          "icon": "cake-slice",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            -0.5
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 5,
+          "motion_duration_ms": 2400,
+          "effect": "chase",
+          "cue": "birthday_tune"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Thắp sáng nào",
+          "icon": "flame",
+          "emotion": "confident",
+          "gaze": [
+            0,
+            -0.6
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 7,
+          "motion_duration_ms": 2400,
+          "effect": "embers",
+          "cue": "idea_ding"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Tặng bạn món quà",
+          "icon": "gift",
+          "emotion": "loving",
+          "gaze": [
+            -0.3,
+            -0.3
+          ],
+          "pan_deg": -10,
+          "tilt_deg": 2,
+          "motion_duration_ms": 2400,
+          "effect": "heartbeat",
+          "cue": "notify_chime"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Bất ngờ chưa!",
+          "icon": "party-popper",
+          "emotion": "surprised",
+          "gaze": [
+            0,
+            -0.4
+          ],
+          "pan_deg": 10,
+          "tilt_deg": 9,
+          "motion_duration_ms": 2400,
+          "effect": "burst",
+          "cue": "peekaboo_boo"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Chúc mừng sinh nhật",
+          "icon": "cake-slice",
+          "emotion": "laughing",
+          "gaze": [
+            0.3,
+            -0.3
+          ],
+          "pan_deg": -8,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "confetti",
+          "cue": "birthday_tune"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Gửi ngàn yêu thương",
+          "icon": "heart",
+          "emotion": "loving",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "heartbeat",
+          "cue": "ta_da"
+        }
+      ]
+    },
+    {
+      "name": "story_lost_cat_rescue",
+      "title": "Cứu hộ mèo đi lạc",
+      "category": "idle_play",
+      "theme": "garden",
+      "color": "mint",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Nghe tiếng mèo",
+          "icon": "cat",
+          "emotion": "surprised",
+          "gaze": [
+            -0.6,
+            -0.2
+          ],
+          "pan_deg": -18,
+          "tilt_deg": 5,
+          "motion_duration_ms": 2400,
+          "effect": "ignition",
+          "cue": "cat_meow"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Quan sát quanh đây",
+          "icon": "search",
+          "emotion": "thinking",
+          "gaze": [
+            0.6,
+            -0.2
+          ],
+          "pan_deg": 20,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "scan",
+          "cue": "curious"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Dấu chân nhỏ",
+          "icon": "paw-print",
+          "emotion": "thinking",
+          "gaze": [
+            -0.5,
+            0.6
+          ],
+          "pan_deg": -16,
+          "tilt_deg": -8,
+          "motion_duration_ms": 2400,
+          "effect": "tracks",
+          "cue": "data_scan"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Mèo ơi, lại đây",
+          "icon": "heart",
+          "emotion": "loving",
+          "gaze": [
+            0.4,
+            -0.2
+          ],
+          "pan_deg": 12,
+          "tilt_deg": 2,
+          "motion_duration_ms": 2400,
+          "effect": "heartbeat",
+          "cue": "cat_meow"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Có đồ ăn này",
+          "icon": "soup",
+          "emotion": "delicious",
+          "gaze": [
+            0,
+            0.4
+          ],
+          "pan_deg": 0,
+          "tilt_deg": -5,
+          "motion_duration_ms": 2400,
+          "effect": "steam",
+          "cue": "yummy_munch"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Tìm thấy mèo rồi!",
+          "icon": "cat",
+          "emotion": "happy",
+          "gaze": [
+            -0.4,
+            -0.3
+          ],
+          "pan_deg": -10,
+          "tilt_deg": 6,
+          "motion_duration_ms": 2400,
+          "effect": "burst",
+          "cue": "pet_purr"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Chơi cùng nhau",
+          "icon": "gamepad-2",
+          "emotion": "silly",
+          "gaze": [
+            0.5,
+            -0.2
+          ],
+          "pan_deg": 14,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "bounce",
+          "cue": "bounce_boing"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Cùng về nhà nhé",
+          "icon": "paw-print",
+          "emotion": "loving",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "tracks",
+          "cue": "zen_chime"
+        }
+      ]
+    },
+    {
+      "name": "story_focus_and_rest",
+      "title": "Phiên tập trung và thư giãn",
+      "category": "work_search",
+      "theme": "study",
+      "color": "mint",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Chọn một mục tiêu",
+          "icon": "book-open",
+          "emotion": "thinking",
+          "gaze": [
+            0,
+            -0.4
+          ],
+          "pan_deg": 0,
+          "tilt_deg": -3,
+          "motion_duration_ms": 2400,
+          "effect": "chase",
+          "cue": "notify_chime"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Đặt giờ tập trung",
+          "icon": "timer",
+          "emotion": "confident",
+          "gaze": [
+            -0.4,
+            -0.5
+          ],
+          "pan_deg": -10,
+          "tilt_deg": 3,
+          "motion_duration_ms": 2400,
+          "effect": "countdown",
+          "cue": "ack_yes"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Làm từng việc nhỏ",
+          "icon": "laptop",
+          "emotion": "thinking",
+          "gaze": [
+            0,
+            0.2
+          ],
+          "pan_deg": 0,
+          "tilt_deg": -5,
+          "motion_duration_ms": 2400,
+          "effect": "scan",
+          "cue": "data_scan"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Ồ! Bị phân tâm",
+          "icon": "gamepad-2",
+          "emotion": "confused",
+          "gaze": [
+            0.6,
+            -0.2
+          ],
+          "pan_deg": 18,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "glitch",
+          "cue": "curious"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Quay lại mục tiêu",
+          "icon": "book-open",
+          "emotion": "confident",
+          "gaze": [
+            -0.4,
+            0.1
+          ],
+          "pan_deg": -12,
+          "tilt_deg": -4,
+          "motion_duration_ms": 2400,
+          "effect": "chase",
+          "cue": "ack_yes"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Hoàn tất rồi",
+          "icon": "circle-check",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            -0.3
+          ],
+          "pan_deg": 10,
+          "tilt_deg": 6,
+          "motion_duration_ms": 2400,
+          "effect": "burst",
+          "cue": "ta_da"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Hít vào, thở chậm",
+          "icon": "heart",
+          "emotion": "relaxed",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 3,
+          "motion_duration_ms": 2400,
+          "effect": "breathe",
+          "cue": "zen_chime"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Cho mình nghỉ nhé",
+          "icon": "moon",
+          "emotion": "sleepy",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "breathe",
+          "cue": "sleep_sigh"
+        }
+      ]
+    },
+    {
+      "name": "story_lakeside_camp",
+      "title": "Cắm trại bên hồ",
+      "category": "relax",
+      "theme": "lake",
+      "color": "cyan",
+      "duration_ms": 64000,
+      "beats": [
+        {
+          "t_ms": 0,
+          "action": "Mở bản đồ",
+          "icon": "map",
+          "emotion": "thinking",
+          "gaze": [
+            -0.5,
+            0.2
+          ],
+          "pan_deg": -14,
+          "tilt_deg": -3,
+          "motion_duration_ms": 2400,
+          "effect": "scan",
+          "cue": "data_scan"
+        },
+        {
+          "t_ms": 8000,
+          "action": "Tìm hướng đi",
+          "icon": "compass",
+          "emotion": "confident",
+          "gaze": [
+            0.6,
+            -0.3
+          ],
+          "pan_deg": 18,
+          "tilt_deg": 5,
+          "motion_duration_ms": 2400,
+          "effect": "spin",
+          "cue": "ack_yes"
+        },
+        {
+          "t_ms": 16000,
+          "action": "Dựng lều bên hồ",
+          "icon": "tent",
+          "emotion": "happy",
+          "gaze": [
+            0,
+            -0.4
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 4,
+          "motion_duration_ms": 2400,
+          "effect": "ignition",
+          "cue": "ta_da"
+        },
+        {
+          "t_ms": 24000,
+          "action": "Khám phá rừng cây",
+          "icon": "trees",
+          "emotion": "surprised",
+          "gaze": [
+            -0.6,
+            -0.6
+          ],
+          "pan_deg": -20,
+          "tilt_deg": 10,
+          "motion_duration_ms": 2400,
+          "effect": "wind",
+          "cue": "ocean_wave"
+        },
+        {
+          "t_ms": 32000,
+          "action": "Chờ cá cắn câu",
+          "icon": "fish",
+          "emotion": "thinking",
+          "gaze": [
+            0.4,
+            0.4
+          ],
+          "pan_deg": 12,
+          "tilt_deg": -6,
+          "motion_duration_ms": 2400,
+          "effect": "swim",
+          "cue": "bubble_blip"
+        },
+        {
+          "t_ms": 40000,
+          "action": "Sóng chiều lăn tăn",
+          "icon": "wind",
+          "emotion": "relaxed",
+          "gaze": [
+            -0.3,
+            0.1
+          ],
+          "pan_deg": -8,
+          "tilt_deg": 2,
+          "motion_duration_ms": 2400,
+          "effect": "waves",
+          "cue": "ocean_wave"
+        },
+        {
+          "t_ms": 48000,
+          "action": "Ngắm sao đêm",
+          "icon": "star",
+          "emotion": "loving",
+          "gaze": [
+            0.4,
+            -0.8
+          ],
+          "pan_deg": 10,
+          "tilt_deg": 12,
+          "motion_duration_ms": 2400,
+          "effect": "orbit",
+          "cue": "zen_chime"
+        },
+        {
+          "t_ms": 56000,
+          "action": "Ngủ yên bên hồ",
+          "icon": "moon",
+          "emotion": "sleepy",
+          "gaze": [
+            0,
+            0
+          ],
+          "pan_deg": 0,
+          "tilt_deg": 0,
+          "motion_duration_ms": 4000,
+          "effect": "breathe",
+          "cue": "sleep_sigh"
+        }
+      ]
+    }
+  ]
+}

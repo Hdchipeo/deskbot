@@ -101,6 +101,15 @@ struct MotionKeyframe {
     EaseType ease;
 };
 
+enum class SceneServoMode : uint8_t { kRelease, kTrack, kHold, kQuiet };
+struct SceneServoReference {
+    SceneServoMode mode = SceneServoMode::kRelease;
+    uint32_t generation = 0;
+    float pan_deg = 0, tilt_deg = 0;
+    float max_vel_dps = 50, max_acc_dps2 = 180;
+    bool return_to_neutral = false;
+};
+
 struct MotionTelemetry {
     float    pan_deg;
     float    tilt_deg;

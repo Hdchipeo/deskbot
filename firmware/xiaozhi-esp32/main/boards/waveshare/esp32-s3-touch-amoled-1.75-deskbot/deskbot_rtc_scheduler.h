@@ -31,8 +31,24 @@ struct AlarmStoreNvs {
     uint32_t  crc32 = 0U;
 };
 
+struct AlarmSoundConfigNvs {
+    uint32_t magic = 0x44424143U; // "DBAC"
+    uint16_t version = 1U;
+    uint8_t  alarm_volume_pct = 85U;
+    uint8_t  notify_volume_pct = 80U;
+    char     alarm_sound[48]{};
+    char     notify_sound[48]{};
+    uint32_t crc32 = 0U;
+};
+
+struct DatedEvent {
+    int64_t epoch_utc = 0;
+    char label[24]{};
+};
+
 struct RtcTriggerEvent {
     bool    triggered = false;
+    bool    dated = false;
     uint8_t kind = 0U;      // 0=alarm, 1=reminder, 2=relax
     uint8_t id = 0U;
     uint8_t volume_pct = 85U;
@@ -46,6 +62,7 @@ struct RtcTriggerEvent {
 class DeskbotRtcScheduler {
 public:
     static constexpr size_t  kMaxAlarms = 8U;
+    static constexpr size_t  kMaxDatedEvents = 32U;
     static constexpr uint8_t kPcf85063Addr = 0x51U;
 
     DeskbotRtcScheduler() = default;
@@ -64,10 +81,17 @@ public:
     int16_t GetTimezoneOffsetMin() const { return store_.tz_offset_min; }
 
     bool SetAlarm(const AlarmSlot& slot);
+    bool ReplaceDatedEvents(const DatedEvent* events, size_t count);
     bool DeleteAlarm(uint8_t id);
+    bool ClearAlarmsFrom(uint8_t first_slot_id);
     bool EnableAlarm(uint8_t id, bool enabled);
 
+    AlarmSoundConfigNvs GetSoundConfig() const;
+    bool SetSoundConfig(AlarmSoundConfigNvs cfg);
+
     bool SetCountdownTimer(uint32_t minutes, const char* label = nullptr, const char* sound_path = nullptr);
+    void CancelCountdownTimer();
+    bool GetActiveTimerInfo(uint32_t& out_remaining_sec, char* out_label, size_t label_sz) const;
     bool Snooze(uint8_t minutes = 5U);
     void Dismiss();
 
@@ -83,18 +107,28 @@ private:
     bool ReadRtcTimeLocked(struct tm& out_utc) const;
     bool WriteRtcTimeLocked(const struct tm& utc) const;
     void MaybeSyncRtcFromSystemLocked(int64_t sys_utc);
-    static void FillDefaultsForKind(AlarmSlot& slot);
+    void FillDefaultsForKindLocked(AlarmSlot& slot) const;
 
     static AlarmStoreNvs MakeDefaultStore();
     static bool ValidateStore(const AlarmStoreNvs& s);
     static AlarmStoreNvs LoadStoreFromNvs();
     static void SaveStoreToNvs(AlarmStoreNvs s);
 
+    static AlarmSoundConfigNvs MakeDefaultSoundConfig();
+    static AlarmSoundConfigNvs SanitizeSoundConfig(AlarmSoundConfigNvs cfg);
+    static bool ValidateSoundConfig(const AlarmSoundConfigNvs& cfg);
+    static AlarmSoundConfigNvs LoadSoundConfigFromNvs();
+    static bool SaveSoundConfigToNvs(AlarmSoundConfigNvs cfg);
+
     i2c_master_dev_handle_t rtc_dev_ = nullptr;
     mutable SemaphoreHandle_t mutex_ = nullptr;
     AlarmStoreNvs store_{};
+    AlarmSoundConfigNvs sound_cfg_{};
+    DatedEvent dated_events_[kMaxDatedEvents]{};
+    static bool SaveDatedEvents(const DatedEvent* events);
 
-    bool     rtc_synced_from_sntp_ = false;
+    int64_t  last_rtc_check_us_ = 0;
+    int64_t  last_rtc_check_epoch_ = 0;
     bool     ringing_ = false;
     uint8_t  last_ring_id_ = 0U;
     uint8_t  last_ring_kind_ = 0U;

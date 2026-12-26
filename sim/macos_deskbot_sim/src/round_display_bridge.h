@@ -41,6 +41,7 @@ public:
 
     void UpdatePerSecondStats();
     const FlushStats& GetStats() const { return stats_; }
+    const std::vector<uint16_t>& Framebuffer() const { return framebuffer_; }
 
     static void Co5300RounderCb(lv_event_t* e);
 

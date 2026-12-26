@@ -42,18 +42,19 @@
 #define PIN_NUM_TOUCH_RST        GPIO_NUM_40
 #define PIN_NUM_TOUCH_INT        GPIO_NUM_11
 
-// 180-degree hardware rotation via CO5300 MADCTL (MX|MY = 0xC0); CST9217 touch flips in lockstep.
+// 6-Axis IMU: QMI8658 on shared I2C bus
+#define DESKBOT_IMU_I2C_ADDR     0x6B
+#define DESKBOT_IMU_I2C_ADDR_ALT 0x6A
+#define DESKBOT_IMU_INT2_GPIO    GPIO_NUM_21
+
+// Screen/touch/IMU rotation is runtime: NVS deskbot_cfg/orient, see deskbot_orientation.{h,cc}
+// (default 90 deg CW = legacy 180 turned 90 deg counter-clockwise; tool self.deskbot.display_rotation).
 // CO5300 native GRAM is 480 cols wide; active 466px glass sits at physical cols [6..471].
-// At 0 deg (MX=0): x_gap = 6 (left margin). At 180 deg (MX=1): x_gap = 480 - 466 - 6 = 8 (right margin).
-#define DISPLAY_ROTATE_180       1
 #define DISPLAY_GRAM_WIDTH       480
 #define DISPLAY_WIDTH            466
 #define DISPLAY_HEIGHT           466
-#define DISPLAY_MIRROR_X         (DISPLAY_ROTATE_180 != 0)
-#define DISPLAY_MIRROR_Y         (DISPLAY_ROTATE_180 != 0)
-#define DISPLAY_SWAP_XY          false
-#define DISPLAY_X_GAP            (DISPLAY_MIRROR_X ? 0x08 : 0x06)
-#define DISPLAY_Y_GAP            0x00
+// Boot-time CASET window only; real per-rotation gaps (6 or 8, both even) are set at runtime.
+#define DISPLAY_INIT_X_GAP       0x06
 #define DISPLAY_OFFSET_X         0
 #define DISPLAY_OFFSET_Y         0
 #define DISPLAY_BACKLIGHT_PIN    GPIO_NUM_NC
@@ -82,5 +83,10 @@ static_assert(DESKBOT_SDMMC_CMD_GPIO != EXAMPLE_PIN_NUM_LCD_DATA0 &&
               DESKBOT_SDMMC_D0_GPIO  != EXAMPLE_PIN_NUM_LCD_DATA2 &&
               DESKBOT_SDMMC_D3_GPIO  != PIN_NUM_TOUCH_RST,
               "SDMMC pins conflict with LCD or Touch GPIOs!");
-static_assert((DISPLAY_X_GAP % 2) == 0 && (DISPLAY_Y_GAP % 2) == 0,
+static_assert((DISPLAY_INIT_X_GAP % 2) == 0,
               "CO5300 QSPI requires even x_gap and y_gap for 2-pixel alignment!");
+static_assert(DESKBOT_IMU_INT2_GPIO != PIN_NUM_TOUCH_INT &&
+              DESKBOT_IMU_INT2_GPIO != DESKBOT_SERVO_PAN_GPIO &&
+              DESKBOT_IMU_INT2_GPIO != DESKBOT_SERVO_TILT_GPIO &&
+              DESKBOT_IMU_INT2_GPIO != AUDIO_I2S_GPIO_DIN,
+              "QMI8658 INT2 GPIO conflicts with existing board pins!");

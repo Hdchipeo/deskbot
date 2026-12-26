@@ -87,9 +87,12 @@ bool OggDemuxer::Finish() const {
 /// @brief Process an input block.
 /// @param data Input data.
 /// @param size Input size in bytes.
+/// @param max_packets Limit on dispatched audio packets (headers do not count).
 /// @return Number of bytes processed.
-size_t OggDemuxer::Process(const uint8_t* data, size_t size)
+size_t OggDemuxer::Process(const uint8_t* data, size_t size, size_t max_packets)
 {
+    if (max_packets == 0) return 0;
+    const size_t packets_before = packet_count_;
     size_t processed = 0;  // Number of bytes processed
     
     while (processed < size ||
@@ -370,6 +373,7 @@ size_t OggDemuxer::Process(const uint8_t* data, size_t size)
                 
                 ctx_.seg_index++;
                 ctx_.seg_remaining = 0;
+                if (packet_count_ - packets_before >= max_packets) break;
             }
             
             if (ctx_.seg_index == ctx_.seg_count) {
@@ -389,6 +393,7 @@ size_t OggDemuxer::Process(const uint8_t* data, size_t size)
                 ctx_.bytes_needed = 4;
                 ctx_.data_offset = 0;
             }
+            if (packet_count_ - packets_before >= max_packets) return processed;
             break;
         }
         }

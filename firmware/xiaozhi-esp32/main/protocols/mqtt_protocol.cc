@@ -5,6 +5,7 @@
 
 #include <esp_log.h>
 #include <esp_random.h>
+#include <esp_timer.h>
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <algorithm>
@@ -63,7 +64,12 @@ MqttProtocol::~MqttProtocol() {
         }
     }
     udp.reset();
-    mqtt_.reset();
+    std::shared_ptr<Mqtt> mqtt;
+    {
+        std::lock_guard<std::mutex> lock(mqtt_mutex_);
+        mqtt = std::move(mqtt_);
+    }
+    mqtt.reset();
 
     {
         std::lock_guard<std::mutex> lock(crypto_mutex_);
@@ -81,9 +87,14 @@ MqttProtocol::~MqttProtocol() {
 bool MqttProtocol::Start() { return StartMqttClient(false); }
 
 bool MqttProtocol::StartMqttClient(bool report_error) {
-    if (mqtt_ != nullptr) {
+    std::shared_ptr<Mqtt> old_mqtt;
+    {
+        std::lock_guard<std::mutex> lock(mqtt_mutex_);
+        old_mqtt = std::move(mqtt_);
+    }
+    if (old_mqtt != nullptr) {
         ESP_LOGW(TAG, "Mqtt client already started");
-        mqtt_.reset();
+        old_mqtt.reset();
     }
 
     Settings settings("mqtt", false);
@@ -92,7 +103,7 @@ bool MqttProtocol::StartMqttClient(bool report_error) {
     auto username = settings.GetString("username");
     auto password = settings.GetString("password");
     int keepalive_interval = settings.GetInt("keepalive", 240);
-    publish_topic_ = settings.GetString("publish_topic");
+    auto publish_topic = settings.GetString("publish_topic");
 
     if (endpoint.empty()) {
         ESP_LOGW(TAG, "MQTT endpoint is not specified");
@@ -103,10 +114,17 @@ bool MqttProtocol::StartMqttClient(bool report_error) {
     }
 
     auto network = Board::GetInstance().GetNetwork();
-    mqtt_ = network->CreateMqtt(0);
-    mqtt_->SetKeepAlive(keepalive_interval);
+    std::shared_ptr<Mqtt> mqtt = network->CreateMqtt(0);
+    if (mqtt == nullptr) {
+        ESP_LOGE(TAG, "Failed to create MQTT client");
+        if (report_error) {
+            SetError(Lang::Strings::SERVER_NOT_CONNECTED, endpoint);
+        }
+        return false;
+    }
+    mqtt->SetKeepAlive(keepalive_interval);
 
-    mqtt_->OnDisconnected([this]() {
+    mqtt->OnDisconnected([this]() {
         if (on_disconnected_ != nullptr) {
             on_disconnected_();
         }
@@ -115,14 +133,14 @@ bool MqttProtocol::StartMqttClient(bool report_error) {
         esp_timer_start_once(reconnect_timer_, MQTT_RECONNECT_INTERVAL_MS * 1000);
     });
 
-    mqtt_->OnConnected([this]() {
+    mqtt->OnConnected([this]() {
         if (on_connected_ != nullptr) {
             on_connected_();
         }
         esp_timer_stop(reconnect_timer_);
     });
 
-    mqtt_->OnMessage([this](const std::string& topic, const std::string& payload) {
+    mqtt->OnMessage([this](const std::string& topic, const std::string& payload) {
         cJSON* root = cJSON_Parse(payload.c_str());
         if (root == nullptr) {
             ESP_LOGE(TAG, "Failed to parse json message %s", payload.c_str());
@@ -186,8 +204,19 @@ bool MqttProtocol::StartMqttClient(bool report_error) {
             ESP_LOGW(TAG, "Failed to resolve MQTT host %s", broker_address.c_str());
         }
     }
-    if (auto connected = mqtt_->Connect(broker_address, broker_port, client_id, username, password);
+    {
+        std::lock_guard<std::mutex> lock(mqtt_mutex_);
+        mqtt_ = mqtt;
+        publish_topic_ = publish_topic;
+    }
+    if (auto connected = mqtt->Connect(broker_address, broker_port, client_id, username, password);
         !connected) {
+        {
+            std::lock_guard<std::mutex> lock(mqtt_mutex_);
+            if (mqtt_ == mqtt) {
+                mqtt_.reset();
+            }
+        }
         ESP_LOGE(TAG, "Failed to connect to endpoint: %s", connected.error().ToString().c_str());
         SetError(Lang::Strings::SERVER_NOT_CONNECTED,
                  broker_address + ":" + std::to_string(broker_port));
@@ -199,10 +228,18 @@ bool MqttProtocol::StartMqttClient(bool report_error) {
 }
 
 bool MqttProtocol::SendText(const std::string& text) {
-    if (publish_topic_.empty()) {
+    std::shared_ptr<Mqtt> mqtt;
+    std::string topic;
+    {
+        std::lock_guard<std::mutex> lock(mqtt_mutex_);
+        mqtt = mqtt_;
+        topic = publish_topic_;
+    }
+    if (mqtt == nullptr || topic.empty()) {
+        ESP_LOGW(TAG, "MQTT client or publish topic not ready");
         return false;
     }
-    if (!mqtt_->Publish(publish_topic_, text)) {
+    if (!mqtt->Publish(topic, text)) {
         ESP_LOGE(TAG, "Failed to publish message: %s", text.c_str());
         SetError(Lang::Strings::SERVER_ERROR);
         return false;
@@ -286,12 +323,19 @@ void MqttProtocol::CloseAudioChannel(bool send_goodbye) {
 }
 
 bool MqttProtocol::OpenAudioChannel() {
-    if (mqtt_ == nullptr || !mqtt_->IsConnected()) {
+    const int64_t t0_us = esp_timer_get_time();
+    std::shared_ptr<Mqtt> mqtt;
+    {
+        std::lock_guard<std::mutex> lock(mqtt_mutex_);
+        mqtt = mqtt_;
+    }
+    if (mqtt == nullptr || !mqtt->IsConnected()) {
         ESP_LOGI(TAG, "MQTT is not connected, try to connect now");
         if (!StartMqttClient(true)) {
             return false;
         }
     }
+    const int64_t mqtt_ready_us = esp_timer_get_time();
 
     error_occurred_ = false;
     session_id_ = "";
@@ -321,8 +365,11 @@ bool MqttProtocol::OpenAudioChannel() {
     EventBits_t bits = xEventGroupWaitBits(event_group_handle_, MQTT_PROTOCOL_SERVER_HELLO_EVENT,
                                            pdTRUE, pdFALSE, pdMS_TO_TICKS(10000));
     awaiting_hello_ = false;
+    const int64_t hello_done_us = esp_timer_get_time();
     if (!(bits & MQTT_PROTOCOL_SERVER_HELLO_EVENT)) {
-        ESP_LOGE(TAG, "Failed to receive server hello");
+        ESP_LOGE(TAG, "Failed to receive server hello (mqtt_connect_ms=%ld, hello_ms=%ld)",
+                 static_cast<long>((mqtt_ready_us - t0_us) / 1000LL),
+                 static_cast<long>((hello_done_us - mqtt_ready_us) / 1000LL));
         SetError(Lang::Strings::SERVER_TIMEOUT);
         return false;
     }
@@ -455,6 +502,12 @@ bool MqttProtocol::OpenAudioChannel() {
     if (on_audio_channel_opened_ != nullptr) {
         on_audio_channel_opened_();
     }
+    const int64_t done_us = esp_timer_get_time();
+    ESP_LOGI(TAG, "MQTT/UDP channel opened (mqtt_connect_ms=%ld, hello_ms=%ld, udp_ms=%ld, total_ms=%ld)",
+             static_cast<long>((mqtt_ready_us - t0_us) / 1000LL),
+             static_cast<long>((hello_done_us - mqtt_ready_us) / 1000LL),
+             static_cast<long>((done_us - hello_done_us) / 1000LL),
+             static_cast<long>((done_us - t0_us) / 1000LL));
     return true;
 }
 

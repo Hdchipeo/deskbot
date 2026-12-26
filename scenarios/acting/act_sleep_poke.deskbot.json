@@ -1,0 +1,193 @@
+{
+  "schema_version": 3,
+  "name": "act_sleep_poke",
+  "family": "emo_acting",
+  "category": "relax",
+  "context_mode": "full",
+  "duration_ms": 48000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "acting,emo_reference",
+  "description": "Ngủ và bị đánh thức",
+  "renderer": "portable_rig_v3",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "",
+  "eye_keys": [],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "sleep_sigh",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 10000,
+      "cue": "wake_ack",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 14000,
+      "cue": "emo_angry",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 28000,
+      "cue": "yawn_stretch",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 39000,
+      "cue": "sleep_sigh",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    }
+  ],
+  "rig_recipe": "act_sleep_poke",
+  "eye_policy": "deskbot_native",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Ngủ với preset sleepy và bong bóng thở"
+    },
+    {
+      "t_ms": 6000,
+      "action": "Cổ gục nhẹ theo nhịp thở"
+    },
+    {
+      "t_ms": 10000,
+      "action": "Giật mình thức, nhìn sang bên"
+    },
+    {
+      "t_ms": 14000,
+      "action": "Phản ứng bằng preset angry gốc"
+    },
+    {
+      "t_ms": 17000,
+      "action": "Đưa hai lòng bàn tay ra phản đối"
+    },
+    {
+      "t_ms": 28000,
+      "action": "Dụi hai mắt bằng tay"
+    },
+    {
+      "t_ms": 38000,
+      "action": "Trở lại sleepy và bong bóng thở"
+    },
+    {
+      "t_ms": 44000,
+      "action": "Thu đạo cụ, kết cảnh"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "gentle",
+    "max_vel_dps": 50,
+    "max_acc_dps2": 180,
+    "duration_ms": 48000,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 3000,
+        "pan_deg": 0,
+        "tilt_deg": -9,
+        "event": "sleep.begin"
+      },
+      {
+        "at_ms": 6000,
+        "pan_deg": 0,
+        "tilt_deg": -11,
+        "event": "sleep.breathe"
+      },
+      {
+        "at_ms": 9000,
+        "pan_deg": 0,
+        "tilt_deg": -9,
+        "event": "sleep.hold"
+      },
+      {
+        "at_ms": 10000,
+        "pan_deg": 0,
+        "tilt_deg": -9,
+        "event": "poke.notice"
+      },
+      {
+        "at_ms": 11400,
+        "pan_deg": -10,
+        "tilt_deg": 8,
+        "event": "poke.wake"
+      },
+      {
+        "at_ms": 14000,
+        "pan_deg": -13,
+        "tilt_deg": 2,
+        "event": "poke.locate"
+      },
+      {
+        "at_ms": 17000,
+        "pan_deg": -13,
+        "tilt_deg": 2,
+        "event": "protest.hold"
+      },
+      {
+        "at_ms": 26000,
+        "pan_deg": -13,
+        "tilt_deg": 2,
+        "event": "protest.wait"
+      },
+      {
+        "at_ms": 28000,
+        "pan_deg": 0,
+        "tilt_deg": -4,
+        "event": "eyes.rub"
+      },
+      {
+        "at_ms": 34000,
+        "pan_deg": 0,
+        "tilt_deg": -4,
+        "event": "rub.hold"
+      },
+      {
+        "at_ms": 38000,
+        "pan_deg": 0,
+        "tilt_deg": -9,
+        "event": "sleep.resume"
+      },
+      {
+        "at_ms": 43000,
+        "pan_deg": 0,
+        "tilt_deg": -9,
+        "event": "sleep.hold2"
+      },
+      {
+        "at_ms": 46000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "props.lower"
+      },
+      {
+        "at_ms": 48000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
+}

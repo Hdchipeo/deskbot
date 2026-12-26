@@ -233,6 +233,11 @@ const MotionClip& MotionEngine::GetGestureClip(GestureId gesture) {
 }
 
 void MotionEngine::Init(IServoHal* hal, const ServoCalibrationNvs& calibration, const MotionLimits& limits) {
+    scene_mode_=SceneServoMode::kRelease;scene_recovery_=false;scene_recovery_settle_=0;
+    scene_generation_=0;scene_pan_=scene_tilt_=0;scene_limits_=MotionLimits{};
+    device_state_=DeviceUiState::kIdle;audio_rms_=0;anim_time_s_=0;
+    active_clip_=nullptr;keyframe_idx_=0;auto_detach_after_settle_=false;
+    music_dance_active_=false;music_blend_alpha_=0;coupled_gaze_x_=coupled_gaze_y_=0;
     hal_ = hal;
     cal_ = ValidateServoCalibration(calibration) ? calibration : MakeDefaultServoCalibration();
     limits_ = limits;
@@ -252,23 +257,29 @@ void MotionEngine::SetCalibration(const ServoCalibrationNvs& calibration) {
 }
 
 void MotionEngine::PlayEmotion(EmotionId emotion) {
+    if (IsSceneOwned()) return;
     music_dance_active_ = false;
     music_blend_alpha_ = 0.0f;
     StartClip(GetEmotionClip(emotion));
 }
 
 void MotionEngine::PlayGesture(GestureId gesture) {
+    scene_mode_=SceneServoMode::kRelease;scene_recovery_=false;
     music_dance_active_ = false;
     music_blend_alpha_ = 0.0f;
     StartClip(GetGestureClip(gesture));
 }
 
 void MotionEngine::SetDeviceState(DeviceUiState state) {
+    const auto previous_state=device_state_;
     device_state_ = state;
+    if(state==DeviceUiState::kListening || state==DeviceUiState::kSleepy)scene_recovery_=false;
+    if(state==DeviceUiState::kSleepy || (previous_state==DeviceUiState::kListening && state!=DeviceUiState::kListening))scene_mode_=SceneServoMode::kRelease;
     if (state != DeviceUiState::kIdle) {
         music_dance_active_ = false;
         music_blend_alpha_ = 0.0f;
     }
+    if (IsSceneOwned() && state != DeviceUiState::kListening) return;
     if (state == DeviceUiState::kListening) {
         // Attentive head tilt up, then auto-detach PWM so MG90S produces ZERO acoustic noise into ES7210 mics.
         active_clip_ = nullptr;
@@ -287,6 +298,7 @@ void MotionEngine::SetDeviceState(DeviceUiState state) {
 }
 
 void MotionEngine::SetTargetPose(float pan_deg, float tilt_deg, float duration_ms, EaseType ease) {
+    scene_mode_=SceneServoMode::kRelease;scene_recovery_=false;
     active_clip_ = nullptr;
     auto_detach_after_settle_ = false;
     BeginSegment(pan_deg, tilt_deg,
@@ -296,13 +308,78 @@ void MotionEngine::SetTargetPose(float pan_deg, float tilt_deg, float duration_m
                  ClampF(-tilt_deg / 30.0f, -1.0f, 1.0f));
 }
 
+void MotionEngine::EmergencyDetach() {
+    if (hal_ != nullptr) {
+        hal_->Detach(ServoAxis::kPan);
+        hal_->Detach(ServoAxis::kTilt);
+    }
+    pan_.attached = false;
+    tilt_.attached = false;
+    pan_.vel_dps = 0.0f;
+    tilt_.vel_dps = 0.0f;
+    pan_.acc_dps2 = 0.0f;
+    tilt_.acc_dps2 = 0.0f;
+    pan_.settle_timer_s = 0.0f;
+    tilt_.settle_timer_s = 0.0f;
+    active_clip_ = nullptr;
+    scene_mode_ = SceneServoMode::kRelease;
+    scene_recovery_ = false;
+    auto_detach_after_settle_ = false;
+    music_dance_active_ = false;
+    music_blend_alpha_ = 0.0f;
+    coupled_gaze_x_ = 0.0f;
+    coupled_gaze_y_ = 0.0f;
+    est_current_ma_ = 16.0f;
+    telemetry_.pan_attached = false;
+    telemetry_.tilt_attached = false;
+    telemetry_.pan_vel_dps = 0.0f;
+    telemetry_.tilt_vel_dps = 0.0f;
+}
+
+void MotionEngine::SetSceneReference(const SceneServoReference& ref) {
+    if (static_cast<int32_t>(ref.generation-scene_generation_)<0) return;
+    const bool new_generation=scene_generation_!=ref.generation;
+    scene_generation_=ref.generation;
+    const auto previous=scene_mode_;
+    if (ref.mode==SceneServoMode::kRelease) {
+        scene_mode_=SceneServoMode::kRelease;
+        if (previous!=SceneServoMode::kRelease && ref.return_to_neutral && device_state_==DeviceUiState::kIdle) {
+            const float distance=std::max(std::fabs(pan_.pos_deg),std::fabs(tilt_.pos_deg));
+            const float seconds=std::max(1.875f*distance/50.0f,std::sqrt(5.774f*distance/180.0f));
+            SetTargetPose(0,0,std::max(500.0f,(seconds*1.3f+.15f)*1000.0f));
+            scene_recovery_=true;scene_recovery_settle_=0;
+        }
+        return;
+    }
+    if (device_state_==DeviceUiState::kSleepy)return;
+    if (device_state_==DeviceUiState::kListening) { scene_mode_=SceneServoMode::kQuiet; return; }
+    if (!std::isfinite(ref.pan_deg)||!std::isfinite(ref.tilt_deg)||!std::isfinite(ref.max_vel_dps)||!std::isfinite(ref.max_acc_dps2))return;
+    if (ref.mode!=SceneServoMode::kTrack && (previous!=ref.mode || new_generation)) {
+        scene_pan_=pan_.pos_deg;scene_tilt_=tilt_.pos_deg;
+    }
+    scene_mode_=ref.mode;scene_recovery_=false;active_clip_=nullptr;auto_detach_after_settle_=false;
+    music_dance_active_=false;music_blend_alpha_=0;
+    scene_limits_.max_vel_dps=std::clamp(ref.max_vel_dps>0?ref.max_vel_dps:50.0f,1.0f,limits_.max_vel_dps);
+    scene_limits_.max_acc_dps2=std::clamp(ref.max_acc_dps2>0?ref.max_acc_dps2:180.0f,1.0f,limits_.max_acc_dps2);
+    if(ref.mode==SceneServoMode::kTrack) {
+        if (previous != SceneServoMode::kTrack || new_generation) {
+            pan_.scene_filter_input_deg = pan_.scene_filter_output_deg = pan_.pos_deg;
+            tilt_.scene_filter_input_deg = tilt_.scene_filter_output_deg = tilt_.pos_deg;
+        }
+        bool clamped=false;scene_pan_=ClampAxis(ServoAxis::kPan,ref.pan_deg,clamped);
+        scene_tilt_=ClampAxis(ServoAxis::kTilt,ref.tilt_deg,clamped);telemetry_.soft_limit_clamped=clamped;
+    }
+    pan_.start_deg=pan_.target_deg=scene_pan_;tilt_.start_deg=tilt_.target_deg=scene_tilt_;
+    seg_in_hold_=true;seg_hold_s_=0;
+}
+
 void MotionEngine::SetAudioRms(float rms) {
     audio_rms_ = ClampF(rms, 0.0f, 1.0f);
 }
 
 void MotionEngine::SetMusicDanceOverride(bool active, float pan_deg, float tilt_deg,
                                          float gaze_x, float gaze_y, float blend_alpha) {
-    if (!active || device_state_ != DeviceUiState::kIdle) {
+    if (IsSceneOwned() || !active || device_state_ != DeviceUiState::kIdle) {
         music_dance_active_ = false;
         music_blend_alpha_ = 0.0f;
         return;
@@ -410,13 +487,19 @@ void MotionEngine::StepAxis(ServoAxis axis, AxisState& st, float desired_pos, fl
 
     const float err = desired_pos - st.pos_deg;
     // Critically-damped velocity command toward trajectory reference, clamped by max_vel & max_acc
-    const float desired_vel = ClampF(err / std::max(dt_s, 0.02f), -limits_.max_vel_dps, limits_.max_vel_dps);
-    const float max_dv = limits_.max_acc_dps2 * dt_s;
+    const bool scene=scene_mode_!=SceneServoMode::kRelease && device_state_!=DeviceUiState::kListening;
+    const float velocity=scene?std::min(scene_limits_.max_vel_dps,limits_.max_vel_dps):limits_.max_vel_dps;
+    const float acceleration=scene?std::min(scene_limits_.max_acc_dps2,limits_.max_acc_dps2):limits_.max_acc_dps2;
+    const float desired_vel = ClampF(err / std::max(dt_s, 0.02f), -velocity, velocity);
+    const float max_dv = acceleration * dt_s;
     const float new_vel = ClampF(desired_vel, st.vel_dps - max_dv, st.vel_dps + max_dv);
 
     st.acc_dps2 = (new_vel - st.vel_dps) / dt_s;
     st.vel_dps = new_vel;
     st.pos_deg += st.vel_dps * dt_s;
+    bool position_clamped=false;
+    st.pos_deg=ClampAxis(axis,st.pos_deg,position_clamped);
+    if(position_clamped) {st.vel_dps=0;st.acc_dps2=0;telemetry_.soft_limit_clamped=true;}
 
     // Prevent micro-oscillation right on target
     if (std::fabs(desired_pos - st.pos_deg) < 0.08f && std::fabs(st.vel_dps) < 1.5f) {
@@ -483,7 +566,7 @@ void MotionEngine::Tick(uint32_t dt_ms) {
     float ref_tilt = tilt_.start_deg + (tilt_.target_deg - tilt_.start_deg) * s;
 
     // Organic speaking head bob proportional to TTS audio RMS
-    if (device_state_ == DeviceUiState::kSpeaking && audio_rms_ > 0.05f) {
+    if (!IsSceneOwned() && device_state_ == DeviceUiState::kSpeaking && audio_rms_ > 0.05f) {
         ref_tilt += std::sin(anim_time_s_ * 6.5f) * (3.5f * audio_rms_);
         ref_pan  += std::sin(anim_time_s_ * 3.1f) * (4.5f * audio_rms_);
     }
@@ -499,10 +582,33 @@ void MotionEngine::Tick(uint32_t dt_ms) {
         coupled_gaze_y_ = music_gaze_y_;
     }
 
+    if (scene_mode_ != SceneServoMode::kRelease && device_state_ != DeviceUiState::kListening) {
+        ref_pan = scene_pan_;
+        ref_tilt = scene_tilt_;
+        if (scene_mode_ == SceneServoMode::kTrack) {
+            // The 16 ms display producer and 20 ms servo loop sample at different
+            // rates. Two short filter stages soften the held reference steps.
+            constexpr float kReferenceTimeConstantS = 0.015f;
+            const float alpha = dt_s / (kReferenceTimeConstantS + dt_s);
+            const auto filter_reference = [alpha](AxisState& axis, float target) {
+                axis.scene_filter_input_deg += alpha * (target - axis.scene_filter_input_deg);
+                axis.scene_filter_output_deg += alpha *
+                    (axis.scene_filter_input_deg - axis.scene_filter_output_deg);
+                return axis.scene_filter_output_deg;
+            };
+            ref_pan = filter_reference(pan_, ref_pan);
+            ref_tilt = filter_reference(tilt_, ref_tilt);
+        }
+    }
     const bool allow_detach = auto_detach_after_settle_ && (active_clip_ == nullptr) && seg_in_hold_ && !IsMusicDanceActive();
     StepAxis(ServoAxis::kPan,  pan_,  ref_pan,  dt_s, allow_detach);
     StepAxis(ServoAxis::kTilt, tilt_, ref_tilt, dt_s, allow_detach);
 
+    if(scene_recovery_) {
+        if(std::fabs(pan_.pos_deg)<.4f && std::fabs(tilt_.pos_deg)<.4f && std::fabs(pan_.vel_dps)<2 && std::fabs(tilt_.vel_dps)<2)scene_recovery_settle_+=dt_s;
+        else scene_recovery_settle_=0;
+        if(scene_recovery_settle_>=.25f)scene_recovery_=false;
+    }
     // Estimate combined 2x MG90S current draw (mA) for brownout-margin telemetry
     auto axis_ma = [](const AxisState& st) -> float {
         if (!st.attached) return 8.0f; // Servo quiescent electronics current

@@ -1,0 +1,193 @@
+{
+  "schema_version": 3,
+  "name": "act_fishing",
+  "family": "emo_acting",
+  "category": "idle_play",
+  "context_mode": "full",
+  "duration_ms": 48000,
+  "loop": false,
+  "priority": 30,
+  "idle_weight": 0,
+  "tags": "acting,emo_reference",
+  "description": "Quăng cần và kéo cá",
+  "renderer": "portable_rig_v3",
+  "show_weather_badge": false,
+  "badge_text": "",
+  "media_asset": "",
+  "bg_media_asset": "",
+  "eye_keys": [],
+  "motion_keys": [],
+  "props": [],
+  "emitters": [],
+  "audio_keys": [
+    {
+      "t_ms": 0,
+      "cue": "curious",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 4500,
+      "cue": "bubble_blip",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 12000,
+      "cue": "data_scan",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 22000,
+      "cue": "gasp_wow",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 26000,
+      "cue": "ta_da",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 38000,
+      "cue": "bubble_blip",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    },
+    {
+      "t_ms": 44000,
+      "cue": "sigh_relief",
+      "volume_pct": 40,
+      "pitch_semitones": 0
+    }
+  ],
+  "rig_recipe": "act_fishing",
+  "eye_policy": "deskbot_native",
+  "beats": [
+    {
+      "t_ms": 0,
+      "action": "Cầm cần bằng hai tay"
+    },
+    {
+      "t_ms": 2000,
+      "action": "Vung cần và thả dây"
+    },
+    {
+      "t_ms": 5000,
+      "action": "Chờ cá; mắt nhìn phao"
+    },
+    {
+      "t_ms": 12000,
+      "action": "Dây căng, giật cần và nghiêng cổ"
+    },
+    {
+      "t_ms": 22000,
+      "action": "Kéo cá lên theo dây"
+    },
+    {
+      "t_ms": 26000,
+      "action": "Giữ cá và ngắm chiến lợi phẩm"
+    },
+    {
+      "t_ms": 36000,
+      "action": "Thả cá rời dây về nước"
+    },
+    {
+      "t_ms": 44000,
+      "action": "Thu cần, thư giãn"
+    }
+  ],
+  "servo_plan": {
+    "version": 1,
+    "policy": "track",
+    "profile": "tracking",
+    "max_vel_dps": 60,
+    "max_acc_dps2": 200,
+    "duration_ms": 48000,
+    "music": false,
+    "hold_loop": false,
+    "amplitude_scale": 1.0,
+    "cues": [
+      {
+        "at_ms": 0,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "prepare"
+      },
+      {
+        "at_ms": 2000,
+        "pan_deg": -12,
+        "tilt_deg": 5,
+        "event": "cast.release"
+      },
+      {
+        "at_ms": 5000,
+        "pan_deg": 12,
+        "tilt_deg": -7,
+        "event": "float.wait"
+      },
+      {
+        "at_ms": 10000,
+        "pan_deg": 12,
+        "tilt_deg": -7,
+        "event": "wait.hold"
+      },
+      {
+        "at_ms": 12000,
+        "pan_deg": 12,
+        "tilt_deg": 9,
+        "event": "line.tension"
+      },
+      {
+        "at_ms": 18000,
+        "pan_deg": 5,
+        "tilt_deg": 6,
+        "event": "reel"
+      },
+      {
+        "at_ms": 22000,
+        "pan_deg": 5,
+        "tilt_deg": 9,
+        "event": "fish.rise"
+      },
+      {
+        "at_ms": 26000,
+        "pan_deg": 8,
+        "tilt_deg": 4,
+        "event": "fish.watch"
+      },
+      {
+        "at_ms": 32000,
+        "pan_deg": 8,
+        "tilt_deg": 4,
+        "event": "fish.hold"
+      },
+      {
+        "at_ms": 36000,
+        "pan_deg": 8,
+        "tilt_deg": -8,
+        "event": "fish.release"
+      },
+      {
+        "at_ms": 42000,
+        "pan_deg": 0,
+        "tilt_deg": 2,
+        "event": "relax"
+      },
+      {
+        "at_ms": 44000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "rod.lower"
+      },
+      {
+        "at_ms": 48000,
+        "pan_deg": 0,
+        "tilt_deg": 0,
+        "event": "recover"
+      }
+    ]
+  }
+}

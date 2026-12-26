@@ -1,0 +1,1513 @@
+"""Hardened local-first Nemo Voice Gateway pilot (paced downlink, pre-roll, in-session barge-in)."""
+import asyncio
+import hashlib
+import hmac
+import http.client
+import json
+import logging
+import math
+import os
+import re
+import ssl
+import struct
+import tempfile
+import threading
+import time
+import urllib.parse
+import uuid
+from collections import deque
+from dataclasses import dataclass
+from http import HTTPStatus
+from websockets.asyncio.server import serve
+from websockets.datastructures import Headers
+from websockets.exceptions import ConnectionClosed, ConnectionClosedError, ConnectionClosedOK
+from websockets.http11 import Response
+from .codec import Codec, pack_frame, unpack_frame
+from .voice_dsp import DspError, DspTurnFailed, PILOT_PERSONA, PROFILE, VoiceDsp, process_preview_wav
+from .providers import (
+    MockProvider,
+    GeminiProvider,
+    ProviderError,
+    VOICE_PERSONAS,
+    synthesize_voice_preview,
+    wrap_pcm16_wav,
+)
+
+log = logging.getLogger('nemo')
+
+_LOOPBACK_HOSTS = {'127.0.0.1', '::1', 'localhost'}
+_SENTENCE_BREAKS = frozenset('.?!。？！\n')
+_NEGOTIATED_DURATIONS = (20, 40, 60)
+_PREVIEW_VOICE_RE = re.compile(r'[A-Za-z0-9_-]{0,32}')
+_PREVIEW_LANGS = frozenset({'vi-VN', 'en-US'})
+_PREVIEW_CACHE_DIR = os.path.join(tempfile.gettempdir(), 'nemo_voice_preview_cache')
+_TOKEN_RE = re.compile(r'^nv1\.([a-z0-9][a-z0-9-]{2,22})\.([1-9][0-9]{0,8})\.([a-f0-9]{32})$')
+
+
+def _current_day_key():
+    """Return UTC+7 YYYY-MM-DD matching the control-plane daily quota boundary."""
+    return time.strftime('%Y-%m-%d', time.gmtime(time.time() + 7 * 3600))
+
+
+def derive_device_token(secret: str, device_id: str, token_version: int) -> str:
+    """Derive nv1.<device_id>.<ver>.<hex32> matching Cloudflare Worker HMAC."""
+    msg = f'nv1:{device_id}:{token_version}'.encode('utf-8')
+    hex32 = hmac.new(secret.encode('utf-8'), msg, hashlib.sha256).hexdigest()[:32]
+    return f'nv1.{device_id}.{token_version}.{hex32}'
+
+
+def verify_device_token(secret: str, token: str):
+    """Validate nv1 HMAC device token locally without a network round-trip."""
+    if not secret or len(secret) < 24 or not isinstance(token, str):
+        return None
+    match = _TOKEN_RE.match(token)
+    if not match:
+        return None
+    device_id = match.group(1)
+    token_version = int(match.group(2))
+    expected = derive_device_token(secret, device_id, token_version)
+    if not hmac.compare_digest(token, expected):
+        return None
+    return device_id, token_version
+
+
+def _env_bool(name, default):
+    raw = os.getenv(name)
+    if raw is None or raw == '':
+        return default
+    return raw.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+@dataclass(frozen=True)
+class Config:
+    token: str
+    provider: str = 'mock'
+    key: str = ''
+    model: str = 'gemini-live-1'
+    voice: str = ''
+    host: str = '127.0.0.1'
+    port: int = 8080
+    max_seconds: int = 300
+    idle_seconds: int = 20
+    language: str = 'vi-VN'
+    device_allowlist: tuple[str, ...] = ()
+    pacing_enabled: bool = True
+    pacing_burst_frames: int = 8
+    tts_start_lead_ms: int = 60
+    preroll_max_frames: int = 50
+    abort_closes_session: bool = False
+    mock_auto_trigger_frames: int = 15
+    max_concurrent_sessions: int = 1
+    control_url: str = ''
+    control_secret: str = ''
+    auth_cache_ttl_s: int = 300
+    voice_persona: str = ''
+    dsp_worker: str = ''
+    dsp_devices: tuple[str, ...] = ()
+
+    @classmethod
+    def env(cls):
+        raw_allow = os.environ.get('NEMO_DEVICE_ALLOWLIST', '')
+        allowlist = tuple(item.strip() for item in raw_allow.split(',') if item.strip())
+        control_url = os.environ.get('NEMO_CONTROL_URL', '').strip().rstrip('/')
+        cfg = cls(
+            token=os.environ.get('NEMO_TOKEN', ''),
+            provider=os.environ.get('NEMO_PROVIDER', 'mock'),
+            key=os.environ.get('GEMINI_API_KEY', ''),
+            model=os.environ.get('NEMO_GEMINI_MODEL', 'gemini-live-1').strip() or 'gemini-live-1',
+            voice=os.environ.get('NEMO_GEMINI_VOICE', '').strip(),
+            host=os.environ.get('NEMO_HOST', '127.0.0.1').strip() or '127.0.0.1',
+            port=int(os.environ.get('NEMO_PORT', '8080')),
+            max_seconds=int(os.environ.get('NEMO_MAX_SECONDS', '300')),
+            idle_seconds=int(os.environ.get('NEMO_IDLE_SECONDS', '20')),
+            language=os.environ.get('NEMO_LANGUAGE', 'vi-VN'),
+            device_allowlist=allowlist,
+            pacing_enabled=_env_bool('NEMO_PACING', True),
+            pacing_burst_frames=int(os.environ.get('NEMO_PACING_BURST_FRAMES', '8')),
+            tts_start_lead_ms=int(os.environ.get('NEMO_TTS_START_LEAD_MS', '60')),
+            preroll_max_frames=int(os.environ.get('NEMO_PREROLL_MAX_FRAMES', '50')),
+            abort_closes_session=_env_bool('NEMO_ABORT_CLOSES_SESSION', False),
+            mock_auto_trigger_frames=int(os.environ.get('NEMO_MOCK_AUTO_TRIGGER_FRAMES', '15')),
+            max_concurrent_sessions=int(os.environ.get('NEMO_MAX_CONCURRENT_SESSIONS', '5')),
+            control_url=control_url,
+            control_secret=os.environ.get('NEMO_CONTROL_SECRET', '').strip(),
+            auth_cache_ttl_s=int(os.environ.get('NEMO_AUTH_CACHE_TTL_S', '300')),
+            voice_persona=os.environ.get('NEMO_GEMINI_PERSONA', '').strip(),
+            dsp_worker=os.environ.get('NEMO_DSP_WORKER', '').strip(),
+            dsp_devices=tuple(
+                device.strip() for device in os.environ.get('NEMO_DSP_DEVICES', '').split(',')
+                if device.strip()
+            ),
+        )
+        if cfg.voice_persona and cfg.voice_persona not in VOICE_PERSONAS:
+            raise SystemExit('Unknown NEMO_GEMINI_PERSONA')
+        if cfg.dsp_worker and not os.path.isabs(cfg.dsp_worker):
+            raise SystemExit('NEMO_DSP_WORKER must be an absolute path')
+        if any(not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,31}', device) for device in cfg.dsp_devices):
+            raise SystemExit('Invalid NEMO_DSP_DEVICES entry')
+        if cfg.control_url:
+            if len(cfg.control_secret) < 24:
+                raise SystemExit('NEMO_CONTROL_SECRET must be at least 24 characters when NEMO_CONTROL_URL is set')
+        elif len(cfg.token) < 24:
+            raise SystemExit('Generate a random NEMO_TOKEN of at least 24 characters')
+        if cfg.provider not in ('mock', 'gemini'):
+            raise SystemExit('NEMO_PROVIDER must be mock or gemini')
+        if cfg.provider == 'gemini' and (not cfg.key or os.getenv('NEMO_LIVE_CONFIRM') != 'YES'):
+            raise SystemExit('Live mode requires GEMINI_API_KEY and explicit NEMO_LIVE_CONFIRM=YES')
+        if not 10 <= cfg.max_seconds <= 300 or not 5 <= cfg.idle_seconds <= 60:
+            raise SystemExit('Pilot session/idle limits exceed allowed range')
+        if not 1 <= cfg.max_concurrent_sessions <= 50:
+            raise SystemExit('NEMO_MAX_CONCURRENT_SESSIONS must be 1..50')
+        if not 0 <= cfg.auth_cache_ttl_s <= 300:
+            raise SystemExit('NEMO_AUTH_CACHE_TTL_S must be 0..300')
+        if not 1 <= cfg.pacing_burst_frames <= 12:
+            raise SystemExit('NEMO_PACING_BURST_FRAMES must be 1..12')
+        if not 0 <= cfg.tts_start_lead_ms <= 250:
+            raise SystemExit('NEMO_TTS_START_LEAD_MS must be 0..250')
+        if not 1 <= cfg.preroll_max_frames <= 80:
+            raise SystemExit('NEMO_PREROLL_MAX_FRAMES must be 1..80')
+        if not 1 <= cfg.mock_auto_trigger_frames <= 200:
+            raise SystemExit('NEMO_MOCK_AUTO_TRIGGER_FRAMES must be 1..200')
+        return cfg
+
+
+def _drain_queue(q):
+    while not q.empty():
+        try:
+            q.get_nowait()
+        except asyncio.QueueEmpty:
+            break
+
+
+def _extract_ready_sentences(tx_fragments, force=False):
+    """Pop complete sentences (>=1) or long chunks (>=48 chars) for incremental subtitles."""
+    if not tx_fragments:
+        return []
+    combined = ''.join(tx_fragments)
+    if len(combined) > 8192:
+        combined = combined[-8192:]
+    out = []
+    if force:
+        text = combined.strip()
+        tx_fragments.clear()
+        if text:
+            out.append(text[:8192])
+        return out
+
+    start = 0
+    for idx, ch in enumerate(combined):
+        if ch in _SENTENCE_BREAKS:
+            chunk = combined[start:idx + 1].strip()
+            if chunk:
+                out.append(chunk[:1024])
+            start = idx + 1
+    rem = combined[start:]
+    if len(rem) >= 48:
+        cut = rem.rfind(' ')
+        if cut < 16:
+            cut = len(rem)
+        chunk = rem[:cut].strip()
+        if chunk:
+            out.append(chunk[:1024])
+        rem = rem[cut:].lstrip()
+    tx_fragments.clear()
+    if rem:
+        tx_fragments.append(rem[:8192])
+    return out
+
+
+class Gateway:
+    def __init__(self, cfg, provider_factory=None, control_client=None, preview_synth=None):
+        self.cfg = cfg
+        self._active_sessions = set()
+        self._active_previews = 0
+        self.factory = provider_factory
+        self._control_client = control_client
+        self._preview_synth = preview_synth
+        self._auth_cache = {}
+        self._control_lock = threading.Lock()
+        self._control_conn = None
+        self._control_conn_last_used = 0.0
+        self._control_parsed = urllib.parse.urlsplit(cfg.control_url) if cfg.control_url else None
+        self._ssl_ctx = ssl.create_default_context()
+
+    @property
+    def active(self):
+        return bool(self._active_sessions)
+
+    def _default_factory(self, model=None, language=None, voice=None, preset='vi_general', custom_prompt='', persona=''):
+        if self.cfg.provider == 'gemini':
+            return GeminiProvider(
+                self.cfg.key,
+                model=model or self.cfg.model,
+                language=language or self.cfg.language,
+                voice=voice if voice is not None else self.cfg.voice,
+                preset=preset or 'vi_general',
+                custom_prompt=custom_prompt or '',
+                persona=persona or '',
+            )
+        return MockProvider(auto_trigger_frames=self.cfg.mock_auto_trigger_frames)
+
+    def _create_provider(self, overrides):
+        if self.factory is not None:
+            return self.factory()
+        return self._default_factory(
+            model=overrides.get('model'),
+            language=overrides.get('language'),
+            voice=overrides.get('voice'),
+            preset=overrides.get('preset', 'vi_general'),
+            custom_prompt=overrides.get('custom_prompt', ''),
+            persona=overrides.get('persona', ''),
+        )
+
+    def _get_cached_auth(self, device_id, token_version):
+        if self.cfg.auth_cache_ttl_s <= 0:
+            return None
+        entry = self._auth_cache.get(device_id)
+        if not entry:
+            return None
+        if time.monotonic() >= entry['expires_at']:
+            return None
+        if entry['token_version'] != token_version:
+            return None
+        if entry['day'] != _current_day_key():
+            return None
+        if entry['remaining_device_sec'] <= 0 or entry['remaining_fleet_sec'] <= 0:
+            return None
+        return entry
+
+    def _store_cached_auth(self, device_id, token_version, auth_body):
+        if self.cfg.auth_cache_ttl_s <= 0:
+            return
+        self._auth_cache[device_id] = {
+            'expires_at': time.monotonic() + self.cfg.auth_cache_ttl_s,
+            'token_version': token_version,
+            'require_fresh_snapshot': auth_body.get('require_fresh_snapshot') is True,
+            'day': str(auth_body.get('day') or _current_day_key()),
+            'config': dict(auth_body.get('config') or {}),
+            'remaining_device_sec': max(0, int(auth_body.get('remaining_device_sec', self.cfg.max_seconds))),
+            'remaining_fleet_sec': max(0, int(auth_body.get('remaining_fleet_sec', self.cfg.max_seconds))),
+        }
+
+    def _evict_cached_auth(self, device_id):
+        self._auth_cache.pop(device_id, None)
+
+    def _deduct_cached_quota(self, device_id, duration_sec):
+        if duration_sec <= 0:
+            return
+        today = _current_day_key()
+        entry = self._auth_cache.get(device_id)
+        if entry and entry['day'] == today:
+            entry['remaining_device_sec'] = max(0, entry['remaining_device_sec'] - duration_sec)
+        for item in self._auth_cache.values():
+            if item['day'] == today:
+                item['remaining_fleet_sec'] = max(0, item['remaining_fleet_sec'] - duration_sec)
+
+    def _close_control_conn_locked(self):
+        conn, self._control_conn = self._control_conn, None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _ensure_control_conn_locked(self, timeout):
+        if self._control_conn is not None and (time.monotonic() - self._control_conn_last_used) > 20.0:
+            # Proactively rotate idle keep-alive sockets before Cloudflare drops them silently.
+            self._close_control_conn_locked()
+        if self._control_conn is not None:
+            self._control_conn.timeout = timeout
+            if getattr(self._control_conn, 'sock', None) is not None:
+                self._control_conn.sock.settimeout(timeout)
+            return self._control_conn
+        parsed = self._control_parsed
+        if parsed.scheme == 'https':
+            port = parsed.port or 443
+            conn = http.client.HTTPSConnection(parsed.hostname, port, timeout=timeout, context=self._ssl_ctx)
+        else:
+            port = parsed.port or 80
+            conn = http.client.HTTPConnection(parsed.hostname, port, timeout=timeout)
+        self._control_conn = conn
+        return conn
+
+    def _sync_control_post(self, path, payload, timeout):
+        if not self._control_parsed or not self._control_parsed.hostname:
+            return 503, {'ok': False, 'allowed': False, 'reason': 'control_unreachable'}
+        base_path = self._control_parsed.path.rstrip('/')
+        full_path = f'{base_path}{path}'
+        data = json.dumps(payload).encode('utf-8')
+        headers = {
+            'Content-Type': 'application/json',
+            'X-Voice-Gateway-Secret': self.cfg.control_secret,
+            'User-Agent': 'NemoVoiceGateway/1.0',
+            'Connection': 'keep-alive',
+        }
+        with self._control_lock:
+            for attempt in range(2):
+                try:
+                    conn = self._ensure_control_conn_locked(timeout)
+                    conn.request('POST', full_path, body=data, headers=headers)
+                    resp = conn.getresponse()
+                    raw = resp.read()
+                    status = resp.status
+                    if resp.will_close:
+                        self._close_control_conn_locked()
+                    else:
+                        self._control_conn_last_used = time.monotonic()
+                    try:
+                        body = json.loads(raw.decode('utf-8')) if raw else {}
+                    except Exception:
+                        body = {'ok': False, 'allowed': False, 'reason': 'control_http_error'}
+                    return status, body
+                except (http.client.HTTPException, OSError, ssl.SSLError):
+                    self._close_control_conn_locked()
+                    if attempt == 1:
+                        return 503, {'ok': False, 'allowed': False, 'reason': 'control_unreachable'}
+        return 503, {'ok': False, 'allowed': False, 'reason': 'control_unreachable'}
+
+    async def _control_post(self, path, payload, timeout=4.0):
+        if self._control_client is not None:
+            return await self._control_client(path, payload, timeout)
+        return await asyncio.to_thread(self._sync_control_post, path, payload, timeout)
+
+    def _binary_response(self, status_code, reason_phrase, content_type, body: bytes, cache_control='no-store'):
+        return Response(
+            status_code,
+            reason_phrase,
+            Headers([
+                ('Content-Type', content_type),
+                ('Content-Length', str(len(body))),
+                ('Cache-Control', cache_control),
+            ]),
+            body,
+        )
+
+    def _dsp_worker(self, device_id, voice, language, persona, model):
+        if (
+            device_id in self.cfg.dsp_devices and voice == 'Zephyr'
+            and language == 'vi-VN' and persona == PILOT_PERSONA and model == 'gemini-live-1'
+        ):
+            return self.cfg.dsp_worker
+        return ''
+
+    async def _handle_preview_request(self, request):
+        secret = self.cfg.control_secret
+        if not secret or len(secret) < 24:
+            return self._binary_response(503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_unavailable"}')
+        provided = request.headers.get('X-Voice-Gateway-Secret', '')
+        if not hmac.compare_digest(provided, secret):
+            return self._binary_response(401, 'Unauthorized', 'application/json', b'{"ok":false,"error":"unauthorized"}')
+
+        parsed = urllib.parse.urlsplit(request.path)
+        qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+        voice = (qs.get('voice', [''])[0] or '').strip()
+        language = (qs.get('language', ['vi-VN'])[0] or 'vi-VN').strip()
+        # The authenticated Cloud caller owns the curated voice catalog.
+        persona = request.headers.get('X-Nemo-Voice-Persona', '')
+        device_id = request.headers.get('X-Nemo-DSP-Device', '')
+        worker = self._dsp_worker(device_id, voice, language, persona, self.cfg.model)
+
+        async def respond_with_wav(raw):
+            try:
+                wav = await process_preview_wav(raw, worker)
+            except (ValueError, EOFError):
+                return self._binary_response(
+                    503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_invalid_audio"}',
+                )
+            cache_control = 'private, no-store' if device_id else 'public, max-age=86400'
+            return self._binary_response(200, 'OK', 'audio/wav', wav, cache_control)
+
+        if (
+            not _PREVIEW_VOICE_RE.fullmatch(voice)
+            or language not in _PREVIEW_LANGS
+            or (persona and persona not in VOICE_PERSONAS)
+        ):
+            return self._binary_response(400, 'Bad Request', 'application/json', b'{"ok":false,"error":"invalid_params"}')
+
+        os.makedirs(_PREVIEW_CACHE_DIR, exist_ok=True)
+        cache_key = hashlib.sha256(
+            json.dumps([self.cfg.model, voice, language, persona, 'live-preview-v2']).encode()
+        ).hexdigest()
+        cache_path = os.path.join(_PREVIEW_CACHE_DIR, f'{cache_key}.wav')
+        if persona and self.cfg.provider != 'gemini' and self._preview_synth is None:
+            return self._binary_response(
+                503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_unavailable"}',
+            )
+        if os.path.isfile(cache_path):
+            try:
+                with open(cache_path, 'rb') as f:
+                    cached = f.read()
+                if len(cached) >= 44 and cached[:4] == b'RIFF':
+                    return await respond_with_wav(cached)
+            except OSError:
+                pass
+
+        try:
+            if self._preview_synth is not None:
+                wav = await self._preview_synth(voice, language)
+            elif self.cfg.provider == 'mock':
+                freq = 520.0 if voice in ('Aoede', 'Kore') else 440.0
+                sample_count = 24000 * 350 // 1000
+                pcm = b''.join(
+                    struct.pack('<h', int(4000 * math.sin(2 * math.pi * freq * i / 24000)))
+                    for i in range(sample_count)
+                )
+                wav = wrap_pcm16_wav(pcm, sample_rate=24000, channels=1)
+            else:
+                wav = await synthesize_voice_preview(self.cfg.key, self.cfg.model, voice, language, persona)
+        except ProviderError as exc:
+            err_body = json.dumps({'ok': False, 'error': exc.code}).encode('utf-8')
+            return self._binary_response(503, 'Service Unavailable', 'application/json', err_body)
+        except Exception:
+            return self._binary_response(503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_unavailable"}')
+
+        if len(wav) < 44 or wav[:4] != b'RIFF':
+            return self._binary_response(503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_invalid_audio"}')
+
+        if self.cfg.provider != 'mock' or self._preview_synth is not None:
+            try:
+                tmp_path = f'{cache_path}.{os.getpid()}.tmp'
+                with open(tmp_path, 'wb') as f:
+                    f.write(wav)
+                os.replace(tmp_path, cache_path)
+            except OSError:
+                pass
+
+        return await respond_with_wav(wav)
+
+    async def _render_studio_preview(self, ws):
+        if self._active_previews >= 2 or not self.cfg.dsp_worker:
+            await ws.close(1013, 'preview busy or unavailable')
+            return
+        self._active_previews += 1
+        try:
+            async with asyncio.timeout(6):
+                settings = json.loads(await ws.recv())
+                pitch, formant = settings['pitch'], settings['formant']
+                if (type(pitch) not in (float, int) or type(formant) not in (float, int)
+                        or not -4 <= pitch <= 4 or not .95 <= formant <= 1.08):
+                    raise ValueError('invalid preview parameters')
+                size = settings['wav_bytes']
+                if type(size) is not int or not 44 <= size <= 512 * 1024:
+                    raise ValueError('invalid preview payload')
+                wav = bytearray()
+                while len(wav) < size:
+                    chunk = await ws.recv()
+                    if not isinstance(chunk, bytes) or not 0 < len(chunk) <= min(8192, size - len(wav)):
+                        raise ValueError('invalid preview chunk')
+                    wav.extend(chunk)
+                result = await process_preview_wav(wav, self.cfg.dsp_worker, parameters=(pitch, formant), strict=True)
+                await ws.send(result)
+        except (TimeoutError, ValueError, DspError, TypeError, KeyError):
+            await ws.close(1011, 'preview processing failed')
+        except ConnectionClosed:
+            pass
+        finally:
+            self._active_previews -= 1
+
+    async def check_request(self, conn, request):
+        path = request.path.split('?', 1)[0]
+        if path == '/healthz':
+            return conn.respond(HTTPStatus.OK, 'ok\n')
+        if path == '/internal/preview-voice':
+            return await self._handle_preview_request(request)
+        if path == '/internal/voice-dsp-preview':
+            secret = self.cfg.control_secret
+            provided = request.headers.get('X-Voice-Gateway-Secret', '')
+            if len(secret) < 24 or not hmac.compare_digest(secret, provided):
+                return conn.respond(HTTPStatus.UNAUTHORIZED, 'unauthorized\n')
+            return None
+        if path != '/voice':
+            return conn.respond(HTTPStatus.NOT_FOUND, 'not found\n')
+        auth_header = request.headers.get('Authorization', '')
+        if self.cfg.control_url:
+            if not auth_header.startswith('Bearer ') or len(auth_header) < 31:
+                return conn.respond(HTTPStatus.UNAUTHORIZED, 'unauthorized\n')
+        else:
+            if not hmac.compare_digest(auth_header, 'Bearer ' + self.cfg.token):
+                return conn.respond(HTTPStatus.UNAUTHORIZED, 'unauthorized\n')
+            if self.cfg.device_allowlist:
+                logical_id = request.headers.get('X-Nemo-Device-Id', '').strip()
+                hw_id = request.headers.get('Device-Id', '').strip()
+                if logical_id not in self.cfg.device_allowlist and hw_id not in self.cfg.device_allowlist:
+                    return conn.respond(HTTPStatus.FORBIDDEN, 'device not allowed\n')
+        if len(self._active_sessions) >= self.cfg.max_concurrent_sessions:
+            return conn.respond(HTTPStatus.SERVICE_UNAVAILABLE, 'pilot busy\n')
+
+    async def handler(self, ws):
+        if ws.request.path.split('?', 1)[0] == '/internal/voice-dsp-preview':
+            await self._render_studio_preview(ws)
+            return
+        if len(self._active_sessions) >= self.cfg.max_concurrent_sessions:
+            await ws.close(1013, 'pilot busy')
+            return
+        session_id = uuid.uuid4().hex
+        self._active_sessions.add(session_id)
+        started = time.monotonic()
+        last_activity = started
+        close_reason = 'client_close'
+        authorized_device_id = ''
+        control_authorized = False
+        session_overrides = {
+            'model': self.cfg.model,
+            'language': self.cfg.language,
+            'voice': self.cfg.voice,
+            'preset': 'vi_general',
+            'custom_prompt': '',
+            'persona': self.cfg.voice_persona,
+        }
+        eff_idle_seconds = self.cfg.idle_seconds
+        eff_max_seconds = self.cfg.max_seconds
+        session_input_tokens = 0
+        session_output_tokens = 0
+        cur_prov_in = 0
+        cur_prov_out = 0
+        counters = {
+            'input_bytes': 0,
+            'input_frames': 0,
+            'output_bytes': 0,
+            'output_frames': 0,
+            'preroll_dropped': 0,
+            'downlink_queue_peak': 0,
+            'downlink_underruns': 0,
+            'barge_in_count': 0,
+            'setup_ms': None,
+            'auth_ms': None,
+            'auth_cache_hit': False,
+        }
+        provider = None
+        provider_task = None
+        reader_task = None
+        upstream_task = None
+        downlink_task = None
+        revalidate_task = None
+        dsp = None
+        dsp_task = None
+        session_snapshot = None
+        ack_tasks = set()
+        last_ack_state = None
+        transcript_task = None
+        transcript_queue = asyncio.Queue(maxsize=32) if self.cfg.control_url else None
+        user_turn_fragments = []
+        assistant_turn_fragments = []
+        turn_seq = 0
+        active_turn = {
+            'user': {'id': None, 'created_at': 0, 'last_sent_at': 0.0, 'last_text': ''},
+            'assistant': {'id': None, 'created_at': 0, 'last_sent_at': 0.0, 'last_text': ''},
+        }
+        provider_ready = asyncio.Event()
+        provider_error = None
+
+        def _enqueue_transcript_item(item, is_final):
+            if transcript_queue is None:
+                return
+            if transcript_queue.full():
+                # Prefer dropping an older non-final snapshot so final persisted turns survive.
+                kept = []
+                dropped_partial = False
+                while True:
+                    try:
+                        existing = transcript_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        break
+                    if not dropped_partial and isinstance(existing, dict) and existing.get('final') is False:
+                        dropped_partial = True
+                        continue
+                    kept.append(existing)
+                if not dropped_partial and kept:
+                    kept.pop(0)
+                for k in kept:
+                    try:
+                        transcript_queue.put_nowait(k)
+                    except asyncio.QueueFull:
+                        break
+            try:
+                transcript_queue.put_nowait(item)
+            except asyncio.QueueFull:
+                if is_final:
+                    log.warning('transcript final dropped queue full session=%s', session_id)
+
+        def emit_transcript(role, final=False, interrupted=False):
+            nonlocal turn_seq
+            frags = user_turn_fragments if role == 'user' else assistant_turn_fragments
+            state_slot = active_turn[role]
+            if not frags:
+                if final:
+                    state_slot['id'] = None
+                    state_slot['created_at'] = 0
+                    state_slot['last_sent_at'] = 0.0
+                    state_slot['last_text'] = ''
+                return
+            combined = ' '.join(''.join(frags).split())[:2000]
+            if final:
+                frags.clear()
+            if not combined:
+                if final:
+                    state_slot['id'] = None
+                    state_slot['created_at'] = 0
+                    state_slot['last_sent_at'] = 0.0
+                    state_slot['last_text'] = ''
+                return
+            if (
+                transcript_queue is None
+                or not self.cfg.control_url
+                or not control_authorized
+                or not authorized_device_id
+            ):
+                if final:
+                    state_slot['id'] = None
+                    state_slot['created_at'] = 0
+                    state_slot['last_sent_at'] = 0.0
+                    state_slot['last_text'] = ''
+                return
+
+            if state_slot['id'] is None:
+                turn_seq += 1
+                state_slot['id'] = f'{session_id}_{turn_seq}_{role}'
+                state_slot['created_at'] = int(time.time() * 1000)
+                state_slot['last_sent_at'] = 0.0
+                state_slot['last_text'] = ''
+
+            now_m = time.monotonic()
+            if not final:
+                if combined == state_slot['last_text']:
+                    return
+                delta_chars = len(combined) - len(state_slot['last_text'])
+                elapsed_s = now_m - state_slot['last_sent_at']
+                hit_punct = combined.endswith(('.', '?', '!', ',', '…'))
+                if state_slot['last_sent_at'] > 0.0 and elapsed_s < 0.22 and delta_chars < 24 and not hit_punct:
+                    return
+
+            item = {
+                'id': state_slot['id'],
+                'session_id': session_id,
+                'device_id': authorized_device_id,
+                'role': role,
+                'text': combined,
+                'interrupted': bool(interrupted),
+                'final': bool(final),
+                'created_at': state_slot['created_at'],
+            }
+            if session_snapshot is not None:
+                item['ownership_epoch'] = session_snapshot['ownership_epoch']
+            if final:
+                state_slot['id'] = None
+                state_slot['created_at'] = 0
+                state_slot['last_sent_at'] = 0.0
+                state_slot['last_text'] = ''
+            else:
+                state_slot['last_sent_at'] = now_m
+                state_slot['last_text'] = combined
+            _enqueue_transcript_item(item, is_final=final)
+
+        def flush_transcript(role, interrupted=False):
+            emit_transcript(role, final=True, interrupted=interrupted)
+
+        async def transcript_sender():
+            while True:
+                item = await transcript_queue.get()
+                if item is None:
+                    break
+                try:
+                    await self._control_post(
+                        '/api/internal/voice-gateway/transcript',
+                        item,
+                        timeout=3.0,
+                    )
+                except Exception:
+                    # Never log transcript contents.
+                    log.warning('transcript sync failed session=%s', session_id)
+
+        def fold_provider_usage():
+            nonlocal session_input_tokens, session_output_tokens, cur_prov_in, cur_prov_out
+            session_input_tokens += cur_prov_in
+            session_output_tokens += cur_prov_out
+            cur_prov_in = 0
+            cur_prov_out = 0
+
+        def apply_auth_policy(remote_cfg, rem_dev, rem_fleet, snapshot=None):
+            nonlocal session_overrides, eff_idle_seconds, eff_max_seconds, session_snapshot
+            if isinstance(snapshot, dict) and snapshot.get('schema_version') == 1:
+                session_snapshot = snapshot
+                remote_cfg = {**remote_cfg, **{
+                    name: snapshot[name] for name in ('voice', 'language', 'model', 'voice_persona')
+                    if name in snapshot
+                }}
+            session_overrides = {
+                'model': str(remote_cfg.get('model') or self.cfg.model),
+                'language': str(remote_cfg.get('language') or self.cfg.language),
+                'voice': str(remote_cfg.get('voice') if remote_cfg.get('voice') is not None else self.cfg.voice),
+                'preset': str(remote_cfg.get('preset') or 'vi_general'),
+                'persona': str(remote_cfg.get('voice_persona') or ''),
+                'custom_prompt': str(remote_cfg.get('custom_prompt') or '').strip()[:500],
+            }
+            if isinstance(remote_cfg.get('idle_seconds'), int):
+                eff_idle_seconds = max(5, min(60, remote_cfg['idle_seconds']))
+            cfg_max = self.cfg.max_seconds
+            if isinstance(remote_cfg.get('max_seconds'), int):
+                cfg_max = max(30, min(300, remote_cfg['max_seconds']))
+            eff_max_seconds = max(10, min(cfg_max, int(rem_dev), int(rem_fleet)))
+
+        try:
+            prefetched_hello_raw = None
+            if self.cfg.control_url:
+                auth_t0 = time.monotonic()
+                req_headers = ws.request.headers if getattr(ws, 'request', None) is not None else {}
+                auth_header = req_headers.get('Authorization', '')
+                token = auth_header[7:].strip() if auth_header.startswith('Bearer ') else ''
+                logical_id = req_headers.get('X-Nemo-Device-Id', '').strip()
+                hw_id = req_headers.get('Device-Id', '').strip()
+
+                verified = verify_device_token(self.cfg.control_secret, token)
+                if verified is None:
+                    close_reason = 'invalid_token'
+                    counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                    await ws.close(1008, 'invalid_token')
+                    return
+                verified_device_id, verified_ver = verified
+                if logical_id and logical_id != verified_device_id:
+                    close_reason = 'device_mismatch'
+                    counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                    await ws.close(1008, 'device_mismatch')
+                    return
+
+                async def revalidate_in_bg():
+                    nonlocal close_reason
+                    st, body = await self._control_post(
+                        '/api/internal/voice-gateway/authorize',
+                        {'token': token, 'device_id': logical_id, 'hw_id': hw_id},
+                        timeout=4.0,
+                    )
+                    if st == 200 and body.get('allowed'):
+                        self._store_cached_auth(verified_device_id, verified_ver, body)
+                        return
+                    reason = str(body.get('reason') or 'denied')[:48]
+                    if st in (400, 401, 403, 429, 503) and reason != 'control_unreachable' and not body.get('allowed'):
+                        self._evict_cached_auth(verified_device_id)
+                        close_reason = reason
+                        close_code = 1008 if st in (400, 401, 403) else 1013
+                        await ws.close(close_code, reason)
+
+                cached = self._get_cached_auth(verified_device_id, verified_ver)
+                if cached is not None and not cached['require_fresh_snapshot']:
+                    counters['auth_cache_hit'] = True
+                    counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                    control_authorized = True
+                    authorized_device_id = verified_device_id
+                    apply_auth_policy(
+                        cached['config'],
+                        cached['remaining_device_sec'],
+                        cached['remaining_fleet_sec'],
+                    )
+                    revalidate_task = asyncio.create_task(revalidate_in_bg())
+                else:
+                    # Overlap cold control-plane authorization with receiving client hello.
+                    auth_task = asyncio.create_task(
+                        self._control_post(
+                            '/api/internal/voice-gateway/authorize',
+                            {'token': token, 'device_id': logical_id, 'hw_id': hw_id,
+                             'snapshot_version': 1, 'session_id': session_id},
+                            timeout=4.0,
+                        )
+                    )
+                    hello_task = asyncio.create_task(asyncio.wait_for(ws.recv(), 5))
+                    try:
+                        done, _ = await asyncio.wait(
+                            {auth_task, hello_task},
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        if auth_task in done:
+                            status_code, auth_body = auth_task.result()
+                        else:
+                            status_code, auth_body = await auth_task
+                        counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                        if status_code != 200 or not auth_body.get('allowed'):
+                            hello_task.cancel()
+                            await asyncio.gather(hello_task, return_exceptions=True)
+                            self._evict_cached_auth(verified_device_id)
+                            reason = str(auth_body.get('reason') or 'denied')[:48]
+                            close_code = 1008 if status_code in (400, 401, 403) else 1013
+                            close_reason = reason
+                            await ws.close(close_code, reason)
+                            return
+                        self._store_cached_auth(verified_device_id, verified_ver, auth_body)
+                        control_authorized = True
+                        authorized_device_id = str(auth_body.get('device_id') or verified_device_id)
+                        apply_auth_policy(
+                            auth_body.get('config') or {},
+                            auth_body.get('remaining_device_sec', self.cfg.max_seconds),
+                            auth_body.get('remaining_fleet_sec', self.cfg.max_seconds),
+                            auth_body.get('snapshot'),
+                        )
+                        prefetched_hello_raw = await hello_task
+                    except BaseException:
+                        for t in (auth_task, hello_task):
+                            if not t.done():
+                                t.cancel()
+                        await asyncio.gather(auth_task, hello_task, return_exceptions=True)
+                        raise
+
+            async with asyncio.timeout(eff_max_seconds):
+                if transcript_queue is not None and transcript_task is None:
+                    transcript_task = asyncio.create_task(transcript_sender())
+                hello_raw = prefetched_hello_raw if prefetched_hello_raw is not None else await asyncio.wait_for(ws.recv(), 5)
+                hello = json.loads(hello_raw)
+                version = hello.get('version')
+                ap = hello.get('audio_params', {})
+                if (
+                    hello.get('type') != 'hello'
+                    or hello.get('transport') != 'websocket'
+                    or type(version) is not int
+                    or version not in (1, 2, 3)
+                    or ap.get('format') != 'opus'
+                    or ap.get('sample_rate') != 16000
+                    or ap.get('channels') != 1
+                ):
+                    await ws.close(1008, 'unsupported hello')
+                    return
+
+                requested_dur = ap.get('frame_duration', 60)
+                duration = requested_dur if requested_dur in _NEGOTIATED_DURATIONS else 60
+                frame_bytes = 24000 * duration // 1000 * 2
+                speaking = False
+                listen_started = False
+                active_generation = 0
+                listen_mode = 'auto'
+                timestamp = 0
+                pcm_buffer = bytearray()
+                tx_fragments = []
+                pending_sentences = deque()
+                preroll = deque()
+                pending_end = False
+                upstream_queue = asyncio.Queue(maxsize=16)
+                downlink_queue = asyncio.Queue(maxsize=max(32, 2400 // duration))
+                cancel_event = asyncio.Event()
+                send_lock = asyncio.Lock()
+                req_headers = ws.request.headers
+                local_device_id = req_headers.get('X-Nemo-Device-Id', '')
+                if local_device_id not in self.cfg.device_allowlist:
+                    local_device_id = ''
+                device_id = authorized_device_id if self.cfg.control_url else local_device_id
+                worker = self._dsp_worker(
+                    device_id, session_overrides['voice'],
+                    'en-US' if session_overrides['preset'] == 'english_practice' else session_overrides['language'],
+                    session_overrides['persona'], session_overrides['model'],
+                )
+                if session_snapshot and session_snapshot.get('dsp_profile') == 'bypass':
+                    worker = ''
+                dsp = VoiceDsp(worker)
+                if worker:
+                    counters['dsp_profile'] = PROFILE
+                    dsp_task = asyncio.create_task(dsp.prepare())
+
+                def report_applied():
+                    nonlocal last_ack_state
+                    if session_snapshot is None:
+                        return
+                    wanted = session_snapshot.get('dsp_profile')
+                    actual = PROFILE if worker and not dsp.failed else 'bypass'
+                    status = 'degraded' if (wanted is not None and wanted != actual) or dsp.failed else 'applied'
+                    if last_ack_state == (actual, status):
+                        return
+                    last_ack_state = (actual, status)
+
+                    async def send_ack():
+                        code, _ = await self._control_post(
+                            '/api/internal/voice-gateway/applied',
+                            {
+                                'device_id': device_id, 'session_id': session_id,
+                                'snapshot_hash': session_snapshot['snapshot_hash'],
+                                'revision': session_snapshot.get('revision'),
+                                'ownership_epoch': session_snapshot['ownership_epoch'],
+                                'actual_dsp': actual, 'status': status,
+                            },
+                            timeout=2.0,
+                        )
+                        if code != 200:
+                            log.info('voice snapshot ACK response=%s', code)
+
+                    task = asyncio.create_task(send_ack())
+                    ack_tasks.add(task)
+                    task.add_done_callback(ack_tasks.discard)
+
+                async def send_json(typ, generation=None, **kw):
+                    nonlocal speaking
+                    async with send_lock:
+                        if generation is not None and generation != active_generation:
+                            return False
+                        if typ == 'tts' and kw['state'] in ('start', 'stop'):
+                            speaking = kw['state'] == 'start'
+                        await ws.send(json.dumps(dict(type=typ, session_id=session_id, **kw), ensure_ascii=False))
+                        return True
+
+                async def send_binary(frame, generation):
+                    async with send_lock:
+                        if generation != active_generation:
+                            return False
+                        await ws.send(frame)
+                        return True
+
+                await send_json(
+                    'hello',
+                    transport='websocket',
+                    version=version,
+                    audio_params={
+                        'format': 'opus',
+                        'sample_rate': 24000,
+                        'channels': 1,
+                        'frame_duration': duration,
+                    },
+                )
+
+                async def enqueue_downlink(item):
+                    if item[0] == active_generation:
+                        await downlink_queue.put(item)
+                        counters['downlink_queue_peak'] = max(
+                            counters['downlink_queue_peak'], downlink_queue.qsize(),
+                        )
+
+                async def enqueue_pcm(pcm, generation):
+                    if generation != active_generation:
+                        return
+                    pcm_buffer.extend(pcm)
+                    while generation == active_generation and len(pcm_buffer) >= frame_bytes:
+                        chunk = bytes(pcm_buffer[:frame_bytes])
+                        del pcm_buffer[:frame_bytes]
+                        await enqueue_downlink((generation, 'audio', encoder.encode(chunk)))
+
+                async def wait_interruptible(delay_s, gen):
+                    if delay_s <= 0:
+                        return gen == active_generation
+                    if gen != active_generation:
+                        return False
+                    cancel_event.clear()
+                    try:
+                        await asyncio.wait_for(cancel_event.wait(), timeout=delay_s)
+                        return False
+                    except TimeoutError:
+                        return gen == active_generation
+
+                async def clear_turn_output(emit_stop=True, interrupted=False):
+                    nonlocal active_generation
+                    active_generation += 1
+                    cancel_event.set()
+                    pcm_buffer.clear()
+                    tx_fragments.clear()
+                    pending_sentences.clear()
+                    _drain_queue(downlink_queue)
+                    if emit_stop and speaking:
+                        if interrupted:
+                            await send_json('tts', state='stop', interrupted=True)
+                        else:
+                            await send_json('tts', state='stop')
+
+                async def close_provider_instance(prov):
+                    if prov is not None:
+                        try:
+                            await asyncio.wait_for(prov.close(), 3)
+                        except Exception:
+                            log.warning('provider close failed')
+
+                async def stop_provider_tasks(cancel_upstream_queue=True):
+                    nonlocal provider_task, reader_task, provider_error
+                    tasks = [t for t in (provider_task, reader_task) if t is not None]
+                    provider_task = None
+                    reader_task = None
+                    for t in tasks:
+                        t.cancel()
+                    if tasks:
+                        await asyncio.gather(*tasks, return_exceptions=True)
+                    provider_ready.clear()
+                    provider_error = None
+                    if cancel_upstream_queue:
+                        preroll.clear()
+                        _drain_queue(upstream_queue)
+
+                async def run_reader(prov, turn_gen):
+                    nonlocal last_activity, cur_prov_in, cur_prov_out
+                    drop_turn = False
+                    async for kind, value in prov.events():
+                        if turn_gen != active_generation:
+                            if kind == 'usage':
+                                cur_prov_in = max(cur_prov_in, int(value.get('promptTokenCount') or 0))
+                                cur_prov_out = max(cur_prov_out, int(value.get('responseTokenCount') or 0))
+                                log.info(
+                                    'usage session=%s input=%s output=%s',
+                                    session_id,
+                                    value.get('promptTokenCount'),
+                                    value.get('responseTokenCount'),
+                                )
+                            continue
+                        last_activity = time.monotonic()
+                        if drop_turn and kind in ('audio', 'text', 'done'):
+                            if kind == 'done':
+                                drop_turn = False
+                            continue
+                        if kind == 'audio':
+                            if user_turn_fragments:
+                                flush_transcript('user')
+                            try:
+                                processed = await dsp.process(value, turn_gen)
+                            except DspTurnFailed:
+                                report_applied()
+                                if turn_gen == active_generation:
+                                    flush_transcript('assistant', interrupted=True)
+                                    await clear_turn_output(interrupted=True)
+                                    turn_gen = active_generation
+                                    drop_turn = True
+                                continue
+                            report_applied()
+                            await enqueue_pcm(processed, turn_gen)
+                        elif kind == 'text':
+                            if user_turn_fragments:
+                                flush_transcript('user')
+                            chunk_txt = value[:1024]
+                            assistant_turn_fragments.append(chunk_txt)
+                            if sum(map(len, assistant_turn_fragments)) > 4096:
+                                merged = ''.join(assistant_turn_fragments)[-4096:]
+                                assistant_turn_fragments[:] = [merged]
+                            emit_transcript('assistant', final=False)
+                            tx_fragments.append(chunk_txt)
+                            if sum(map(len, tx_fragments)) > 8192:
+                                tx_fragments.clear()
+                            for sentence in _extract_ready_sentences(tx_fragments, force=False):
+                                await enqueue_downlink((turn_gen, 'sentence', sentence))
+                        elif kind == 'stt':
+                            chunk_stt = value[:1024]
+                            user_turn_fragments.append(chunk_stt)
+                            if sum(map(len, user_turn_fragments)) > 4096:
+                                merged = ''.join(user_turn_fragments)[-4096:]
+                                user_turn_fragments[:] = [merged]
+                            emit_transcript('user', final=False)
+                            await send_json('stt', text=chunk_stt)
+                        elif kind == 'interrupted':
+                            flush_transcript('user')
+                            flush_transcript('assistant', interrupted=True)
+                            counters['barge_in_count'] += 1
+                            await clear_turn_output(emit_stop=True, interrupted=True)
+                            turn_gen = active_generation
+                            drop_turn = False
+                        elif kind == 'done':
+                            try:
+                                tail = await dsp.flush(turn_gen)
+                            except DspTurnFailed:
+                                report_applied()
+                                if turn_gen == active_generation:
+                                    flush_transcript('assistant', interrupted=True)
+                                    await clear_turn_output(interrupted=True)
+                                    turn_gen = active_generation
+                                continue
+                            report_applied()
+                            await enqueue_pcm(tail, turn_gen)
+                            if turn_gen != active_generation:
+                                continue
+                            flush_transcript('user')
+                            flush_transcript('assistant', interrupted=False)
+                            if pcm_buffer:
+                                if len(pcm_buffer) % 2:
+                                    raise ValueError('odd final PCM sample')
+                                chunk = bytes(pcm_buffer).ljust(frame_bytes, b'\x00')
+                                pcm_buffer.clear()
+                                pkt = encoder.encode(chunk)
+                                await enqueue_downlink((turn_gen, 'audio', pkt))
+                            if turn_gen != active_generation:
+                                continue
+                            for sentence in _extract_ready_sentences(tx_fragments, force=True):
+                                await enqueue_downlink((turn_gen, 'sentence', sentence))
+                            await enqueue_downlink((turn_gen, 'done', None))
+                        elif kind == 'usage':
+                            cur_prov_in = max(cur_prov_in, int(value.get('promptTokenCount') or 0))
+                            cur_prov_out = max(cur_prov_out, int(value.get('responseTokenCount') or 0))
+                            # Metrics only, never text/audio/credentials.
+                            log.info(
+                                'usage session=%s input=%s output=%s',
+                                session_id,
+                                value.get('promptTokenCount'),
+                                value.get('responseTokenCount'),
+                            )
+
+                async def start_provider_bg(start_gen):
+                    nonlocal provider, reader_task, provider_error
+                    t0 = time.monotonic()
+                    prov = None
+                    try:
+                        prov = self._create_provider(session_overrides)
+                        if hasattr(prov, 'set_listen_mode'):
+                            prov.set_listen_mode(listen_mode)
+                        await prov.start()
+                        if start_gen != active_generation:
+                            await close_provider_instance(prov)
+                            return
+                        # Re-apply latest listen_mode in case listen.start arrived during handshake.
+                        if hasattr(prov, 'set_listen_mode'):
+                            prov.set_listen_mode(listen_mode)
+                        counters['setup_ms'] = round((time.monotonic() - t0) * 1000, 1)
+                        if dsp_task is not None:
+                            await asyncio.shield(dsp_task)
+                        if start_gen != active_generation:
+                            await close_provider_instance(prov)
+                            return
+                        provider = prov
+                        report_applied()
+                        reader_task = asyncio.create_task(run_reader(prov, start_gen))
+                        provider_ready.set()
+                    except asyncio.CancelledError:
+                        if provider is not prov:
+                            await close_provider_instance(prov)
+                        raise
+                    except Exception as exc:
+                        if provider is not prov:
+                            await close_provider_instance(prov)
+                        provider_error = exc
+                        provider_ready.set()
+
+                def ensure_provider_starting():
+                    nonlocal provider_task
+                    if provider is None and provider_task is None:
+                        provider_ready.clear()
+                        provider_task = asyncio.create_task(
+                            start_provider_bg(active_generation)
+                        )
+
+                async def upstream_sender():
+                    nonlocal pending_end
+                    while True:
+                        item = await upstream_queue.get()
+                        kind, payload = item
+                        if not provider_ready.is_set():
+                            await provider_ready.wait()
+                        if provider_error is not None:
+                            raise provider_error
+                        if provider is None:
+                            continue
+                        while preroll:
+                            await provider.audio(preroll.popleft())
+                        if kind == 'ensure':
+                            if pending_end:
+                                pending_end = False
+                                await provider.end()
+                            continue
+                        if kind == 'audio':
+                            await provider.audio(payload)
+                        elif kind == 'end':
+                            pending_end = False
+                            await provider.end()
+
+                async def flush_preroll_if_ready():
+                    nonlocal pending_end
+                    if not provider_ready.is_set() or provider_error is not None or provider is None:
+                        return
+                    while preroll:
+                        pcm_chunk = preroll.popleft()
+                        await upstream_queue.put(('audio', pcm_chunk))
+                    if pending_end:
+                        pending_end = False
+                        await upstream_queue.put(('end', None))
+
+                async def downlink_sender():
+                    nonlocal speaking, timestamp, last_activity
+                    next_send = None
+                    last_sent_at = None
+                    frame_s = duration / 1000.0
+                    burst_s = max(1, self.cfg.pacing_burst_frames) * frame_s
+                    lead_s = self.cfg.tts_start_lead_ms / 1000.0
+                    underrun_gap_s = max(0.15, 2.5 * frame_s)
+                    while True:
+                        gen, kind, payload = await downlink_queue.get()
+                        if gen != active_generation:
+                            continue
+                        if kind == 'audio':
+                            if not speaking:
+                                if not await send_json('tts', state='start', generation=gen):
+                                    continue
+                                last_activity = time.monotonic()
+                                while pending_sentences and gen == active_generation:
+                                    await send_json('tts', state='sentence_start', text=pending_sentences.popleft(), generation=gen)
+                                if not await wait_interruptible(lead_s, gen):
+                                    continue
+                                now = time.monotonic()
+                                next_send = now - (burst_s - frame_s)
+                                last_sent_at = None
+                            if self.cfg.pacing_enabled:
+                                now = time.monotonic()
+                                if last_sent_at is not None and (now - last_sent_at) > underrun_gap_s:
+                                    counters['downlink_underruns'] += 1
+                                # Bounded token bucket: refill up to burst_s without unbounded catch-up bursts.
+                                floor = now - (burst_s - frame_s)
+                                if next_send is None or next_send < floor:
+                                    next_send = floor
+                                delay = next_send - now
+                                if delay > 0 and not await wait_interruptible(delay, gen):
+                                    continue
+                            if gen != active_generation:
+                                continue
+                            if not await send_binary(pack_frame(version, payload, timestamp), gen):
+                                continue
+                            timestamp += duration
+                            sent_at = time.monotonic()
+                            last_sent_at = sent_at
+                            last_activity = sent_at
+                            if self.cfg.pacing_enabled:
+                                next_send = (next_send if next_send is not None else sent_at) + frame_s
+                            counters['output_bytes'] += frame_bytes
+                            counters['output_frames'] += 1
+                        elif kind == 'sentence':
+                            if speaking:
+                                await send_json('tts', state='sentence_start', text=payload, generation=gen)
+                            else:
+                                pending_sentences.append(payload)
+                        elif kind == 'done':
+                            while pending_sentences and speaking and gen == active_generation:
+                                await send_json('tts', state='sentence_start', text=pending_sentences.popleft(), generation=gen)
+                            if speaking and gen == active_generation:
+                                next_send = None
+                                last_sent_at = None
+                                last_activity = time.monotonic()
+                                await send_json('tts', state='stop', generation=gen)
+
+                with Codec(16000, False) as decoder, Codec(24000, True) as encoder:
+                    upstream_task = asyncio.create_task(upstream_sender())
+                    downlink_task = asyncio.create_task(downlink_sender())
+                    # Pre-warm upstream provider immediately after sending hello so TLS/setup
+                    # overlaps with the client's listen.start and initial speech frames.
+                    ensure_provider_starting()
+
+                    while True:
+                        for bg in (reader_task, upstream_task, downlink_task):
+                            if bg is not None and bg.done():
+                                bg.result()
+                        if provider_error is not None and listen_started:
+                            raise provider_error
+                        if (
+                            not speaking
+                            and downlink_queue.empty()
+                            and time.monotonic() - last_activity > eff_idle_seconds
+                        ):
+                            close_reason = 'idle_timeout'
+                            log.info(
+                                'session=%s idle timeout after %.1fs without dialogue',
+                                session_id,
+                                time.monotonic() - last_activity,
+                            )
+                            await ws.close(1000, 'idle timeout')
+                            break
+                        try:
+                            event = await asyncio.wait_for(ws.recv(), 0.25)
+                        except TimeoutError:
+                            continue
+                        if isinstance(event, bytes):
+                            listen_started = True
+                            pcm = decoder.decode(unpack_frame(version, event))
+                            counters['input_bytes'] += len(pcm)
+                            counters['input_frames'] += 1
+                            ensure_provider_starting()
+                            if not provider_ready.is_set():
+                                if len(preroll) >= self.cfg.preroll_max_frames:
+                                    preroll.popleft()
+                                    counters['preroll_dropped'] += 1
+                                preroll.append(pcm)
+                                if upstream_queue.empty():
+                                    upstream_queue.put_nowait(('ensure', None))
+                            else:
+                                if provider_error is not None:
+                                    raise provider_error
+                                await flush_preroll_if_ready()
+                                await upstream_queue.put(('audio', pcm))
+                        else:
+                            msg = json.loads(event)
+                            if msg.get('session_id', session_id) != session_id:
+                                raise ValueError('wrong session')
+                            typ, state = msg.get('type'), msg.get('state')
+                            if typ in ('listen', 'abort'):
+                                last_activity = time.monotonic()
+                            if typ == 'listen' and state == 'start':
+                                listen_started = True
+                                listen_mode = msg.get('mode', listen_mode)
+                                if provider is not None and hasattr(provider, 'set_listen_mode'):
+                                    provider.set_listen_mode(listen_mode)
+                                if provider_error is not None:
+                                    raise provider_error
+                                ensure_provider_starting()
+                            elif typ == 'listen' and state == 'stop':
+                                if provider_ready.is_set() and provider is not None:
+                                    await flush_preroll_if_ready()
+                                    await upstream_queue.put(('end', None))
+                                elif provider_task is not None:
+                                    pending_end = True
+                                    if upstream_queue.empty():
+                                        upstream_queue.put_nowait(('ensure', None))
+                            elif typ == 'abort':
+                                flush_transcript('user')
+                                flush_transcript('assistant', interrupted=True)
+                                counters['barge_in_count'] += 1
+                                if self.cfg.abort_closes_session:
+                                    await clear_turn_output(emit_stop=True, interrupted=True)
+                                    await ws.close(1000, 'cancelled')
+                                    break
+                                # In-session barge-in keeps the device WebSocket open for DB-001.
+                                await clear_turn_output(emit_stop=True, interrupted=True)
+                                pending_end = False
+                                preroll.clear()
+                                _drain_queue(upstream_queue)
+                                if provider is not None:
+                                    if getattr(provider, 'recreate_on_cancel', False):
+                                        fold_provider_usage()
+                                        old_prov = provider
+                                        provider = None
+                                        await stop_provider_tasks(cancel_upstream_queue=True)
+                                        await close_provider_instance(old_prov)
+                                        # Pre-warm next upstream session immediately after barge-in.
+                                        ensure_provider_starting()
+                                    else:
+                                        if hasattr(provider, 'cancel_turn'):
+                                            await provider.cancel_turn()
+                                        if reader_task is not None:
+                                            reader_task.cancel()
+                                            await asyncio.gather(reader_task, return_exceptions=True)
+                                            reader_task = asyncio.create_task(
+                                                run_reader(provider, active_generation)
+                                            )
+                                elif provider_task is not None:
+                                    await stop_provider_tasks(cancel_upstream_queue=True)
+                            # listen.detect is a hint; MCP stays disabled in pilot.
+        except TimeoutError:
+            close_reason = 'max_duration'
+            await ws.close(1000, 'pilot time limit')
+        except ProviderError as exc:
+            close_reason = exc.code
+            log.warning('session %s provider error: %s', session_id, exc.code)
+            await ws.close(1011, exc.code[:48])
+        except ConnectionClosedOK:
+            pass
+        except ConnectionClosedError as exc:
+            if 'keepalive ping timeout' in str(exc).lower():
+                close_reason = 'ping_timeout'
+            else:
+                code = exc.rcvd.code if exc.rcvd else 1006
+                close_reason = f'ws_err_{code}'
+            log.warning('session %s closed abnormally: %s', session_id, close_reason)
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            close_reason = type(exc).__name__
+            # Do not leak API URLs, keys, transcript or raw provider payload.
+            log.warning('session %s failed: %s', session_id, type(exc).__name__)
+            await ws.close(1011, 'gateway error')
+        finally:
+            flush_transcript('user')
+            flush_transcript('assistant', interrupted=False)
+            for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task):
+                if t is not None:
+                    t.cancel()
+            bg_tasks = [t for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task) if t is not None]
+            if bg_tasks:
+                await asyncio.gather(*bg_tasks, return_exceptions=True)
+            if ack_tasks:
+                await asyncio.gather(*ack_tasks, return_exceptions=True)
+            if dsp is not None:
+                await dsp.close()
+                if 'dsp_profile' in counters:
+                    counters['dsp_degraded'] = dsp.failed
+                    counters['dsp_limited_samples'] = dsp.limited_samples
+            if transcript_task is not None:
+                if transcript_queue.full():
+                    try:
+                        transcript_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        pass
+                try:
+                    transcript_queue.put_nowait(None)
+                except asyncio.QueueFull:
+                    pass
+                try:
+                    await asyncio.wait_for(transcript_task, timeout=2.0)
+                except Exception:
+                    transcript_task.cancel()
+                    await asyncio.gather(transcript_task, return_exceptions=True)
+            if provider is not None:
+                try:
+                    await asyncio.wait_for(provider.close(), 3)
+                except Exception:
+                    log.warning('provider close failed')
+            fold_provider_usage()
+            duration_s = time.monotonic() - started
+            duration_sec = max(0, int(round(duration_s)))
+            self._active_sessions.discard(session_id)
+            if self.cfg.control_url and control_authorized and authorized_device_id:
+                self._deduct_cached_quota(authorized_device_id, duration_sec)
+                try:
+                    await self._control_post(
+                        '/api/internal/voice-gateway/usage',
+                        {
+                            'session_id': session_id,
+                            'device_id': authorized_device_id,
+                            'provider': self.cfg.provider,
+                            'model': session_overrides.get('model') or self.cfg.model,
+                            'duration_sec': duration_sec,
+                            'input_tokens': session_input_tokens,
+                            'output_tokens': session_output_tokens,
+                            'barge_in_count': counters['barge_in_count'],
+                            'underruns': counters['downlink_underruns'],
+                            'close_reason': close_reason,
+                        },
+                        timeout=4.0,
+                    )
+                except Exception:
+                    log.warning('usage report failed session=%s', session_id)
+            log.info(
+                'session=%s device=%s provider=%s duration=%.2fs reason=%s tokens=%d/%d counters=%s',
+                session_id,
+                authorized_device_id or '-',
+                self.cfg.provider,
+                duration_s,
+                close_reason,
+                session_input_tokens,
+                session_output_tokens,
+                counters,
+            )
+
+    def serve(self):
+        if self.cfg.host not in _LOOPBACK_HOSTS:
+            log.warning(
+                'binding non-loopback host %s: LAN pilot only; keep NEMO_DEVICE_ALLOWLIST set and do not expose plaintext WS publicly',
+                self.cfg.host,
+            )
+        return serve(
+            self.handler,
+            self.cfg.host,
+            self.cfg.port,
+            process_request=self.check_request,
+            max_size=16384,
+            max_queue=16,
+            ping_interval=25,
+            ping_timeout=25,
+            compression=None,
+            close_timeout=2,
+        )
+
+
+async def main():
+    cfg = Config.env()
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s')
+    logging.getLogger('websockets').setLevel(logging.WARNING)
+    async with Gateway(cfg).serve():
+        log.info(
+            'Nemo gateway mode=%s %s:%d max_sessions=%d control=%s pacing=%s lead_ms=%d burst=%d preroll=%d idle_s=%d max_s=%d allowlist=%d',
+            cfg.provider,
+            cfg.host,
+            cfg.port,
+            cfg.max_concurrent_sessions,
+            'on' if cfg.control_url else 'off',
+            cfg.pacing_enabled,
+            cfg.tts_start_lead_ms,
+            cfg.pacing_burst_frames,
+            cfg.preroll_max_frames,
+            cfg.idle_seconds,
+            cfg.max_seconds,
+            len(cfg.device_allowlist),
+        )
+        await asyncio.Future()
+
+
+if __name__ == '__main__':
+    asyncio.run(main())

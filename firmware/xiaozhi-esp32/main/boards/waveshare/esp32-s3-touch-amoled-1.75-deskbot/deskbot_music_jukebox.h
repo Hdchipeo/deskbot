@@ -3,6 +3,7 @@
 #include "deskbot_audio_manager.h"
 #include "deskbot_sd_storage.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <freertos/FreeRTOS.h>
@@ -63,6 +64,9 @@ public:
 
     // Call at ~1 Hz from MotionTask to auto-advance playlist when a non-looping track finishes.
     bool Tick(char* out_scenario_family = nullptr, size_t fam_sz = 0U);
+    bool IsPlaying() const { return playing_atomic_.load(std::memory_order_acquire); }
+    bool IsActive() const;
+    bool GetCurrentTrackInfo(JukeboxTrack& out_track, bool& out_playing, bool& out_paused) const;
 
     std::string ListTracksJson(const char* genre_filter = "all", size_t max_items = 48U) const;
     std::string GetStatusJson() const;
@@ -90,6 +94,7 @@ private:
     uint32_t             sleep_min_ = 0U;
     bool                 active_ = false;
     bool                 paused_ = false;
+    std::atomic<bool>    playing_atomic_{false};
     uint32_t             rng_state_ = 0x7A9C31E5U;
     JukeboxConfigNvs     cfg_{};
     bool                 initialized_ = false;

@@ -1,0 +1,103 @@
+{
+  "schema_version": 3,
+  "name": "hol_tet_vn__v1",
+  "family": "hol_tet_vn",
+  "category": "holiday",
+  "context_mode": "full",
+  "duration_ms": 6500,
+  "loop": true,
+  "priority": 29,
+  "idle_weight": 0,
+  "show_weather_badge": true,
+  "badge_text": "CHUC MUNG NAM MOI",
+  "tags": "tet,li xi,nam moi,hoa mai",
+  "eye_keys": [
+    {
+      "t_ms": 0,
+      "emotion": "happy",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "open_laugh"
+    },
+    {
+      "t_ms": 1700,
+      "emotion": "laughing",
+      "override_gaze": false,
+      "gaze_x": 0.0,
+      "gaze_y": 0.0,
+      "follow_prop_idx": -1,
+      "use_mouth_override": true,
+      "mouth_override": "smile_arc"
+    }
+  ],
+  "motion_keys": [
+    {
+      "t_ms": 0,
+      "pan_deg": -10.0,
+      "tilt_deg": 6.0,
+      "duration_ms": 380,
+      "ease": "ease_out_back"
+    },
+    {
+      "t_ms": 1800,
+      "pan_deg": 8.0,
+      "tilt_deg": 3.0,
+      "duration_ms": 420,
+      "ease": "min_jerk"
+    },
+    {
+      "t_ms": 3600,
+      "pan_deg": 0.0,
+      "tilt_deg": 0.0,
+      "duration_ms": 380,
+      "ease": "min_jerk"
+    }
+  ],
+  "props": [
+    {
+      "icon": "lantern",
+      "foreground": true,
+      "color_hex": "#FF3B30",
+      "accent_hex": "#FFD700",
+      "path": "bob_vertical",
+      "cx": 356.0,
+      "cy": 118.0,
+      "amp_x": 10.0,
+      "amp_y": 8.0,
+      "freq_hz": 0.45,
+      "phase": 0.0,
+      "scale": 0.9,
+      "start_ms": 0,
+      "end_ms": 0
+    }
+  ],
+  "emitters": [
+    {
+      "type": "fireworks",
+      "count": 8,
+      "color_hex": "#FF3B30",
+      "accent_hex": "#FFD700",
+      "origin_x": 233.0,
+      "origin_y": 110.0,
+      "spread_x": 160.0,
+      "speed_y": 54.0,
+      "attach_prop_idx": -1
+    }
+  ],
+  "audio_keys": [
+    {
+      "t_ms": 120,
+      "cue": "firework_pop",
+      "volume_pct": 82,
+      "pitch_semitones": -2,
+      "asset": "sfx/fanfare_win.ogg"
+    }
+  ],
+  "media_asset": "gifs/bg/fireworks_night.gif",
+  "media_placement": "top",
+  "bg_media_asset": "gifs/holiday/tet_apricot_blossom.gif",
+  "bg_media_opacity": 175
+}

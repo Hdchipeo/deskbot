@@ -19,9 +19,21 @@ source "${IDF_DIR}/export.sh"
 cd "${FW_DIR}"
 export SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.esp32s3;../sdkconfig.defaults.deskbot"
 
-if [ ! -f sdkconfig ] || [ ../sdkconfig.defaults.deskbot -nt sdkconfig ] || ! grep -q "CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT=y" sdkconfig; then
+if [ ! -f sdkconfig ] ||
+   ! grep -qx 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions/v2/deskbot-16m.csv"' sdkconfig ||
+   [ ../sdkconfig.defaults.deskbot -nt sdkconfig ] ||
+   ! grep -q "CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT=y" sdkconfig; then
     rm -f sdkconfig
     idf.py -D IDF_TARGET=esp32s3 reconfigure
 fi
 
-idf.py "$@"
+if [ -z "${NEMO_BUILD_NUMBER:-}" ]; then
+    NEMO_BUILD_NUMBER="$(cat "${SCRIPT_DIR}/nemo-build-number")"
+fi
+idf.py -D "NEMO_BUILD_NUMBER=${NEMO_BUILD_NUMBER}" "$@"
+
+# Package the standard build only. A custom -B directory has its own output.
+if [[ " $* " == *" build "* && " $* " != *" -B"* && " $* " != *" --build-dir"* ]]; then
+    python ../package_deskbot_sd.py build
+    python ../../tools/fleet/check_release.py build
+fi

@@ -1,0 +1,60 @@
+name: Build Nemo iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "feat/**"
+    paths:
+      - "app/nemo_app/**"
+      - ".github/workflows/build-nemo-ios.yml"
+
+jobs:
+  build-ios:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        working-directory: app/nemo_app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Inspect toolchain versions
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version
+
+      - name: Install Flutter packages & verify
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: Build iOS Runner (no codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          rm -rf build/ios/ipa Payload
+          mkdir -p build/ios/ipa Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry build/ios/ipa/NemoApp-unsigned.ipa Payload
+          rm -rf Payload
+          ls -lh build/ios/ipa/NemoApp-unsigned.ipa
+
+      - name: Upload NemoApp-iOS-unsigned-ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NemoApp-iOS-unsigned-ipa
+          path: app/nemo_app/build/ios/ipa/NemoApp-unsigned.ipa
+          retention-days: 30
