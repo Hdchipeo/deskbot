@@ -28,17 +28,8 @@
         "variant": 0,
         "gaze_x": 0.0,
         "gaze_y": 0.0,
-        "blink": 0,
-        "note": "Open"
-      },
-      {
-        "at_ms": 40,
-        "emotion": "neutral",
-        "variant": 0,
-        "gaze_x": 0.0,
-        "gaze_y": 0.0,
         "blink": 1,
-        "note": "Soft blink"
+        "note": "Single blink start"
       },
       {
         "at_ms": 180,
@@ -55,7 +46,7 @@
     "foley": [],
     "character_sfx": [
       {
-        "at_ms": 40,
+        "at_ms": 20,
         "event_id": "blink_tick",
         "clip": "fx_nemo_blink_tick",
         "bus": "character_sfx",

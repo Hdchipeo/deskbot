@@ -100,6 +100,7 @@
         "scale_class": { "type": "string", "enum": ["badge_64_80", "prop_96_128", "hero_160_208"] },
         "native_w_px": { "type": "integer", "minimum": 16, "maximum": 240 },
         "native_h_px": { "type": "integer", "minimum": 16, "maximum": 240 },
+        "base_target_max_px": { "type": "integer", "minimum": 16, "maximum": 232 },
         "even_aligned": { "const": true },
         "l3_w_px": { "type": ["integer", "null"], "minimum": 16, "maximum": 200 },
         "l3_h_px": { "type": ["integer", "null"], "minimum": 16, "maximum": 200 }

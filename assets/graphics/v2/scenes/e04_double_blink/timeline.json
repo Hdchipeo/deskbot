@@ -32,13 +32,22 @@
         "note": "Open"
       },
       {
-        "at_ms": 60,
+        "at_ms": 30,
         "emotion": "curious",
         "variant": 0,
         "gaze_x": 0.0,
         "gaze_y": 0.0,
         "blink": 1,
         "note": "Blink 1"
+      },
+      {
+        "at_ms": 230,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.04,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Brief open between blinks"
       },
       {
         "at_ms": 260,
@@ -50,7 +59,7 @@
         "note": "Blink 2"
       },
       {
-        "at_ms": 440,
+        "at_ms": 460,
         "emotion": "neutral",
         "variant": 0,
         "gaze_x": 0.0,
@@ -73,7 +82,7 @@
     "foley": [],
     "character_sfx": [
       {
-        "at_ms": 60,
+        "at_ms": 30,
         "event_id": "db_1",
         "clip": "fx_nemo_blink_tick",
         "bus": "character_sfx",

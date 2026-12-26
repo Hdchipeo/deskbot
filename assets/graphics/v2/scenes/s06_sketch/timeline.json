@@ -2,7 +2,7 @@
   "schema_version": 1,
   "scene_id": "s06_sketch",
   "title_vi": "Vẽ tranh (Art Studio — 10s 5 hồi)",
-  "status": "review_required",
+  "status": "approved",
   "clock": "scene_monotonic_ms",
   "duration_ms": 10000,
   "master_fps": 30,

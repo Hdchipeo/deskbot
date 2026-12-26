@@ -123,28 +123,36 @@ def _process_props_p5b1(out_dir: Path, blender_dir: Path, eye_bg_466: Image.Imag
     for pid in BATCH_P5_B:
         card_p = GRAPHICS_ROOT / "props" / pid / "card.json"
         card = json.loads(card_p.read_text(encoding="utf-8"))
-        tgt_max = max(int(card["dimensions"]["native_w_px"]), int(card["dimensions"]["native_h_px"]))
-        if pid in ("p015", "p021", "p035", "p080"):
-            tgt_max = min(tgt_max, 68)
+        pad_px = 4
+        stored_base = card["dimensions"].get("base_target_max_px")
+        if stored_base is not None:
+            base_tgt = int(stored_base)
+        else:
+            # Derive immutable pre-pad target ONCE from current committed padded card size.
+            raw_cur = max(int(card["dimensions"]["native_w_px"]), int(card["dimensions"]["native_h_px"]))
+            base_tgt = max(16, raw_cur - 2 * pad_px)
+            if pid in ("p015", "p021", "p035", "p080"):
+                base_tgt = min(base_tgt, 68)
+        card["dimensions"]["base_target_max_px"] = base_tgt
 
         if pid in SVG_PROPS:
             src_svg = GRAPHICS_ROOT / "props" / pid / "source.svg"
             raw_im = rasterize_svg(src_svg.read_text(encoding="utf-8"), 256, supersample=2, source_name=f"{pid}.svg")
-            hero = _crop_even_rgba(raw_im, tgt_max)
+            hero = _crop_even_rgba(raw_im, base_tgt)
             src_rel = f"assets/graphics/v2/props/{pid}/source.svg"
         elif (blender_dir / "props" / f"{pid}.png").is_file():
             raw_im = Image.open(blender_dir / "props" / f"{pid}.png").convert("RGBA")
-            hero = _crop_even_rgba(raw_im, tgt_max)
+            hero = _crop_even_rgba(raw_im, base_tgt)
             src_rel = "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py"
         elif pid == "p001":
-            hero = _crop_even_rgba(Image.open(blender_dir / "s01_morning_coffee" / "l2_frames" / "frame_0030.png").convert("RGBA"), 168)
+            hero = _crop_even_rgba(Image.open(blender_dir / "s01_morning_coffee" / "l2_frames" / "frame_0030.png").convert("RGBA"), base_tgt)
             src_rel = "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py"
         elif pid == "p089":
-            hero = _crop_even_rgba(Image.open(blender_dir / "s17_workout" / "l2_frames" / "frame_0036.png").convert("RGBA"), 204)
+            hero = _crop_even_rgba(Image.open(blender_dir / "s17_workout" / "l2_frames" / "frame_0036.png").convert("RGBA"), base_tgt)
             src_rel = "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py"
         else:
             raw_im = Image.open(p5b_bl_props / f"{pid}.png").convert("RGBA")
-            hero = _crop_even_rgba(raw_im, tgt_max)
+            hero = _crop_even_rgba(raw_im, base_tgt)
             src_rel = "assets/graphics/v2/p5b/blender/nemo_p5b_builder.py"
 
         nw = hero.width - (hero.width % 2)
@@ -152,9 +160,9 @@ def _process_props_p5b1(out_dir: Path, blender_dir: Path, eye_bg_466: Image.Imag
         if (nw, nh) != hero.size:
             hero = hero.crop((0, 0, nw, nh))
 
-        # Ensure 4px transparent margin so edge_opaque_px == 0 strictly for ALL 20 props!
-        padded = Image.new("RGBA", (nw + 8, nh + 8), (0, 0, 0, 0))
-        padded.alpha_composite(hero, (4, 4))
+        # Ensure 4px transparent margin so edge_opaque_px == 0 strictly for ALL 20 props (idempotent via base_target_max_px)!
+        padded = Image.new("RGBA", (nw + 2 * pad_px, nh + 2 * pad_px), (0, 0, 0, 0))
+        padded.alpha_composite(hero, (pad_px, pad_px))
         hero = padded
         nw, nh = hero.size
 
@@ -408,7 +416,7 @@ def run_p5b1_build(out_dir: Path = DEFAULT_P5B1_OUT) -> dict[str, Any]:
     for sid in SIGNATURE_SCENES:
         tl_p = GRAPHICS_ROOT / "scenes" / sid / "timeline.json"
         tl = json.loads(tl_p.read_text(encoding="utf-8"))
-        if sid in ("s03_coding", "s06_sketch"):
+        if sid in ("s03_coding", "s06_sketch") and tl.get("status") != "approved":
             tl["status"] = "review_required"
             tl_p.write_text(json.dumps(tl, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 

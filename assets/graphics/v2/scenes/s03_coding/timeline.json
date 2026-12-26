@@ -2,7 +2,7 @@
   "schema_version": 1,
   "scene_id": "s03_coding",
   "title_vi": "Lập trình — Bug trên bàn phím",
-  "status": "review_required",
+  "status": "approved",
   "clock": "scene_monotonic_ms",
   "duration_ms": 6000,
   "master_fps": 30,

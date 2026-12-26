@@ -350,7 +350,14 @@ int RenderScene(const char* spec_path, const char* nga_path, const char* out_rgb
 
     deskbot::DeskbotEyes eyes;
     deskbot::EyesConfig cfg{};
-    cfg.enable_auto_blink = false;
+    bool has_blink_cue = false;
+    for (const auto& ec : spec.eye_cues) {
+        if (ec.blink != 0) has_blink_cue = true;
+    }
+    // DeskbotEyes::Tick only advances blink_phase_ when enable_auto_blink is true.
+    // Warmup is 1s and initial blink_timer_s_ is 6s, so manual blinks fire cleanly
+    // without touching firmware DeskbotEyes.
+    cfg.enable_auto_blink = has_blink_cue;
     cfg.enable_idle_saccade = false;
     cfg.enable_kawaii_face = false;
     if (!eyes.Init(scr, cfg)) {
@@ -429,6 +436,7 @@ int RenderScene(const char* spec_path, const char* nga_path, const char* out_rgb
             eyes.SetGazeTarget(c.gaze_x, c.gaze_y, true);
             if (c.blink == 1) eyes.TriggerBlink(deskbot::BlinkKind::kNormal);
             else if (c.blink == 2) eyes.TriggerBlink(deskbot::BlinkKind::kSlowSleepy);
+            else if (c.blink == 3) eyes.TriggerBlink(deskbot::BlinkKind::kDoubleFirst);
         }
         eyes.Tick(static_cast<uint32_t>(dt_ms));
 

@@ -34,7 +34,8 @@
     "native_h_px": 70,
     "even_aligned": true,
     "l3_w_px": null,
-    "l3_h_px": null
+    "l3_h_px": null,
+    "base_target_max_px": 68
   },
   "placement_466": {
     "anchor_xy_px": [

@@ -335,16 +335,16 @@ def build_p5c_timelines_spec() -> dict[str, tuple[dict[str, Any], str]]:
         ),
         (
             "e03_blink_soft", "Chớp mắt mềm", 200,
-            [_e(0, "neutral", 0.0, 0.0, 0, "Open"), _e(40, "neutral", 0.0, 0.0, 1, "Soft blink"), _e(180, "neutral", 0.0, 0.0, 0, "Open settle")],
+            [_e(0, "neutral", 0.0, 0.0, 1, "Single blink start"), _e(180, "neutral", 0.0, 0.0, 0, "Open settle")],
             [],
-            [{"at_ms": 40, "event_id": "blink_tick", "clip": "fx_nemo_blink_tick", "bus": "character_sfx", "gain_db": -22, "loop": False}],
+            [{"at_ms": 20, "event_id": "blink_tick", "clip": "fx_nemo_blink_tick", "bus": "character_sfx", "gain_db": -22, "loop": False}],
             "Fast soft close, gentle open; ultra-quiet optional tick.",
         ),
         (
             "e04_double_blink", "Chớp kép", 480,
-            [_e(0, "neutral", 0.0, 0.0, 0, "Open"), _e(60, "curious", 0.0, 0.0, 1, "Blink 1"), _e(260, "curious", 0.04, 0.0, 1, "Blink 2"), _e(440, "neutral", 0.0, 0.0, 0, "Open")],
+            [_e(0, "neutral", 0.0, 0.0, 0, "Open"), _e(30, "curious", 0.0, 0.0, 1, "Blink 1"), _e(230, "curious", 0.04, 0.0, 0, "Brief open between blinks"), _e(260, "curious", 0.04, 0.0, 1, "Blink 2"), _e(460, "neutral", 0.0, 0.0, 0, "Open")],
             [_m(120, "tilt_hint", 0.04, 0.02, "Subtle inquisitive hint")],
-            [{"at_ms": 60, "event_id": "db_1", "clip": "fx_nemo_blink_tick", "bus": "character_sfx", "gain_db": -24, "loop": False}],
+            [{"at_ms": 30, "event_id": "db_1", "clip": "fx_nemo_blink_tick", "bus": "character_sfx", "gain_db": -24, "loop": False}],
             "Asymmetric inquisitive double blink.",
         ),
         (

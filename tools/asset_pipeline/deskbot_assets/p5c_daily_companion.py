@@ -151,16 +151,23 @@ def _process_30_p5c_props(out_dir: Path, bl_dir: Path, eye_bg_466: Image.Image) 
     for pid in BATCH_P5_C:
         card_p = GRAPHICS_ROOT / "props" / pid / "card.json"
         card = json.loads(card_p.read_text(encoding="utf-8"))
-        tgt_max = max(int(card["dimensions"]["native_w_px"]), int(card["dimensions"]["native_h_px"]))
+        pad_px = 4
+        stored_base = card["dimensions"].get("base_target_max_px")
+        if stored_base is not None:
+            base_tgt = int(stored_base)
+        else:
+            raw_cur = max(int(card["dimensions"]["native_w_px"]), int(card["dimensions"]["native_h_px"]))
+            base_tgt = max(16, raw_cur - 2 * pad_px)
+        card["dimensions"]["base_target_max_px"] = base_tgt
 
         if pid in P5C_SVG_PROPS:
             src_svg = GRAPHICS_ROOT / "props" / pid / "source.svg"
             raw_im = rasterize_svg(src_svg.read_text(encoding="utf-8"), 256, supersample=2, source_name=f"{pid}.svg")
-            hero = _crop_even_rgba(raw_im, min(tgt_max, 112))
+            hero = _crop_even_rgba(raw_im, min(base_tgt, 112))
             src_rel = f"assets/graphics/v2/props/{pid}/source.svg"
         else:
             raw_im = Image.open(bl_dir / "props" / f"{pid}.png").convert("RGBA")
-            hero = _crop_even_rgba(raw_im, tgt_max)
+            hero = _crop_even_rgba(raw_im, base_tgt)
             src_rel = "assets/graphics/v2/p5c/blender/nemo_p5c_builder.py"
 
         nw = hero.width - (hero.width % 2)
@@ -168,9 +175,9 @@ def _process_30_p5c_props(out_dir: Path, bl_dir: Path, eye_bg_466: Image.Image) 
         if (nw, nh) != hero.size:
             hero = hero.crop((0, 0, nw, nh))
 
-        # 4 px transparent pad -> edge_opaque_px == 0 strictly for ALL 30 props
-        padded = Image.new("RGBA", (nw + 8, nh + 8), (0, 0, 0, 0))
-        padded.alpha_composite(hero, (4, 4))
+        # 4 px transparent pad -> edge_opaque_px == 0 strictly for ALL 30 props (idempotent via base_target_max_px)
+        padded = Image.new("RGBA", (nw + 2 * pad_px, nh + 2 * pad_px), (0, 0, 0, 0))
+        padded.alpha_composite(hero, (pad_px, pad_px))
         hero = padded
         nw, nh = hero.size
 
@@ -297,13 +304,29 @@ def _make_eyes12_sheet(eye_records: list[tuple[str, dict[str, Any], Path]], out_
         d.text((ox + 10, oy + 6), f"{eid} ({tl['duration_ms']} ms) — {tl['title_vi']}", fill=(53, 220, 255), font=f_sm)
         raw = raw_p.read_bytes()
         n_f = len(raw) // st
-        for bi, frac in enumerate((0.05, 0.30, 0.62, 0.90)):
-            fi = min(n_f - 1, max(0, int(round((n_f - 1) * frac))))
+        if eid == "e03_blink_soft":
+            idxs = [0, max(0, n_f // 3), max(0, (n_f * 2) // 3 - 1), n_f - 1]
+            # Guarantee peak closed blink frame is shown explicitly
+            lit = [int(((np.frombuffer(raw[i * st : (i + 1) * st], dtype=np.uint8).reshape(466, 466, 3)[..., 1] > 80)).sum()) for i in range(n_f)]
+            min_i = int(np.argmin(lit))
+            idxs = [0, min_i, min(n_f - 1, min_i + 1), n_f - 1]
+        elif eid == "e04_double_blink":
+            lit = [int(((np.frombuffer(raw[i * st : (i + 1) * st], dtype=np.uint8).reshape(466, 466, 3)[..., 1] > 80)).sum()) for i in range(n_f)]
+            mid = max(2, n_f // 2)
+            b1 = int(np.argmin(lit[:mid]))
+            b2 = mid + int(np.argmin(lit[mid:]))
+            open_mid = b1 + int(np.argmax(lit[b1 : max(b1 + 1, b2)]))
+            idxs = [0, b1, open_mid, b2]
+        else:
+            idxs = [min(n_f - 1, max(0, int(round((n_f - 1) * frac)))) for frac in (0.05, 0.30, 0.62, 0.90)]
+        for bi, fi in enumerate(idxs):
             fr = Image.frombytes("RGB", (466, 466), raw[fi * st : (fi + 1) * st]).resize((tile, tile), Image.Resampling.LANCZOS)
             fx = ox + 10 + bi * (tile + 4)
             fy = oy + 26
             canvas.paste(fr, (fx, fy))
             d.rectangle([fx, fy, fx + tile - 1, fy + tile - 1], outline=(30, 48, 60), width=1)
+            t_ms = int(round(fi * 1000.0 / 30.0))
+            d.text((fx + 3, fy + tile - 13), f"{t_ms}ms", fill=(160, 210, 225), font=f_sm)
     canvas.save(out_png, format="PNG")
 
 
