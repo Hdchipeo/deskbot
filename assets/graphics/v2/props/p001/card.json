@@ -114,6 +114,6 @@
     "kPixCoffee"
   ],
   "fallback": "static_prop",
-  "qa_notes": "Anchored to verified Rev.4 cof_l2 (174x162, 68f@20fps) and cof_l3 (68x120, 68f@20fps). Dual-layer admitted on DB-001.",
+  "qa_notes": "P5-B rendered (168x148, bin=74604 B, edge_opaque=0, fringe_suspect=0). Rev.4 approved pilot anchor.",
   "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
 }

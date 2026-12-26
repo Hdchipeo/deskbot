@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="sun_core" cx="42%" cy="38%" r="62%">
+      <stop offset="0%" stop-color="#FFE394"/>
+      <stop offset="58%" stop-color="#F4B63D"/>
+      <stop offset="100%" stop-color="#EAA236"/>
+    </radialGradient>
+  </defs>
+  <!-- Very restrained warm halo -->
+  <circle cx="128" cy="128" r="88" fill="#F4B63D" opacity="0.10"/>
+  <!-- 8 chunky separated rounded rays -->
+  <g fill="#EAA236">
+    <rect x="116" y="24" width="24" height="34" rx="12"/>
+    <rect x="116" y="198" width="24" height="34" rx="12"/>
+    <rect x="24" y="116" width="34" height="24" rx="12"/>
+    <rect x="198" y="116" width="34" height="24" rx="12"/>
+    <rect x="116" y="24" width="24" height="34" rx="12" transform="rotate(45 128 128)"/>
+    <rect x="116" y="24" width="24" height="34" rx="12" transform="rotate(135 128 128)"/>
+    <rect x="116" y="24" width="24" height="34" rx="12" transform="rotate(225 128 128)"/>
+    <rect x="116" y="24" width="24" height="34" rx="12" transform="rotate(315 128 128)"/>
+  </g>
+  <!-- Matte rounded sun disk -->
+  <circle cx="128" cy="132" r="56" fill="#C97F20" opacity="0.35"/>
+  <circle cx="128" cy="128" r="55" fill="url(#sun_core)"/>
+  <!-- Soft directional top-left matte highlight -->
+  <ellipse cx="109" cy="107" rx="21" ry="13" fill="#FFF7EB" opacity="0.46" transform="rotate(-28 109 107)"/>
+</svg>

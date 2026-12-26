@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Main cyan 4-point star -->
+  <path d="M116 32 Q124 98 186 106 Q124 114 116 180 Q108 114 46 106 Q108 98 116 32 Z" fill="#35DCFF"/>
+  <path d="M116 54 Q121 98 162 106 Q121 114 116 156 Q111 114 70 106 Q111 98 116 54 Z" fill="#E6F6FC" opacity="0.58"/>
+  <!-- Secondary warm gold sparkle -->
+  <path d="M190 132 Q195 168 228 173 Q195 178 190 214 Q185 178 152 173 Q185 168 190 132 Z" fill="#F4B63D"/>
+  <!-- Tiny cream accent sparkle -->
+  <path d="M72 178 Q75 198 94 201 Q75 204 72 224 Q69 204 50 201 Q69 198 72 178 Z" fill="#F2ECE0"/>
+  <circle cx="192" cy="60" r="9" fill="#F2ECE0" opacity="0.88"/>
+</svg>

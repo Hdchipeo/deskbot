@@ -104,6 +104,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "Anchored to verified Rev.4 wrk_l2 (208x160, 76f@20fps, single-layer). Best pacing reference on DB-001.",
+  "qa_notes": "P5-B rendered (204x142, bin=86916 B, edge_opaque=0, fringe_suspect=0). Rev.4 approved pilot anchor.",
   "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
 }

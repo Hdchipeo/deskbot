@@ -107,6 +107,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "Anchored to verified Rev.4 art_l2 (192x158, 92f@20fps) and art_l3 (100x136, 46f@20fps). Highest dual-layer PSRAM/SD load in pilot.",
+  "qa_notes": "P5-B rendered (90x90, bin=24312 B, edge_opaque=13, fringe_suspect=0). Rev.4 approved pilot anchor.",
   "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
 }

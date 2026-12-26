@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="chk_disk" x1="0.2" y1="0.1" x2="0.8" y2="0.95">
+      <stop offset="0%" stop-color="#35DCFF"/>
+      <stop offset="55%" stop-color="#2B8CA8"/>
+      <stop offset="100%" stop-color="#1B4658"/>
+    </linearGradient>
+  </defs>
+  <!-- Subtle depth lip -->
+  <circle cx="128" cy="136" r="78" fill="#183B4A"/>
+  <!-- Chunky matte rounded badge -->
+  <circle cx="128" cy="128" r="78" fill="url(#chk_disk)" stroke="#DFF2FA" stroke-width="6"/>
+  <!-- Subtle warm gold pop glint -->
+  <path d="M198 46 L204 60 L218 66 L204 72 L198 86 L192 72 L178 66 L192 60 Z" fill="#F4B63D"/>
+  <!-- Bold rounded checkmark shadow + face -->
+  <path d="M88 134 L117 163 L172 103" fill="none" stroke="#183B4A" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" opacity="0.45"/>
+  <path d="M88 129 L117 158 L172 98" fill="none" stroke="#F2ECE0" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Top-left matte highlight -->
+  <ellipse cx="96" cy="84" rx="22" ry="11" fill="#E6F6FC" opacity="0.34" transform="rotate(-35 96 84)"/>
+</svg>

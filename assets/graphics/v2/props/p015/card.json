@@ -8,10 +8,10 @@
   "batch": "P5-B",
   "style": "stylized_2p5d_stage_v1",
   "version": "1.0-p5a",
-  "review_state": "planned",
+  "review_state": "review_required",
   "source": {
     "type": "blender",
-    "path": "planned:assets/graphics/v2/props/p015/source.blend",
+    "path": "assets/graphics/v2/p5b/blender/nemo_p5b_builder.py",
     "provenance": "original_nemo",
     "license": "original_nemo",
     "pilot_anchor": null
@@ -32,7 +32,7 @@
   "dimensions": {
     "scale_class": "badge_64_80",
     "native_w_px": 72,
-    "native_h_px": 72,
+    "native_h_px": 50,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null
@@ -77,9 +77,9 @@
     "layer_split": "overlay_l3"
   },
   "budget": {
-    "bytes_per_frame_l2": 15552,
+    "bytes_per_frame_l2": 10800,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 30.4,
+    "psram_ring2_kib": 21.1,
     "psram_reserve_kib": 160,
     "codec_target": "static_rgb565a8"
   },
@@ -100,6 +100,6 @@
     "code_bug"
   ],
   "fallback": "static_prop",
-  "qa_notes": "P5-A planned design card assigned to batch P5-B; no batch render executed yet.",
+  "qa_notes": "P5-B rendered (72x50, bin=10812 B, edge_opaque=0, fringe_suspect=0). Ready for Bro Art Gate review.",
   "reviewer_feedback": null
 }

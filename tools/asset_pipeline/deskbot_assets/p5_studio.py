@@ -873,9 +873,9 @@ def export_p5_inventory(graphics_root: Path, out_dir: Path, *, baseline_commit: 
 # ---------------------------------------------------------------------------
 def _load_font(size: int) -> ImageFont.ImageFont:
     for candidate in (
-        "/System/Library/Fonts/Menlo.ttc",
         "/System/Library/Fonts/Supplemental/Arial.ttf",
         "/System/Library/Fonts/Helvetica.ttc",
+        "/System/Library/Fonts/Menlo.ttc",
     ):
         if Path(candidate).is_file():
             try:

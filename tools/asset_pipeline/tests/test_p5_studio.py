@@ -25,13 +25,22 @@ class P5StudioTests(unittest.TestCase):
         self.assertTrue(res["ok"], f"P5-A validation errors: {res['errors']}")
         self.assertEqual(res["counts"]["props_total"], 100)
         self.assertEqual(res["counts"]["props_approved"], 4)
-        self.assertEqual(res["counts"]["props_planned"], 96)
         self.assertEqual(res["approved_props"], ["p001", "p044", "p045", "p089"])
         self.assertEqual(res["counts"]["animations_active"], 40)
         self.assertEqual(res["counts"]["animations_reserved"], 1)
         self.assertEqual(res["counts"]["signature_timelines"], 6)
         self.assertEqual(res["batch_counts"], {"P5-B": 20, "P5-C": 30, "P5-D": 30, "P5-E": 20})
         self.assertEqual(len(BATCH_MAP), 100)
+
+        # Verify P5-B review state split: 4 approved, 16 review_required, 80 planned
+        states: dict[str, int] = {}
+        for i in range(1, 101):
+            c = json.loads((GRAPHICS_ROOT / "props" / f"p{i:03d}" / "card.json").read_text(encoding="utf-8"))
+            st = c["review_state"]
+            states[st] = states.get(st, 0) + 1
+        self.assertEqual(states.get("approved"), 4)
+        self.assertEqual(states.get("review_required"), 16)
+        self.assertEqual(states.get("planned"), 80)
 
     def test_p5a_negative_cases_rejected(self) -> None:
         with tempfile.TemporaryDirectory(prefix="nemo_p5a_neg_") as tmp_str:
@@ -102,6 +111,59 @@ class P5StudioTests(unittest.TestCase):
             for p in previews:
                 self.assertTrue(Path(p).is_file())
                 self.assertGreater(Path(p).stat().st_size, 10000)
+
+
+class P5BCanaryTests(unittest.TestCase):
+    def test_p5b_five_svgs_sanitize_cleanly(self) -> None:
+        from deskbot_assets.vector_renderer import sanitize_svg
+
+        for pid in ("p014", "p021", "p035", "p063", "p080"):
+            svg_p = GRAPHICS_ROOT / "props" / pid / "source.svg"
+            self.assertTrue(svg_p.is_file(), f"Missing SVG source {svg_p}")
+            txt = svg_p.read_text(encoding="utf-8")
+            sanitize_svg(txt, source_name=f"{pid}.svg")
+            self.assertNotIn("<text", txt.lower())
+            self.assertNotIn("<script", txt.lower())
+
+    def test_p5b_twenty_prop_cards_have_real_sources_and_even_dims(self) -> None:
+        from deskbot_assets.p5_studio import BATCH_P5_B
+
+        for pid in BATCH_P5_B:
+            card = json.loads((GRAPHICS_ROOT / "props" / pid / "card.json").read_text(encoding="utf-8"))
+            self.assertIn(card["review_state"], ("approved", "review_required"))
+            self.assertFalse(card["source"]["path"].startswith("planned:"))
+            self.assertTrue((REPO_ROOT / card["source"]["path"]).is_file(), card["source"]["path"])
+            self.assertEqual(card["dimensions"]["native_w_px"] % 2, 0)
+            self.assertEqual(card["dimensions"]["native_h_px"] % 2, 0)
+
+    def test_p5b_foley_wav_quality_and_scene_cues(self) -> None:
+        import wave
+        from deskbot_assets.p5b_foley import build_p5b_foley_library, mix_scene_stems
+
+        with tempfile.TemporaryDirectory(prefix="nemo_p5b_foley_") as tmp_str:
+            out = Path(tmp_str)
+            lib = build_p5b_foley_library(out, graphics_root=None)
+            self.assertEqual(len(lib), 31)
+            for cid, info in lib.items():
+                v1 = info["variations"][0]
+                wp = Path(v1["master_wav"])
+                with wave.open(str(wp), "rb") as wf:
+                    self.assertEqual(wf.getframerate(), 48000, cid)
+                    self.assertEqual(wf.getsampwidth(), 3, cid)
+                    self.assertEqual(wf.getnchannels(), 1, cid)
+                self.assertLessEqual(v1["peak_dbfs"], -1.0, cid)
+                self.assertLess(v1["dc_offset"], 1e-4, cid)
+                # RFC 7845 Opus Ogg headers always report 48000 Hz granule clock even for 24 kHz encodes
+                self.assertIn(info["runtime_sr"], (24000, 48000), cid)
+                self.assertEqual(info["runtime_codec"], "opus", cid)
+
+            tl = json.loads((GRAPHICS_ROOT / "scenes" / "s03_coding" / "timeline.json").read_text(encoding="utf-8"))
+            cs = mix_scene_stems(tl, lib, out / "s03_coding")
+            self.assertEqual(cs["interrupt_policy"], "voice_preempts_scene")
+            self.assertLessEqual(cs["mix"]["peak_dbfs"], -1.0)
+            ats = [c["at_ms"] for c in cs["cues"]]
+            self.assertEqual(ats, sorted(ats))
+            self.assertTrue(len(cs["cues"]) >= 15)
 
 
 if __name__ == "__main__":

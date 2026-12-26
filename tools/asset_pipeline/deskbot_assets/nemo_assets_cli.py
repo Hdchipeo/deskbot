@@ -14,6 +14,7 @@ from .catalog_v2 import load_animations, load_catalog, select_icons, validate_ca
 from .clip_packer import pack_nga1, pack_staging_bundle, verify_nga1, verify_staging_bundle
 from .motion_compiler import compute_clip_input_hash, evaluate_motion_clip
 from .p5_studio import export_p5_inventory, render_p5a_preview_sheets, validate_p5_studio
+from .p5b_canary import DEFAULT_P5B_OUT, run_p5b_build
 from .qa_graphics import check_icon_qa, render_ab_legacy_sheet, render_multisize_contact_sheet, render_silent_preview_mp4
 from .vector_renderer import rasterize_svg, roundtrip_rgb565a8_image
 
@@ -297,6 +298,18 @@ def _cmd_p5_preview(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_p5b_build(args: argparse.Namespace) -> int:
+    summary = run_p5b_build(args.out.resolve())
+    print(json.dumps({
+        "ok": summary["ok"],
+        "props_count": summary["props_count"],
+        "foley_clips_authored": summary["foley_clips_authored"],
+        "scenes": [s["scene_id"] for s in summary["scenes"]],
+        "metrics_file": str(args.out.resolve() / "p5b_report_metrics.json"),
+    }, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nemo-assets", description="Nemo Graphics V2 Asset Factory CLI")
     parser.add_argument("--graphics-root", type=Path, default=DEFAULT_GRAPHICS_ROOT)
@@ -344,6 +357,9 @@ def main(argv: list[str] | None = None) -> int:
     p_p5prev = sub.add_parser("p5-preview", help="Render P5-A visual review sheets (anchors, 6 timelines, 100-prop roadmap)")
     p_p5prev.add_argument("--out", type=Path, default=REPO_ROOT / "scenarios" / "dist" / "nemo_p5_a")
 
+    p_p5b = sub.add_parser("p5b-build", help="Run P5-B Signature Canary build (20 props, Foley stems, 6 scenes @ 30/12fps)")
+    p_p5b.add_argument("--out", type=Path, default=DEFAULT_P5B_OUT)
+
     args = parser.parse_args(argv)
     dispatch = {
         "plan": _cmd_plan,
@@ -355,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
         "p5-validate": _cmd_p5_validate,
         "inventory": _cmd_inventory,
         "p5-preview": _cmd_p5_preview,
+        "p5b-build": _cmd_p5b_build,
     }
     return dispatch[args.cmd](args)
 

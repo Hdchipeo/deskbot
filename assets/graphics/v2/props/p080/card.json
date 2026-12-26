@@ -8,10 +8,10 @@
   "batch": "P5-B",
   "style": "stylized_2p5d_stage_v1",
   "version": "1.0-p5a",
-  "review_state": "planned",
+  "review_state": "review_required",
   "source": {
     "type": "svg",
-    "path": "planned:assets/graphics/v2/props/p080/source.svg",
+    "path": "assets/graphics/v2/props/p080/source.svg",
     "provenance": "original_nemo",
     "license": "original_nemo",
     "pilot_anchor": null
@@ -93,6 +93,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-A planned design card assigned to batch P5-B; no batch render executed yet.",
+  "qa_notes": "P5-B rendered (72x72, bin=15564 B, edge_opaque=0, fringe_suspect=0). Ready for Bro Art Gate review.",
   "reviewer_feedback": null
 }
