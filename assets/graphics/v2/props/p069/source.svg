@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 280" width="280" height="280">
+  <!-- p069 glasses — square viewBox preserves 1:1 aspect ratio; hollow lenses frame Nemo's 86x122 SDF eyes (cx=154.5 & 310.5) -->
+  <!-- Subtle temple arms -->
+  <path d="M12 126 L2 118" stroke="#1B4658" stroke-width="8" stroke-linecap="round"/>
+  <path d="M268 126 L278 118" stroke="#1B4658" stroke-width="8" stroke-linecap="round"/>
+  <!-- Ultra-light lens tint (transparent enough that eyes stay vivid) -->
+  <rect x="14" y="76" width="104" height="128" rx="34" fill="#35DCFF" opacity="0.06"/>
+  <rect x="162" y="76" width="104" height="128" rx="34" fill="#35DCFF" opacity="0.06"/>
+  <!-- Soft depth shadow rim -->
+  <rect x="12" y="80" width="108" height="128" rx="36" fill="none" stroke="#1B4658" stroke-width="9"/>
+  <rect x="160" y="80" width="108" height="128" rx="36" fill="none" stroke="#1B4658" stroke-width="9"/>
+  <!-- Primary matte slate-teal rims (sit strictly outside pupils) -->
+  <rect x="12" y="74" width="108" height="128" rx="36" fill="none" stroke="#3D809B" stroke-width="8"/>
+  <rect x="160" y="74" width="108" height="128" rx="36" fill="none" stroke="#3D809B" stroke-width="8"/>
+  <!-- Center nose bridge (fits cleanly in the 48 px gap between eyes) -->
+  <path d="M120 122 Q140 108 160 122" fill="none" stroke="#3D809B" stroke-width="8" stroke-linecap="round"/>
+  <path d="M122 118 Q140 107 158 118" fill="none" stroke="#DCEEF5" stroke-width="2.5" stroke-linecap="round" opacity="0.55"/>
+  <!-- Tiny outer-corner lens glints -->
+  <path d="M26 92 L40 92" stroke="#E6F6FC" stroke-width="3.5" stroke-linecap="round" opacity="0.62"/>
+  <path d="M174 92 L188 92" stroke="#E6F6FC" stroke-width="3.5" stroke-linecap="round" opacity="0.62"/>
+</svg>

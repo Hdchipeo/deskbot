@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "scene_id": "s14_butterfly_visit",
+  "title_vi": "Bướm ghé thăm",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 4000,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p094",
+    "p063"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-D scene: requires V2SceneId expansion"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 340,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.3,
+        "gaze_y": -0.26,
+        "blink": 0,
+        "note": "Spot fluttering visitor up-right"
+      },
+      {
+        "at_ms": 1180,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": -0.22,
+        "gaze_y": -0.18,
+        "blink": 0,
+        "note": "Follow glide arc left"
+      },
+      {
+        "at_ms": 2050,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": -0.14,
+        "blink": 0,
+        "note": "Gentle pause hover — fascinated smile"
+      },
+      {
+        "at_ms": 3050,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.28,
+        "gaze_y": -0.28,
+        "blink": 1,
+        "note": "Watch butterfly flutter away"
+      },
+      {
+        "at_ms": 3620,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 280,
+        "end_ms": 3560,
+        "layer": "L2",
+        "ref": "p094",
+        "action": "butterfly_hinged_flap_arc_upper",
+        "anchor_xy_px": [
+          233,
+          114
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Original 3D butterfly with hinged flapping wings hovering strictly in upper clear zone"
+      },
+      {
+        "at_ms": 1950,
+        "end_ms": 3020,
+        "layer": "L3",
+        "ref": "p063",
+        "action": "sparkle_upper_left",
+        "anchor_xy_px": [
+          132,
+          134
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Soft sparkle accent in clear upper-left margin"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 380,
+        "verb": "track_r",
+        "pan_norm": 0.16,
+        "tilt_norm": 0.14,
+        "easing": "ease_in_out",
+        "note": "Eyes lead head up-right"
+      },
+      {
+        "at_ms": 1220,
+        "verb": "track_l",
+        "pan_norm": -0.14,
+        "tilt_norm": 0.1,
+        "easing": "ease_in_out",
+        "note": "Follow butterfly arc"
+      },
+      {
+        "at_ms": 2080,
+        "verb": "gentle_smile",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.08,
+        "easing": "ease_in_out",
+        "note": "Hold delighted gaze"
+      },
+      {
+        "at_ms": 3580,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 320,
+        "event_id": "wing_in",
+        "clip": "fx_wing_flutter",
+        "bus": "foley",
+        "gain_db": -12,
+        "loop": false
+      },
+      {
+        "at_ms": 1820,
+        "event_id": "wing_hover",
+        "clip": "fx_wing_flutter",
+        "bus": "foley",
+        "gain_db": -15,
+        "loop": false
+      },
+      {
+        "at_ms": 2920,
+        "event_id": "wing_out",
+        "clip": "fx_wing_flutter",
+        "bus": "foley",
+        "gain_db": -14,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 2120,
+        "event_id": "butter_happy",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -13,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 340,
+        "beat": "1_enter_right",
+        "kind": "anticipation",
+        "note": "Eyes snap up-right to fluttering wing"
+      },
+      {
+        "at_ms": 1180,
+        "beat": "2_arc_glide",
+        "kind": "action",
+        "note": "Smooth upper-margin glide"
+      },
+      {
+        "at_ms": 2050,
+        "beat": "3_pause_payoff",
+        "kind": "payoff",
+        "note": "Hover pause + happy sparkle"
+      },
+      {
+        "at_ms": 3560,
+        "beat": "4_exit",
+        "kind": "settle",
+        "note": "Flutters away cleanly"
+      }
+    ]
+  }
+}

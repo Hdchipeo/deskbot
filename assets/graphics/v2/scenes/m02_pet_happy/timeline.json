@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "scene_id": "m02_pet_happy",
+  "title_vi": "Được vuốt ve",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 1300,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p064",
+    "p061"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction staged offline"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 160,
+        "emotion": "happy",
+        "variant": 2,
+        "gaze_x": 0.0,
+        "gaze_y": -0.04,
+        "blink": 0,
+        "note": "Melted happy smile"
+      },
+      {
+        "at_ms": 1020,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Settle blink"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 140,
+        "end_ms": 1120,
+        "layer": "L2",
+        "ref": "p064",
+        "action": "soft_cheek_blush_low",
+        "anchor_xy_px": [
+          233,
+          336
+        ],
+        "opacity": 0.9,
+        "easing": "ease_out",
+        "note": "Soft cheek blush strictly below eyes (0% pupil overlap)"
+      },
+      {
+        "at_ms": 220,
+        "end_ms": 1100,
+        "layer": "L3",
+        "ref": "p061",
+        "action": "heart_pop_upper_right",
+        "anchor_xy_px": [
+          346,
+          130
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Compact matte heart in clear upper-right corner"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 180,
+        "verb": "pet_lean",
+        "pan_norm": 0.1,
+        "tilt_norm": 0.06,
+        "easing": "ease_in_out",
+        "note": "Cozy lean"
+      },
+      {
+        "at_ms": 980,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [
+      {
+        "at_ms": 180,
+        "event_id": "pet_happy",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 420,
+        "event_id": "pet_heart",
+        "clip": "fx_nemo_heartbeat",
+        "bus": "character_sfx",
+        "gain_db": -13,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 80,
+        "beat": "1_idle",
+        "kind": "anticipation",
+        "note": "Start"
+      },
+      {
+        "at_ms": 240,
+        "beat": "2_blush_heart",
+        "kind": "action",
+        "note": "Blush & heart pop"
+      },
+      {
+        "at_ms": 700,
+        "beat": "3_hold",
+        "kind": "payoff",
+        "note": "Happy hold"
+      },
+      {
+        "at_ms": 1060,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Settle"
+      }
+    ]
+  }
+}

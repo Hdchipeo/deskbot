@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "scene_id": "m12_search",
+  "title_vi": "Dò tìm",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 1600,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p046"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction staged offline"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 180,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.26,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Scan left"
+      },
+      {
+        "at_ms": 820,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": 0.26,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Scan right"
+      },
+      {
+        "at_ms": 1320,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 120,
+        "end_ms": 1380,
+        "layer": "L2",
+        "ref": "p046",
+        "action": "magnifier_scan_low",
+        "anchor_xy_px": [
+          233,
+          344
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Magnifier scans smoothly left-to-right below eyes"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 200,
+        "verb": "scan_l",
+        "pan_norm": -0.14,
+        "tilt_norm": -0.08,
+        "easing": "ease_in_out",
+        "note": "Lean left"
+      },
+      {
+        "at_ms": 840,
+        "verb": "scan_r",
+        "pan_norm": 0.14,
+        "tilt_norm": -0.08,
+        "easing": "ease_in_out",
+        "note": "Lean right"
+      },
+      {
+        "at_ms": 1320,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 140,
+        "event_id": "scan_swish",
+        "clip": "fx_whoosh_soft",
+        "bus": "foley",
+        "gain_db": -16,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 840,
+        "event_id": "search_pip",
+        "clip": "fx_nemo_curious",
+        "bus": "character_sfx",
+        "gain_db": -14,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 80,
+        "beat": "1_idle",
+        "kind": "anticipation",
+        "note": "Start"
+      },
+      {
+        "at_ms": 320,
+        "beat": "2_scan_l",
+        "kind": "action",
+        "note": "Scan left"
+      },
+      {
+        "at_ms": 920,
+        "beat": "3_scan_r",
+        "kind": "payoff",
+        "note": "Scan right"
+      },
+      {
+        "at_ms": 1360,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Settle"
+      }
+    ]
+  }
+}

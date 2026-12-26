@@ -7,11 +7,11 @@
   "priority": "P1",
   "batch": "P5-D",
   "style": "stylized_2p5d_stage_v1",
-  "version": "1.0-p5a",
-  "review_state": "planned",
+  "version": "1.0-p5d",
+  "review_state": "review_required",
   "source": {
     "type": "blender",
-    "path": "planned:assets/graphics/v2/props/p039/source.blend",
+    "path": "assets/graphics/v2/p5d/blender/nemo_p5d_builder.py",
     "provenance": "original_nemo",
     "license": "original_nemo",
     "pilot_anchor": null
@@ -31,20 +31,21 @@
   },
   "dimensions": {
     "scale_class": "prop_96_128",
-    "native_w_px": 112,
-    "native_h_px": 112,
+    "native_w_px": 88,
+    "native_h_px": 120,
     "even_aligned": true,
     "l3_w_px": null,
-    "l3_h_px": null
+    "l3_h_px": null,
+    "base_target_max_px": 112
   },
   "placement_466": {
     "anchor_xy_px": [
       233,
-      316
+      344
     ],
     "anchor_norm": [
       0.5,
-      0.68
+      0.74
     ],
     "safe_circle_r_px": 200,
     "eyes_visible_min_pct": 90,
@@ -78,9 +79,9 @@
     "layer_split": "single_l2"
   },
   "budget": {
-    "bytes_per_frame_l2": 37632,
+    "bytes_per_frame_l2": 31680,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 73.5,
+    "psram_ring2_kib": 61.9,
     "psram_reserve_kib": 160,
     "codec_target": "nga1_lz4"
   },
@@ -94,6 +95,6 @@
   "scene_refs": [],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-A planned design card assigned to batch P5-D; no batch render executed yet.",
+  "qa_notes": "P5-D rendered (88x120, bin=31692 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0). Pending P5-D Art Gate.",
   "reviewer_feedback": null
 }

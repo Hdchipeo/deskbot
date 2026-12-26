@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "scene_id": "m07_nervous",
+  "title_vi": "Lo lắng / bối rối",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 1400,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p066"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction staged offline"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 180,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": -0.26,
+        "gaze_y": 0.08,
+        "blink": 0,
+        "note": "Shifty glance left"
+      },
+      {
+        "at_ms": 640,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.26,
+        "gaze_y": 0.08,
+        "blink": 0,
+        "note": "Shifty glance right"
+      },
+      {
+        "at_ms": 1120,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Relieved blink"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 180,
+        "end_ms": 1160,
+        "layer": "L2",
+        "ref": "p066",
+        "action": "sweat_drop_outer_right",
+        "anchor_xy_px": [
+          356,
+          134
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Compact sweat drop clear upper-right margin"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 220,
+        "verb": "nervous_l",
+        "pan_norm": -0.08,
+        "tilt_norm": -0.04,
+        "easing": "ease_in_out",
+        "note": "Tiny dart left"
+      },
+      {
+        "at_ms": 660,
+        "verb": "nervous_r",
+        "pan_norm": 0.08,
+        "tilt_norm": -0.04,
+        "easing": "ease_in_out",
+        "note": "Tiny dart right"
+      },
+      {
+        "at_ms": 1100,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [
+      {
+        "at_ms": 220,
+        "event_id": "nervous_pip",
+        "clip": "fx_nemo_nervous",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 100,
+        "beat": "1_idle",
+        "kind": "anticipation",
+        "note": "Start"
+      },
+      {
+        "at_ms": 260,
+        "beat": "2_sweat",
+        "kind": "action",
+        "note": "Sweat drop slides upper-right"
+      },
+      {
+        "at_ms": 760,
+        "beat": "3_dart",
+        "kind": "payoff",
+        "note": "Shifty left-right dart"
+      },
+      {
+        "at_ms": 1160,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Settle"
+      }
+    ]
+  }
+}

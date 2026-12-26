@@ -1,0 +1,239 @@
+{
+  "schema_version": 1,
+  "scene_id": "s12_birthday",
+  "title_vi": "Sinh nhật bất ngờ",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 5000,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p040",
+    "p006",
+    "p070",
+    "p062"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-D scene: requires V2SceneId expansion"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 360,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Spot mysterious matte gift box"
+      },
+      {
+        "at_ms": 1550,
+        "emotion": "surprise",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.14,
+        "blink": 0,
+        "note": "Ribbon pulls & lid pops open!"
+      },
+      {
+        "at_ms": 2380,
+        "emotion": "happy",
+        "variant": 2,
+        "gaze_x": 0.0,
+        "gaze_y": 0.2,
+        "blink": 0,
+        "note": "Cake slice revealed! Huge smile"
+      },
+      {
+        "at_ms": 3650,
+        "emotion": "wink",
+        "variant": 0,
+        "gaze_x": 0.08,
+        "gaze_y": -0.06,
+        "blink": 0,
+        "note": "Playful birthday wink"
+      },
+      {
+        "at_ms": 4520,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 260,
+        "end_ms": 4620,
+        "layer": "L2",
+        "ref": "p040",
+        "action": "gift_lid_pop_reveal_cake",
+        "anchor_xy_px": [
+          233,
+          344
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Matte gift box opens lid revealing cream cake slice inside"
+      },
+      {
+        "at_ms": 2250,
+        "end_ms": 4250,
+        "layer": "L3",
+        "ref": "p062",
+        "action": "star_twinkle_upper_right",
+        "anchor_xy_px": [
+          346,
+          122
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Celebration star in clear upper-right zone (0% eye overlap)"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 380,
+        "verb": "peek_box",
+        "pan_norm": 0.0,
+        "tilt_norm": -0.1,
+        "easing": "ease_in_out",
+        "note": "Look curiously at gift"
+      },
+      {
+        "at_ms": 1580,
+        "verb": "pop_recoil",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.16,
+        "easing": "ease_in_out",
+        "note": "Joyful jump as lid pops"
+      },
+      {
+        "at_ms": 2450,
+        "verb": "party_sway",
+        "pan_norm": 0.1,
+        "tilt_norm": 0.08,
+        "easing": "ease_in_out",
+        "note": "Happy sway"
+      },
+      {
+        "at_ms": 3680,
+        "verb": "wink_tilt",
+        "pan_norm": -0.08,
+        "tilt_norm": 0.06,
+        "easing": "ease_in_out",
+        "note": "Cheeky wink tilt"
+      },
+      {
+        "at_ms": 4540,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 1150,
+        "event_id": "ribbon_open",
+        "clip": "fx_ribbon_pull",
+        "bus": "foley",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 1580,
+        "event_id": "lid_bounce",
+        "clip": "fx_bounce_soft",
+        "bus": "foley",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 1620,
+        "event_id": "box_surprise",
+        "clip": "fx_nemo_surprise",
+        "bus": "character_sfx",
+        "gain_db": -12,
+        "loop": false
+      },
+      {
+        "at_ms": 2380,
+        "event_id": "cake_sparkle",
+        "clip": "fx_nemo_sparkle",
+        "bus": "character_sfx",
+        "gain_db": -13,
+        "loop": false
+      },
+      {
+        "at_ms": 2620,
+        "event_id": "bday_happy",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -9,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 360,
+        "beat": "1_gift_arrives",
+        "kind": "anticipation",
+        "note": "Curious gaze at gift box"
+      },
+      {
+        "at_ms": 1580,
+        "beat": "2_lid_pop",
+        "kind": "action",
+        "note": "Ribbon pulls & lid pops open"
+      },
+      {
+        "at_ms": 2380,
+        "beat": "3_cake_payoff",
+        "kind": "payoff",
+        "note": "Cake revealed + star twinkle"
+      },
+      {
+        "at_ms": 4520,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Soft blink settle"
+      }
+    ]
+  }
+}

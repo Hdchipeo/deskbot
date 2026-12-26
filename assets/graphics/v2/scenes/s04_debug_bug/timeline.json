@@ -1,0 +1,246 @@
+{
+  "schema_version": 1,
+  "scene_id": "s04_debug_bug",
+  "title_vi": "Săn bug bằng kính lúp",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 4500,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p015",
+    "p046",
+    "p035"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-D scene: requires V2SceneId expansion and offline NGP1 staging"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle start"
+      },
+      {
+        "at_ms": 320,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": -0.22,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Spot cheeky bug movement"
+      },
+      {
+        "at_ms": 1050,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": 0.16,
+        "gaze_y": 0.3,
+        "blink": 0,
+        "note": "Sweep magnifier right"
+      },
+      {
+        "at_ms": 2150,
+        "emotion": "surprise",
+        "variant": 0,
+        "gaze_x": -0.14,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Bug dashes left under lens!"
+      },
+      {
+        "at_ms": 3080,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.08,
+        "gaze_y": 0.22,
+        "blink": 0,
+        "note": "Caught it! Satisfied grin"
+      },
+      {
+        "at_ms": 4050,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 280,
+        "end_ms": 4050,
+        "layer": "L2",
+        "ref": "p046",
+        "action": "magnifier_sweep_catch_bug",
+        "anchor_xy_px": [
+          233,
+          344
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "3D magnifier sweeps left-right over dodging p015 bug in low foreground"
+      },
+      {
+        "at_ms": 2980,
+        "end_ms": 3980,
+        "layer": "L3",
+        "ref": "p035",
+        "action": "matte_check_pop_lower_right",
+        "anchor_xy_px": [
+          346,
+          296
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Matte checkmark (no circle) pops lower-right after bug is caught"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 340,
+        "verb": "lean_search_l",
+        "pan_norm": -0.12,
+        "tilt_norm": -0.12,
+        "easing": "ease_in_out",
+        "note": "Lean following magnifier"
+      },
+      {
+        "at_ms": 1120,
+        "verb": "pan_search_r",
+        "pan_norm": 0.14,
+        "tilt_norm": -0.14,
+        "easing": "ease_in_out",
+        "note": "Track right sweep"
+      },
+      {
+        "at_ms": 2220,
+        "verb": "snap_left",
+        "pan_norm": -0.1,
+        "tilt_norm": -0.16,
+        "easing": "ease_in_out",
+        "note": "Double-take as bug darts"
+      },
+      {
+        "at_ms": 3120,
+        "verb": "proud_nod",
+        "pan_norm": 0.0,
+        "tilt_norm": -0.1,
+        "easing": "ease_in_out",
+        "note": "Satisfied nod"
+      },
+      {
+        "at_ms": 4080,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Return neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 320,
+        "event_id": "lens_in",
+        "clip": "fx_whoosh_soft",
+        "bus": "foley",
+        "gain_db": -16,
+        "loop": false
+      },
+      {
+        "at_ms": 960,
+        "event_id": "bug_dart_1",
+        "clip": "fx_bug_skitter",
+        "bus": "foley",
+        "gain_db": -11,
+        "loop": false
+      },
+      {
+        "at_ms": 2080,
+        "event_id": "bug_dart_2",
+        "clip": "fx_bug_skitter",
+        "bus": "foley",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 2920,
+        "event_id": "bug_caught",
+        "clip": "fx_puzzle_snap",
+        "bus": "foley",
+        "gain_db": -9,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 2180,
+        "event_id": "found_surprise",
+        "clip": "fx_nemo_surprise",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      },
+      {
+        "at_ms": 3080,
+        "event_id": "fix_success",
+        "clip": "fx_nemo_success",
+        "bus": "character_sfx",
+        "gain_db": -9,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 320,
+        "beat": "1_spot_bug",
+        "kind": "anticipation",
+        "note": "Eyes lock low-left as lens rises"
+      },
+      {
+        "at_ms": 1100,
+        "beat": "2_sweep_chase",
+        "kind": "action",
+        "note": "Magnifier tracks dodging bug"
+      },
+      {
+        "at_ms": 2980,
+        "beat": "3_caught_payoff",
+        "kind": "payoff",
+        "note": "Bug trapped, matte p035 check pops"
+      },
+      {
+        "at_ms": 4050,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Blink back to idle"
+      }
+    ]
+  }
+}

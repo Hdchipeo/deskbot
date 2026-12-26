@@ -156,7 +156,7 @@
         "p061"
       ],
       "action_vi": "Mắt cong, má hồng",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m03_sneaky_wink",
@@ -180,7 +180,7 @@
         "p067"
       ],
       "action_vi": "Liếc, nghiêng, dấu hỏi",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m05_shock",
@@ -204,7 +204,7 @@
         "p065"
       ],
       "action_vi": "Mí rũ, một giọt rơi",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m07_nervous",
@@ -216,7 +216,7 @@
         "p066"
       ],
       "action_vi": "Mắt lệch, sweat drop",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m08_idea",
@@ -229,7 +229,7 @@
         "p063"
       ],
       "action_vi": "Đèn sáng, mắt bật",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m09_task_success",
@@ -278,7 +278,7 @@
         "p046"
       ],
       "action_vi": "Kính lúp di chuyển, mắt bám",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s01_morning_coffee",
@@ -345,7 +345,7 @@
         "p035"
       ],
       "action_vi": "Bug chạy, mắt đuổi, tìm, tick",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s05_read_book",
@@ -358,7 +358,7 @@
         "p069"
       ],
       "action_vi": "Mắt đọc trái phải; lật trang",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s06_sketch",
@@ -428,7 +428,7 @@
         "p052"
       ],
       "action_vi": "Lăn, dừng đúng kết quả game",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s11_puzzle",
@@ -441,7 +441,7 @@
         "p035"
       ],
       "action_vi": "Miếng ghép trượt vào, tick",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s12_birthday",
@@ -456,7 +456,7 @@
         "p062"
       ],
       "action_vi": "Bánh, mũ, quà, sao",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s13_plant_care",
@@ -470,7 +470,7 @@
         "p063"
       ],
       "action_vi": "Tưới nước, lá bật nhẹ",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s14_butterfly_visit",
@@ -483,7 +483,7 @@
         "p063"
       ],
       "action_vi": "Bướm bay/đậu, mắt theo",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s15_cat_friend",
@@ -496,7 +496,7 @@
         "p061"
       ],
       "action_vi": "Mèo chớp mắt, đuôi vẫy",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s17_workout",

@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "scene_id": "s13_plant_care",
+  "title_vi": "Tưới cây vui vẻ",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 4200,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p091",
+    "p002",
+    "p063"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_water_drops"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-D scene: requires V2SceneId expansion"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 280,
+        "emotion": "sad",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Oh no, droopy little sprout"
+      },
+      {
+        "at_ms": 1250,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": 0.08,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Pour gentle water drops"
+      },
+      {
+        "at_ms": 2380,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.16,
+        "blink": 0,
+        "note": "Leaves perk up fresh & bright!"
+      },
+      {
+        "at_ms": 3720,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 240,
+        "end_ms": 3880,
+        "layer": "L2",
+        "ref": "p091",
+        "action": "potted_plant_droop_water_perk",
+        "anchor_xy_px": [
+          233,
+          344
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Terracotta pot plant perks from droopy leaves to lively sway after water drops"
+      },
+      {
+        "at_ms": 2360,
+        "end_ms": 3620,
+        "layer": "L3",
+        "ref": "p063",
+        "action": "sparkle_upper_right_fresh",
+        "anchor_xy_px": [
+          344,
+          134
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Tiny fresh sparkle clear of eyes"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 300,
+        "verb": "sad_tilt",
+        "pan_norm": -0.1,
+        "tilt_norm": -0.12,
+        "easing": "ease_in_out",
+        "note": "Sympathetic droop tilt"
+      },
+      {
+        "at_ms": 1320,
+        "verb": "pour_lean",
+        "pan_norm": 0.08,
+        "tilt_norm": -0.1,
+        "easing": "ease_in_out",
+        "note": "Gentle care lean"
+      },
+      {
+        "at_ms": 2420,
+        "verb": "perk_nod",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.1,
+        "easing": "ease_in_out",
+        "note": "Joyful nod as plant perks up"
+      },
+      {
+        "at_ms": 3740,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 1180,
+        "event_id": "drop_1",
+        "clip": "fx_water_plop",
+        "bus": "foley",
+        "gain_db": -11,
+        "loop": false
+      },
+      {
+        "at_ms": 1560,
+        "event_id": "drop_2",
+        "clip": "fx_water_plop",
+        "bus": "foley",
+        "gain_db": -13,
+        "loop": false
+      },
+      {
+        "at_ms": 2260,
+        "event_id": "leaf_perk",
+        "clip": "fx_leaf_rustle",
+        "bus": "foley",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 2440,
+        "event_id": "fresh_sparkle",
+        "clip": "fx_nemo_sparkle",
+        "bus": "character_sfx",
+        "gain_db": -14,
+        "loop": false
+      },
+      {
+        "at_ms": 2650,
+        "event_id": "plant_happy",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 280,
+        "beat": "1_droopy",
+        "kind": "anticipation",
+        "note": "Notice droopy little plant"
+      },
+      {
+        "at_ms": 1250,
+        "beat": "2_water_drops",
+        "kind": "action",
+        "note": "Falling water drops hydrate soil"
+      },
+      {
+        "at_ms": 2380,
+        "beat": "3_perk_payoff",
+        "kind": "payoff",
+        "note": "Leaves spring up + sparkle"
+      },
+      {
+        "at_ms": 3720,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Blink idle"
+      }
+    ]
+  }
+}

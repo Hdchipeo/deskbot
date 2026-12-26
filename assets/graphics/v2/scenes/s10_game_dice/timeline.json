@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "scene_id": "s10_game_dice",
+  "title_vi": "Tung xúc xắc",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 3500,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p052"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_tabletop_edge"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-D scene: bind to real RNG roll result in game runtime"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 240,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Eager glance down before roll"
+      },
+      {
+        "at_ms": 760,
+        "emotion": "surprise",
+        "variant": 0,
+        "gaze_x": -0.1,
+        "gaze_y": 0.16,
+        "blink": 0,
+        "note": "Track airborne tumble!"
+      },
+      {
+        "at_ms": 1420,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": 0.04,
+        "gaze_y": 0.34,
+        "blink": 0,
+        "note": "Squint waiting for settle"
+      },
+      {
+        "at_ms": 2080,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Big celebratory grin!"
+      },
+      {
+        "at_ms": 3050,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 220,
+        "end_ms": 3180,
+        "layer": "L2",
+        "ref": "p052",
+        "action": "dice_tumble_bounce_settle",
+        "anchor_xy_px": [
+          233,
+          344
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "3D rounded die tumbles, bounces twice, and lands squarely on 5-pip face"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 260,
+        "verb": "lean_toss",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.1,
+        "easing": "ease_in_out",
+        "note": "Prep toss"
+      },
+      {
+        "at_ms": 780,
+        "verb": "track_bounce",
+        "pan_norm": -0.1,
+        "tilt_norm": -0.12,
+        "easing": "ease_in_out",
+        "note": "Eyes track bounce"
+      },
+      {
+        "at_ms": 2120,
+        "verb": "win_bounce",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.12,
+        "easing": "ease_in_out",
+        "note": "Cheerful bounce"
+      },
+      {
+        "at_ms": 3060,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 580,
+        "event_id": "dice_clacks",
+        "clip": "fx_dice_roll",
+        "bus": "foley",
+        "gain_db": -9,
+        "loop": false
+      },
+      {
+        "at_ms": 1460,
+        "event_id": "dice_land",
+        "clip": "fx_wood_tap",
+        "bus": "foley",
+        "gain_db": -12,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 2120,
+        "event_id": "roll_happy",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -10,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 240,
+        "beat": "1_anticipation",
+        "kind": "anticipation",
+        "note": "Eyes focus on ready die"
+      },
+      {
+        "at_ms": 800,
+        "beat": "2_roll_bounce",
+        "kind": "action",
+        "note": "3D die tumbles & bounces with clacks"
+      },
+      {
+        "at_ms": 2080,
+        "beat": "3_result_payoff",
+        "kind": "payoff",
+        "note": "Lands cleanly; Nemo cheers"
+      },
+      {
+        "at_ms": 3050,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Settle neutral blink"
+      }
+    ]
+  }
+}

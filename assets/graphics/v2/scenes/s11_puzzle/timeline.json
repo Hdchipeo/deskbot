@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "scene_id": "s11_puzzle",
+  "title_vi": "Ghép mảnh puzzle",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 4500,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p054",
+    "p035"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-D scene: requires V2SceneId expansion"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 300,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Inspect mismatched pieces"
+      },
+      {
+        "at_ms": 1200,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.06,
+        "gaze_y": 0.32,
+        "blink": 0,
+        "note": "Try wrong angle, tilt head"
+      },
+      {
+        "at_ms": 2150,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.08,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Aha! Rotate piece right!"
+      },
+      {
+        "at_ms": 2980,
+        "emotion": "happy",
+        "variant": 2,
+        "gaze_x": 0.0,
+        "gaze_y": 0.22,
+        "blink": 0,
+        "note": "Crisp snap fit! Beaming smile"
+      },
+      {
+        "at_ms": 4050,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 260,
+        "end_ms": 4080,
+        "layer": "L2",
+        "ref": "p054",
+        "action": "puzzle_rotate_wrong_then_snap",
+        "anchor_xy_px": [
+          233,
+          344
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Two-tone interlocking puzzle pieces: try misaligned -> rotate -> crisp snap fit"
+      },
+      {
+        "at_ms": 2980,
+        "end_ms": 3980,
+        "layer": "L3",
+        "ref": "p035",
+        "action": "matte_check_pop_lower_right",
+        "anchor_xy_px": [
+          346,
+          296
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Matte checkmark pops cleanly on snap"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 340,
+        "verb": "tilt_think",
+        "pan_norm": -0.14,
+        "tilt_norm": -0.08,
+        "easing": "ease_in_out",
+        "note": "Head tilts examining piece"
+      },
+      {
+        "at_ms": 1320,
+        "verb": "shake_wrong",
+        "pan_norm": 0.1,
+        "tilt_norm": -0.12,
+        "easing": "ease_in_out",
+        "note": "Try opposite angle"
+      },
+      {
+        "at_ms": 2200,
+        "verb": "aha_tilt",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.06,
+        "easing": "ease_in_out",
+        "note": "Rotate aha!"
+      },
+      {
+        "at_ms": 3000,
+        "verb": "proud_nod",
+        "pan_norm": 0.0,
+        "tilt_norm": -0.1,
+        "easing": "ease_in_out",
+        "note": "Satisfied snap nod"
+      },
+      {
+        "at_ms": 4080,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 1160,
+        "event_id": "try_bump",
+        "clip": "fx_wood_tap",
+        "bus": "foley",
+        "gain_db": -14,
+        "loop": false
+      },
+      {
+        "at_ms": 2900,
+        "event_id": "snap_fit",
+        "clip": "fx_puzzle_snap",
+        "bus": "foley",
+        "gain_db": -8,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 2180,
+        "event_id": "aha_idea",
+        "clip": "fx_nemo_idea",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      },
+      {
+        "at_ms": 3080,
+        "event_id": "fit_success",
+        "clip": "fx_nemo_success",
+        "bus": "character_sfx",
+        "gain_db": -10,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 300,
+        "beat": "1_inspect",
+        "kind": "anticipation",
+        "note": "Examine floating puzzle piece"
+      },
+      {
+        "at_ms": 1250,
+        "beat": "2_wrong_try",
+        "kind": "action",
+        "note": "Misaligned try + gentle bump"
+      },
+      {
+        "at_ms": 2960,
+        "beat": "3_snap_payoff",
+        "kind": "payoff",
+        "note": "Rotate & crisp snap + matte check"
+      },
+      {
+        "at_ms": 4050,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Blink back to idle"
+      }
+    ]
+  }
+}
