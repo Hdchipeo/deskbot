@@ -1,14 +1,20 @@
-# Nemo Graphics V2 — Official U1 Unified Integration → U2 / P7b HANDOFF
+# Nemo Graphics V2 — Official U2 / P7b Unified Candidate → DB-001 Bench HANDOFF
 
 - **Active Review Branch:** `integration/nemo-voice-graphics-v2` (branched from `origin/main` `a00e56b`)
 - **Merged Sources (originals preserved untouched):**
   - Voice Studio P4 Review: `0d94b53a1b362e36eaae66f26e7c7c42a9c0e6ac` (`aa426b8`)
   - Graphics V2 P0–P7: `012dde7ca56e89335a4b86e07241b72bc94380c7` (`323e4fe`; `dashboard_ui.mjs` regenerated via `npm run build`)
-  - D1 `0012` + `DESKBOT_DO` Persistence: `f05ffb2`
+  - D1 `0012` + `DESKBOT_DO` Persistence: `f05ffb2` (U1 report: `81ec36d`)
+- **U2/P7b Commits & Candidate (`nemo-u2-p7b-rc1`, `2.6.0-nemo.18`, ESP-IDF `v6.0.2`):**
+  - Firmware & Host Tests: `0c7105fa35f64fca5959a72e5b75940381235e6e`
+  - Cloud Hardening & 4 Flag Tests: `da68e422892d926cdbf163b246f7b06d44889542`
+  - Staged Binary (local, gitignored): `scenarios/dist/nemo_u2_p7b_candidate/xiaozhi_u2_p7b_398d2601.bin` (`4,668,464 B`, `19.05%` OTA free, DIRAM `175,871 B / 51.46%`, `+0 B` vs Rev.12.2)
+  - Candidate SHA-256: **`398d260130811801599c9c948b7bff8ba35d2cd4a5efad3270fc57bba0a817bb`** (`SHA256SUMS` digest `92a447bb991b4a9c1e6203ae2b151edec103073250b59f7f27647f377a2835d3`)
+- **U2/P7b Report:** `docs/graphics/Nemo_Unified_U2_P7b_Report.md`
 - **U1 Report:** `docs/graphics/Nemo_Unified_U1_Report.md`
 - **Candidate Bundle:** `scenarios/dist/nemo_p5_f/candidate_bundle_v1.0/` (`nemo-graphics-v2-p5f-rc1`, `131` files hashed, `0` absolute path leaks)
-- **Approved-6 LAN Staging Pack:** `scenarios/dist/nemo_p7_staging_approved6/` (`21` files, `10,257,134 B`, `SHA256SUMS` digest `2da54d7ac0f0f9ff225c6d6e222c5f99583508b1073cef2917aa99bf1c83bdc2`, `0` `review_required`)
-- **Decision:** **U1 Unified Offline Integration = `PASS` (`150/150` Cloud, `42/42` Flutter, `41/41` Gateway, `10/10` Native DSP, `59/59` Asset, `7/7` Studio, `50/50` Library50)** · **U2/P7b Firmware & Physical Bench = `READY TO START (NO flash yet)`** · **Merge `main` / Production Deploy / V2-Default-ON = `HOLD`**
+- **Approved-6 Runtime LAN Staging Pack:** `scenarios/dist/nemo_p7_staging_approved6/` (`u2-approved6-v1`, `21` files, `10,254,507 B`, cap `16 MiB`, `SHA256SUMS` digest **`3667f0442dd9e18027d32e666e6f1dcb83be84cda9d3f2dd43483b598d113ee4`**, `0` `review_required`)
+- **Decision:** **U2/P7b Offline Candidate & ESP-IDF v6.0.2 Build = `PASS` (`151/151` Cloud, `42/42` Flutter, `31/31` Gateway, `59/59` Asset, `7/7` Studio, `18/18` Sim, `50/50` Library50, Host Release + ASan/UBSan `[ALL PASS]`)** · **DB-001 Flash & Physical Bench = `HOLD` (chờ duyệt SHA-256 `398d2601…` + xác nhận nguồn)** · **Merge `main` / Production Deploy / V2-Default-ON = `HOLD`**
 
 ---
 
