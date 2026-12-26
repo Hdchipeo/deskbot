@@ -46,6 +46,7 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 ## P4 · Nghiệm thu cô lập
 
 - Nhãn hiển thị Nemo Thân Thiện và Nemo Điềm Tĩnh giữ nguyên ID preset, revision và profile đã duyệt. Hero phân biệt giọng đang dùng hoặc xác nhận gần nhất, bản đã lưu đang chờ ACK, và bản sửa chưa lưu. Cao độ/EQ owner tiếp tục khóa.
-- Bản Android debug của đợt nghiệm thu dùng khóa thử và URL fixture riêng. Dùng endpoint và khóa của staging đã xác minh khi cần cài cho đợt pilot. Bản iOS unsigned không cài được lên iPhone; cần provisioning khớp bundle ID và thiết bị đích.
+- Bản Android debug ký v2, dùng khóa thử và URL fixture loopback. Dùng đúng endpoint staging khi build bản cài pilot. CI iOS unsigned đã xác minh SHA và checksum, cần provisioning khớp bundle ID và thiết bị đích. [Run iOS P4](https://github.com/Hdchipeo/deskbot/actions/runs/51990304759)
+- Web và APK Android trên emulator đã chạy 10 lượt mỗi chiều, đủ 20 ACK revision/hash/epoch từ Gateway cục bộ. D1/R2/DO, auth, robot và provider đều dùng fixture. Điện thoại thật và staging từ xa còn mở.
 - Khi quay lui một preset, giữ migration additive, trở về revision đã publish bằng rollback và đợi Gateway ACK mới. Một ACK từ trước rollback không xác nhận phiên mới. Dùng bypass theo từng thiết bị làm phương án giảm rủi ro.
-- Gate release giữ HOLD cho đến khi staging từ xa được xác minh, có kiểm thử điện thoại thật và nghiệm thu DB-001 tại loa. Đo quota Gemini trên dự án được phép trước bất kỳ lượt live nào. Chỉ dùng log đã che bí mật và dữ liệu fixture trong bàn giao.
+- Gate release giữ HOLD cho đến khi staging từ xa được xác minh, có kiểm thử điện thoại thật và nghiệm thu DB-001 tại loa. Dashboard Gemini cho thấy Tier 1 cho dự án Nemo-Voice-Gateway. Đối chiếu credential của Gateway pilot với đúng dự án và kiểm tra lại quota ngay trước đợt live. Xem [bảng kết quả P4](Nemo_Voice_Studio_P4_Report.md) và log đã che bí mật.
