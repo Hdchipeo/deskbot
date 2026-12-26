@@ -50,3 +50,10 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 - Web và APK Android trên emulator đã chạy 10 lượt mỗi chiều, đủ 20 ACK revision/hash/epoch từ Gateway cục bộ. D1/R2/DO, auth, robot và provider đều dùng fixture. Điện thoại thật và staging từ xa còn mở.
 - Khi quay lui một preset, giữ migration additive, trở về revision đã publish bằng rollback và đợi Gateway ACK mới. Một ACK từ trước rollback không xác nhận phiên mới. Dùng bypass theo từng thiết bị làm phương án giảm rủi ro.
 - Gate release giữ HOLD cho đến khi staging từ xa được xác minh, có kiểm thử điện thoại thật và nghiệm thu DB-001 tại loa. Dashboard Gemini cho thấy Tier 1 cho dự án Nemo-Voice-Gateway. Đối chiếu credential của Gateway pilot với đúng dự án và kiểm tra lại quota ngay trước đợt live. Xem [bảng kết quả P4](Nemo_Voice_Studio_P4_Report.md) và log đã che bí mật.
+
+## P4.1 · UI review và release readiness
+
+- UI `e5ffc7d4329f65075c040efd57d0ded9888d3b14` nằm trên nhánh local `codex/nemo-voice-studio-p41-review`. Panel Customize dùng danh sách gọn, play/pause độc lập và một nút áp dụng. Bản đã lưu còn chờ snapshot giữ trạng thái Pending, dòng chờ biến mất khi có ACK phù hợp. Xem [báo cáo P4.1](Nemo_Voice_Studio_P4_1_Report.md) cùng ảnh/video.
+- Flutter 41/41, Cloud API 143/143. Chrome loopback có Pending → ACK đúng → Applied, kiểm `409`, A/B, 390/768/1320 px. Theme tối được kiểm ở component. API, DSP và catalog P4 giữ nguyên.
+- Sau duyệt UI, mở PR vào `integration/nemo-voice-graphics-v2`. Dry-run với U3 `f799fe8` không xung đột. U3 Attempt 2 đã kết thúc với V2 OFF, Jukebox dừng và bench mode tắt. Gate 12 FPS và soak 10 phút FAIL, nghiệm thu vật lý chưa chạy. [Báo cáo U3 Attempt 2](https://github.com/Hdchipeo/deskbot/blob/f799fe8ef29b26bd8004d44974f350d5569527c3/docs/graphics/Nemo_Unified_U3_Attempt2_Report.md)
+- Giữ HOLD cho tới khi có staging riêng, bản ký chạy trên điện thoại, gate U3 cần thiết và nghiệm thu Voice DB-001. Chốt cửa sổ thao tác với U3, kiểm tra lại quota đúng project trước live test. P5 giới hạn 3–5 người sau khi đạt các gate. Rollback preset hoặc bypass theo thiết bị, sau đó xác nhận ACK mới.
