@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "scene_id": "s15_cat_friend",
+  "title_vi": "Mèo bạn thân",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 4400,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p092",
+    "p061"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-D scene: requires V2SceneId expansion"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 340,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Peek down at little cat friend"
+      },
+      {
+        "at_ms": 1380,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": -0.1,
+        "gaze_y": 0.3,
+        "blink": 1,
+        "note": "Mutual slow-blink & watch head-nuzzle left"
+      },
+      {
+        "at_ms": 1980,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.1,
+        "gaze_y": 0.26,
+        "blink": 0,
+        "note": "Mirror cat nuzzle right with warm grin!"
+      },
+      {
+        "at_ms": 2550,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.2,
+        "blink": 0,
+        "note": "Heart pops — totally charmed!"
+      },
+      {
+        "at_ms": 3850,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Warm blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 260,
+        "end_ms": 4050,
+        "layer": "L2",
+        "ref": "p092",
+        "action": "cat_head_nuzzle_wag_tail_ear_twitch",
+        "anchor_xy_px": [
+          233,
+          344
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Original matte stylized Nemo cat peeks low foreground, nuzzles head +/-18 deg, wags tail & twitches ear"
+      },
+      {
+        "at_ms": 2250,
+        "end_ms": 3620,
+        "layer": "L3",
+        "ref": "p061",
+        "action": "heart_pop_upper_right",
+        "anchor_xy_px": [
+          344,
+          134
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Solid matte coral heart pops in clear upper-right zone (0% eye overlap)"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 380,
+        "verb": "cat_tilt",
+        "pan_norm": -0.1,
+        "tilt_norm": -0.1,
+        "easing": "ease_in_out",
+        "note": "Affectionate tilt"
+      },
+      {
+        "at_ms": 1400,
+        "verb": "nuzzle_l",
+        "pan_norm": -0.12,
+        "tilt_norm": -0.06,
+        "easing": "ease_in_out",
+        "note": "Mirror cat head-nuzzle left"
+      },
+      {
+        "at_ms": 1980,
+        "verb": "nuzzle_r",
+        "pan_norm": 0.12,
+        "tilt_norm": 0.04,
+        "easing": "ease_in_out",
+        "note": "Mirror cat head-nuzzle right"
+      },
+      {
+        "at_ms": 2580,
+        "verb": "charmed_sway",
+        "pan_norm": 0.06,
+        "tilt_norm": 0.08,
+        "easing": "ease_in_out",
+        "note": "Warm happy sway"
+      },
+      {
+        "at_ms": 3860,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 720,
+        "event_id": "cat_hi",
+        "clip": "fx_cat_meow",
+        "bus": "foley",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 2650,
+        "event_id": "cat_purr",
+        "clip": "fx_cat_meow",
+        "bus": "foley",
+        "gain_db": -13,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 2300,
+        "event_id": "heart_beat",
+        "clip": "fx_nemo_heartbeat",
+        "bus": "character_sfx",
+        "gain_db": -12,
+        "loop": false
+      },
+      {
+        "at_ms": 2520,
+        "event_id": "nemo_love",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 340,
+        "beat": "1_cat_peek",
+        "kind": "anticipation",
+        "note": "Little cat peeks up curiously"
+      },
+      {
+        "at_ms": 1380,
+        "beat": "2_tail_wag",
+        "kind": "action",
+        "note": "Tail wags, ear twitches, mutual blink"
+      },
+      {
+        "at_ms": 2280,
+        "beat": "3_heart_payoff",
+        "kind": "payoff",
+        "note": "Coral heart pops upper-right"
+      },
+      {
+        "at_ms": 3850,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Soft blink settle"
+      }
+    ]
+  }
+}

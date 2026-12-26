@@ -1,5 +1,6 @@
 #include "deskbot_nemo_ota.h"
 #include "deskbot_ota_manifest.h"
+#include "deskbot_power_policy.h"
 #include "deskbot_sd_http.h"
 #include "deskbot_nvs.h"
 #include "application.h"
@@ -8,9 +9,11 @@
 #include "esp_app_format.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <cJSON.h>
 #include <algorithm>
+#include <atomic>
 #include <memory>
 
 namespace deskbot_fw {
@@ -20,6 +23,7 @@ constexpr char kNamespace[] = "nemo_ota";
 constexpr char kRecord[] = "job_v1";
 constexpr char kApi[] = "https://deskbot-api.chotdiy.store/device/ota/";
 constexpr size_t kBlock = 4096;
+std::atomic<uint32_t> g_ota_defer_count{0U};
 struct Record {
     char job[37]{};
     uint32_t target = 0;
@@ -75,11 +79,15 @@ bool PendingBoot() {
 class Worker {
 public:
     Worker(DeskbotCloudBridge& cloud, std::function<bool()> prepare, std::function<void()> finish,
-           std::function<void(OtaUiPhase,uint8_t)> progress)
-        : cloud_(cloud), prepare_(std::move(prepare)), finish_(std::move(finish)), progress_(std::move(progress)) {}
+           std::function<void(OtaUiPhase,uint8_t)> progress, std::function<bool()> should_defer_poll)
+        : cloud_(cloud), prepare_(std::move(prepare)), finish_(std::move(finish)),
+          progress_(std::move(progress)), should_defer_poll_(std::move(should_defer_poll)) {}
     void Run() {
+        uint32_t wait_ms = 30000U;
+        uint32_t status_400_backoff_ms = 30000U;
         while (true) {
-            vTaskDelay(pdMS_TO_TICKS(30000));
+            vTaskDelay(pdMS_TO_TICKS(wait_ms));
+            wait_ms = 30000U;
             if (!cloud_.IsConnected() || PendingBoot()) continue;
             auto config = cloud_.GetConfig();
             if (!config.enabled || !SafeId(config.device_id, 23) || !config.device_secret[0]) continue;
@@ -102,7 +110,41 @@ public:
                 continue;
             }
             if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) continue;
+            const bool v2_busy = (should_defer_poll_ && should_defer_poll_());
+            const size_t psram_largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+            const bool was_deferred = ota_defer_.IsDeferred();
+            const auto decision = ota_defer_.Evaluate(esp_timer_get_time(), v2_busy, psram_largest);
+            if (decision.action == OtaDeferAction::kDeferBusy) {
+                if (decision.first_defer) {
+                    ESP_LOGI(kTag, "Deferring OTA poll while Graphics V2 active (cap=180s)");
+                }
+                g_ota_defer_count.fetch_add(1U, std::memory_order_relaxed);
+                wait_ms = decision.wait_ms;
+                continue;
+            }
+            if (decision.action == OtaDeferAction::kDebounceIdle) {
+                wait_ms = decision.wait_ms;
+                continue;
+            }
+            if (decision.action == OtaDeferAction::kDeferLowPsram) {
+                ESP_LOGI(kTag, "Deferring OTA poll: PSRAM largest %lu < 160 KiB",
+                         static_cast<unsigned long>(psram_largest));
+                g_ota_defer_count.fetch_add(1U, std::memory_order_relaxed);
+                wait_ms = decision.wait_ms;
+                continue;
+            }
+            if (decision.action == OtaDeferAction::kCapReachedPollNow) {
+                ESP_LOGI(kTag, "OTA defer cap (180s) reached; polling now");
+            } else if (was_deferred) {
+                ESP_LOGI(kTag, "V2 idle >=2s; running deferred OTA poll");
+            }
             auto response = Post("/poll", "");
+            if (last_http_status_ == 400) {
+                wait_ms = status_400_backoff_ms;
+                status_400_backoff_ms = std::min<uint32_t>(status_400_backoff_ms * 2U, 300000U);
+            } else if (last_http_status_ != 0) {
+                status_400_backoff_ms = 30000U;
+            }
             auto* job = response ? cJSON_GetObjectItemCaseSensitive(response.get(), "job") : nullptr;
             if (cJSON_IsObject(job)) Process(job);
         }
@@ -126,7 +168,21 @@ private:
         auto status = http.GetStatusCode();
         last_http_status_ = status ? *status : 0;
         if (!status || *status != 200) {
-            ESP_LOGW(kTag,"OTA request status %d",status?*status:0);
+            const size_t dma_before = heap_caps_get_free_size(MALLOC_CAP_DMA);
+            char drain[128];
+            size_t drained = 0U;
+            while (drained < 512U && !http.Complete()) {
+                auto n = http.Read(drain, sizeof(drain));
+                if (!n || *n <= 0) break;
+                drained += static_cast<size_t>(*n);
+            }
+            http.Close();
+            const size_t dma_after = heap_caps_get_free_size(MALLOC_CAP_DMA);
+            ESP_LOGW(kTag, "OTA request status %d (drained=%u B, dma=%lu->%lu)",
+                     status ? *status : 0,
+                     static_cast<unsigned>(drained),
+                     static_cast<unsigned long>(dma_before),
+                     static_cast<unsigned long>(dma_after));
             return Json(nullptr,cJSON_Delete);
         }
         std::string result;
@@ -298,13 +354,20 @@ private:
     std::function<bool()> prepare_;
     std::function<void()> finish_;
     std::function<void(OtaUiPhase,uint8_t)> progress_;
+    std::function<bool()> should_defer_poll_;
     std::string base_,secret_;
     int last_http_status_ = 0;
+    OtaDeferController ota_defer_{};
 };
 }
+uint32_t GetNemoOtaDeferCount() {
+    return g_ota_defer_count.load(std::memory_order_relaxed);
+}
 void StartNemoOta(DeskbotCloudBridge& cloud, std::function<bool()> prepare, std::function<void()> finish,
-                  std::function<void(OtaUiPhase,uint8_t)> progress) {
-    auto* worker = new(std::nothrow) Worker(cloud,std::move(prepare),std::move(finish),std::move(progress));
+                  std::function<void(OtaUiPhase,uint8_t)> progress,
+                  std::function<bool()> should_defer_poll) {
+    auto* worker = new(std::nothrow) Worker(cloud,std::move(prepare),std::move(finish),
+                                            std::move(progress),std::move(should_defer_poll));
     if (!worker) return;
     if (xTaskCreatePinnedToCore([](void* arg) { static_cast<Worker*>(arg)->Run(); },
         "nemo_ota",8192,worker,2,nullptr,tskNO_AFFINITY)!=pdPASS) {

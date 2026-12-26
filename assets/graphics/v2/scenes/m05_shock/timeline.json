@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scene_id": "m05_shock",
+  "title_vi": "Giật mình",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 950,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p068"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5c",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction asset staged offline"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Neutral"
+      },
+      {
+        "at_ms": 120,
+        "emotion": "shock",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": -0.06,
+        "blink": 0,
+        "note": "Wide shock eyes"
+      },
+      {
+        "at_ms": 680,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Recover blink"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 100,
+        "end_ms": 820,
+        "layer": "L2",
+        "ref": "p068",
+        "action": "exclamation_pop_outer_right",
+        "anchor_xy_px": [
+          368,
+          134
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Outer-right clear zone, 0% eye overlap"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 110,
+        "verb": "recoil",
+        "pan_norm": -0.04,
+        "tilt_norm": 0.16,
+        "easing": "ease_out",
+        "note": "Quick backward recoil"
+      },
+      {
+        "at_ms": 660,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Return"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [
+      {
+        "at_ms": 120,
+        "event_id": "shock_pip",
+        "clip": "fx_nemo_surprise",
+        "bus": "character_sfx",
+        "gain_db": -10,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 60,
+        "beat": "1_neutral",
+        "kind": "anticipation",
+        "note": "Calm before pop"
+      },
+      {
+        "at_ms": 180,
+        "beat": "2_shock_pop",
+        "kind": "action",
+        "note": "Exclamation pops cleanly"
+      },
+      {
+        "at_ms": 480,
+        "beat": "3_hold",
+        "kind": "payoff",
+        "note": "Wide stare hold"
+      },
+      {
+        "at_ms": 760,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Settle blink"
+      }
+    ]
+  }
+}

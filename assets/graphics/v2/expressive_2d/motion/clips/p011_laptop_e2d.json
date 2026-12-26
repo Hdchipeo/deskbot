@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "id": "p011_laptop_e2d",
+  "icon_id": "p011",
+  "style": "expressive_2d_soft_toon",
+  "fps": 20,
+  "duration_ms": 2200,
+  "loop": false,
+  "canvas_px": 160,
+  "pivot_normalized": [0.5, 0.74],
+  "layer_pivots": {
+    "lid": [128, 162],
+    "base": [128, 188],
+    "signal_1": [128, 84],
+    "signal_2": [128, 106],
+    "signal_3": [128, 128],
+    "cursor": [167, 128]
+  },
+  "tracks": [
+    {
+      "layer": "lid",
+      "property": "scale_y",
+      "keys": [
+        { "ms": 0, "value": 0.10, "ease": "ease_in_out" },
+        { "ms": 160, "value": 0.08, "ease": "ease_out_back" },
+        { "ms": 580, "value": 1.06, "ease": "ease_in_out_sine" },
+        { "ms": 800, "value": 1.0, "ease": "linear" },
+        { "ms": 2200, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "base",
+      "property": "scale_x",
+      "keys": [
+        { "ms": 0, "value": 1.04, "ease": "ease_out" },
+        { "ms": 220, "value": 1.06, "ease": "ease_out_back" },
+        { "ms": 620, "value": 0.99, "ease": "ease_in_out_sine" },
+        { "ms": 820, "value": 1.0, "ease": "linear" },
+        { "ms": 2200, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "signal_1",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.0, "ease": "step" },
+        { "ms": 680, "value": 1.0, "ease": "step" },
+        { "ms": 2200, "value": 1.0, "ease": "step" }
+      ]
+    },
+    {
+      "layer": "signal_2",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.0, "ease": "step" },
+        { "ms": 920, "value": 1.0, "ease": "step" },
+        { "ms": 2200, "value": 1.0, "ease": "step" }
+      ]
+    },
+    {
+      "layer": "signal_3",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.0, "ease": "step" },
+        { "ms": 1160, "value": 1.0, "ease": "step" },
+        { "ms": 2200, "value": 1.0, "ease": "step" }
+      ]
+    },
+    {
+      "layer": "cursor",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.0, "ease": "step" },
+        { "ms": 1160, "value": 1.0, "ease": "step" },
+        { "ms": 1460, "value": 0.0, "ease": "step" },
+        { "ms": 1720, "value": 1.0, "ease": "step" },
+        { "ms": 2200, "value": 1.0, "ease": "step" }
+      ]
+    }
+  ]
+}

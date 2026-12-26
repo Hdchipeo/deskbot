@@ -201,12 +201,56 @@
     transition: opacity 0.2s;
   }
   .toast.show { opacity: 1; }
+  /* --- Graphics V2 P6 Studio (Apple Minimal Dark) --- */
+  .mode-switch { display:inline-flex; background:#0b0f18; border:1px solid var(--border); border-radius:8px; padding:2px; gap:2px; }
+  .mode-switch button { border:none; background:transparent; color:var(--muted); padding:4px 10px; border-radius:6px; font-size:11px; }
+  .mode-switch button.active { background:#183347; color:var(--cyan); }
+  #v2Studio { flex:1; display:none; grid-template-columns:280px 1fr 370px; min-height:0; }
+  #v2Studio.active { display:grid; }
+  body.v2-mode main#legacyMain { display:none; }
+  .v2-notice { background:#2a1f0b; border:1px solid #8a6420; color:#ffd480; border-radius:8px; padding:6px 10px; font-size:11px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .v2-badge { display:inline-block; padding:1px 6px; border-radius:99px; font-size:10px; font-weight:700; letter-spacing:0.2px; }
+  .v2-badge.approved { background:#103828; color:#4df2a7; border:1px solid #1f7a53; }
+  .v2-badge.review_required { background:#3a2410; color:#ffb84d; border:1px solid #8a5a20; }
+  .v2-badge.partial { background:#2d2042; color:#cfa8ff; border:1px solid #6b4999; }
+  .v2-badge.ok { background:#123346; color:#4cf2ff; border:1px solid #24789c; }
+  .v2-badge.fail { background:#451822; color:#ff6b7a; border:1px solid #992e43; }
+  .v2-lib-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:8px; overflow-y:auto; flex:1; }
+  .v2-prop-card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:6px; cursor:grab; display:flex; flex-direction:column; gap:4px; align-items:center; text-align:center; }
+  .v2-prop-card:hover { border-color:var(--cyan); }
+  .v2-prop-card img { width:56px; height:56px; object-fit:contain; background:#070a10; border-radius:6px; }
+  .v2-prop-card .pnm { font-size:10px; color:var(--text); font-weight:600; word-break:break-word; }
+  .v2-list { flex:1; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .v2-item { background:var(--card); border:1px solid transparent; border-radius:8px; padding:8px; cursor:pointer; }
+  .v2-item:hover { border-color:#3a4b6d; }
+  .v2-item.active { border-color:var(--cyan); background:#142838; }
+  .v2-tl-wrap { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
+  .v2-tl-row { display:grid; grid-template-columns:108px 1fr; align-items:center; gap:8px; }
+  .v2-tl-track { position:relative; height:24px; background:#0a0e16; border:1px solid #222b3d; border-radius:6px; overflow:hidden; }
+  .v2-tl-track.drop-over { border-color:var(--cyan); background:#122536; }
+  .v2-chip { position:absolute; top:3px; height:16px; min-width:12px; padding:0 5px; border-radius:4px; font-size:10px; line-height:16px; font-weight:700; color:#050b12; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .v2-chip.sel { outline:2px solid #fff; z-index:3; }
+  .v2-playhead { position:absolute; top:0; bottom:0; width:2px; background:#ff4757; pointer-events:none; z-index:5; }
+  .v2-gauge { height:8px; background:#0b0f17; border-radius:99px; overflow:hidden; border:1px solid var(--border); }
+  .v2-gauge > div { height:100%; background:linear-gradient(90deg, #2ee89a, #4cf2ff); transition:width .18s; }
+  .v2-gauge.over > div { background:#ff4757; }
+  .v2-mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:11px; color:var(--muted); word-break:break-all; }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">DESKBOT-2 SCENARIO STUDIO <span>macOS Authoring Tool → UDP 19877 Live Preview</span></div>
-  <div class="toolbar">
+  <div style="display:flex;align-items:center;gap:12px;">
+    <div class="brand">DESKBOT-2 SCENARIO STUDIO <span>P6 Authoring</span></div>
+    <div class="mode-switch">
+      <button id="modeLegacyBtn" onclick="setStudioMode('legacy')">Legacy .dbs</button>
+      <button id="modeV2Btn" class="active" onclick="setStudioMode('v2')">Graphics V2 (100/40/80)</button>
+    </div>
+    <select id="studioRole" title="RBAC Role" onchange="v2OnRoleChange()" style="padding:3px 7px;font-size:11px;">
+      <option value="user">Role: User (Preview)</option>
+      <option value="admin" selected>Role: Admin (Author/Stage)</option>
+    </select>
+  </div>
+  <div class="toolbar" id="legacyToolbar" style="display:none;">
     <button class="primary" onclick="livePreview()">▶ Live Preview</button>
     <button class="danger" onclick="stopPreview()">■ Stop</button>
     <button onclick="toggleKawaii()">Kawaii Face: <span id="kawLbl">ON</span></button>
@@ -218,9 +262,93 @@
     <button onclick="exportFile('header')">Export .h</button>
     <button class="primary" onclick="exportSdBundle()">Export SD Bundle</button>
   </div>
+  <div class="toolbar" id="v2Toolbar">
+    <span id="v2BundleTag" class="v2-badge ok">loading…</span>
+    <select id="v2PreviewFps" style="padding:4px 7px;font-size:11px;" onchange="v2UpdateNotice()">
+      <option value="12">Preview 12 FPS</option>
+      <option value="30">Preview 30 FPS</option>
+    </select>
+    <button class="primary" onclick="v2PushSim()">▶ Send to Mac Sim</button>
+    <button class="mint" onclick="v2SaveTimelineDraft()">Save Draft</button>
+  </div>
 </header>
 
-<main>
+<section id="v2Studio" class="active">
+  <aside class="sidebar">
+    <div class="tabs" style="flex-shrink:0;">
+      <div class="tab active" data-lib="anims" onclick="v2SetLibTab('anims')">Anims (40)</div>
+      <div class="tab" data-lib="props" onclick="v2SetLibTab('props')">Props (100)</div>
+      <div class="tab" data-lib="foley" onclick="v2SetLibTab('foley')">Foley (80)</div>
+    </div>
+    <div style="padding:8px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+      <input id="v2Search" placeholder="Search ID, slug, title…" oninput="v2RenderLibrary()" />
+      <select id="v2ReviewFilter" onchange="v2RenderLibrary()">
+        <option value="all">All review states</option>
+        <option value="approved">approved only</option>
+        <option value="review_required">review_required</option>
+      </select>
+    </div>
+    <div id="v2LibContainer" class="v2-list"></div>
+  </aside>
+
+  <section class="center-pane">
+    <div class="v2-notice">
+      <span id="v2NoticeText">Authoring Preview (12 FPS) ≠ DB-001 Hardware FPS (Rev.12.2 Gate 12 FPS: FAIL / HOLD until P7). DeskbotEyes SDF emo_classic unchanged.</span>
+      <span class="v2-badge fail">V2 Default: OFF</span>
+    </div>
+    <div class="stage-wrap" style="justify-content:space-between;flex-wrap:wrap;">
+      <canvas id="v2Stage" width="466" height="466" style="width:290px;height:290px;background:#000;border-radius:50%;border:1px solid var(--border);"></canvas>
+      <div style="flex:1;min-width:210px;display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong id="v2SceneTitle" style="font-size:15px;">Select an animation</strong>
+          <span id="v2SceneBadge" class="v2-badge approved">approved</span>
+        </div>
+        <div class="v2-mono" id="v2SceneMeta">—</div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="v2PlayBtn" class="primary" onclick="v2TogglePlay()">▶ Play</button>
+          <input id="v2Scrub" type="range" min="0" max="4500" value="0" style="flex:1;" oninput="v2OnScrub(this.value)" />
+          <span id="v2TimeLbl" class="v2-mono" style="width:68px;text-align:right;">0 ms</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:11px;color:var(--muted);">Audio Preview:</span>
+          <audio id="v2Audio" controls style="height:28px;flex:1;"></audio>
+        </div>
+        <div class="card" style="padding:7px 9px;">
+          <div style="display:flex;justify-content:space-between;font-size:11px;">
+            <span>PSRAM Ring2 Budget (Reserve ≥ 160 KiB)</span>
+            <strong id="v2PsramLbl">0 / 271.5 KiB</strong>
+          </div>
+          <div class="v2-gauge" id="v2PsramGauge"><div style="width:0%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="v2-tl-wrap">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>7-Track Multi-Track Timeline <span style="font-weight:400;color:var(--muted);font-size:11px;">(drag prop card from library onto Prop track)</span></strong>
+        <span id="v2TlDur" class="v2-mono">0 .. 0 ms</span>
+      </div>
+      <div class="v2-tl-row"><div class="tl-label">Eye (emo_classic)</div><div class="v2-tl-track" id="v2TrkEye"></div></div>
+      <div class="v2-tl-row"><div class="tl-label">Prop (L2/L3)</div><div class="v2-tl-track" id="v2TrkProp" ondragover="v2AllowDrop(event)" ondragleave="event.currentTarget.classList.remove('drop-over')" ondrop="v2DropProp(event)"></div></div>
+      <div class="v2-tl-row"><div class="tl-label">Servo Motion</div><div class="v2-tl-track" id="v2TrkMotion"></div></div>
+      <div class="v2-tl-row"><div class="tl-label">Foley</div><div class="v2-tl-track" id="v2TrkFoley"></div></div>
+      <div class="v2-tl-row"><div class="tl-label">Character SFX</div><div class="v2-tl-track" id="v2TrkChar"></div></div>
+      <div class="v2-tl-row"><div class="tl-label">Ambience</div><div class="v2-tl-track" id="v2TrkAmb"></div></div>
+      <div class="v2-tl-row"><div class="tl-label">Voice (preempts)</div><div class="v2-tl-track" id="v2TrkVoice"></div></div>
+    </div>
+  </section>
+
+  <aside class="inspector">
+    <div class="tabs">
+      <div class="tab active" data-v2tab="event" onclick="v2SetInspTab('event')">Keyframe</div>
+      <div class="tab" data-v2tab="mixer" onclick="v2SetInspTab('mixer')">Mixer</div>
+      <div class="tab" data-v2tab="staging" onclick="v2SetInspTab('staging')">Staging & ACK</div>
+    </div>
+    <div class="insp-body" id="v2InspBody"></div>
+  </aside>
+</section>
+
+<main id="legacyMain">
   <aside class="sidebar">
     <div class="sec-hdr">
       <span>Scenarios Library</span>
@@ -772,6 +900,460 @@ async function exportSdBundle() {
 }
 
 init().catch(e => toast(e.message, true));
+
+// =========================================================================
+// Graphics V2 P6 Studio (100 props / 40 animations / 80 Foley / Staging)
+// =========================================================================
+let V2_CAT = null;
+let V2_LIB_TAB = "anims";
+let V2_INSP_TAB = "event";
+let V2_ACTIVE_ID = null;
+let V2_TL = null;
+let V2_TL_SRC = "candidate_source";
+let V2_SEL = null; // {track, index}
+let V2_PLAY_MS = 0;
+let V2_TIMER = null;
+let V2_STAGING = null;
+let V2_DEVICE_ID = "deskbot-01";
+let V2_MIXER = { foley: 0, character_sfx: 0, ambience: -6, voice: 0, voice_duck_db: -12, muted: {} };
+
+function v2Role() { return document.getElementById("studioRole").value || "user"; }
+
+async function v2Api(url, method = "GET", body = null) {
+  const opt = { method, headers: { "X-Studio-Role": v2Role(), "X-Studio-Owner": v2Role() } };
+  if (body !== null) {
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(body);
+  }
+  const r = await fetch(url, opt);
+  const data = await r.json();
+  if (!r.ok) throw new Error(`${r.status} ${data.code || ""}: ${data.error || "Request failed"}`);
+  return data;
+}
+
+function setStudioMode(mode) {
+  const isV2 = mode === "v2";
+  document.body.classList.toggle("v2-mode", isV2);
+  document.getElementById("v2Studio").classList.toggle("active", isV2);
+  document.getElementById("v2Toolbar").style.display = isV2 ? "flex" : "none";
+  document.getElementById("legacyToolbar").style.display = isV2 ? "none" : "flex";
+  document.getElementById("modeV2Btn").classList.toggle("active", isV2);
+  document.getElementById("modeLegacyBtn").classList.toggle("active", !isV2);
+  if (isV2 && !V2_CAT) v2Init().catch(e => toast(e.message, true));
+}
+
+function v2OnRoleChange() {
+  if (V2_INSP_TAB === "staging") v2RenderInspector();
+  toast(`Active role: ${v2Role().toUpperCase()}`);
+}
+
+function v2UpdateNotice() {
+  const fps = document.getElementById("v2PreviewFps").value;
+  document.getElementById("v2NoticeText").textContent =
+    `Authoring Preview (${fps} FPS) ≠ DB-001 Hardware FPS (Rev.12.2 Gate 12 FPS: FAIL / HOLD until P7). DeskbotEyes SDF emo_classic unchanged.`;
+}
+
+async function v2Init() {
+  V2_CAT = await v2Api("/api/v2/catalog");
+  V2_STAGING = await v2Api(`/api/v2/staging/status?device_id=${encodeURIComponent(V2_DEVICE_ID)}`);
+  document.getElementById("v2BundleTag").textContent =
+    `${V2_CAT.bundle_id} (${V2_CAT.counts.props_total}/${V2_CAT.counts.animations_active}/${V2_CAT.counts.foley_authored})`;
+  v2RenderLibrary();
+  const first = V2_CAT.animations.find(a => a.id === "s01_morning_coffee") || V2_CAT.animations[0];
+  if (first) await v2SelectAnim(first.id);
+}
+
+function v2SetLibTab(tab) {
+  V2_LIB_TAB = tab;
+  document.querySelectorAll("[data-lib]").forEach(el => el.classList.toggle("active", el.dataset.lib === tab));
+  v2RenderLibrary();
+}
+
+function v2SetInspTab(tab) {
+  V2_INSP_TAB = tab;
+  document.querySelectorAll("[data-v2tab]").forEach(el => el.classList.toggle("active", el.dataset.v2tab === tab));
+  v2RenderInspector();
+}
+
+function v2RenderLibrary() {
+  if (!V2_CAT) return;
+  const q = (document.getElementById("v2Search").value || "").trim().toLowerCase();
+  const rf = document.getElementById("v2ReviewFilter").value;
+  const box = document.getElementById("v2LibContainer");
+  box.innerHTML = "";
+  if (V2_LIB_TAB === "props") {
+    box.className = "v2-lib-grid";
+    V2_CAT.props.filter(p => {
+      if (rf !== "all" && p.review_state !== rf) return false;
+      if (q && !`${p.id} ${p.slug} ${p.category} ${p.batch}`.toLowerCase().includes(q)) return false;
+      return true;
+    }).forEach(p => {
+      const card = document.createElement("div");
+      card.className = "v2-prop-card";
+      card.draggable = true;
+      card.ondragstart = e => e.dataTransfer.setData("text/nemo-prop", p.id);
+      card.innerHTML = `<img src="${p.thumbnail_url}" alt="${p.id}" loading="lazy" /><div class="pnm">${p.id} · ${p.slug}</div><span class="v2-badge ${p.review_state}">${p.review_state}</span>`;
+      box.appendChild(card);
+    });
+    return;
+  }
+  box.className = "v2-list";
+  if (V2_LIB_TAB === "foley") {
+    V2_CAT.foley.filter(f => !q || `${f.id} ${f.bus} ${f.description || ""}`.toLowerCase().includes(q)).forEach(f => {
+      const div = document.createElement("div");
+      div.className = "v2-item";
+      div.innerHTML = `<div style="display:flex;justify-content:space-between;"><strong>${f.id}</strong><span class="v2-badge ok">${f.bus}</span></div><div class="v2-mono">${f.duration_ms || 0} ms · ${f.gain_db || 0} dB · ${f.status}</div>`;
+      box.appendChild(div);
+    });
+    return;
+  }
+  V2_CAT.animations.filter(a => {
+    if (rf !== "all" && a.review_status !== rf) return false;
+    if (q && !`${a.id} ${a.title_vi} ${a.category} ${a.batch}`.toLowerCase().includes(q)) return false;
+    return true;
+  }).forEach(a => {
+    const div = document.createElement("div");
+    div.className = "v2-item" + (a.id === V2_ACTIVE_ID ? " active" : "");
+    div.onclick = () => v2SelectAnim(a.id);
+    const psramStr = a.psram_ring2_kib > 0 ? `${a.psram_ring2_kib} KiB` : "eye-only";
+    div.innerHTML = `<div style="display:flex;justify-content:space-between;gap:4px;align-items:center;"><strong style="font-size:12px;">${a.id}</strong><span class="v2-badge ${a.review_status}">${a.review_status}</span></div><div class="v2-mono">${a.title_vi} · ${a.duration_ms} ms · ${psramStr}</div>`;
+    box.appendChild(div);
+  });
+}
+
+async function v2SelectAnim(id) {
+  v2StopPlay();
+  V2_ACTIVE_ID = id;
+  const res = await v2Api(`/api/v2/timelines/${encodeURIComponent(id)}`);
+  V2_TL = res.timeline;
+  V2_TL_SRC = res.source;
+  V2_SEL = null;
+  V2_PLAY_MS = 0;
+  const meta = V2_CAT.animations.find(a => a.id === id) || {};
+  document.getElementById("v2SceneTitle").textContent = `${meta.title_vi || id} (${id})`;
+  const b = document.getElementById("v2SceneBadge");
+  b.textContent = meta.review_status || "review_required";
+  b.className = `v2-badge ${meta.review_status || "review_required"}`;
+  document.getElementById("v2SceneMeta").textContent =
+    `source=${V2_TL_SRC} · duration=${V2_TL.duration_ms}ms · policy=${V2_TL.interrupt_policy} · props=[${(V2_TL.prop_refs || []).join(",")}]`;
+  const sc = document.getElementById("v2Scrub");
+  sc.max = V2_TL.duration_ms;
+  sc.value = 0;
+  document.getElementById("v2TimeLbl").textContent = "0 ms";
+  document.getElementById("v2TlDur").textContent = `0 .. ${V2_TL.duration_ms} ms`;
+
+  const r2 = meta.psram_ring2_kib || 0;
+  document.getElementById("v2PsramLbl").textContent = `${r2.toFixed(1)} / 271.5 KiB`;
+  const g = document.getElementById("v2PsramGauge");
+  g.classList.toggle("over", r2 > 271.5);
+  g.firstElementChild.style.width = `${Math.min(100, (r2 / 271.5) * 100).toFixed(1)}%`;
+
+  const aud = document.getElementById("v2Audio");
+  if (meta.has_audio_review) {
+    aud.src = `/api/v2/audio/${encodeURIComponent(id)}/mix`;
+    aud.style.opacity = "1";
+  } else {
+    aud.removeAttribute("src");
+    aud.style.opacity = "0.4";
+  }
+  v2RenderLibrary();
+  v2RenderTimeline();
+  v2RenderStage();
+  v2RenderInspector();
+}
+
+function v2AllowDrop(e) { e.preventDefault(); e.currentTarget.classList.add("drop-over"); }
+
+function v2DropProp(e) {
+  e.preventDefault();
+  e.currentTarget.classList.remove("drop-over");
+  if (!V2_TL) return;
+  if (v2Role() !== "admin") return toast("Admin role required to edit timeline", true);
+  const pid = e.dataTransfer.getData("text/nemo-prop");
+  if (!pid) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(0.85, (e.clientX - rect.left) / rect.width));
+  const at_ms = Math.round(ratio * V2_TL.duration_ms);
+  const end_ms = Math.min(V2_TL.duration_ms, at_ms + 1200);
+  V2_TL.tracks.prop = V2_TL.tracks.prop || [];
+  V2_TL.tracks.prop.push({ at_ms, end_ms, layer: "L2", ref: pid, action: "enter_hold_exit", anchor_xy_px: [233, 310], opacity: 1.0, easing: "ease_in_out" });
+  V2_TL.prop_refs = Array.from(new Set([...(V2_TL.prop_refs || []), pid]));
+  V2_SEL = { track: "prop", index: V2_TL.tracks.prop.length - 1 };
+  v2RenderTimeline();
+  v2RenderStage();
+  v2RenderInspector();
+  toast(`Added ${pid} at ${at_ms} ms (unsaved draft)`);
+}
+
+function v2RenderTimeline() {
+  if (!V2_TL) return;
+  const dur = Math.max(1, V2_TL.duration_ms);
+  const map = [
+    ["v2TrkEye", "eye", "#4cf2ff", e => `${e.emotion}`],
+    ["v2TrkProp", "prop", "#ffb84d", e => `${e.layer}:${e.ref}`],
+    ["v2TrkMotion", "motion", "#2ee89a", e => e.verb || "move"],
+    ["v2TrkFoley", "foley", "#ff6bb5", e => e.clip || "fx"],
+    ["v2TrkChar", "character_sfx", "#cfa8ff", e => e.clip || "sfx"],
+    ["v2TrkAmb", "ambience", "#60a5fa", e => e.clip || "amb"],
+    ["v2TrkVoice", "voice_state", "#ff4757", e => e.preemptible ? "preemptible" : "locked"],
+  ];
+  map.forEach(([elId, key, color, labelFn]) => {
+    const el = document.getElementById(elId);
+    el.innerHTML = "";
+    const arr = (V2_TL.tracks && V2_TL.tracks[key]) || [];
+    arr.forEach((ev, idx) => {
+      const start = Number(ev.at_ms || 0);
+      const end = Number(ev.end_ms || ev.stop_ms || (start + Math.max(350, dur * 0.08)));
+      const chip = document.createElement("div");
+      chip.className = "v2-chip" + (V2_SEL && V2_SEL.track === key && V2_SEL.index === idx ? " sel" : "");
+      chip.style.left = `${(start / dur) * 100}%`;
+      chip.style.width = `${Math.max(4, ((Math.min(dur, end) - start) / dur) * 100)}%`;
+      chip.style.background = color;
+      chip.textContent = labelFn(ev);
+      chip.onclick = () => {
+        V2_SEL = { track: key, index: idx };
+        V2_PLAY_MS = start;
+        document.getElementById("v2Scrub").value = start;
+        document.getElementById("v2TimeLbl").textContent = `${Math.round(start)} ms`;
+        v2RenderTimeline();
+        v2RenderStage();
+        v2RenderInspector();
+      };
+      el.appendChild(chip);
+    });
+    const ph = document.createElement("div");
+    ph.className = "v2-playhead";
+    ph.style.left = `${(V2_PLAY_MS / dur) * 100}%`;
+    el.appendChild(ph);
+  });
+}
+
+function v2RenderStage() {
+  const c = document.getElementById("v2Stage");
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, 466, 466);
+  // Safe circle R=200px (Rev.4/P5-F)
+  ctx.save();
+  ctx.strokeStyle = "#1f3447";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 5]);
+  ctx.beginPath(); ctx.arc(233, 233, 200, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+  if (!V2_TL) return;
+
+  // Interpolate latest eye keyframe (emo_classic SDF style preview)
+  const eyes = (V2_TL.tracks.eye || []).filter(e => (e.at_ms || 0) <= V2_PLAY_MS);
+  const ek = eyes[eyes.length - 1] || { emotion: "neutral", gaze_x: 0, gaze_y: 0, blink: 0 };
+  const gx = (ek.gaze_x || 0) * 32;
+  const gy = (ek.gaze_y || 0) * 30;
+  const blink = ek.blink ? 0.12 : 1.0;
+  const eh = (ek.emotion === "happy" ? 56 : ek.emotion === "surprise" ? 86 : 74) * blink;
+  const ew = 58;
+  ctx.fillStyle = "#4cf2ff";
+  [162, 304].forEach(ex => {
+    const x = ex + gx - ew / 2;
+    const y = 188 + gy - eh / 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, ew, Math.max(8, eh), Math.min(20, eh / 2));
+    ctx.fill();
+  });
+
+  // Render active L2/L3 prop placeholders at anchor_xy_px
+  const props = (V2_TL.tracks.prop || []).filter(p => V2_PLAY_MS >= (p.at_ms || 0) && V2_PLAY_MS <= (p.end_ms || V2_TL.duration_ms));
+  props.sort((a, b) => (a.layer === "L3" ? 1 : 0) - (b.layer === "L3" ? 1 : 0));
+  props.forEach(p => {
+    const [ax, ay] = p.anchor_xy_px || [233, 315];
+    ctx.save();
+    ctx.globalAlpha = p.opacity ?? 1;
+    ctx.fillStyle = p.layer === "L3" ? "rgba(255,184,77,0.22)" : "rgba(46,232,154,0.18)";
+    ctx.strokeStyle = p.layer === "L3" ? "#ffb84d" : "#2ee89a";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(ax - 52, ay - 26, 104, 52, 12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 12px monospace"; ctx.textAlign = "center";
+    ctx.fillText(`${p.layer}: ${p.ref}`, ax, ay + 4);
+    ctx.restore();
+  });
+
+  ctx.fillStyle = "#7e8ea8"; ctx.font = "11px monospace"; ctx.textAlign = "center";
+  ctx.fillText(`emo=${ek.emotion} | t=${Math.round(V2_PLAY_MS)}ms | R=200 safe`, 233, 440);
+}
+
+function v2OnScrub(val) {
+  V2_PLAY_MS = Number(val);
+  document.getElementById("v2TimeLbl").textContent = `${Math.round(V2_PLAY_MS)} ms`;
+  v2RenderStage();
+  document.querySelectorAll(".v2-playhead").forEach(ph => {
+    ph.style.left = `${(V2_PLAY_MS / Math.max(1, V2_TL ? V2_TL.duration_ms : 1)) * 100}%`;
+  });
+}
+
+function v2TogglePlay() {
+  if (V2_TIMER) { v2StopPlay(); return; }
+  if (!V2_TL) return;
+  const fps = Number(document.getElementById("v2PreviewFps").value || 12);
+  const stepMs = 1000 / fps;
+  document.getElementById("v2PlayBtn").textContent = "■ Pause";
+  V2_TIMER = setInterval(() => {
+    V2_PLAY_MS += stepMs;
+    if (V2_PLAY_MS >= V2_TL.duration_ms) V2_PLAY_MS = 0;
+    document.getElementById("v2Scrub").value = V2_PLAY_MS;
+    v2OnScrub(V2_PLAY_MS);
+  }, stepMs);
+}
+
+function v2StopPlay() {
+  if (V2_TIMER) { clearInterval(V2_TIMER); V2_TIMER = null; }
+  const btn = document.getElementById("v2PlayBtn");
+  if (btn) btn.textContent = "▶ Play";
+}
+
+function v2RenderInspector() {
+  const body = document.getElementById("v2InspBody");
+  if (!body || !V2_CAT) return;
+  body.innerHTML = "";
+  if (V2_INSP_TAB === "event") {
+    if (!V2_TL || !V2_SEL) {
+      body.innerHTML = `<div class="card"><div class="card-hdr">Keyframe Inspector</div><div class="v2-mono">Click any chip on the 7-track timeline to inspect/edit timing, easing, fade, layer/z-order, gaze, or gain.</div></div>`;
+      return;
+    }
+    const ev = V2_TL.tracks[V2_SEL.track][V2_SEL.index];
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<div class="card-hdr"><span>${V2_SEL.track} [${V2_SEL.index}]</span><span class="v2-badge ok">${v2Role()}</span></div>
+      <div class="grid2">
+        <label class="fld">at_ms<input id="evAt" type="number" value="${ev.at_ms ?? 0}" /></label>
+        <label class="fld">end/stop_ms<input id="evEnd" type="number" value="${ev.end_ms ?? ev.stop_ms ?? ""}" /></label>
+      </div>
+      <div class="grid2">
+        <label class="fld">easing<input id="evEase" value="${ev.easing ?? ""}" /></label>
+        <label class="fld">fade_ms<input id="evFade" type="number" value="${ev.fade_ms ?? 0}" /></label>
+      </div>
+      <div class="grid2">
+        <label class="fld">layer (L2/L3)<input id="evLayer" value="${ev.layer ?? ""}" /></label>
+        <label class="fld">opacity / gain_db<input id="evVal" type="number" step="0.1" value="${ev.opacity ?? ev.gain_db ?? ""}" /></label>
+      </div>
+      <button class="primary" onclick="v2ApplyEventEdit()">Apply to Timeline</button>`;
+    body.appendChild(card);
+    return;
+  }
+  if (V2_INSP_TAB === "mixer") {
+    const cap = V2_CAT.capability_matrix.find(c => c.feature === "multi_bus_hardware_audio_mixer");
+    const c = document.createElement("div");
+    c.className = "card";
+    c.innerHTML = `<div class="card-hdr"><span>4-Bus Preview Mixer</span><span class="v2-badge partial">${cap ? cap.status : "PARTIAL"}</span></div>
+      <div class="v2-mono">Offline preview buses. Voice always preempts scene audio.</div>
+      ${["foley", "character_sfx", "ambience", "voice"].map(bus => `
+        <label class="fld">${bus} gain (${V2_MIXER[bus]} dB)
+          <input type="range" min="-36" max="6" value="${V2_MIXER[bus]}" oninput="V2_MIXER['${bus}']=+this.value;v2RenderInspector()" />
+        </label>`).join("")}
+      <label class="fld">Voice Ducking (${V2_MIXER.voice_duck_db} dB)
+        <input type="range" min="-30" max="0" value="${V2_MIXER.voice_duck_db}" oninput="V2_MIXER.voice_duck_db=+this.value;v2RenderInspector()" />
+      </label>
+      <button class="mint" onclick="v2SaveUserPrefs()">Save Device Mixer Prefs</button>`;
+    body.appendChild(c);
+    return;
+  }
+  // Staging & ACK tab
+  const st = V2_STAGING || {};
+  const ticket = st.active_ticket;
+  const activeMeta = (V2_CAT.animations || []).find(a => a.id === V2_ACTIVE_ID) || {};
+  const pubBlocked = activeMeta.review_status !== "approved";
+  const mockParam = new URLSearchParams(location.search).get("mock") === "1";
+  const showMockAck = Boolean(window.V2_MOCK_ACK_ENABLED || mockParam);
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `<div class="card-hdr"><span>Staging Workflow</span><span class="v2-badge ${st.state === "applied" ? "approved" : "ok"}">${st.state || "idle"}</span></div>
+    <div class="v2-mono">rev=${st.revision ?? 0} | device=${V2_DEVICE_ID} | V2=${st.default_runtime_v2 || "OFF"}</div>
+    <div class="v2-mono">fallback=${(st.rollback_target || {}).revision || "Rev.12.1"} | approved-only enforced</div>
+    ${pubBlocked ? `<div class="v2-mono" style="color:#ffb84d;">🔒 Publish locked: ${V2_ACTIVE_ID || "scene"} is review_required</div>` : ""}
+    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+      <button onclick="v2StageAction('draft')">1. Draft</button>
+      <button onclick="v2StageAction('validate')">2. Validate</button>
+      <button id="v2PublishBtn" class="primary" ${pubBlocked ? "disabled title='Blocked: review_required'" : ""} onclick="v2StageAction('publish')">3. Publish Staging</button>
+      <button onclick="v2StageAction('cancel')">Cancel</button>
+      <button class="danger" onclick="v2StageAction('rollback')">Rollback</button>
+    </div>
+    <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--muted);cursor:pointer;">
+      <input id="v2MockAckToggle" type="checkbox" ${showMockAck ? "checked" : ""} onchange="window.V2_MOCK_ACK_ENABLED=this.checked;v2RenderInspector()" />
+      Mock/Test ACK (dev only)
+    </label>
+    ${showMockAck ? `<div style="display:flex;flex-wrap:wrap;gap:6px;">
+      <button class="mint" onclick="v2SimulateAck(true)">4. Exact ACK (mock)</button>
+      <button class="danger" onclick="v2SimulateAck(false)">Bad ACK 409 (mock)</button>
+    </div>` : ""}
+    <div class="v2-mono" style="margin-top:6px;">${ticket ? `ticket=${ticket.file_id} dst=${ticket.dst_path} applied=${ticket.applied}` : "No active staging ticket"}</div>
+    <div class="v2-mono">${st.last_validation ? `valid=${st.last_validation.ok} approved_only=${st.last_validation.approved_only_ok} max_r2=${st.last_validation.max_ring2_kib}KiB` : ""}</div>`;
+  body.appendChild(card);
+}
+
+function v2ApplyEventEdit() {
+  if (!V2_TL || !V2_SEL) return;
+  if (v2Role() !== "admin") return toast("Admin role required to edit keyframes", true);
+  const ev = V2_TL.tracks[V2_SEL.track][V2_SEL.index];
+  ev.at_ms = Number(document.getElementById("evAt").value || 0);
+  const endRaw = document.getElementById("evEnd").value;
+  if (endRaw !== "") { if ("stop_ms" in ev) ev.stop_ms = Number(endRaw); else ev.end_ms = Number(endRaw); }
+  const ease = document.getElementById("evEase").value.trim(); if (ease) ev.easing = ease;
+  const fade = Number(document.getElementById("evFade").value || 0); if (fade > 0) ev.fade_ms = fade;
+  const layer = document.getElementById("evLayer").value.trim(); if (layer === "L2" || layer === "L3") ev.layer = layer;
+  const valRaw = document.getElementById("evVal").value;
+  if (valRaw !== "") { if ("gain_db" in ev) ev.gain_db = Number(valRaw); else ev.opacity = Number(valRaw); }
+  v2RenderTimeline(); v2RenderStage(); toast("Updated keyframe (remember to Save Draft)");
+}
+
+async function v2SaveTimelineDraft() {
+  if (!V2_ACTIVE_ID || !V2_TL) return;
+  try {
+    const r = await v2Api(`/api/v2/timelines/${encodeURIComponent(V2_ACTIVE_ID)}`, "PUT", { timeline: V2_TL });
+    V2_TL_SRC = r.source;
+    toast(`Saved staging draft (${r.sha256.slice(0, 10)}…)`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function v2SaveUserPrefs() {
+  try {
+    await v2Api("/api/v2/prefs", "POST", { device_id: V2_DEVICE_ID, mixer: V2_MIXER, voice_duck_db: V2_MIXER.voice_duck_db });
+    toast("Saved device mixer & ducking preferences");
+  } catch (e) { toast(e.message, true); }
+}
+
+async function v2PushSim() {
+  const fps = Number(document.getElementById("v2PreviewFps").value || 12);
+  try {
+    const r = await v2Api("/api/v2/preview/sim", "POST", { anim_id: V2_ACTIVE_ID, preview_fps: fps });
+    toast(r.notice);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function v2StageAction(act) {
+  try {
+    const body = act === "draft"
+      ? { device_id: V2_DEVICE_ID, anim_ids: [V2_ACTIVE_ID || "s01_morning_coffee"], expected_revision: V2_STAGING.revision }
+      : { expected_revision: V2_STAGING.revision };
+    V2_STAGING = await v2Api(`/api/v2/staging/${act}`, "POST", body);
+    v2RenderInspector();
+    toast(`Staging: ${V2_STAGING.state} (rev ${V2_STAGING.revision})`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function v2SimulateAck(exact) {
+  const t = V2_STAGING && V2_STAGING.active_ticket;
+  if (!t) return toast("No active staging ticket", true);
+  try {
+    V2_STAGING = await v2Api("/api/v2/staging/ack", "POST", {
+      device_id: exact ? t.device_id : "wrong-device",
+      file_id: t.file_id,
+      dst_path: t.dst_path,
+      revision: t.revision,
+      sha256: exact ? t.bundle_sha256 : "deadbeef",
+    });
+    v2RenderInspector();
+    toast(`ACK accepted → applied (rev ${V2_STAGING.applied_revision})`);
+  } catch (e) { toast(e.message, true); }
+}
+
+setStudioMode("v2");
 </script>
 </body>
 </html>

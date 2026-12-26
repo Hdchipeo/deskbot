@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scene_id": "m03_sneaky_wink",
+  "title_vi": "Tinh nghịch nháy mắt",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 900,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p063"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5c",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction asset staged offline"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Neutral"
+      },
+      {
+        "at_ms": 140,
+        "emotion": "wink",
+        "variant": 0,
+        "gaze_x": 0.14,
+        "gaze_y": -0.04,
+        "blink": 0,
+        "note": "Cheeky wink"
+      },
+      {
+        "at_ms": 680,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Settle blink"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 190,
+        "end_ms": 780,
+        "layer": "L2",
+        "ref": "p063",
+        "action": "twinkle_accent",
+        "anchor_xy_px": [
+          344,
+          134
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Clear upper-right sparkle"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 150,
+        "verb": "cheeky_tilt",
+        "pan_norm": 0.14,
+        "tilt_norm": 0.06,
+        "easing": "ease_in_out",
+        "note": "Playful head tilt"
+      },
+      {
+        "at_ms": 660,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Return"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [
+      {
+        "at_ms": 180,
+        "event_id": "wink_sfx",
+        "clip": "fx_nemo_wink",
+        "bus": "character_sfx",
+        "gain_db": -12,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 80,
+        "beat": "1_glance",
+        "kind": "anticipation",
+        "note": "Side glance"
+      },
+      {
+        "at_ms": 240,
+        "beat": "2_wink",
+        "kind": "action",
+        "note": "Wink + sparkle"
+      },
+      {
+        "at_ms": 520,
+        "beat": "3_hold",
+        "kind": "payoff",
+        "note": "Cheeky grin hold"
+      },
+      {
+        "at_ms": 760,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Blink idle"
+      }
+    ]
+  }
+}

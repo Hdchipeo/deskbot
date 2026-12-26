@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 280" width="280" height="280">
+  <!-- p069 glasses — sleek slim-height reading spectacles (square viewBox preserves 1:1 ratio for resvg; cropped ROI ~248x86) -->
+  <!-- Subtle temple arms -->
+  <path d="M16 130 L6 122" stroke="#1B4658" stroke-width="7" stroke-linecap="round"/>
+  <path d="M264 130 L274 122" stroke="#1B4658" stroke-width="7" stroke-linecap="round"/>
+  <!-- Ultra-light lens tint -->
+  <rect x="20" y="102" width="102" height="72" rx="26" fill="#35DCFF" opacity="0.06"/>
+  <rect x="158" y="102" width="102" height="72" rx="26" fill="#35DCFF" opacity="0.06"/>
+  <!-- Soft depth shadow rim -->
+  <rect x="18" y="105" width="106" height="72" rx="28" fill="none" stroke="#1B4658" stroke-width="8"/>
+  <rect x="156" y="105" width="106" height="72" rx="28" fill="none" stroke="#1B4658" stroke-width="8"/>
+  <!-- Primary matte slate-teal rims -->
+  <rect x="18" y="100" width="106" height="72" rx="28" fill="none" stroke="#3D809B" stroke-width="7.5"/>
+  <rect x="156" y="100" width="106" height="72" rx="28" fill="none" stroke="#3D809B" stroke-width="7.5"/>
+  <!-- Center nose bridge -->
+  <path d="M124 128 Q140 116 156 128" fill="none" stroke="#3D809B" stroke-width="7.5" stroke-linecap="round"/>
+  <path d="M126 124 Q140 115 154 124" fill="none" stroke="#DCEEF5" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+  <!-- Crisp outer lens glints -->
+  <path d="M32 114 L46 114" stroke="#E6F6FC" stroke-width="3" stroke-linecap="round" opacity="0.68"/>
+  <path d="M170 114 L184 114" stroke="#E6F6FC" stroke-width="3" stroke-linecap="round" opacity="0.68"/>
+</svg>

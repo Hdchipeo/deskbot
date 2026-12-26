@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "id": "p001_steam",
+  "icon_id": "p001",
+  "recipe": "Steam",
+  "fps": 20,
+  "duration_ms": 1500,
+  "loop": true,
+  "canvas_px": 128,
+  "pivot_normalized": [0.5, 0.72],
+  "layer_pivots": {
+    "steam": [120, 84],
+    "glow": [126, 150]
+  },
+  "tracks": [
+    {
+      "layer": "steam",
+      "property": "translate_y",
+      "unit": "master_px",
+      "keys": [
+        { "ms": 0, "value": 8, "ease": "ease_out" },
+        { "ms": 1500, "value": -14, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "steam",
+      "property": "translate_x",
+      "unit": "master_px",
+      "keys": [
+        { "ms": 0, "value": -2, "ease": "ease_in_out_sine" },
+        { "ms": 750, "value": 3, "ease": "ease_in_out_sine" },
+        { "ms": 1500, "value": -2, "ease": "ease_in_out_sine" }
+      ]
+    },
+    {
+      "layer": "steam",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.0, "ease": "ease_out" },
+        { "ms": 300, "value": 0.95, "ease": "linear" },
+        { "ms": 1050, "value": 0.80, "ease": "ease_in" },
+        { "ms": 1500, "value": 0.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "glow",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.82, "ease": "ease_in_out_sine" },
+        { "ms": 750, "value": 1.0, "ease": "ease_in_out_sine" },
+        { "ms": 1500, "value": 0.82, "ease": "ease_in_out_sine" }
+      ]
+    }
+  ]
+}

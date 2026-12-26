@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "id": "p092_cat",
+  "icon_id": "p092",
+  "recipe": "Custom",
+  "fps": 20,
+  "duration_ms": 1800,
+  "loop": true,
+  "canvas_px": 128,
+  "pivot_normalized": [0.5, 0.68],
+  "layer_pivots": {
+    "tail": [166, 182],
+    "body": [124, 206],
+    "eyes_open": [124, 108],
+    "eyes_blink": [124, 108],
+    "blush": [124, 121],
+    "accent": [124, 140],
+    "highlight": [124, 75]
+  },
+  "tracks": [
+    {
+      "layer": "tail",
+      "property": "rotate_deg",
+      "keys": [
+        { "ms": 0, "value": -4, "ease": "ease_in_out_sine" },
+        { "ms": 450, "value": 9, "ease": "ease_in_out_sine" },
+        { "ms": 900, "value": -5, "ease": "ease_in_out_sine" },
+        { "ms": 1350, "value": 8, "ease": "ease_in_out_sine" },
+        { "ms": 1800, "value": -4, "ease": "ease_in_out_sine" }
+      ]
+    },
+    {
+      "layer": "eyes_open",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 1.0, "ease": "step" },
+        { "ms": 780, "value": 0.0, "ease": "step" },
+        { "ms": 980, "value": 1.0, "ease": "step" },
+        { "ms": 1800, "value": 1.0, "ease": "step" }
+      ]
+    },
+    {
+      "layer": "eyes_blink",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.0, "ease": "step" },
+        { "ms": 780, "value": 1.0, "ease": "step" },
+        { "ms": 980, "value": 0.0, "ease": "step" },
+        { "ms": 1800, "value": 0.0, "ease": "step" }
+      ]
+    },
+    {
+      "layer": "body",
+      "property": "translate_y",
+      "unit": "master_px",
+      "keys": [
+        { "ms": 0, "value": 0, "ease": "ease_in_out_sine" },
+        { "ms": 900, "value": -3, "ease": "ease_in_out_sine" },
+        { "ms": 1800, "value": 0, "ease": "ease_in_out_sine" }
+      ]
+    },
+    {
+      "layer": "blush",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.72, "ease": "ease_in_out_sine" },
+        { "ms": 880, "value": 1.0, "ease": "ease_in_out_sine" },
+        { "ms": 1800, "value": 0.72, "ease": "ease_in_out_sine" }
+      ]
+    }
+  ]
+}

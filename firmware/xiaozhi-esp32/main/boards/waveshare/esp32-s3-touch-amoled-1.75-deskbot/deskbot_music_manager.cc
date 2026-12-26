@@ -1,5 +1,6 @@
 #include "deskbot_music_manager.h"
 
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <nvs.h>
@@ -39,9 +40,22 @@ bool DeskbotMusicManager::Init(DeskbotAudioCodec* codec) {
     ring_drops_.store(0U, std::memory_order_relaxed);
 
     // Pinned to Core 0 at priority 2 (above mn_detect=1 so music FFT doesn't lag behind, below audio_afe=3 / Wi-Fi).
-    // 5120 bytes provides > 3 KB safety margin after moving FFT/comb/drain scratch buffers off the stack.
-    const BaseType_t rc = xTaskCreatePinnedToCore(
-        TaskEntry, "deskbot_music", 5120, this, 2, &music_task_, 0);
+    // RunTaskLoop() and MusicAnalyzer perform zero NVS/flash calls (NVS I/O runs only on caller threads),
+    // and music_task_ is permanent — PSRAM stack frees 5,120 B of internal DMA SRAM without cutting audio buffers.
+    BaseType_t rc = pdFAIL;
+    bool music_stack_in_psram = false;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    rc = xTaskCreatePinnedToCoreWithCaps(
+        TaskEntry, "deskbot_music", 5120, this, 2, &music_task_, 0,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (rc == pdPASS && music_task_ != nullptr) {
+        music_stack_in_psram = true;
+    }
+#endif
+    if (rc != pdPASS || music_task_ == nullptr) {
+        rc = xTaskCreatePinnedToCore(
+            TaskEntry, "deskbot_music", 5120, this, 2, &music_task_, 0);
+    }
     if (rc != pdPASS || music_task_ == nullptr) {
         ESP_LOGE(kTag, "Failed to create deskbot_music task");
         return false;
@@ -50,12 +64,13 @@ bool DeskbotMusicManager::Init(DeskbotAudioCodec* codec) {
     initialized_.store(true, std::memory_order_release);
     codec_->SetMusicInputTap(&DeskbotMusicManager::CodecTapBridge, this);
 
-    ESP_LOGI(kTag, "DeskbotMusicManager ready (sr=%lu Hz, enabled=%u, auto=%u, sens=%u%%, amp=%u%%)",
+    ESP_LOGI(kTag, "DeskbotMusicManager ready (sr=%lu Hz, enabled=%u, auto=%u, sens=%u%%, amp=%u%%, stack=5120(%s))",
              static_cast<unsigned long>(sr),
              static_cast<unsigned>(config_.enabled),
              static_cast<unsigned>(config_.auto_detect),
              static_cast<unsigned>(config_.sensitivity_pct),
-             static_cast<unsigned>(config_.dance_intensity_pct));
+             static_cast<unsigned>(config_.dance_intensity_pct),
+             music_stack_in_psram ? "psram" : "sram");
     return true;
 }
 

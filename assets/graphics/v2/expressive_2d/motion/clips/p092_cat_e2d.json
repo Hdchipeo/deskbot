@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "p092_cat_e2d",
+  "icon_id": "p092",
+  "style": "expressive_2d_soft_toon",
+  "fps": 20,
+  "duration_ms": 2400,
+  "loop": false,
+  "canvas_px": 128,
+  "pivot_normalized": [0.5, 0.74],
+  "layer_pivots": {
+    "ear_left": [88, 86],
+    "ear_right": [156, 86],
+    "tail": [168, 188],
+    "body": [122, 214],
+    "eyes_open": [122, 112],
+    "eyes_blink": [122, 112]
+  },
+  "tracks": [
+    {
+      "layer": "ear_left",
+      "property": "rotate_deg",
+      "keys": [
+        { "ms": 0, "value": 0, "ease": "linear" },
+        { "ms": 340, "value": 0, "ease": "ease_out" },
+        { "ms": 480, "value": -14, "ease": "ease_in_out" },
+        { "ms": 640, "value": 4, "ease": "ease_in_out" },
+        { "ms": 800, "value": 0, "ease": "linear" },
+        { "ms": 2400, "value": 0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "ear_right",
+      "property": "rotate_deg",
+      "keys": [
+        { "ms": 0, "value": 0, "ease": "linear" },
+        { "ms": 420, "value": 0, "ease": "ease_out" },
+        { "ms": 580, "value": 12, "ease": "ease_in_out" },
+        { "ms": 760, "value": -3, "ease": "ease_in_out" },
+        { "ms": 920, "value": 0, "ease": "linear" },
+        { "ms": 2400, "value": 0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "tail",
+      "property": "rotate_deg",
+      "keys": [
+        { "ms": 0, "value": -2, "ease": "ease_in_out_sine" },
+        { "ms": 450, "value": 11, "ease": "ease_in_out_sine" },
+        { "ms": 950, "value": -8, "ease": "ease_in_out_sine" },
+        { "ms": 1450, "value": 10, "ease": "ease_in_out_sine" },
+        { "ms": 1900, "value": 0, "ease": "ease_out" },
+        { "ms": 2400, "value": 0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "body",
+      "property": "scale_y",
+      "keys": [
+        { "ms": 0, "value": 1.0, "ease": "ease_in_out_sine" },
+        { "ms": 560, "value": 1.03, "ease": "ease_in_out_sine" },
+        { "ms": 1050, "value": 0.99, "ease": "ease_in_out_sine" },
+        { "ms": 1500, "value": 1.0, "ease": "linear" },
+        { "ms": 2400, "value": 1.0, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "eyes_open",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 1.0, "ease": "step" },
+        { "ms": 1120, "value": 0.0, "ease": "step" },
+        { "ms": 1420, "value": 1.0, "ease": "step" },
+        { "ms": 2400, "value": 1.0, "ease": "step" }
+      ]
+    },
+    {
+      "layer": "eyes_blink",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.0, "ease": "step" },
+        { "ms": 1120, "value": 1.0, "ease": "step" },
+        { "ms": 1420, "value": 0.0, "ease": "step" },
+        { "ms": 2400, "value": 0.0, "ease": "step" }
+      ]
+    }
+  ]
+}

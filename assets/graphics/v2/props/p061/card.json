@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "id": "p061",
+  "slug": "heart",
+  "title_vi": "Trái tim",
+  "category": "emotion_accessories",
+  "priority": "P0",
+  "batch": "P5-B",
+  "style": "stylized_2p5d_stage_v1",
+  "version": "1.0-p5a",
+  "review_state": "approved",
+  "source": {
+    "type": "blender",
+    "path": "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py",
+    "provenance": "original_nemo",
+    "license": "original_nemo",
+    "pilot_anchor": null
+  },
+  "material": "matte_fabric_and_ceramic",
+  "palette": [
+    "coral_accent",
+    "cream_matte"
+  ],
+  "camera": "stage_ortho_v1",
+  "brief": {
+    "silhouette": "Plump rounded coral heart with gentle elastic double-beat.",
+    "action_arc": "Eyes lead toward heart -> Pulse action beat -> damped settle/exit.",
+    "key_light": "Rev.4 key #FFF7EB 265 / fill #C8EEFC 122 / rim #35DCFF 135",
+    "occlusion_rule": "Respect r=200 safe circle; never cover both Nemo eyes simultaneously."
+  },
+  "dimensions": {
+    "scale_class": "prop_96_128",
+    "native_w_px": 136,
+    "native_h_px": 128,
+    "even_aligned": true,
+    "l3_w_px": null,
+    "l3_h_px": null,
+    "base_target_max_px": 128
+  },
+  "placement_466": {
+    "anchor_xy_px": [
+      233,
+      336
+    ],
+    "anchor_norm": [
+      0.5,
+      0.72
+    ],
+    "safe_circle_r_px": 200,
+    "eyes_visible_min_pct": 90,
+    "l3_anchor_xy_px": null
+  },
+  "layers": [
+    "body",
+    "accent"
+  ],
+  "roles": [
+    "foreground_prop"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1"
+  ],
+  "poses": [
+    "idle",
+    "enter",
+    "action",
+    "exit"
+  ],
+  "motion_spec": {
+    "default_motion": "Pulse",
+    "master_fps": 30,
+    "device_fps": 12,
+    "fade_in_ms": 280,
+    "fade_out_ms": 320,
+    "easing": "cubic_ease_in_out",
+    "layer_split": "single_l2"
+  },
+  "budget": {
+    "bytes_per_frame_l2": 52224,
+    "bytes_per_frame_l3": 0,
+    "psram_ring2_kib": 102.0,
+    "psram_reserve_kib": 160,
+    "codec_target": "nga1_lz4"
+  },
+  "sound_profile": {
+    "mode": "foley_actions",
+    "events": {
+      "pulse": "fx_nemo_heartbeat"
+    },
+    "notes": "No audio fired while static; cues trigger only on explicit action onset."
+  },
+  "scene_refs": [
+    "m02_pet_happy",
+    "s15_cat_friend"
+  ],
+  "legacy_aliases": [
+    "heart",
+    "kNeonHeart",
+    "kPixHeart"
+  ],
+  "fallback": "static_prop",
+  "qa_notes": "P5-B.1 refined (136x128, bin=52236 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
+  "reviewer_feedback": "P5-B.1 finalized & approved per user instruction (4 spatial/acting fixes verified)."
+}

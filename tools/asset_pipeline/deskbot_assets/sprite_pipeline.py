@@ -58,6 +58,9 @@ def decode_lvgl9_bin_header(data: bytes) -> dict[str, Any]:
     magic, cf, flags, w, h, stride, _res = struct.unpack_from(_HEADER_FMT, data, 0)
     if magic != LV_IMAGE_HEADER_MAGIC:
         raise ValueError(f"Bad LVGL9 magic: 0x{magic:02X}")
+    if w <= 0 or h <= 0:
+        raise ValueError(f"Invalid LVGL9 dimensions: {w}x{h}")
+    expected_stride = w * 2
     expected_pixels = w * h
     if cf == LV_COLOR_FORMAT_RGB565:
         expected_body = expected_pixels * 2
@@ -65,6 +68,8 @@ def decode_lvgl9_bin_header(data: bytes) -> dict[str, Any]:
         expected_body = expected_pixels * 3
     else:
         raise ValueError(f"Unsupported color format: 0x{cf:02X}")
+    if stride != expected_stride:
+        raise ValueError(f"Stride mismatch: got {stride}, expected {expected_stride} for width={w}")
     if len(data) != _HEADER_SIZE + expected_body:
         raise ValueError(f"Length mismatch: got {len(data)}, expected {_HEADER_SIZE + expected_body}")
     return {

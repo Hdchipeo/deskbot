@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Variant B: Soft Toon (flat planes + single crisp cel-shade strip + single clean highlight pill, zero gradients/glow) -->
+  <g id="mug">
+    <!-- Bold rounded C-handle -->
+    <path d="M170 120 C216 120, 216 184, 168 184"
+          fill="none" stroke="#1582A8" stroke-width="24" stroke-linecap="round"/>
+    <path d="M178 124 C205 128, 205 170, 178 178"
+          fill="none" stroke="#35DCFF" stroke-width="6" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- Main flat ceramic cup silhouette -->
+    <path d="M52 104 L180 104 L177 168 C176 202, 152 220, 116 220 C80 220, 56 202, 55 168 Z"
+          fill="#1582A8"/>
+    <!-- Single crisp flat cel-shade band on right side for 2D volume -->
+    <path d="M144 108 L178 108 L176 168 C175 198, 155 216, 126 219 C146 206, 148 184, 148 164 Z"
+          fill="#0D5570"/>
+    <!-- Minimal warm amber sleeve accent (ties into coffee identity, no sticker face) -->
+    <path d="M55 154 Q116 164 177 154 L176 178 Q116 188 56 178 Z"
+          fill="#FFB72B"/>
+    <path d="M148 158 Q163 157 177 154 L176 178 Q162 181 146 182 Z"
+          fill="#E08914"/>
+    <!-- Flat rim + espresso surface -->
+    <ellipse cx="116" cy="106" rx="64" ry="18" fill="#35DCFF"/>
+    <ellipse cx="116" cy="107" rx="52" ry="12" fill="#5E2F14"/>
+    <ellipse cx="104" cy="106" rx="14" ry="4" fill="#FFB72B" opacity="0.85"/>
+    <!-- Single crisp specular pill highlight -->
+    <rect x="70" y="128" width="12" height="58" rx="6" fill="#EAF9FF" opacity="0.88"/>
+  </g>
+  <g id="steam">
+    <path d="M88 80 C78 66, 98 54, 88 40"
+          fill="none" stroke="#EAF9FF" stroke-width="12" stroke-linecap="round"/>
+    <path d="M118 76 C106 59, 130 47, 118 30"
+          fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round"/>
+    <path d="M148 80 C138 66, 158 54, 148 40"
+          fill="none" stroke="#EAF9FF" stroke-width="12" stroke-linecap="round"/>
+  </g>
+</svg>

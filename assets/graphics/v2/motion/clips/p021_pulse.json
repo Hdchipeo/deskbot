@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "id": "p021_pulse",
+  "icon_id": "p021",
+  "recipe": "Pulse",
+  "fps": 20,
+  "duration_ms": 1600,
+  "loop": true,
+  "canvas_px": 128,
+  "pivot_normalized": [0.5, 0.5],
+  "layer_pivots": {
+    "rays": [128, 128],
+    "body": [128, 128],
+    "accent": [128, 128],
+    "highlight": [128, 128],
+    "glow": [128, 128]
+  },
+  "tracks": [
+    {
+      "layer": "rays",
+      "property": "rotate_deg",
+      "keys": [
+        { "ms": 0, "value": 0, "ease": "linear" },
+        { "ms": 1600, "value": 45, "ease": "linear" }
+      ]
+    },
+    {
+      "layer": "rays",
+      "property": "scale",
+      "keys": [
+        { "ms": 0, "value": 0.96, "ease": "ease_in_out_sine" },
+        { "ms": 800, "value": 1.05, "ease": "ease_in_out_sine" },
+        { "ms": 1600, "value": 0.96, "ease": "ease_in_out_sine" }
+      ]
+    },
+    {
+      "layer": "body",
+      "property": "scale",
+      "keys": [
+        { "ms": 0, "value": 0.98, "ease": "ease_in_out_sine" },
+        { "ms": 800, "value": 1.04, "ease": "ease_in_out_sine" },
+        { "ms": 1600, "value": 0.98, "ease": "ease_in_out_sine" }
+      ]
+    },
+    {
+      "layer": "glow",
+      "property": "opacity",
+      "keys": [
+        { "ms": 0, "value": 0.78, "ease": "ease_in_out_sine" },
+        { "ms": 800, "value": 1.0, "ease": "ease_in_out_sine" },
+        { "ms": 1600, "value": 0.78, "ease": "ease_in_out_sine" }
+      ]
+    }
+  ]
+}

@@ -116,3 +116,7 @@ target_compile_options(deskbot_voice_test PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(deskbot_autoplay_test src/deskbot_autoplay_test.cpp)
 target_link_libraries(deskbot_autoplay_test PRIVATE deskbot_scenarios)
 target_compile_options(deskbot_autoplay_test PRIVATE -Wall -Wextra -Wpedantic)
+
+add_executable(deskbot_graphics_v2_test src/deskbot_graphics_v2_test.cpp)
+target_link_libraries(deskbot_graphics_v2_test PRIVATE deskbot_scenarios deskbot_eyes lvgl)
+target_compile_options(deskbot_graphics_v2_test PRIVATE -Wall -Wextra -Wpedantic)

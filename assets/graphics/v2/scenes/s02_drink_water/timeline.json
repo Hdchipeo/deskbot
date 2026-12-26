@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "scene_id": "s02_drink_water",
+  "title_vi": "Uống nước",
+  "status": "approved",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 3600,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p002"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_hand_grip_r",
+    "rig_cup_liquid"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5b",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-B.1 canary scene: requires V2SceneId expansion in GraphicsV2Director",
+      "Single-layer L2 budget fits cleanly with dedicated glass/water Foley"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle start"
+      },
+      {
+        "at_ms": 220,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.04,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Look down at open glass"
+      },
+      {
+        "at_ms": 1150,
+        "emotion": "happy",
+        "variant": 2,
+        "gaze_x": 0.0,
+        "gaze_y": 0.14,
+        "blink": 0,
+        "note": "Refreshing sip squint"
+      },
+      {
+        "at_ms": 2050,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Playful cheers smile"
+      },
+      {
+        "at_ms": 3180,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink neutral"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 320,
+        "end_ms": 3320,
+        "layer": "L2",
+        "ref": "p002",
+        "action": "hollow_glass_horizontal_drain",
+        "anchor_xy_px": [
+          240,
+          326
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Open-rim clear glass, exterior grip, gravity-horizontal draining water"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 280,
+        "verb": "look_down",
+        "pan_norm": 0.04,
+        "tilt_norm": -0.12,
+        "easing": "ease_in_out",
+        "note": "Eyes lead glass"
+      },
+      {
+        "at_ms": 1100,
+        "verb": "sip_tilt_back",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.12,
+        "easing": "ease_in_out",
+        "note": "Gentle drinking tilt"
+      },
+      {
+        "at_ms": 2080,
+        "verb": "cheers_nod",
+        "pan_norm": 0.06,
+        "tilt_norm": 0.04,
+        "easing": "cubic_ease_out",
+        "note": "Tiny toast nod"
+      },
+      {
+        "at_ms": 3100,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "cubic_ease_out",
+        "note": "Return neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 360,
+        "event_id": "glass_lift",
+        "clip": "fx_glass_lift",
+        "bus": "foley",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 1000,
+        "event_id": "water_slosh",
+        "clip": "fx_water_slosh",
+        "bus": "foley",
+        "gain_db": -11,
+        "loop": false
+      },
+      {
+        "at_ms": 1440,
+        "event_id": "water_gulp",
+        "clip": "fx_gulp",
+        "bus": "foley",
+        "gain_db": -9,
+        "loop": false
+      },
+      {
+        "at_ms": 3020,
+        "event_id": "glass_set",
+        "clip": "fx_glass_set",
+        "bus": "foley",
+        "gain_db": -9,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 2120,
+        "event_id": "refresh_happy",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Immediate cancel on wake/voice"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 220,
+        "beat": "1_anticipation",
+        "kind": "anticipation",
+        "note": "Eyes glance down at glass"
+      },
+      {
+        "at_ms": 1020,
+        "beat": "2_tilt_slosh",
+        "kind": "action",
+        "note": "Water stays horizontal as glass tilts"
+      },
+      {
+        "at_ms": 1460,
+        "beat": "3_gulp_drain",
+        "kind": "contact",
+        "note": "Water drains cleanly after gulp"
+      },
+      {
+        "at_ms": 2080,
+        "beat": "4_cheers_payoff",
+        "kind": "payoff",
+        "note": "Friendly glass toast"
+      },
+      {
+        "at_ms": 3180,
+        "beat": "5_settle",
+        "kind": "settle",
+        "note": "Glass clink set-down & blink idle"
+      }
+    ]
+  }
+}

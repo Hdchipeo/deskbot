@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "scene_id": "m11_low_battery",
+  "title_vi": "Pin yếu",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 1800,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p071"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5e",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction staged offline; trigger ONLY on real low-battery state"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle start"
+      },
+      {
+        "at_ms": 220,
+        "emotion": "sleepy",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.16,
+        "blink": 2,
+        "note": "Heavy tired eyelids droop"
+      },
+      {
+        "at_ms": 680,
+        "emotion": "sad",
+        "variant": 0,
+        "gaze_x": 0.18,
+        "gaze_y": -0.14,
+        "blink": 0,
+        "note": "Glance weakly up-right at low battery icon"
+      },
+      {
+        "at_ms": 1260,
+        "emotion": "sleepy",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.18,
+        "blink": 2,
+        "note": "Tired sigh hold"
+      },
+      {
+        "at_ms": 1620,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 140,
+        "end_ms": 1560,
+        "layer": "L2",
+        "ref": "p071",
+        "action": "battery_low_tilt_pulse_upper_right",
+        "anchor_xy_px": [
+          348,
+          120
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Matte battery cell with pulsing low coral bar in clear upper-right margin (0% eye overlap)"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 240,
+        "verb": "tired_droop",
+        "pan_norm": 0.0,
+        "tilt_norm": -0.14,
+        "easing": "ease_in_out",
+        "note": "Gentle low-energy droop"
+      },
+      {
+        "at_ms": 720,
+        "verb": "peek_batt",
+        "pan_norm": 0.12,
+        "tilt_norm": 0.06,
+        "easing": "ease_in_out",
+        "note": "Weak glance toward battery notice"
+      },
+      {
+        "at_ms": 1320,
+        "verb": "low_sigh",
+        "pan_norm": -0.04,
+        "tilt_norm": -0.16,
+        "easing": "ease_in_out",
+        "note": "Slow tired droop"
+      },
+      {
+        "at_ms": 1640,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Return neutral"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [
+      {
+        "at_ms": 200,
+        "event_id": "batt_notice",
+        "clip": "fx_nemo_notice",
+        "bus": "character_sfx",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 900,
+        "event_id": "batt_sigh",
+        "clip": "fx_nemo_yawn",
+        "bus": "character_sfx",
+        "gain_db": -14,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice/charging safety alert always preempts micro-reaction"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 120,
+        "beat": "1_notice",
+        "kind": "anticipation",
+        "note": "System notice chimes softly"
+      },
+      {
+        "at_ms": 360,
+        "beat": "2_droop",
+        "kind": "action",
+        "note": "Sleepy eyelids droop as battery enters"
+      },
+      {
+        "at_ms": 820,
+        "beat": "3_low_pulse",
+        "kind": "payoff",
+        "note": "Glance at pulsing coral bar"
+      },
+      {
+        "at_ms": 1600,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Soft blink settle"
+      }
+    ]
+  }
+}

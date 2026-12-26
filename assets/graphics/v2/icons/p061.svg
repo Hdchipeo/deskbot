@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="p061_glow_grad" cx="50%" cy="52%" r="48%">
+      <stop offset="0%" stop-color="#FF5FA2" stop-opacity="0.34"/>
+      <stop offset="60%" stop-color="#C92278" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p061_heart_grad" cx="38%" cy="30%" r="74%">
+      <stop offset="0%" stop-color="#FFB6D8"/>
+      <stop offset="28%" stop-color="#FF65A8"/>
+      <stop offset="68%" stop-color="#E02879"/>
+      <stop offset="100%" stop-color="#9A1250"/>
+    </radialGradient>
+    <linearGradient id="p061_rim_grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFCBE3"/>
+      <stop offset="55%" stop-color="#FF74B0"/>
+      <stop offset="100%" stop-color="#FF9DC9"/>
+    </linearGradient>
+  </defs>
+
+  <g id="glow">
+    <ellipse cx="128" cy="136" rx="102" ry="92" fill="url(#p061_glow_grad)"/>
+  </g>
+
+  <g id="body">
+    <path d="M128 214
+             C122 214, 42 158, 42 100
+             C42 66, 68 44, 96 44
+             C112 44, 122 52, 128 65
+             C134 52, 144 44, 160 44
+             C188 44, 214 66, 214 100
+             C214 158, 134 214, 128 214 Z"
+          fill="url(#p061_heart_grad)" stroke="url(#p061_rim_grad)" stroke-width="4" stroke-linejoin="round"/>
+  </g>
+
+  <g id="accent">
+    <path d="M128 198
+             C123 198, 57 151, 57 101
+             C57 77, 74 60, 95 60
+             C109 60, 120 68, 128 82
+             C136 68, 147 60, 161 60
+             C182 60, 199 77, 199 101
+             C199 151, 133 198, 128 198 Z"
+          fill="none" stroke="#FFBDD9" stroke-width="3" opacity="0.28"/>
+    <path d="M150 184 C172 167, 192 142, 199 118"
+          fill="none" stroke="#7AE8FF" stroke-width="4.5" stroke-linecap="round" opacity="0.45"/>
+  </g>
+
+  <g id="highlight">
+    <path d="M68 92 C71 74, 86 64, 102 67"
+          fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round" opacity="0.68"/>
+    <circle cx="67" cy="113" r="6" fill="#FFFFFF" opacity="0.72"/>
+  </g>
+
+  <g id="sparkle">
+    <path d="M206 48 L210 60 L222 64 L210 68 L206 80 L202 68 L190 64 L202 60 Z"
+          fill="#9EF3FF"/>
+    <path d="M48 168 L51 177 L60 180 L51 183 L48 192 L45 183 L36 180 L45 177 Z"
+          fill="#FFE3F1"/>
+  </g>
+</svg>

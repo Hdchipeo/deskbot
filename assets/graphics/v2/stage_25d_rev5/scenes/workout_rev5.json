@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "workout",
+  "revision": "rev5-pilot-v1",
+  "prop_id": "p089",
+  "status": "approved_for_p3_p4_bench",
+  "title": "Scene 03 — Mini Workout (rev. 5 Frozen Pilot: Eye Squint Sync + Natural Withdrawal)",
+  "eye_fps": 30,
+  "prop_fps": 20,
+  "frames": 138,
+  "duration_ms": 4600,
+  "hud_rings": false,
+  "l2_barbell_hands": {
+    "asset_nga": "wrk_l2.nga",
+    "fallback_bin": "wrk_l2.bin",
+    "xy": [233, 336],
+    "enter_frames": [12, 22],
+    "exit_frames": [114, 130],
+    "clip_start_frame": 16,
+    "slide_in_out_px": [0, 18]
+  },
+  "beat_frames": {
+    "idle": 4,
+    "focus": 16,
+    "dip": 34,
+    "lift": 64,
+    "lower": 96,
+    "relax": 130
+  },
+  "eye_cues": [
+    { "frame": 0,   "t_ms": 0,    "emotion": 0,  "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0,  "blink": 0, "lower_lid_bias": 0.0,  "upper_lid_bias": 0.0 },
+    { "frame": 10,  "t_ms": 333,  "emotion": 11, "variant": 0, "gaze_x": 0.0, "gaze_y": 0.28, "blink": 0, "lower_lid_bias": 0.04, "upper_lid_bias": 0.04 },
+    { "frame": 34,  "t_ms": 1133, "emotion": 11, "variant": 1, "gaze_x": 0.0, "gaze_y": 0.22, "blink": 0, "lower_lid_bias": 0.14, "upper_lid_bias": 0.10 },
+    { "frame": 56,  "t_ms": 1867, "emotion": 11, "variant": 1, "gaze_x": 0.0, "gaze_y": 0.04, "blink": 0, "lower_lid_bias": 0.24, "upper_lid_bias": 0.16 },
+    { "frame": 88,  "t_ms": 2933, "emotion": 11, "variant": 0, "gaze_x": 0.0, "gaze_y": 0.18, "blink": 0, "lower_lid_bias": 0.08, "upper_lid_bias": 0.04 },
+    { "frame": 108, "t_ms": 3600, "emotion": 1,  "variant": 1, "gaze_x": 0.0, "gaze_y": 0.0,  "blink": 0, "lower_lid_bias": 0.12, "upper_lid_bias": 0.0 },
+    { "frame": 122, "t_ms": 4067, "emotion": 0,  "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0,  "blink": 1, "lower_lid_bias": 0.0,  "upper_lid_bias": 0.0 }
+  ]
+}

@@ -126,7 +126,8 @@ private:
         char         active_rel_path[112]{};
     };
 
-    bool InitChannel(StreamChannel& ch);
+    bool InitChannel(StreamChannel& ch, bool open_opus_now);
+    bool EnsureChannelOpusDecoder(StreamChannel& ch);
     void DeinitChannel(StreamChannel& ch);
     bool OpenChannelStream(StreamChannel& ch, const char* rel_path, uint8_t volume_pct,
                            uint8_t priority, bool loop, uint32_t fade_in_samples);

@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="p092_glow_grad" cx="50%" cy="56%" r="50%">
+      <stop offset="0%" stop-color="#35DCFF" stop-opacity="0.30"/>
+      <stop offset="60%" stop-color="#FF77B7" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="p092_fur_head" cx="40%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="52%" stop-color="#DCF5FF"/>
+      <stop offset="88%" stop-color="#86CBE6"/>
+      <stop offset="100%" stop-color="#4A99BD"/>
+    </radialGradient>
+    <radialGradient id="p092_fur_body" cx="42%" cy="30%" r="72%">
+      <stop offset="0%" stop-color="#F5FCFF"/>
+      <stop offset="58%" stop-color="#BEEAF9"/>
+      <stop offset="100%" stop-color="#53A3C6"/>
+    </radialGradient>
+    <linearGradient id="p092_ear_pink" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFA5CB"/>
+      <stop offset="100%" stop-color="#FF5F9E"/>
+    </linearGradient>
+    <linearGradient id="p092_tail_grad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#53A3C6"/>
+      <stop offset="65%" stop-color="#BEEAF9"/>
+      <stop offset="100%" stop-color="#35DCFF"/>
+    </linearGradient>
+  </defs>
+
+  <g id="glow">
+    <ellipse cx="128" cy="146" rx="102" ry="86" fill="url(#p092_glow_grad)"/>
+  </g>
+
+  <g id="shadow">
+    <ellipse cx="124" cy="212" rx="66" ry="12" fill="#062230" opacity="0.68"/>
+  </g>
+
+  <g id="tail">
+    <path d="M162 184 C194 186, 214 164, 206 138 C202 126, 192 124, 188 130"
+          fill="none" stroke="url(#p092_tail_grad)" stroke-width="20" stroke-linecap="round"/>
+    <path d="M190 130 C193 125, 203 128, 206 138"
+          fill="none" stroke="#9DF2FF" stroke-width="6" stroke-linecap="round" opacity="0.8"/>
+  </g>
+
+  <g id="body">
+    <!-- Seated chubby body -->
+    <path d="M74 176
+             C74 146, 94 134, 124 134
+             C154 134, 174 146, 174 176
+             C174 202, 156 212, 124 212
+             C92 212, 74 202, 74 176 Z"
+          fill="url(#p092_fur_body)" stroke="#68D8F5" stroke-width="3"/>
+
+    <!-- Ears -->
+    <path d="M70 98 L68 46 Q68 38 76 42 L112 68 Z"
+          fill="url(#p092_fur_head)" stroke="#68D8F5" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M178 98 L180 46 Q180 38 172 42 L136 68 Z"
+          fill="url(#p092_fur_head)" stroke="#68D8F5" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M78 86 L77 56 L100 72 Z" fill="url(#p092_ear_pink)"/>
+    <path d="M170 86 L171 56 L148 72 Z" fill="url(#p092_ear_pink)"/>
+
+    <!-- Plump head -->
+    <ellipse cx="124" cy="108" rx="60" ry="48"
+             fill="url(#p092_fur_head)" stroke="#75E2FF" stroke-width="3"/>
+
+    <!-- Tiny front paws -->
+    <ellipse cx="102" cy="206" rx="16" ry="10" fill="#E8F8FF" stroke="#64CBE8" stroke-width="2.5"/>
+    <ellipse cx="146" cy="206" rx="16" ry="10" fill="#E8F8FF" stroke="#64CBE8" stroke-width="2.5"/>
+    <line x1="98" y1="204" x2="98" y2="212" stroke="#64B2CE" stroke-width="2.2" stroke-linecap="round"/>
+    <line x1="106" y1="204" x2="106" y2="212" stroke="#64B2CE" stroke-width="2.2" stroke-linecap="round"/>
+    <line x1="142" y1="204" x2="142" y2="212" stroke="#64B2CE" stroke-width="2.2" stroke-linecap="round"/>
+    <line x1="150" y1="204" x2="150" y2="212" stroke="#64B2CE" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+
+  <g id="eyes_open">
+    <ellipse cx="101" cy="108" rx="10" ry="12" fill="#0C2438"/>
+    <ellipse cx="101" cy="112" rx="6" ry="4.5" fill="#35DCFF" opacity="0.85"/>
+    <circle cx="97.5" cy="103" r="3.6" fill="#FFFFFF"/>
+    <circle cx="104.5" cy="108" r="1.7" fill="#FFFFFF"/>
+
+    <ellipse cx="147" cy="108" rx="10" ry="12" fill="#0C2438"/>
+    <ellipse cx="147" cy="112" rx="6" ry="4.5" fill="#35DCFF" opacity="0.85"/>
+    <circle cx="143.5" cy="103" r="3.6" fill="#FFFFFF"/>
+    <circle cx="150.5" cy="108" r="1.7" fill="#FFFFFF"/>
+  </g>
+
+  <g id="eyes_blink" opacity="0">
+    <path d="M90 110 Q101 99 112 110" fill="none" stroke="#0C2438" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M136 110 Q147 99 158 110" fill="none" stroke="#0C2438" stroke-width="5.5" stroke-linecap="round"/>
+  </g>
+
+  <g id="blush">
+    <ellipse cx="83" cy="121" rx="9" ry="5.5" fill="#FF79B0" opacity="0.62"/>
+    <ellipse cx="165" cy="121" rx="9" ry="5.5" fill="#FF79B0" opacity="0.62"/>
+  </g>
+
+  <g id="accent">
+    <!-- Tiny nose & w smile -->
+    <path d="M119 117 L129 117 L124 123 Z" fill="#FF6B9D" stroke="#FF6B9D" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M114 126 Q119 131 124 125 Q129 131 134 126"
+          fill="none" stroke="#18425B" stroke-width="3" stroke-linecap="round"/>
+    <!-- Whiskers -->
+    <line x1="60" y1="112" x2="77" y2="115" stroke="#5AA7C8" stroke-width="2.6" stroke-linecap="round"/>
+    <line x1="61" y1="122" x2="77" y2="121" stroke="#5AA7C8" stroke-width="2.6" stroke-linecap="round"/>
+    <line x1="171" y1="115" x2="188" y2="112" stroke="#5AA7C8" stroke-width="2.6" stroke-linecap="round"/>
+    <line x1="171" y1="121" x2="187" y2="122" stroke="#5AA7C8" stroke-width="2.6" stroke-linecap="round"/>
+    <!-- Neon Nemo collar & bell -->
+    <path d="M88 148 Q124 162 160 148" fill="none" stroke="#FF5FA2" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="124" cy="161" r="8.5" fill="#FFD14D" stroke="#FFF1A8" stroke-width="2.5"/>
+    <line x1="119" y1="163" x2="129" y2="163" stroke="#C47412" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+
+  <g id="highlight">
+    <path d="M92 75 C106 67, 124 65, 140 68"
+          fill="none" stroke="#FFFFFF" stroke-width="6.5" stroke-linecap="round" opacity="0.62"/>
+  </g>
+</svg>

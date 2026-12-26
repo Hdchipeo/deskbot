@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "p004",
+  "slug": "ramen_bowl",
+  "title_vi": "Tô mì ramen",
+  "category": "food_drink",
+  "priority": "P1",
+  "batch": "P5-C",
+  "style": "stylized_2p5d_stage_v1",
+  "version": "1.0-p5c",
+  "review_state": "review_required",
+  "source": {
+    "type": "blender",
+    "path": "assets/graphics/v2/p5c/blender/nemo_p5c_builder.py",
+    "provenance": "original_nemo",
+    "license": "original_nemo",
+    "pilot_anchor": null
+  },
+  "material": "matte_ceramic_or_food",
+  "palette": [
+    "cream_matte",
+    "crema",
+    "coral_accent"
+  ],
+  "camera": "stage_ortho_v1",
+  "brief": {
+    "silhouette": "Deep matte ceramic ramen bowl with noodle mound, steam ribbons, and helper chopsticks rig.",
+    "action_arc": "Eyes lead toward ramen bowl -> Steam action beat -> damped settle/exit.",
+    "key_light": "Rev.4 key #FFF7EB 265 / fill #C8EEFC 122 / rim #35DCFF 135",
+    "occlusion_rule": "Respect r=200 safe circle; never cover both Nemo eyes simultaneously."
+  },
+  "dimensions": {
+    "scale_class": "prop_96_128",
+    "native_w_px": 136,
+    "native_h_px": 116,
+    "even_aligned": true,
+    "l3_w_px": null,
+    "l3_h_px": null,
+    "base_target_max_px": 128
+  },
+  "placement_466": {
+    "anchor_xy_px": [
+      233,
+      342
+    ],
+    "anchor_norm": [
+      0.5,
+      0.73
+    ],
+    "safe_circle_r_px": 200,
+    "eyes_visible_min_pct": 90,
+    "l3_anchor_xy_px": null
+  },
+  "layers": [
+    "body",
+    "accent"
+  ],
+  "roles": [
+    "foreground_prop"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_steam_ribbon",
+    "rig_chopsticks"
+  ],
+  "poses": [
+    "idle",
+    "enter",
+    "action",
+    "exit"
+  ],
+  "motion_spec": {
+    "default_motion": "Steam",
+    "master_fps": 30,
+    "device_fps": 12,
+    "fade_in_ms": 280,
+    "fade_out_ms": 320,
+    "easing": "cubic_ease_in_out",
+    "layer_split": "single_l2"
+  },
+  "budget": {
+    "bytes_per_frame_l2": 47328,
+    "bytes_per_frame_l3": 0,
+    "psram_ring2_kib": 92.4,
+    "psram_reserve_kib": 160,
+    "codec_target": "nga1_lz4"
+  },
+  "sound_profile": {
+    "mode": "foley_actions",
+    "events": {
+      "slurp": "fx_noodle_slurp",
+      "set": "fx_ceramic_set"
+    },
+    "notes": "No audio fired while static; cues trigger only on explicit action onset."
+  },
+  "scene_refs": [],
+  "legacy_aliases": [
+    "ramen_bowl",
+    "kFoodBowl",
+    "kPixRamen"
+  ],
+  "fallback": "static_prop",
+  "qa_notes": "P5-C rendered (136x116, bin=47340 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0). Pending P5-C Art Gate.",
+  "reviewer_feedback": null
+}

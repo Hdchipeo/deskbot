@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "scene_id": "e08_surprise",
+  "title_vi": "Bất ngờ",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 850,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "eye_only",
+    "audio_runtime": "dsp_only",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Procedural eye animation uses existing DeskbotEyes SDF presets unchanged"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Neutral"
+      },
+      {
+        "at_ms": 100,
+        "emotion": "surprise",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": -0.08,
+        "blink": 0,
+        "note": "Wide eyes overshoot"
+      },
+      {
+        "at_ms": 660,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Settle blink"
+      }
+    ],
+    "prop": [],
+    "motion": [
+      {
+        "at_ms": 110,
+        "verb": "recoil_up",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.14,
+        "easing": "ease_in_out",
+        "note": "Tiny recoil"
+      },
+      {
+        "at_ms": 640,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [
+      {
+        "at_ms": 110,
+        "event_id": "surprise_pip",
+        "clip": "fx_nemo_surprise",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice/listening state always takes priority"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 0,
+        "beat": "1_entry",
+        "kind": "anticipation",
+        "note": "Start state"
+      },
+      {
+        "at_ms": 170,
+        "beat": "2_peak",
+        "kind": "action",
+        "note": "Primary eye pose"
+      },
+      {
+        "at_ms": 467,
+        "beat": "3_hold",
+        "kind": "payoff",
+        "note": "Acting hold"
+      },
+      {
+        "at_ms": 722,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Return / loop seam"
+      }
+    ]
+  }
+}

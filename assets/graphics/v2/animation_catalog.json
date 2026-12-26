@@ -1,0 +1,535 @@
+{
+  "schema_version": 1,
+  "name": "Nemo Asset Factory Animation Catalog",
+  "version": "1.1-p5a",
+  "status": "p5a_reconciled_review_required",
+  "source_branch": "feat/nemo-graphics-v2",
+  "base_commit": "0302c31",
+  "counts": {
+    "total": 40,
+    "eye_procedural": 12,
+    "micro_reaction": 12,
+    "mini_scene": 16,
+    "reserved": 1
+  },
+  "animations": [
+    {
+      "id": "e01_idle_breathe",
+      "title_vi": "Nhịp thở idle",
+      "duration_ms": 2400,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "SDF scale/gaze nhẹ",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e02_saccade",
+      "title_vi": "Liếc trái/phải",
+      "duration_ms": 450,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Nhanh rồi settle",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e03_blink_soft",
+      "title_vi": "Chớp mắt mềm",
+      "duration_ms": 200,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Mí nhanh đóng, mở chậm",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e04_double_blink",
+      "title_vi": "Chớp kép",
+      "duration_ms": 480,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Hai blink",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e05_wink",
+      "title_vi": "Nháy mắt",
+      "duration_ms": 500,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Độc lập hai mắt",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e06_curious",
+      "title_vi": "Tò mò",
+      "duration_ms": 900,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Một mắt nhỏ, đầu nghiêng",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e07_happy",
+      "title_vi": "Cười rạng rỡ",
+      "duration_ms": 1000,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Squash, bật, settle",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e08_surprise",
+      "title_vi": "Bất ngờ",
+      "duration_ms": 850,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Anticipation, overshoot",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e09_sleepy",
+      "title_vi": "Buồn ngủ",
+      "duration_ms": 2000,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Mí rũ, ngáp",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e10_thinking",
+      "title_vi": "Đang suy nghĩ",
+      "duration_ms": 1800,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Liếc lên, pause",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e11_listening",
+      "title_vi": "Đang nghe",
+      "duration_ms": 1000,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Entry → hold",
+      "review_status": "review_required"
+    },
+    {
+      "id": "e12_speaking",
+      "title_vi": "Đang nói",
+      "duration_ms": 1000,
+      "kind": "eye_procedural",
+      "target_fps": 30,
+      "icon_refs": [],
+      "action_vi": "Lip/RMS theo audio thật",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m01_wake_ack",
+      "title_vi": "Chào khi được gọi",
+      "duration_ms": 1300,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p063"
+      ],
+      "action_vi": "Sparkle pop + gật",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m02_pet_happy",
+      "title_vi": "Được vuốt ve",
+      "duration_ms": 1300,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p064",
+        "p061"
+      ],
+      "action_vi": "Mắt cong, má hồng",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m03_sneaky_wink",
+      "title_vi": "Tinh nghịch",
+      "duration_ms": 900,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p063"
+      ],
+      "action_vi": "Wink + sparkle",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m04_confused",
+      "title_vi": "Không hiểu",
+      "duration_ms": 1500,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p067"
+      ],
+      "action_vi": "Liếc, nghiêng, dấu hỏi",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m05_shock",
+      "title_vi": "Giật mình",
+      "duration_ms": 950,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p068"
+      ],
+      "action_vi": "Mắt nở + dấu !",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m06_sad_tear",
+      "title_vi": "Hơi buồn",
+      "duration_ms": 1800,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p065"
+      ],
+      "action_vi": "Mí rũ, một giọt rơi",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m07_nervous",
+      "title_vi": "Bối rối",
+      "duration_ms": 1400,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p066"
+      ],
+      "action_vi": "Mắt lệch, sweat drop",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m08_idea",
+      "title_vi": "Nảy ra ý tưởng",
+      "duration_ms": 1200,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p047",
+        "p063"
+      ],
+      "action_vi": "Đèn sáng, mắt bật",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m09_task_success",
+      "title_vi": "Hoàn thành việc",
+      "duration_ms": 1800,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p035",
+        "p062"
+      ],
+      "action_vi": "Check + sao",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m10_notify",
+      "title_vi": "Thông báo mới",
+      "duration_ms": 1100,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p032"
+      ],
+      "action_vi": "Chuông rung, mắt nhìn lên",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m11_low_battery",
+      "title_vi": "Pin yếu",
+      "duration_ms": 1800,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p071"
+      ],
+      "action_vi": "Pin yếu, mặt mệt",
+      "review_status": "review_required"
+    },
+    {
+      "id": "m12_search",
+      "title_vi": "Đang tìm kiếm",
+      "duration_ms": 1600,
+      "kind": "micro_reaction",
+      "target_fps": 20,
+      "icon_refs": [
+        "p046"
+      ],
+      "action_vi": "Kính lúp di chuyển, mắt bám",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s01_morning_coffee",
+      "title_vi": "Cà phê sáng",
+      "duration_ms": 4500,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p001",
+        "p021"
+      ],
+      "legacy_aliases": [
+        "coffee",
+        "p001",
+        "coffee_break"
+      ],
+      "pilot_anchor": "stage_25d_rev4/coffee_rev4.json",
+      "action_vi": "Nhìn cốc, hơi nước, nhấp, hơi nóng giật nhẹ, hài lòng",
+      "review_status": "approved"
+    },
+    {
+      "id": "s02_drink_water",
+      "title_vi": "Uống nước",
+      "duration_ms": 3600,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p002"
+      ],
+      "legacy_aliases": [
+        "drink_water"
+      ],
+      "action_vi": "Nâng ly, mức nước giảm, gật vui",
+      "review_status": "approved"
+    },
+    {
+      "id": "s03_coding",
+      "title_vi": "Lập trình",
+      "duration_ms": 6000,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p011",
+        "p012",
+        "p014",
+        "p015",
+        "p035"
+      ],
+      "legacy_aliases": [
+        "coding_pc"
+      ],
+      "action_vi": "Laptop quay về Nemo (128°), hai tay gõ phím, bug 3D bò trên bàn phím, nhấn Enter, tick hoàn thành",
+      "review_status": "approved"
+    },
+    {
+      "id": "s04_debug_bug",
+      "title_vi": "Săn bug",
+      "duration_ms": 4500,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p015",
+        "p046",
+        "p035"
+      ],
+      "action_vi": "Bug chạy, mắt đuổi, tìm, tick",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s05_read_book",
+      "title_vi": "Đọc sách",
+      "duration_ms": 5000,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p041",
+        "p069"
+      ],
+      "action_vi": "Mắt đọc trái phải; lật trang",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s06_sketch",
+      "title_vi": "Vẽ tranh",
+      "duration_ms": 10000,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p042",
+        "p044",
+        "p045",
+        "p062"
+      ],
+      "legacy_aliases": [
+        "art_studio",
+        "stage_s03_art_studio"
+      ],
+      "pilot_anchor": "stage_25d_rev4/art_studio_rev4.json",
+      "action_vi": "10s 5 hồi: ý tưởng → suy nghĩ → vẽ 4 nét thật (canvas quay vào Nemo) → nheo mắt sửa chi tiết → xoay 180° khoe tranh & fade out",
+      "review_status": "approved"
+    },
+    {
+      "id": "s07_weather_rain",
+      "title_vi": "Trời mưa",
+      "duration_ms": 4200,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p023",
+        "p022"
+      ],
+      "action_vi": "Mưa, mắt nhìn lên",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s08_bedtime",
+      "title_vi": "Đi ngủ",
+      "duration_ms": 5500,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p080"
+      ],
+      "action_vi": "Tỉnh → ngáp → mí nhắm dần → đầu nghiêng nhẹ, Zzz nhỏ góc phải (không giường/gối/chăn)",
+      "review_status": "approved"
+    },
+    {
+      "id": "s09_alarm_wakeup",
+      "title_vi": "Chuông thức dậy",
+      "duration_ms": 4000,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p031",
+        "p021"
+      ],
+      "action_vi": "Chuông rung, mở mắt, vươn vai",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s10_game_dice",
+      "title_vi": "Tung xúc xắc",
+      "duration_ms": 3500,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p052"
+      ],
+      "action_vi": "Lăn, dừng đúng kết quả game",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s11_puzzle",
+      "title_vi": "Ghép puzzle",
+      "duration_ms": 4500,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p054",
+        "p035"
+      ],
+      "action_vi": "Miếng ghép trượt vào, tick",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s12_birthday",
+      "title_vi": "Sinh nhật",
+      "duration_ms": 5000,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p006",
+        "p070",
+        "p040",
+        "p062"
+      ],
+      "action_vi": "Bánh, mũ, quà, sao",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s13_plant_care",
+      "title_vi": "Chăm cây",
+      "duration_ms": 4200,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p091",
+        "p002",
+        "p063"
+      ],
+      "action_vi": "Tưới nước, lá bật nhẹ",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s14_butterfly_visit",
+      "title_vi": "Bướm ghé thăm",
+      "duration_ms": 4000,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p094",
+        "p063"
+      ],
+      "action_vi": "Bướm bay/đậu, mắt theo",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s15_cat_friend",
+      "title_vi": "Gặp mèo",
+      "duration_ms": 4400,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p092",
+        "p061"
+      ],
+      "action_vi": "Mèo chớp mắt, đuôi vẫy",
+      "review_status": "review_required"
+    },
+    {
+      "id": "s17_workout",
+      "title_vi": "Tập thể dục",
+      "duration_ms": 4400,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p089"
+      ],
+      "legacy_aliases": [
+        "workout",
+        "p089"
+      ],
+      "pilot_anchor": "stage_25d_rev4/workout_rev4.json",
+      "action_vi": "Cầm tạ, nhấc nặng có nhịp, cố thêm một lần, hạ gọn vui vẻ",
+      "review_status": "approved"
+    }
+  ],
+  "reserved_animations": [
+    {
+      "id": "s16_focus_timer",
+      "title_vi": "Tập trung (Reserved)",
+      "duration_ms": 4200,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p011",
+        "p037"
+      ],
+      "status": "reserved",
+      "published_in_library50": false,
+      "reconciliation_note": "Moved to reserved_animations in P5-A so active mini_scene count stays 16 with approved pilot s17_workout promoted. Focus logic merges into s03_coding / pomodoro_focus__v1."
+    }
+  ]
+}

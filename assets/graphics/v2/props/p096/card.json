@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "id": "p096",
+  "slug": "bird",
+  "title_vi": "Chim",
+  "category": "nature_animals",
+  "priority": "P1",
+  "batch": "P5-E",
+  "style": "stylized_2p5d_stage_v1",
+  "version": "1.0-p5e",
+  "review_state": "review_required",
+  "source": {
+    "type": "blender",
+    "path": "assets/graphics/v2/p5e/blender/nemo_p5e_builder.py",
+    "provenance": "original_nemo",
+    "license": "original_nemo",
+    "pilot_anchor": null
+  },
+  "material": "matte_fabric_and_ceramic",
+  "palette": [
+    "cream_matte",
+    "slate_teal_mid",
+    "canvas_sky"
+  ],
+  "camera": "stage_ortho_v1",
+  "brief": {
+    "silhouette": "Small rounded bird with distinct wing flap and tail tilt.",
+    "action_arc": "Eyes lead toward bird -> Custom action beat -> damped settle/exit.",
+    "key_light": "Rev.4 key #FFF7EB 265 / fill #C8EEFC 122 / rim #35DCFF 135",
+    "occlusion_rule": "Respect r=200 safe circle; never cover both Nemo eyes simultaneously."
+  },
+  "dimensions": {
+    "scale_class": "prop_96_128",
+    "native_w_px": 104,
+    "native_h_px": 90,
+    "even_aligned": true,
+    "l3_w_px": null,
+    "l3_h_px": null,
+    "base_target_max_px": 96
+  },
+  "placement_466": {
+    "anchor_xy_px": [
+      233,
+      112
+    ],
+    "anchor_norm": [
+      0.5,
+      0.24
+    ],
+    "safe_circle_r_px": 200,
+    "eyes_visible_min_pct": 90,
+    "l3_anchor_xy_px": null
+  },
+  "layers": [
+    "body",
+    "accent"
+  ],
+  "roles": [
+    "foreground_prop"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1"
+  ],
+  "poses": [
+    "idle",
+    "enter",
+    "action",
+    "exit"
+  ],
+  "motion_spec": {
+    "default_motion": "Custom",
+    "master_fps": 30,
+    "device_fps": 12,
+    "fade_in_ms": 280,
+    "fade_out_ms": 320,
+    "easing": "cubic_ease_in_out",
+    "layer_split": "single_l2"
+  },
+  "budget": {
+    "bytes_per_frame_l2": 28080,
+    "bytes_per_frame_l3": 0,
+    "psram_ring2_kib": 54.8,
+    "psram_reserve_kib": 160,
+    "codec_target": "nga1_lz4"
+  },
+  "sound_profile": {
+    "mode": "foley_actions",
+    "events": {
+      "chirp": "fx_bird_chirp"
+    },
+    "notes": "No audio fired while static; cues trigger only on explicit action onset."
+  },
+  "scene_refs": [],
+  "legacy_aliases": [],
+  "fallback": "static_prop",
+  "qa_notes": "P5-E rendered (104x90, bin=28092 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0). Pending P5-E Art Gate.",
+  "reviewer_feedback": null
+}

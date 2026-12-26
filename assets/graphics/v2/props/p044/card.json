@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "id": "p044",
+  "slug": "paint_brush",
+  "title_vi": "Cọ vẽ",
+  "category": "learning_art",
+  "priority": "P1",
+  "batch": "P5-B",
+  "style": "stylized_2p5d_stage_v1",
+  "version": "1.0-p5a",
+  "review_state": "approved",
+  "source": {
+    "type": "blender",
+    "path": "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py",
+    "provenance": "original_nemo",
+    "license": "original_nemo",
+    "pilot_anchor": "stage_25d_rev4/art_studio_rev4.json"
+  },
+  "material": "matte_wood_and_bristle",
+  "palette": [
+    "brush_handle",
+    "robot_hand",
+    "slate_teal_main",
+    "canvas_sky"
+  ],
+  "camera": "stage_ortho_v1",
+  "brief": {
+    "silhouette": "Tapered slate/cyan brush held firmly by shared 3-finger Nemo robot hand making true 3D canvas contact.",
+    "action_arc": "Eyes glance down-left -> 2 crisp contact strokes -> pull away -> admire -> easel reveals painting.",
+    "key_light": "Rev.4 key #FFF7EB 265 / fill #C8EEFC 122 / rim #35DCFF 135",
+    "occlusion_rule": "Rev.4 Art Studio target: left eye occluded 10-25%, right eye >=95% visible (Rev.5 >=85%)."
+  },
+  "dimensions": {
+    "scale_class": "hero_160_208",
+    "native_w_px": 138,
+    "native_h_px": 152,
+    "even_aligned": true,
+    "l3_w_px": 100,
+    "l3_h_px": 136,
+    "base_target_max_px": 144
+  },
+  "placement_466": {
+    "anchor_xy_px": [
+      233,
+      338
+    ],
+    "anchor_norm": [
+      0.5,
+      0.73
+    ],
+    "safe_circle_r_px": 200,
+    "eyes_visible_min_pct": 80,
+    "l3_anchor_xy_px": [
+      261,
+      220
+    ]
+  },
+  "layers": [
+    "handle",
+    "ferrule",
+    "bristles",
+    "hand",
+    "easel_canvas"
+  ],
+  "roles": [
+    "foreground_tool",
+    "foreground_hero"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_hand_grip_r",
+    "rig_easel_canvas"
+  ],
+  "poses": [
+    "idle",
+    "dip",
+    "stroke_1",
+    "stroke_2",
+    "pull_back",
+    "reveal"
+  ],
+  "motion_spec": {
+    "default_motion": "Sway",
+    "master_fps": 30,
+    "device_fps": 12,
+    "fade_in_ms": 300,
+    "fade_out_ms": 350,
+    "easing": "cubic_ease_in_out",
+    "layer_split": "dual_l2_l3"
+  },
+  "budget": {
+    "bytes_per_frame_l2": 62928,
+    "bytes_per_frame_l3": 40800,
+    "psram_ring2_kib": 122.9,
+    "psram_reserve_kib": 160,
+    "codec_target": "ngp1_lz4"
+  },
+  "sound_profile": {
+    "mode": "foley_actions",
+    "events": {
+      "stroke": "fx_brush_stroke",
+      "reveal": "fx_easel_turn"
+    },
+    "notes": "Mapped to assets/graphics/v2/foley/catalog.json (planned audio masters for P5-B)."
+  },
+  "scene_refs": [
+    "s06_sketch"
+  ],
+  "legacy_aliases": [],
+  "fallback": "static_prop",
+  "qa_notes": "P5-B.1 refined (138x152, bin=62940 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
+  "reviewer_feedback": "P5-B.1 finalized & approved per user instruction (4 spatial/acting fixes verified)."
+}

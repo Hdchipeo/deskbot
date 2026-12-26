@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
+import 'graphics_v2_catalog.dart';
 import 'scenario_catalog.dart';
 
 class ScenariosScreen extends ConsumerStatefulWidget {
@@ -16,6 +17,7 @@ class ScenariosScreen extends ConsumerStatefulWidget {
 class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
   final _searchCtrl = TextEditingController();
   String _selectedCat = 'all';
+  int _catalogMode = 0; // 0 = Library50 (default), 1 = Graphics V2 (100/40/80)
 
   static const Map<String, String> _catLabels = {
     'all': 'Tất cả',
@@ -136,6 +138,34 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
 
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: CupertinoSlidingSegmentedControl<int>(
+              groupValue: _catalogMode,
+              children: const {
+                0: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Text('Library50', style: TextStyle(fontSize: 13)),
+                ),
+                1: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Text('Graphics V2', style: TextStyle(fontSize: 13)),
+                ),
+              },
+              onValueChanged: (v) {
+                if (v == null) return;
+                setState(() => _catalogMode = v);
+                final selectedId = ref.read(deviceControllerProvider.notifier).selectedId;
+                ref.read(graphicsV2ControllerProvider.notifier).bindDevice(selectedId);
+              },
+            ),
+          ),
+        ),
+        if (_catalogMode == 1)
+          const Expanded(child: _GraphicsV2CatalogView())
+        else ...[
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Row(
@@ -393,6 +423,126 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
                 ),
               ),
         ),
+        ],
+      ],
+    );
+  }
+}
+
+class _GraphicsV2CatalogView extends ConsumerWidget {
+  const _GraphicsV2CatalogView();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final st = ref.watch(graphicsV2ControllerProvider);
+    final ctrl = ref.read(graphicsV2ControllerProvider.notifier);
+    final q = st.searchQuery.trim().toLowerCase();
+    final items = GraphicsV2CatalogData.featuredItems.where((it) {
+      if (st.filterStatus != 'all' && it.reviewStatus != st.filterStatus) {
+        return false;
+      }
+      if (q.isNotEmpty &&
+          !it.id.toLowerCase().contains(q) &&
+          !it.titleVi.toLowerCase().contains(q)) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'P5-F RC1 · ${GraphicsV2CatalogData.propsTotal} props / ${GraphicsV2CatalogData.animationsActive} anims / ${GraphicsV2CatalogData.foleyTotal} Foley',
+                        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                    ),
+                    Chip(
+                      label: Text('V2: ${st.defaultRuntimeV2}',
+                          style: const TextStyle(fontSize: 11)),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Xem trước trên ứng dụng không phải FPS phần cứng DB-001 (Rev.12.2 Gate 12 FPS: FAIL / HOLD tới P7). Chỉ asset approved mới được publish staging.',
+                  style: TextStyle(fontSize: 12, color: NemoTheme.inkMuted),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final f in const ['all', 'approved', 'review_required'])
+                      ChoiceChip(
+                        label: Text(f == 'all'
+                            ? 'Tất cả'
+                            : (f == 'approved' ? 'approved' : 'review_required')),
+                        selected: st.filterStatus == f,
+                        onSelected: (_) => ctrl.setFilter(f),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Text('Voice ducking: ${st.voiceDuckDb.round()} dB',
+                        style: const TextStyle(fontSize: 12)),
+                    Expanded(
+                      child: Slider(
+                        min: -30,
+                        max: 0,
+                        value: st.voiceDuckDb,
+                        onChanged: ctrl.setVoiceDuckDb,
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  'Staging: ${st.stagingState} · rev=${st.revision} · PSRAM ≤ ${GraphicsV2CatalogData.psramCeilingRing2Kib} KiB (reserve ≥ ${GraphicsV2CatalogData.psramReserveKib} KiB)',
+                  style: const TextStyle(fontSize: 11, color: NemoTheme.inkMuted),
+                ),
+                if (st.lastError != null) ...[
+                  const SizedBox(height: 6),
+                  Text(st.lastError!,
+                      style: const TextStyle(fontSize: 12, color: Colors.redAccent)),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final item in items)
+          Card(
+            child: ListTile(
+              title: Text(item.titleVi,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                '${item.id} · ${item.durationMs} ms · ${item.psramRing2Kib > 0 ? "${item.psramRing2Kib} KiB" : "eye-only"}${item.isApproved ? "" : " · Khóa publish"}',
+                style: const TextStyle(fontSize: 12),
+              ),
+              leading: Chip(
+                label: Text(
+                  item.isApproved ? 'Đã duyệt' : 'Chờ duyệt',
+                  style: const TextStyle(fontSize: 10),
+                ),
+                visualDensity: VisualDensity.compact,
+              ),
+              trailing: Switch(
+                value: st.enabledIds.contains(item.id),
+                onChanged: (_) => ctrl.toggleScenarioEnabled(item.id),
+              ),
+            ),
+          ),
       ],
     );
   }

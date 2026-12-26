@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "workout_rev4",
+  "prop_id": "p089",
+  "status": "review_required",
+  "title": "Scene 03 — Mini Workout (rev. 4: Matte Barbell + Dual Robot Hands + Weighted Lift)",
+  "eye_fps": 30,
+  "prop_fps": 20,
+  "frames": 132,
+  "duration_ms": 4400,
+  "hud_rings": false,
+  "storyboard": [
+    { "beat": "1. Idle",         "range_ms": [0, 350],     "note": "Neutral cyan eyes on pure #000000" },
+    { "beat": "2. Focus",        "range_ms": [350, 750],   "note": "Eyes lock forward and narrow into determined focus BEFORE lift" },
+    { "beat": "3. Anticipation", "range_ms": [750, 1300],  "note": "Dual robot hands grip barbell firmly; brief weighted dip" },
+    { "beat": "4. Lift & Hold",  "range_ms": [1300, 2750], "note": "Slow straining weighted lift + brief effort hold with tiny tremor" },
+    { "beat": "5. Lower",        "range_ms": [2750, 3650], "note": "Controlled gravity descent with damped stop (no balloon bounce)" },
+    { "beat": "6. Relax",        "range_ms": [3650, 4400], "note": "Eyes relax, soft smile & blink back to neutral idle" }
+  ],
+  "l2_barbell_hands": {
+    "xy": [233, 336],
+    "enter_frames": [12, 22],
+    "exit_frames": [110, 122],
+    "clip_start_frame": 16,
+    "slide_in_out_px": [0, 12]
+  },
+  "beat_frames": {
+    "idle": 4,
+    "focus": 16,
+    "dip": 34,
+    "lift": 64,
+    "lower": 92,
+    "relax": 124
+  },
+  "eye_cues": [
+    { "frame": 0,   "emotion": 0,  "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.0,  "blink": 0 },
+    { "frame": 10,  "emotion": 11, "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.30, "blink": 0 },
+    { "frame": 34,  "emotion": 11, "variant": 1, "gaze_x": 0.0,   "gaze_y": 0.22, "blink": 0 },
+    { "frame": 56,  "emotion": 11, "variant": 1, "gaze_x": 0.0,   "gaze_y": 0.04, "blink": 0 },
+    { "frame": 90,  "emotion": 11, "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.20, "blink": 0 },
+    { "frame": 106, "emotion": 1,  "variant": 1, "gaze_x": 0.0,   "gaze_y": 0.0,  "blink": 0 },
+    { "frame": 118, "emotion": 0,  "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.0,  "blink": 1 }
+  ]
+}

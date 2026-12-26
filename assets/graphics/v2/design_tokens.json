@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "style_name": "Nemo Soft Neon / Kawaii 2.5D",
+  "status": "review_required",
+  "canvas_master_px": [256, 256],
+  "silhouette_occupancy_ratio": [0.75, 0.85],
+  "display": {
+    "width_px": 466,
+    "height_px": 466,
+    "background_hex": "#000000",
+    "safe_circle_center_px": [233, 233],
+    "safe_circle_radius_px": 200,
+    "even_dimension_alignment_px": 2
+  },
+  "profiles": {
+    "badge": { "size_px": 64, "format": "rgb565a8" },
+    "status": { "size_px": 80, "format": "rgb565a8" },
+    "prop_small": { "size_px": 96, "format": "rgb565a8" },
+    "prop": { "size_px": 128, "format": "rgb565a8" },
+    "hero": { "size_px": 160, "format": "rgb565a8" }
+  },
+  "palette": {
+    "amoled_black": "#000000",
+    "nemo_cyan": "#35DCFF",
+    "nemo_cyan_soft": "#8FE9FF",
+    "deep_teal": "#0C4F66",
+    "soft_navy": "#12263A",
+    "dark_rim": "#0A1624",
+    "warm_amber": "#FFB84D",
+    "gold_bright": "#FFE169",
+    "espresso_dark": "#4A2312",
+    "espresso_crema": "#D9822B",
+    "rose_pink": "#FF5FA2",
+    "rose_deep": "#C8246E",
+    "coral_blush": "#FF8BB8",
+    "mint_glow": "#2CEAA3",
+    "frost_white": "#E8F7FF",
+    "specular_white": "#F7FDFF"
+  },
+  "stroke": {
+    "master_outline_px": 4.0,
+    "master_detail_px": 3.0,
+    "line_cap": "round",
+    "line_join": "round"
+  },
+  "glow": {
+    "bake_into_alpha": true,
+    "max_outer_opacity": 0.34,
+    "runtime_blur_allowed": false
+  },
+  "layers": {
+    "canonical_order": ["glow", "shadow", "back_part", "body", "accent", "highlight", "fx"],
+    "pivot_convention": "normalized [0..1, 0..1] from top-left of master 256x256 canvas"
+  },
+  "qa_thresholds": {
+    "min_alpha_expected": 0,
+    "min_max_alpha": 200,
+    "max_edge_opaque_px": 0,
+    "min_rgb565_contrast_ratio": 3.0,
+    "review_score_pass_min": 4
+  }
+}

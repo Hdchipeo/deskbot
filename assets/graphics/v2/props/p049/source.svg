@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- p049 chat_bubble — stylized matte 2.5D rounded speech bubble, zero text -->
+  <ellipse cx="64" cy="111" rx="30" ry="6" fill="#1B4658" opacity="0.45"/>
+  <path d="M24 30 C24 18 34 10 46 10 H84 C98 10 110 20 110 34 V68 C110 82 98 92 84 92 H52 L30 110 L35 90 C28 85 24 77 24 68 Z" fill="#2B6278"/>
+  <path d="M22 26 C22 14 32 6 44 6 H82 C96 6 108 16 108 30 V64 C108 78 96 88 82 88 H50 L28 106 L33 86 C26 81 22 73 22 64 Z" fill="#F2ECE0"/>
+  <path d="M30 24 C30 16 36 12 44 12 H78 C86 12 92 14 96 18" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+  <circle cx="46" cy="48" r="8.5" fill="#35DCFF"/>
+  <circle cx="65" cy="48" r="8.5" fill="#2B8CA8"/>
+  <circle cx="84" cy="48" r="8.5" fill="#35DCFF"/>
+  <circle cx="44" cy="45" r="2.6" fill="#E6F6FC" opacity="0.9"/>
+  <circle cx="63" cy="45" r="2.6" fill="#E6F6FC" opacity="0.9"/>
+  <circle cx="82" cy="45" r="2.6" fill="#E6F6FC" opacity="0.9"/>
+</svg>

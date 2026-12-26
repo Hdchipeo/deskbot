@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="p001_glow_grad" cx="50%" cy="56%" r="48%">
+      <stop offset="0%" stop-color="#35DCFF" stop-opacity="0.34"/>
+      <stop offset="58%" stop-color="#FFB84D" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="p001_mug_body" x1="12%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#48DDFC"/>
+      <stop offset="28%" stop-color="#1A8EB2"/>
+      <stop offset="72%" stop-color="#0D4B66"/>
+      <stop offset="100%" stop-color="#092D40"/>
+    </linearGradient>
+    <linearGradient id="p001_handle_grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#56E2FF"/>
+      <stop offset="55%" stop-color="#1A86A8"/>
+      <stop offset="100%" stop-color="#0B3D54"/>
+    </linearGradient>
+    <radialGradient id="p001_rim_grad" cx="45%" cy="40%" r="58%">
+      <stop offset="0%" stop-color="#E6FBFF"/>
+      <stop offset="68%" stop-color="#83E3FA"/>
+      <stop offset="100%" stop-color="#1FA0C4"/>
+    </radialGradient>
+    <radialGradient id="p001_coffee_grad" cx="46%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#7B3E1D"/>
+      <stop offset="60%" stop-color="#4A210F"/>
+      <stop offset="100%" stop-color="#2B1107"/>
+    </radialGradient>
+    <linearGradient id="p001_band_grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFE082"/>
+      <stop offset="50%" stop-color="#FFB347"/>
+      <stop offset="100%" stop-color="#E37C24"/>
+    </linearGradient>
+    <linearGradient id="p001_steam_grad" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#FFF0CC" stop-opacity="0.92"/>
+      <stop offset="55%" stop-color="#C8F6FF" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#35DCFF" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+
+  <g id="glow">
+    <ellipse cx="126" cy="150" rx="94" ry="80" fill="url(#p001_glow_grad)"/>
+  </g>
+
+  <g id="shadow">
+    <ellipse cx="122" cy="212" rx="64" ry="13" fill="#062230" opacity="0.65"/>
+  </g>
+
+  <g id="body">
+    <path d="M170 120 C208 118, 214 178, 168 184"
+          fill="none" stroke="url(#p001_handle_grad)" stroke-width="20" stroke-linecap="round"/>
+    <path d="M170 120 C208 118, 214 178, 168 184"
+          fill="none" stroke="#082838" stroke-width="6" stroke-linecap="round" opacity="0.4"/>
+    <path d="M174 123 C201 124, 206 168, 174 177"
+          fill="none" stroke="#9EF0FF" stroke-width="3.5" stroke-linecap="round" opacity="0.65"/>
+
+    <path d="M62 104
+             L176 104
+             L174 166
+             C174 199, 152 214, 119 214
+             C86 214, 64 199, 64 166 Z"
+          fill="url(#p001_mug_body)" stroke="#5DE5FF" stroke-width="3.5" stroke-linejoin="round"/>
+
+    <ellipse cx="119" cy="106" rx="58" ry="18" fill="url(#p001_rim_grad)"/>
+    <ellipse cx="119" cy="108" rx="49" ry="13" fill="url(#p001_coffee_grad)"/>
+    <ellipse cx="115" cy="106" rx="34" ry="6.5" fill="none" stroke="#E8A24A" stroke-width="3" opacity="0.72"/>
+    <ellipse cx="107" cy="105" rx="10" ry="3.5" fill="#FFD280" opacity="0.6"/>
+  </g>
+
+  <g id="accent">
+    <path d="M66 150 Q119 166 172 150 L171 174 Q119 190 67 174 Z"
+          fill="url(#p001_band_grad)" opacity="0.96"/>
+    <path d="M67 150 Q119 166 171 150"
+          fill="none" stroke="#FFF1BE" stroke-width="3" stroke-linecap="round" opacity="0.8"/>
+    <circle cx="102" cy="166" r="4.5" fill="#3B1D0E"/>
+    <circle cx="136" cy="166" r="4.5" fill="#3B1D0E"/>
+    <path d="M111 170 Q119 177 127 170" fill="none" stroke="#3B1D0E" stroke-width="3.2" stroke-linecap="round"/>
+    <ellipse cx="90" cy="171" rx="5.5" ry="3.2" fill="#FF6B9D" opacity="0.65"/>
+    <ellipse cx="148" cy="171" rx="5.5" ry="3.2" fill="#FF6B9D" opacity="0.65"/>
+  </g>
+
+  <g id="highlight">
+    <path d="M77 124 C76 144, 77 166, 82 186"
+          fill="none" stroke="#F0FCFF" stroke-width="9" stroke-linecap="round" opacity="0.48"/>
+    <path d="M84 196 C92 203, 102 206, 114 206"
+          fill="none" stroke="#89ECFF" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+    <circle cx="77" cy="116" r="4" fill="#FFFFFF" opacity="0.72"/>
+  </g>
+
+  <g id="steam">
+    <path d="M96 86 C86 73, 106 60, 96 46"
+          fill="none" stroke="url(#p001_steam_grad)" stroke-width="9" stroke-linecap="round"/>
+    <path d="M120 84 C109 68, 131 54, 120 38"
+          fill="none" stroke="url(#p001_steam_grad)" stroke-width="11" stroke-linecap="round"/>
+    <path d="M144 86 C135 73, 152 62, 144 49"
+          fill="none" stroke="url(#p001_steam_grad)" stroke-width="8.5" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "stage_s03_art_studio",
+  "prop_id": "stage_s03_art_studio",
+  "title": "Scene 03 — Mini Art Studio (3D Easel + Animated Brush, stroke reveal + joy)",
+  "eye_fps": 30,
+  "prop_fps": 20,
+  "frames": 114,
+  "duration_ms": 3800,
+  "prop_xy": [228, 326],
+  "enter_frames": [6, 16],
+  "exit_frames": [96, 108],
+  "clip_start_frame": 12,
+  "bg_fx": { "hex": "F0A830", "opacity": 38 },
+  "eye_cues": [
+    { "frame": 0,  "emotion": 0,  "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.0,  "blink": 0 },
+    { "frame": 8,  "emotion": 11, "variant": 0, "gaze_x": -0.20, "gaze_y": 0.34, "blink": 0 },
+    { "frame": 34, "emotion": 11, "variant": 0, "gaze_x": 0.14,  "gaze_y": 0.30, "blink": 0 },
+    { "frame": 58, "emotion": 0,  "variant": 0, "gaze_x": -0.06, "gaze_y": 0.24, "blink": 0 },
+    { "frame": 76, "emotion": 1,  "variant": 1, "gaze_x": 0.0,   "gaze_y": 0.12, "blink": 0 },
+    { "frame": 98, "emotion": 0,  "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.0,  "blink": 1 }
+  ]
+}

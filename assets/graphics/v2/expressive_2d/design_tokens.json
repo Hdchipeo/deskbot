@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "style_name": "Nemo Expressive 2D (EMO-inspired)",
+  "variant_experiment": {
+    "variants_tested": ["flat_expressive", "soft_toon"],
+    "selected": "soft_toon",
+    "note": "Final selection verified visually on p001_variant_ab.png at 64/96/128/160px and in-context with Nemo cyan eyes."
+  },
+  "status": "review_required",
+  "canvas_master_px": [256, 256],
+  "display": {
+    "width_px": 466,
+    "height_px": 466,
+    "background_hex": "#000000",
+    "safe_circle_center_px": [233, 233],
+    "safe_circle_radius_px": 200,
+    "eye_hero_zone_y_px": [140, 305],
+    "prop_secondary_zones": {
+      "below_eyes": [233, 372],
+      "upper_right": [326, 98],
+      "lower_right": [326, 350]
+    },
+    "even_dimension_alignment_px": 2
+  },
+  "palette": {
+    "amoled_black": "#000000",
+    "nemo_cyan": "#35DCFF",
+    "nemo_teal": "#1582A8",
+    "nemo_teal_deep": "#0D5570",
+    "nemo_slate": "#122B3B",
+    "oled_screen": "#071520",
+    "off_white": "#EAF9FF",
+    "pure_white": "#FFFFFF",
+    "warm_amber": "#FFB72B",
+    "sun_bright": "#FFE055",
+    "amber_shade": "#E08914",
+    "espresso": "#5E2F14",
+    "espresso_dark": "#3A1B0A",
+    "coral_pink": "#FF5C8D",
+    "rose_shade": "#D6336C",
+    "mint_signal": "#2CE59B"
+  },
+  "outline": {
+    "style": "none_or_minimal_structural",
+    "master_stroke_px": 0,
+    "line_cap": "round",
+    "line_join": "round",
+    "note": "Rely on crisp silhouette contrast against pure #000000 AMOLED rather than heavy neon outlines."
+  },
+  "radius": {
+    "chunky_corner_px": 24,
+    "soft_corner_px": 14,
+    "pill_cap": "round"
+  },
+  "highlight": {
+    "mode": "single_flat_specular_shape",
+    "opacity": 0.9,
+    "gradients_allowed": false
+  },
+  "glow": {
+    "enabled": false,
+    "max_outer_opacity": 0.0,
+    "runtime_blur_allowed": false
+  },
+  "shadow": {
+    "mode": "single_flat_cel_strip_only",
+    "drop_shadow_blur": false,
+    "ground_ellipse_opacity": 0.0
+  },
+  "motion_easing": {
+    "fps_target_asset": 20,
+    "duration_range_ms": [1800, 2400],
+    "principles": ["anticipation", "ease_in_out", "squash_stretch", "overshoot", "follow_through", "calm_hold"],
+    "avoid": ["continuous_frantic_jitter", "neon_strobe_glow"]
+  },
+  "pivot": {
+    "convention": "normalized [0..1, 0..1] from top-left of master 256x256 canvas",
+    "p001": [0.5, 0.78],
+    "p011": [0.5, 0.74],
+    "p021": [0.5, 0.50],
+    "p061": [0.5, 0.56],
+    "p092": [0.5, 0.74]
+  },
+  "safe_area": {
+    "max_radius_px": 200,
+    "min_alpha_expected": 0,
+    "max_border_opaque_px": 0
+  }
+}

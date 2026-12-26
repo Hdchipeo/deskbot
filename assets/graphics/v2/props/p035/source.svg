@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Standalone chunky matte checkmark (NO circular badge!) -->
+  <!-- Subtle depth lip -->
+  <path d="M52 146 L104 198 L206 82" fill="none" stroke="#1B4658" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Primary matte cyan checkmark stroke -->
+  <path d="M52 134 L104 186 L206 70" fill="none" stroke="#35DCFF" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Soft cream top inner bevel highlight -->
+  <path d="M56 128 L104 176 L200 66" fill="none" stroke="#DFF2FA" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" opacity="0.52"/>
+  <!-- Tiny warm gold pop glint -->
+  <path d="M214 38 L219 52 L233 57 L219 62 L214 76 L209 62 L195 57 L209 52 Z" fill="#F4B63D"/>
+</svg>

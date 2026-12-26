@@ -1,0 +1,456 @@
+{
+  "schema_version": 1,
+  "scene_id": "s06_sketch",
+  "title_vi": "Vẽ tranh (Art Studio — 10s 5 hồi)",
+  "status": "approved",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 10000,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": "stage_25d_rev4/art_studio_rev4.json",
+  "prop_refs": [
+    "p042",
+    "p044",
+    "p045",
+    "p062"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_hand_grip_r",
+    "rig_easel_canvas"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": "art_studio",
+    "prop_runtime": "implemented_pilot",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "10s 5-act story canvas facing Nemo (+24 deg -> -156 deg reveal); requires V2SceneTimeline expansion for audio/servo cues",
+      "Highest dual-layer PSRAM/SD load in pilot; ring2 default"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Act 1 start: neutral"
+      },
+      {
+        "at_ms": 250,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.24,
+        "gaze_y": -0.32,
+        "blink": 0,
+        "note": "Act 1: look up-right brainstorming"
+      },
+      {
+        "at_ms": 900,
+        "emotion": "happy",
+        "variant": 0,
+        "gaze_x": 0.18,
+        "gaze_y": -0.26,
+        "blink": 0,
+        "note": "Act 1: aha idea moment!"
+      },
+      {
+        "at_ms": 1550,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.18,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Act 2: look down at blank Nemo-facing canvas"
+      },
+      {
+        "at_ms": 1850,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": -0.12,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Act 2: pause thinking before first stroke"
+      },
+      {
+        "at_ms": 3000,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.28,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Act 3 Stroke 1 start: sky wash left"
+      },
+      {
+        "at_ms": 3450,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.06,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Act 3 Stroke 1 end: sky wash right"
+      },
+      {
+        "at_ms": 3900,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.26,
+        "gaze_y": 0.34,
+        "blink": 0,
+        "note": "Act 3 Stroke 2 start: ocean wave left"
+      },
+      {
+        "at_ms": 4350,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.04,
+        "gaze_y": 0.34,
+        "blink": 0,
+        "note": "Act 3 Stroke 2 end: ocean wave right"
+      },
+      {
+        "at_ms": 4750,
+        "emotion": "happy",
+        "variant": 0,
+        "gaze_x": -0.06,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Act 3 Stroke 3: excited painting golden sun"
+      },
+      {
+        "at_ms": 5450,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.26,
+        "gaze_y": 0.26,
+        "blink": 0,
+        "note": "Act 3 Stroke 4: painting coral heart"
+      },
+      {
+        "at_ms": 6050,
+        "emotion": "focused",
+        "variant": 1,
+        "gaze_x": -0.16,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Act 4a: squint closely inspecting painting"
+      },
+      {
+        "at_ms": 6750,
+        "emotion": "determined",
+        "variant": 1,
+        "gaze_x": -0.06,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Act 4b: precision detail touch-up star"
+      },
+      {
+        "at_ms": 7350,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": -0.1,
+        "gaze_y": 0.22,
+        "blink": 0,
+        "note": "Act 4c: satisfied nod"
+      },
+      {
+        "at_ms": 8550,
+        "emotion": "happy",
+        "variant": 2,
+        "gaze_x": 0.0,
+        "gaze_y": 0.16,
+        "blink": 0,
+        "note": "Act 5: proud reveal facing viewer"
+      },
+      {
+        "at_ms": 9600,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Act 5: fade out & soft blink idle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 1300,
+        "end_ms": 9950,
+        "layer": "L2",
+        "ref": "rig_easel_canvas",
+        "action": "canvas_facing_nemo_progressive_art_180_reveal",
+        "anchor_xy_px": [
+          212,
+          320
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "Restored Nemo-facing canvas (+24 deg), sky/wave/sun/heart/star paint progressively, swivels 180 deg to -156 deg reveal at 8000 ms"
+      },
+      {
+        "at_ms": 1800,
+        "end_ms": 7850,
+        "layer": "L3",
+        "ref": "p044",
+        "action": "pause_4strokes_inspect_fix_detail",
+        "anchor_xy_px": [
+          212,
+          320
+        ],
+        "opacity": 1.0,
+        "easing": "ease_in_out",
+        "note": "Shared 300x300 holdout brush contacting canvas interior y=0.095 (0.000 err)"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 250,
+        "verb": "idea_look_up",
+        "pan_norm": 0.14,
+        "tilt_norm": 0.14,
+        "easing": "ease_in_out",
+        "note": "Act 1: tilt up brainstorming"
+      },
+      {
+        "at_ms": 1550,
+        "verb": "look_canvas",
+        "pan_norm": -0.1,
+        "tilt_norm": -0.1,
+        "easing": "ease_in_out",
+        "note": "Act 2: bow gently toward blank canvas"
+      },
+      {
+        "at_ms": 3000,
+        "verb": "paint_left",
+        "pan_norm": -0.14,
+        "tilt_norm": -0.08,
+        "easing": "ease_in_out",
+        "note": "Act 3: follow stroke 1"
+      },
+      {
+        "at_ms": 4200,
+        "verb": "paint_right",
+        "pan_norm": -0.06,
+        "tilt_norm": -0.1,
+        "easing": "ease_in_out",
+        "note": "Act 3: follow wave/sun strokes"
+      },
+      {
+        "at_ms": 5450,
+        "verb": "paint_heart",
+        "pan_norm": -0.14,
+        "tilt_norm": -0.08,
+        "easing": "ease_in_out",
+        "note": "Act 3: follow heart stroke"
+      },
+      {
+        "at_ms": 6050,
+        "verb": "squint_inspect",
+        "pan_norm": -0.16,
+        "tilt_norm": -0.06,
+        "easing": "ease_in_out",
+        "note": "Act 4a: lean inspecting detail"
+      },
+      {
+        "at_ms": 7350,
+        "verb": "satisfied_nod_down",
+        "pan_norm": -0.08,
+        "tilt_norm": -0.12,
+        "easing": "ease_in_out",
+        "note": "Act 4c: nod down"
+      },
+      {
+        "at_ms": 7650,
+        "verb": "satisfied_nod_up",
+        "pan_norm": -0.06,
+        "tilt_norm": 0.06,
+        "easing": "ease_out",
+        "note": "Act 4c: nod up satisfied"
+      },
+      {
+        "at_ms": 8450,
+        "verb": "proud_reveal",
+        "pan_norm": 0.08,
+        "tilt_norm": 0.08,
+        "easing": "cubic_ease_out",
+        "note": "Act 5: show off completed painting"
+      },
+      {
+        "at_ms": 9600,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "cubic_ease_out",
+        "note": "Act 5: fade out & neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 1320,
+        "event_id": "easel_in",
+        "clip": "fx_whoosh_soft",
+        "bus": "foley",
+        "gain_db": -16,
+        "loop": false
+      },
+      {
+        "at_ms": 2800,
+        "event_id": "paint_dab_1",
+        "clip": "fx_palette_dab",
+        "bus": "foley",
+        "gain_db": -13,
+        "loop": false
+      },
+      {
+        "at_ms": 3000,
+        "event_id": "stroke_1_sky",
+        "clip": "fx_brush_stroke",
+        "bus": "foley",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 3900,
+        "event_id": "stroke_2_wave",
+        "clip": "fx_brush_stroke",
+        "bus": "foley",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 4750,
+        "event_id": "stroke_3_sun",
+        "clip": "fx_brush_stroke",
+        "bus": "foley",
+        "gain_db": -11,
+        "loop": false
+      },
+      {
+        "at_ms": 5450,
+        "event_id": "stroke_4_heart",
+        "clip": "fx_brush_stroke",
+        "bus": "foley",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 6700,
+        "event_id": "paint_dab_fix",
+        "clip": "fx_palette_dab",
+        "bus": "foley",
+        "gain_db": -13,
+        "loop": false
+      },
+      {
+        "at_ms": 6800,
+        "event_id": "stroke_5_detail_star",
+        "clip": "fx_brush_stroke",
+        "bus": "foley",
+        "gain_db": -11,
+        "loop": false
+      },
+      {
+        "at_ms": 8000,
+        "event_id": "easel_reveal_turn",
+        "clip": "fx_easel_turn",
+        "bus": "foley",
+        "gain_db": -12,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 900,
+        "event_id": "idea_chime",
+        "clip": "fx_nemo_idea",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      },
+      {
+        "at_ms": 1850,
+        "event_id": "think_hmm",
+        "clip": "fx_nemo_curious",
+        "bus": "character_sfx",
+        "gain_db": -13,
+        "loop": false
+      },
+      {
+        "at_ms": 7450,
+        "event_id": "satisfied_pip",
+        "clip": "fx_nemo_pip",
+        "bus": "character_sfx",
+        "gain_db": -12,
+        "loop": false
+      },
+      {
+        "at_ms": 8650,
+        "event_id": "reveal_sparkle",
+        "clip": "fx_nemo_sparkle",
+        "bus": "character_sfx",
+        "gain_db": -13,
+        "loop": false
+      },
+      {
+        "at_ms": 8850,
+        "event_id": "admire_happy",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Immediate cancel on wake/voice"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 800,
+        "beat": "1_ideation",
+        "kind": "anticipation",
+        "note": "0-1.5s: look up brainstorming, idea chime"
+      },
+      {
+        "at_ms": 2200,
+        "beat": "2_think_pause",
+        "kind": "anticipation",
+        "note": "1.5-3s: look at blank canvas, brush pauses poised"
+      },
+      {
+        "at_ms": 4200,
+        "beat": "3_multi_stroke",
+        "kind": "action",
+        "note": "3-6s: 4 strokes build sky/wave/sun/heart progressively"
+      },
+      {
+        "at_ms": 6850,
+        "beat": "4_inspect_fix",
+        "kind": "contact",
+        "note": "6-8s: squint inspect, add finishing star detail, satisfied nod"
+      },
+      {
+        "at_ms": 8900,
+        "beat": "5_reveal_hold",
+        "kind": "payoff",
+        "note": "8-9.5s: 180 deg flip reveals full painting proudly"
+      },
+      {
+        "at_ms": 9650,
+        "beat": "6_fade_out",
+        "kind": "settle",
+        "note": "9.5-10s: soft blink & smooth fade out"
+      }
+    ]
+  }
+}

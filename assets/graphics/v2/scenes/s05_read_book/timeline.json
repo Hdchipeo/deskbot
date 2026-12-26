@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "scene_id": "s05_read_book",
+  "title_vi": "Đọc sách cùng kính",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 5000,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p041",
+    "p069"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_book_hinge"
+  ],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-D scene: requires V2SceneId expansion"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 340,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Look down at angled book"
+      },
+      {
+        "at_ms": 820,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.22,
+        "gaze_y": 0.32,
+        "blink": 0,
+        "note": "Scan line 1 left"
+      },
+      {
+        "at_ms": 1320,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": 0.22,
+        "gaze_y": 0.32,
+        "blink": 0,
+        "note": "Scan line 1 right"
+      },
+      {
+        "at_ms": 1800,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.18,
+        "gaze_y": 0.36,
+        "blink": 0,
+        "note": "Scan line 2 left"
+      },
+      {
+        "at_ms": 2350,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.16,
+        "gaze_y": 0.3,
+        "blink": 0,
+        "note": "Watch curved page turn"
+      },
+      {
+        "at_ms": 2920,
+        "emotion": "surprise",
+        "variant": 0,
+        "gaze_x": 0.04,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Fun plot twist on new page!"
+      },
+      {
+        "at_ms": 3520,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.0,
+        "gaze_y": 0.24,
+        "blink": 0,
+        "note": "Laughing smile reading"
+      },
+      {
+        "at_ms": 4480,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Close book settle blink"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 260,
+        "end_ms": 4620,
+        "layer": "L2",
+        "ref": "p041",
+        "action": "open_book_page_turn_toward_nemo",
+        "anchor_xy_px": [
+          233,
+          348
+        ],
+        "opacity": 1.0,
+        "easing": "cubic_ease_in_out",
+        "note": "3D open book tilted clearly toward Nemo (rot_x=24 deg) with coral bookmark & 170-deg page turn"
+      },
+      {
+        "at_ms": 580,
+        "end_ms": 4380,
+        "layer": "L3",
+        "ref": "p069",
+        "action": "glasses_static_roi_frame_eyes",
+        "anchor_xy_px": [
+          233,
+          240
+        ],
+        "opacity": 0.96,
+        "easing": "ease_out",
+        "note": "1-frame static compact ROI reading spectacles (keeps s05_read_book ring2 <= 250 KiB under Rev.12.2 budget)"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 420,
+        "verb": "tilt_read",
+        "pan_norm": 0.0,
+        "tilt_norm": -0.14,
+        "easing": "ease_in_out",
+        "note": "Lower head to read"
+      },
+      {
+        "at_ms": 1880,
+        "verb": "page_pan",
+        "pan_norm": 0.08,
+        "tilt_norm": -0.12,
+        "easing": "ease_in_out",
+        "note": "Subtle shift across pages"
+      },
+      {
+        "at_ms": 2780,
+        "verb": "twist_perk",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.08,
+        "easing": "ease_in_out",
+        "note": "Perk up at twist"
+      },
+      {
+        "at_ms": 3480,
+        "verb": "chuckle_nod",
+        "pan_norm": 0.04,
+        "tilt_norm": -0.06,
+        "easing": "ease_in_out",
+        "note": "Happy nod"
+      },
+      {
+        "at_ms": 4500,
+        "verb": "settle_neutral",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Return neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 340,
+        "event_id": "book_open",
+        "clip": "fx_paper_rustle",
+        "bus": "foley",
+        "gain_db": -12,
+        "loop": false
+      },
+      {
+        "at_ms": 2350,
+        "event_id": "page_flip",
+        "clip": "fx_paper_rustle",
+        "bus": "foley",
+        "gain_db": -10,
+        "loop": false
+      },
+      {
+        "at_ms": 4280,
+        "event_id": "book_close",
+        "clip": "fx_paper_rustle",
+        "bus": "foley",
+        "gain_db": -13,
+        "loop": false
+      }
+    ],
+    "character_sfx": [
+      {
+        "at_ms": 2820,
+        "event_id": "plot_surprise",
+        "clip": "fx_nemo_curious",
+        "bus": "character_sfx",
+        "gain_db": -12,
+        "loop": false
+      },
+      {
+        "at_ms": 3520,
+        "event_id": "story_happy",
+        "clip": "fx_nemo_happy",
+        "bus": "character_sfx",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 400,
+        "beat": "1_open_book",
+        "kind": "anticipation",
+        "note": "Book opens & thin glasses settle"
+      },
+      {
+        "at_ms": 1850,
+        "beat": "2_reading_scan",
+        "kind": "action",
+        "note": "Left-to-right eye scan + page turn"
+      },
+      {
+        "at_ms": 2800,
+        "beat": "3_twist_payoff",
+        "kind": "payoff",
+        "note": "Surprised delight at new page"
+      },
+      {
+        "at_ms": 4480,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Close book & blink idle"
+      }
+    ]
+  }
+}

@@ -2,11 +2,13 @@
 
 #include "deskbot_audio_types.h"
 #include "deskbot_eyes.h"
+#include "deskbot_graphics_v2_compositor.h"
 #include "deskbot_idle_director.h"
 #include "deskbot_imu_monitor_ui.h"
 #include "deskbot_music_types.h"
 #include "deskbot_phone_ui.h"
 #include "deskbot_quick_drawer.h"
+#include "deskbot_r12_bench.h"
 #include "deskbot_scenario_engine.h"
 #include "deskbot_sd_media.h"
 #include "deskbot_sd_storage.h"
@@ -16,7 +18,9 @@
 #include "display/lcd_display.h"
 
 #include <atomic>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <functional>
 #include <lvgl.h>
 #include <string>
@@ -25,13 +29,33 @@ namespace deskbot_fw {
 
 struct DisplayPerfStats {
     float fps = 0.0f;
+    float eye_fps = 0.0f;
     float tick_avg_ms = 0.0f;
+    float v2_tick_avg_ms = 0.0f;
+    float eyes_tick_avg_ms = 0.0f;
     float render_avg_ms = 0.0f;
+    float render_p95_ms = 0.0f;
+    float render_p99_ms = 0.0f;
     float render_max_ms = 0.0f;
     float flush_wait_avg_ms = 0.0f;
+    float flush_wait_p95_ms = 0.0f;
+    float flushes_per_frame = 0.0f;
+    float sdf_avg_ms = 0.0f;
+    float sdf_max_ms = 0.0f;
+    uint32_t sdf_calls_per_s = 0U;
+    uint32_t sdf_hits = 0U;
+    uint32_t sdf_misses = 0U;
+    uint32_t eye_inv_px_avg = 0U;
+    uint32_t inv_px_per_frame = 0;
+    uint32_t dma_bytes_per_frame = 0;
     uint32_t frames_in_window = 0;
     bool double_buffered = false;
     uint16_t buf_lines = 0;
+    uint32_t trace_comp_flush_avg_us = 0U;
+    uint32_t trace_comp_flush_p95_us = 0U;
+    uint32_t trace_dma_done_avg_us = 0U;
+    uint32_t trace_dma_done_p95_us = 0U;
+    uint32_t eye_sdf_deferred = 0U;
 };
 
 // Custom CO5300 466x466 Round AMOLED display integrating the shared DeskbotEyes LVGL 9.5 engine.
@@ -132,6 +156,31 @@ public:
     bool PlayCustomScenario(const deskbot::ScenarioDef& def,
                             uint32_t duration_ms = 0,
                             uint8_t priority = 25);
+
+    // P3/P4 Graphics V2 runtime controls (default OFF; zero PSRAM stream pools when OFF).
+    void SetGraphicsV2Enabled(bool enabled, bool persist = true);
+    bool IsGraphicsV2Enabled();
+    bool IsGraphicsV2Active() const { return v2_scene_active_.load(std::memory_order_acquire); }
+    void SetGraphicsV2FpsCap(uint8_t fps_cap);
+    uint8_t GetGraphicsV2FpsCap();
+    void SetGraphicsV2WorkerPriority(uint8_t prio);
+    void SetGraphicsV2RingSlots(uint8_t slots);
+    void SetGraphicsV2DirtyRect(bool enabled);
+    void SetGraphicsV2EyeFpsCap(uint8_t fps_cap);
+    void SetGraphicsV2IoUnbuffered(bool unbuffered);
+    bool PlayGraphicsV2Scene(const char* scene_name, bool loop = false);
+    bool PlayGraphicsV2SceneSteady(const char* scene_name);
+    void StopGraphicsV2Scene(const char* reason = "stop");
+    void ReloadGraphicsV2Pack();
+    void SetGraphicsV2PackRoot(const char* abs_root);
+    std::string GraphicsV2StatusJson(uint32_t music_drops = 0U, uint32_t ota_defers = 0U);
+    // Async R12-A microbenchmark (dedicated Core-0 worker + 100ms supervisor; only while V2 is OFF).
+    std::string StartR12TileDmaMicrobench();
+    std::string GetR12TileDmaMicrobenchStatus();
+    std::string CancelR12TileDmaMicrobench();
+    bool IsR12PanelBlocked() const {
+        return r12_bench_active_.load(std::memory_order_acquire) || r12_ctrl_.IsPanelBlocked();
+    }
     void SetAutoplaySeed(uint32_t seed);
     void UpdateAutoplayEnvironment(int8_t local_hour, bool charging);
     std::string AutoplayStatusJson();
@@ -168,6 +217,8 @@ public:
     bool ConsumePendingMotion(float& pan_deg, float& tilt_deg, float& duration_ms, deskbot::EaseType& ease);
 
     DisplayPerfStats GetPerfStats() const;
+    void ResetPerfWindowLocked();
+    std::string GetGraphicsV2LastError();
 
     // Lock-free wake signal set by LVGL CST9217 touch events; consumed safely outside LVGL lock.
     bool ConsumeTouchWakeRequest() { return touch_wake_requested_.exchange(false, std::memory_order_acq_rel); }
@@ -231,8 +282,12 @@ private:
     void HandleTouchGestureLocked(const deskbot::TouchGestureEvent& ev);
     void CycleEyeThemeLocked();
     static void EyesTimerCb(lv_timer_t* timer);
+    static void V2TimerCb(lv_timer_t* timer);
     static void TouchEventCb(lv_event_t* e);
     static void RenderPerfEventCb(lv_event_t* e);
+    static bool PanelIoColorTransDoneCb(esp_lcd_panel_io_handle_t io,
+                                        esp_lcd_panel_io_event_data_t* edata,
+                                        void* user_ctx);
     static void SceneReferenceBridge(const deskbot::SceneServoReference&,void*);
     static void ScenePoseBridge(float&,float&,float&,float&,void*);
     static void ScenarioMotionBridge(float pan_deg, float tilt_deg, float duration_ms,
@@ -260,6 +315,7 @@ private:
     static void BlinkBridge(deskbot::BlinkKind kind, void* user_data);
 
     deskbot::DeskbotEyes eyes_{};
+    deskbot::GraphicsV2Runtime graphics_v2_{};
     deskbot::ScenarioDef library_load_tmp_{};
     deskbot::ScenarioEngine scenarios_{};
     deskbot::IdleDirector idle_director_{};
@@ -282,6 +338,7 @@ private:
     lv_obj_t* eyes_layer_ = nullptr;
     lv_obj_t* boot_greeting_ = nullptr;
     lv_timer_t* eyes_timer_ = nullptr;
+    lv_timer_t* v2_timer_ = nullptr;
     EmotionCallback emotion_cb_{};
     ScenarioAudioCallback scenario_audio_cb_{};
     ScenarioAudioAssetCallback scenario_audio_asset_cb_{};
@@ -313,6 +370,7 @@ private:
     int32_t top_swipe_start_y_ = 0;
     bool transitioning_overlay_ = false;
     std::atomic<bool> imu_monitor_open_{false};
+    std::atomic<bool> v2_scene_active_{false};
 
     lv_font_t* ui_font_16_ = nullptr;
     uint8_t* ui_font_16_buf_ = nullptr;
@@ -353,9 +411,56 @@ private:
     int64_t win_render_max_us_ = 0;
     int64_t win_flush_wait_us_ = 0;
     int64_t win_tick_us_ = 0;
+    int64_t win_v2_tick_us_ = 0;
+    int64_t win_eyes_tick_us_ = 0;
+    uint64_t win_inv_px_ = 0;
+    uint32_t render_samples_us_[64]{};
+    uint32_t flush_samples_us_[64]{};
+    uint8_t render_sample_head_ = 0;
+    uint8_t render_sample_count_ = 0;
+    uint8_t flush_sample_head_ = 0;
+    uint8_t flush_sample_count_ = 0;
     uint32_t win_ticks_ = 0;
     uint32_t win_frames_ = 0;
+    uint32_t win_flushes_ = 0;
+    uint32_t win_sdf_calls_ = 0;
+    uint64_t win_sdf_us_ = 0;
+    uint32_t win_sdf_max_us_ = 0;
+    uint32_t win_sdf_hits_ = 0;
+    uint32_t win_sdf_misses_ = 0;
+    uint32_t win_eye_inv_px_ = 0;
+    uint32_t win_eye_inv_cnt_ = 0;
+    uint32_t win_eye_ticks_ = 0;
+    uint32_t eyes_accum_dt_ms_ = 0;
+    uint8_t  v2_eye_fps_cap_ = 60U; // Rev.12.1: default 60 Hz avoids dirty-rect coalescing regression (tunable 25|30|60)
+    int64_t  v2_pending_acq_us_ = 0;
+    int64_t  v2_pending_flush_start_us_ = 0;
+    uint32_t v2_last_present_ms_ = 0;
+    uint64_t win_v2_cf_us_ = 0;
+    uint32_t win_v2_cf_cnt_ = 0;
+    uint64_t win_v2_dma_us_ = 0;
+    uint32_t win_v2_dma_cnt_ = 0;
+    uint32_t v2_cf_samples_us_[64]{};
+    uint32_t v2_dma_samples_us_[64]{};
+    uint8_t  v2_cf_head_ = 0;
+    uint8_t  v2_cf_cnt_ = 0;
+    uint8_t  v2_dma_head_ = 0;
+    uint8_t  v2_dma_cnt_ = 0;
+    uint32_t win_eye_sdf_deferred_ = 0;
     int64_t last_perf_log_us_ = 0;
+
+    StaticSemaphore_t r12_done_sem_buf_{};
+    SemaphoreHandle_t r12_done_sem_ = nullptr;
+    std::atomic<bool> r12_bench_active_{false};
+    std::atomic<uint32_t> r12_trans_done_seq_{0U};
+    deskbot_fw::R12BenchController r12_ctrl_{};
+    TaskHandle_t r12_worker_task_ = nullptr;
+    bool r12_worker_stack_psram_ = false;
+    esp_timer_handle_t r12_sup_timer_ = nullptr;
+    lv_timer_t* r12_paused_refr_timer_ = nullptr;
+    void ReapFinishedR12WorkerIfSafe();
+    static void R12SupervisorTimerCb(void* arg);
+    static void R12WorkerTaskEntry(void* arg);
 };
 
 } // namespace deskbot_fw

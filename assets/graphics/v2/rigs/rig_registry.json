@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "revision": "p5a-v1",
+  "policy": "Reusable sub-rigs and helpers MUST NOT be counted as props toward the 100-prop catalog (p001-p100).",
+  "rigs": [
+    {
+      "id": "rig_stage_ortho_v1",
+      "name": "Stage Orthographic Camera & 3-Point Light Rig",
+      "type": "camera_light",
+      "source": "assets/graphics/v2/stage_25d_rev4/blender/nemo_stage_rev4_builder.py",
+      "counted_as_prop": false,
+      "used_by": ["all_2p5d_props"],
+      "notes": "ORTHO dist=6.5, pitch=12deg, yaw=14deg, Standard/None, seed=42, key/fill/rim Rev.4."
+    },
+    {
+      "id": "rig_hand_grip_l",
+      "name": "Nemo Robot Hand (Left Grip Variant)",
+      "type": "articulated_hand",
+      "source": "assets/graphics/v2/stage_25d_rev4/blender/nemo_stage_rev4_builder.py#build_nemo_robot_hand",
+      "counted_as_prop": false,
+      "used_by": ["p001", "p002", "p041", "p044", "p089"],
+      "notes": "3 fingers + thumb, #DFF2FA palm, #185E78 cuff, subtle #35DCFF ring."
+    },
+    {
+      "id": "rig_hand_grip_r",
+      "name": "Nemo Robot Hand (Right Grip Variant)",
+      "type": "articulated_hand",
+      "source": "assets/graphics/v2/stage_25d_rev4/blender/nemo_stage_rev4_builder.py#build_nemo_robot_hand",
+      "counted_as_prop": false,
+      "used_by": ["p001", "p002", "p044", "p089"],
+      "notes": "Mirrored right grip variant; exact palm/cuff/ring tokens from Rev.4."
+    },
+    {
+      "id": "rig_tabletop_edge",
+      "name": "Foreground Tabletop Occlusion Edge",
+      "type": "stage_plane",
+      "source": "assets/graphics/v2/stage_25d_rev4/design_tokens.json",
+      "counted_as_prop": false,
+      "used_by": ["p001", "p002", "p004", "p011", "p012", "p041", "p052"],
+      "notes": "Subtle contact anchor line at bottom foreground; no visible slab border unless scene requires."
+    },
+    {
+      "id": "rig_easel_canvas",
+      "name": "Art Studio Sleek Slate-Teal Easel & Canvas",
+      "type": "composite_support",
+      "source": "assets/graphics/v2/stage_25d_rev4/blender/nemo_stage_rev4_builder.py",
+      "counted_as_prop": false,
+      "used_by": ["s06_sketch", "p042", "p044", "p045"],
+      "notes": "Verified Rev.4 3/4 back-to-front reveal support; not counted as a separate prop ID."
+    },
+    {
+      "id": "rig_laptop_hinge",
+      "name": "Laptop Lid Hinge Pivot",
+      "type": "mechanical_joint",
+      "source": "planned:assets/graphics/v2/rigs/laptop_hinge.blend",
+      "counted_as_prop": false,
+      "used_by": ["p011", "p014", "p016", "s03_coding"],
+      "notes": "Normalized angle 0.0 (closed) to 1.0 (105 deg open) with damped end-stop."
+    },
+    {
+      "id": "rig_book_hinge",
+      "name": "Book Spine & Page Curl Hinge",
+      "type": "mechanical_joint",
+      "source": "planned:assets/graphics/v2/rigs/book_hinge.blend",
+      "counted_as_prop": false,
+      "used_by": ["p041", "p043", "p033", "s05_read_book"],
+      "notes": "Shared spine pivot for two-page turn and notebook cover flip."
+    },
+    {
+      "id": "rig_cup_liquid",
+      "name": "Tilting Liquid Surface Constraint",
+      "type": "fx_constraint",
+      "source": "planned:assets/graphics/v2/rigs/cup_liquid.blend",
+      "counted_as_prop": false,
+      "used_by": ["p001", "p002", "p003", "p010", "s01_morning_coffee", "s02_drink_water"],
+      "notes": "Keeps liquid meniscus world-horizontal during mug/glass tilt and sip drain."
+    },
+    {
+      "id": "rig_steam_ribbon",
+      "name": "Curved Translucent Steam Ribbon",
+      "type": "fx_ribbon",
+      "source": "assets/graphics/v2/stage_25d_rev5/blender/nemo_stage_rev5_builder.py",
+      "counted_as_prop": false,
+      "used_by": ["p001", "p004", "s01_morning_coffee"],
+      "notes": "2-3 smooth translucent #E6F6FC ribbons (never dotted particles)."
+    },
+    {
+      "id": "rig_water_drops",
+      "name": "Stylized Water Drop Emitter",
+      "type": "fx_emitter",
+      "source": "planned:assets/graphics/v2/rigs/water_drops.blend",
+      "counted_as_prop": false,
+      "used_by": ["p002", "p023", "p065", "p066", "p091", "s07_weather_rain", "s13_plant_care"],
+      "notes": "Large legible gravity-arc droplets in #2B8CA8 / #E6F6FC."
+    },
+    {
+      "id": "rig_fabric_fold",
+      "name": "Soft Fabric Fold & Blanket Drape",
+      "type": "deformer",
+      "source": "planned:assets/graphics/v2/rigs/fabric_fold.blend",
+      "counted_as_prop": false,
+      "used_by": ["p039", "p081", "p082", "p083", "p086", "s08_bedtime"],
+      "notes": "Low-frequency squash/slide lattice for cozy settle without noisy cloth sim."
+    },
+    {
+      "id": "rig_chopsticks",
+      "name": "Ramen Chopsticks Pair Helper",
+      "type": "prop_helper",
+      "source": "planned:assets/graphics/v2/rigs/chopsticks.blend",
+      "counted_as_prop": false,
+      "used_by": ["p004"],
+      "notes": "Paired helper rig attached to p004 ramen_bowl; not counted as a separate prop ID."
+    }
+  ]
+}

@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskbot.local/schemas/prop_card.schema.json",
+  "title": "Nemo Graphics V2 Prop Design Card",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "slug",
+    "title_vi",
+    "category",
+    "priority",
+    "batch",
+    "style",
+    "version",
+    "review_state",
+    "source",
+    "material",
+    "palette",
+    "camera",
+    "brief",
+    "dimensions",
+    "placement_466",
+    "layers",
+    "roles",
+    "rig_refs",
+    "poses",
+    "motion_spec",
+    "budget",
+    "sound_profile",
+    "scene_refs",
+    "legacy_aliases",
+    "fallback",
+    "qa_notes"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^p(00[1-9]|0[1-9][0-9]|100)$" },
+    "slug": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+    "title_vi": { "type": "string", "minLength": 1 },
+    "category": { "type": "string", "minLength": 1 },
+    "priority": { "type": "string", "enum": ["P0", "P1"] },
+    "batch": { "type": "string", "enum": ["P5-B", "P5-C", "P5-D", "P5-E"] },
+    "style": { "const": "stylized_2p5d_stage_v1" },
+    "version": { "type": "string", "minLength": 1 },
+    "review_state": {
+      "type": "string",
+      "enum": [
+        "planned",
+        "card_ready",
+        "rendered",
+        "validated",
+        "review_required",
+        "approved",
+        "packed",
+        "sim_verified",
+        "device_verified",
+        "rejected",
+        "blocked",
+        "experimental"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "path", "provenance", "license"],
+      "properties": {
+        "type": { "type": "string", "enum": ["blender", "svg", "hybrid"] },
+        "path": { "type": "string", "minLength": 1 },
+        "provenance": { "const": "original_nemo" },
+        "license": { "type": "string", "minLength": 1 },
+        "pilot_anchor": { "type": ["string", "null"] }
+      }
+    },
+    "material": { "type": "string", "minLength": 1 },
+    "palette": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 4,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "camera": { "type": "string", "enum": ["stage_ortho_v1", "vector_2d_ortho_v1"] },
+    "brief": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["silhouette", "action_arc", "key_light", "occlusion_rule"],
+      "properties": {
+        "silhouette": { "type": "string", "minLength": 1 },
+        "action_arc": { "type": "string", "minLength": 1 },
+        "key_light": { "type": "string", "minLength": 1 },
+        "occlusion_rule": { "type": "string", "minLength": 1 }
+      }
+    },
+    "dimensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scale_class", "native_w_px", "native_h_px", "even_aligned"],
+      "properties": {
+        "scale_class": { "type": "string", "enum": ["badge_64_80", "prop_96_128", "hero_160_208"] },
+        "native_w_px": { "type": "integer", "minimum": 16, "maximum": 240 },
+        "native_h_px": { "type": "integer", "minimum": 16, "maximum": 240 },
+        "base_target_max_px": { "type": "integer", "minimum": 16, "maximum": 232 },
+        "even_aligned": { "const": true },
+        "l3_w_px": { "type": ["integer", "null"], "minimum": 16, "maximum": 200 },
+        "l3_h_px": { "type": ["integer", "null"], "minimum": 16, "maximum": 200 }
+      }
+    },
+    "placement_466": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anchor_xy_px", "anchor_norm", "safe_circle_r_px", "eyes_visible_min_pct"],
+      "properties": {
+        "anchor_xy_px": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 0, "maximum": 466 }
+        },
+        "anchor_norm": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+        },
+        "safe_circle_r_px": { "type": "integer", "minimum": 100, "maximum": 233 },
+        "eyes_visible_min_pct": { "type": "integer", "minimum": 50, "maximum": 100 },
+        "l3_anchor_xy_px": {
+          "type": ["array", "null"],
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 0, "maximum": 466 }
+        }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "roles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": [
+          "foreground_hero",
+          "foreground_prop",
+          "foreground_tool",
+          "foreground_fx",
+          "eye_overlay",
+          "ambient_accent",
+          "status_marker",
+          "companion_character"
+        ]
+      }
+    },
+    "rig_refs": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^rig_[a-z0-9_]+$" }
+    },
+    "poses": {
+      "type": "array",
+      "minItems": 2,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "motion_spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["default_motion", "master_fps", "device_fps", "fade_in_ms", "fade_out_ms", "easing"],
+      "properties": {
+        "default_motion": { "type": "string", "minLength": 1 },
+        "master_fps": { "const": 30 },
+        "device_fps": { "const": 12 },
+        "fade_in_ms": { "type": "integer", "minimum": 150, "maximum": 600 },
+        "fade_out_ms": { "type": "integer", "minimum": 150, "maximum": 600 },
+        "easing": { "type": "string", "minLength": 1 },
+        "layer_split": { "type": "string", "enum": ["single_l2", "dual_l2_l3", "overlay_l3"] }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bytes_per_frame_l2", "bytes_per_frame_l3", "psram_ring2_kib", "psram_reserve_kib", "codec_target"],
+      "properties": {
+        "bytes_per_frame_l2": { "type": "integer", "minimum": 0 },
+        "bytes_per_frame_l3": { "type": "integer", "minimum": 0 },
+        "psram_ring2_kib": { "type": "number", "minimum": 0 },
+        "psram_reserve_kib": { "const": 160 },
+        "codec_target": { "type": "string", "enum": ["ngp1_lz4", "nga1_lz4", "static_rgb565a8"] }
+      }
+    },
+    "sound_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "events"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["foley_actions", "intentional_silence"] },
+        "events": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "notes": { "type": "string" }
+      }
+    },
+    "scene_refs": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "legacy_aliases": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "fallback": {
+      "type": "string",
+      "enum": ["static_prop", "legacy_sprite", "eye_only"]
+    },
+    "qa_notes": { "type": "string" },
+    "reviewer_feedback": { "type": ["string", "null"] }
+  }
+}

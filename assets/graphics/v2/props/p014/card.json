@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "id": "p014",
+  "slug": "code_window",
+  "title_vi": "Cửa sổ code",
+  "category": "work_technology",
+  "priority": "P1",
+  "batch": "P5-B",
+  "style": "stylized_2p5d_stage_v1",
+  "version": "1.0-p5a",
+  "review_state": "approved",
+  "source": {
+    "type": "svg",
+    "path": "assets/graphics/v2/props/p014/source.svg",
+    "provenance": "original_nemo",
+    "license": "original_nemo",
+    "pilot_anchor": null
+  },
+  "material": "matte_polymer_and_metal",
+  "palette": [
+    "slate_teal_main",
+    "cream_matte",
+    "nemo_cyan"
+  ],
+  "camera": "vector_2d_ortho_v1",
+  "brief": {
+    "silhouette": "Minimal floating code pane with bold color-block lines attached to coding scene.",
+    "action_arc": "Eyes lead toward code window -> Custom action beat -> damped settle/exit.",
+    "key_light": "Flat directional top-left key tint matched to Rev.4.",
+    "occlusion_rule": "Respect r=200 safe circle; never cover both Nemo eyes simultaneously."
+  },
+  "dimensions": {
+    "scale_class": "prop_96_128",
+    "native_w_px": 136,
+    "native_h_px": 120,
+    "even_aligned": true,
+    "l3_w_px": null,
+    "l3_h_px": null,
+    "base_target_max_px": 128
+  },
+  "placement_466": {
+    "anchor_xy_px": [
+      233,
+      344
+    ],
+    "anchor_norm": [
+      0.5,
+      0.74
+    ],
+    "safe_circle_r_px": 200,
+    "eyes_visible_min_pct": 90,
+    "l3_anchor_xy_px": null
+  },
+  "layers": [
+    "body",
+    "accent"
+  ],
+  "roles": [
+    "foreground_prop"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_tabletop_edge"
+  ],
+  "poses": [
+    "idle",
+    "enter",
+    "action",
+    "exit"
+  ],
+  "motion_spec": {
+    "default_motion": "Custom",
+    "master_fps": 30,
+    "device_fps": 12,
+    "fade_in_ms": 280,
+    "fade_out_ms": 320,
+    "easing": "cubic_ease_in_out",
+    "layer_split": "single_l2"
+  },
+  "budget": {
+    "bytes_per_frame_l2": 48960,
+    "bytes_per_frame_l3": 0,
+    "psram_ring2_kib": 95.6,
+    "psram_reserve_kib": 160,
+    "codec_target": "nga1_lz4"
+  },
+  "sound_profile": {
+    "mode": "foley_actions",
+    "events": {
+      "type": "fx_keys_01",
+      "confirm": "fx_nemo_success"
+    },
+    "notes": "No audio fired while static; cues trigger only on explicit action onset."
+  },
+  "scene_refs": [
+    "s03_coding"
+  ],
+  "legacy_aliases": [],
+  "fallback": "static_prop",
+  "qa_notes": "P5-B.1 refined (136x120, bin=48972 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
+  "reviewer_feedback": "P5-B.1 finalized & approved per user instruction (4 spatial/acting fixes verified)."
+}

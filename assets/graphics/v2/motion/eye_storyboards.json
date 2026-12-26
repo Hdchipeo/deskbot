@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "description": "Storyboard beats for the 6 priority Nemo Graphics V2 emotions. Keeps all 21 legacy emotions intact.",
+  "target_fps": 30,
+  "priority_emotions": [
+    {
+      "emotion": "neutral",
+      "anim_id": "e01_idle_breathe",
+      "duration_ms": 2400,
+      "loop": true,
+      "beats": [
+        { "range_ms": [0, 1200], "eye": "soft inhale scale +1.5%, subtle symmetric drift", "servo": "hold home (quiet)", "voice_cue": "none" },
+        { "range_ms": [1200, 2400], "eye": "soft exhale settle, occasional e03_blink_soft", "servo": "hold home (quiet)", "voice_cue": "none" }
+      ]
+    },
+    {
+      "emotion": "curious",
+      "anim_id": "e06_curious",
+      "duration_ms": 900,
+      "loop": false,
+      "beats": [
+        { "range_ms": [0, 120], "eye": "anticipation narrow -3%, gaze cue toward target", "servo": "micro tilt +4 deg", "voice_cue": "optional hmm" },
+        { "range_ms": [120, 380], "eye": "asymmetric sizing (lead eye +10%, off eye -8%), soft brow angle", "servo": "gentle pan toward prop", "voice_cue": "none" },
+        { "range_ms": [380, 680], "eye": "hold attentive focus with tiny saccade", "servo": "hold within soft limits", "voice_cue": "none" },
+        { "range_ms": [680, 900], "eye": "smooth ease-out blend back toward base pose", "servo": "min-jerk settle", "voice_cue": "none" }
+      ]
+    },
+    {
+      "emotion": "happy",
+      "anim_id": "e07_happy",
+      "duration_ms": 1000,
+      "loop": false,
+      "beats": [
+        { "range_ms": [0, 90], "eye": "anticipation squash H -6%, W +4%", "servo": "dip tilt -3 deg", "voice_cue": "none" },
+        { "range_ms": [90, 280], "eye": "bright bounce pop, lower lid curve upward smile arc", "servo": "lift tilt +8 deg", "voice_cue": "existing happy cue if permitted" },
+        { "range_ms": [280, 700], "eye": "warm blush fade-in + gentle joyful pulse", "servo": "soft wobble pan +-5 deg", "voice_cue": "none" },
+        { "range_ms": [700, 1000], "eye": "settle into soft smile hold", "servo": "return home min-jerk", "voice_cue": "none" }
+      ]
+    },
+    {
+      "emotion": "listening",
+      "anim_id": "e11_listening",
+      "duration_ms": 1000,
+      "loop": true,
+      "beats": [
+        { "range_ms": [0, 160], "eye": "entry widen +5%, focus center forward", "servo": "Quiet-Listen align + hold, PWM detach after 250ms stable", "voice_cue": "real mic state only" },
+        { "range_ms": [160, 1000], "eye": "attentive subtle breathe synced to real VAD/state, zero distracting props", "servo": "PWM detached (Quiet-Listen)", "voice_cue": "none" }
+      ]
+    },
+    {
+      "emotion": "thinking",
+      "anim_id": "e10_thinking",
+      "duration_ms": 1800,
+      "loop": true,
+      "beats": [
+        { "range_ms": [0, 220], "eye": "lid slightly lowered, gaze glide upper-right", "servo": "gentle tilt +6 deg, pan -8 deg", "voice_cue": "none" },
+        { "range_ms": [220, 1100], "eye": "focused asymmetric hold with tiny pondering saccade", "servo": "slow drift", "voice_cue": "none" },
+        { "range_ms": [1100, 1500], "eye": "soft blink + slight gaze shift upper-left", "servo": "hold", "voice_cue": "none" },
+        { "range_ms": [1500, 1800], "eye": "blend ready for speaking/answer transition", "servo": "ease toward center", "voice_cue": "none" }
+      ]
+    },
+    {
+      "emotion": "surprised",
+      "anim_id": "e08_surprise",
+      "duration_ms": 850,
+      "loop": false,
+      "beats": [
+        { "range_ms": [0, 80], "eye": "anticipation quick squash H -8%, W +5%", "servo": "tiny recoil tilt -2 deg", "voice_cue": "none" },
+        { "range_ms": [80, 200], "eye": "rapid expand H +16%, round corner lift", "servo": "crisp lift tilt +9 deg", "voice_cue": "existing gasp cue if permitted" },
+        { "range_ms": [200, 300], "eye": "overshoot peak +6% scale rebound", "servo": "hold peak", "voice_cue": "none" },
+        { "range_ms": [300, 500], "eye": "focused startled gaze lock on trigger direction", "servo": "hold within limits", "voice_cue": "none" },
+        { "range_ms": [500, 850], "eye": "smooth damped settle back to base pose", "servo": "min-jerk settle", "voice_cue": "none" }
+      ]
+    }
+  ]
+}

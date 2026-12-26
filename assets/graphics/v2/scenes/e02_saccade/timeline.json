@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "scene_id": "e02_saccade",
+  "title_vi": "Liếc trái/phải",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 450,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "eye_only",
+    "audio_runtime": "dsp_only",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Procedural eye animation uses existing DeskbotEyes SDF presets unchanged"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Center"
+      },
+      {
+        "at_ms": 100,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": -0.34,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Snap left"
+      },
+      {
+        "at_ms": 250,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.34,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Snap right"
+      },
+      {
+        "at_ms": 400,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Settle"
+      }
+    ],
+    "prop": [],
+    "motion": [
+      {
+        "at_ms": 120,
+        "verb": "pan_follow",
+        "pan_norm": 0.06,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Tiny follow-through"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 90,
+        "event_id": "saccade_air",
+        "clip": "fx_whoosh_soft",
+        "bus": "foley",
+        "gain_db": -22,
+        "loop": false
+      }
+    ],
+    "character_sfx": [],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice/listening state always takes priority"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 0,
+        "beat": "1_entry",
+        "kind": "anticipation",
+        "note": "Start state"
+      },
+      {
+        "at_ms": 90,
+        "beat": "2_peak",
+        "kind": "action",
+        "note": "Primary eye pose"
+      },
+      {
+        "at_ms": 247,
+        "beat": "3_hold",
+        "kind": "payoff",
+        "note": "Acting hold"
+      },
+      {
+        "at_ms": 382,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Return / loop seam"
+      }
+    ]
+  }
+}

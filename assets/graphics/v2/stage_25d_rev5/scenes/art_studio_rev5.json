@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "id": "art_studio",
+  "revision": "rev5-pilot-v1",
+  "prop_id": "stage_s03_art_studio",
+  "status": "approved_for_p3_p4_bench",
+  "title": "Scene 01 — Mini Art Studio (rev. 5 Frozen Pilot: Zero Border Clip + 3D Contact + Reveal)",
+  "eye_fps": 30,
+  "prop_fps": 20,
+  "frames": 144,
+  "duration_ms": 4800,
+  "hud_rings": false,
+  "l2_easel": {
+    "asset_nga": "art_l2.nga",
+    "fallback_bin": "art_l2.bin",
+    "xy": [204, 326],
+    "enter_frames": [10, 22],
+    "exit_frames": [126, 138],
+    "clip_start_frame": 16,
+    "slide_in_out_px": [-8, 10]
+  },
+  "l3_hand_brush": {
+    "asset_nga": "art_l3.nga",
+    "fallback_bin": "art_l3.bin",
+    "xy": [204, 326],
+    "enter_frames": [16, 22],
+    "exit_frames": [72, 80],
+    "clip_start_frame": 16,
+    "slide_in_out_px": [8, -6]
+  },
+  "beat_frames": {
+    "idle": 4,
+    "anticipation": 14,
+    "stroke1": 40,
+    "stroke2": 58,
+    "admire": 82,
+    "reveal": 116,
+    "recovery": 140
+  },
+  "eye_cues": [
+    { "frame": 0,   "t_ms": 0,    "emotion": 0,  "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.0,  "blink": 0, "lower_lid_bias": 0.0,  "upper_lid_bias": 0.0 },
+    { "frame": 8,   "t_ms": 267,  "emotion": 0,  "variant": 0, "gaze_x": -0.38, "gaze_y": 0.34, "blink": 0, "lower_lid_bias": 0.0,  "upper_lid_bias": 0.0 },
+    { "frame": 24,  "t_ms": 800,  "emotion": 11, "variant": 0, "gaze_x": -0.26, "gaze_y": 0.30, "blink": 0, "lower_lid_bias": 0.08, "upper_lid_bias": 0.04 },
+    { "frame": 42,  "t_ms": 1400, "emotion": 11, "variant": 0, "gaze_x": -0.14, "gaze_y": 0.24, "blink": 0, "lower_lid_bias": 0.10, "upper_lid_bias": 0.06 },
+    { "frame": 60,  "t_ms": 2000, "emotion": 11, "variant": 0, "gaze_x": -0.24, "gaze_y": 0.28, "blink": 0, "lower_lid_bias": 0.08, "upper_lid_bias": 0.04 },
+    { "frame": 80,  "t_ms": 2667, "emotion": 1,  "variant": 1, "gaze_x": -0.18, "gaze_y": 0.20, "blink": 0, "lower_lid_bias": 0.12, "upper_lid_bias": 0.0 },
+    { "frame": 100, "t_ms": 3333, "emotion": 1,  "variant": 2, "gaze_x": -0.06, "gaze_y": 0.26, "blink": 0, "lower_lid_bias": 0.16, "upper_lid_bias": 0.0 },
+    { "frame": 126, "t_ms": 4200, "emotion": 0,  "variant": 0, "gaze_x": 0.0,   "gaze_y": 0.0,  "blink": 1, "lower_lid_bias": 0.0,  "upper_lid_bias": 0.0 }
+  ]
+}

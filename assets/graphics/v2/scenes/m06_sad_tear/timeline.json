@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scene_id": "m06_sad_tear",
+  "title_vi": "Buồn nhỏ giọt",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 1800,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p065"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction staged offline"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 220,
+        "emotion": "sad",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.18,
+        "blink": 0,
+        "note": "Droopy sad gaze"
+      },
+      {
+        "at_ms": 1380,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Recover blink"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 340,
+        "end_ms": 1460,
+        "layer": "L2",
+        "ref": "p065",
+        "action": "tear_fall_outer_left_cheek",
+        "anchor_xy_px": [
+          112,
+          314
+        ],
+        "opacity": 0.96,
+        "easing": "ease_in",
+        "note": "Single tear falls cleanly down outer-left cheek clear of eyes"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 260,
+        "verb": "sad_droop",
+        "pan_norm": -0.06,
+        "tilt_norm": -0.14,
+        "easing": "ease_in_out",
+        "note": "Soft droop"
+      },
+      {
+        "at_ms": 1360,
+        "verb": "recover",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 880,
+        "event_id": "tear_plop",
+        "clip": "fx_water_plop",
+        "bus": "foley",
+        "gain_db": -14,
+        "loop": false
+      }
+    ],
+    "character_sfx": [],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 120,
+        "beat": "1_idle",
+        "kind": "anticipation",
+        "note": "Start"
+      },
+      {
+        "at_ms": 420,
+        "beat": "2_tear_drop",
+        "kind": "action",
+        "note": "Tear drops down outer cheek"
+      },
+      {
+        "at_ms": 1000,
+        "beat": "3_plop",
+        "kind": "payoff",
+        "note": "Soft plop"
+      },
+      {
+        "at_ms": 1450,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Recover"
+      }
+    ]
+  }
+}

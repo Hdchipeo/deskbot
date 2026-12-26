@@ -150,6 +150,13 @@ DeskbotLcdDisplay::DeskbotLcdDisplay(esp_lcd_panel_io_handle_t io_handle,
     if (offset_x != 0 || offset_y != 0) {
         lv_display_set_offset(display_, offset_x, offset_y);
     }
+    r12_done_sem_ = xSemaphoreCreateBinaryStatic(&r12_done_sem_buf_);
+    if (panel_io_ != nullptr) {
+        const esp_lcd_panel_io_callbacks_t io_cbs = {
+            .on_color_trans_done = &DeskbotLcdDisplay::PanelIoColorTransDoneCb,
+        };
+        esp_lcd_panel_io_register_event_callbacks(panel_io_, &io_cbs, this);
+    }
 
     lvgl_port_unlock();
     taskENTER_CRITICAL(&perf_mux_);
@@ -180,6 +187,10 @@ DeskbotLcdDisplay::~DeskbotLcdDisplay() {
     imu_monitor_.Close();
     imu_monitor_open_.store(false, std::memory_order_release);
     FreeUiFonts();
+    if (v2_timer_ != nullptr) {
+        lv_timer_delete(v2_timer_);
+        v2_timer_ = nullptr;
+    }
     if (eyes_timer_ != nullptr) {
         lv_timer_delete(eyes_timer_);
         eyes_timer_ = nullptr;
@@ -196,6 +207,15 @@ void DeskbotLcdDisplay::Co5300RounderEventCb(lv_event_t* e) {
     area->y1 = (area->y1 >> 1) << 1;
     area->x2 = ((area->x2 >> 1) << 1) + 1;
     area->y2 = ((area->y2 >> 1) << 1) + 1;
+    if (auto* self = static_cast<DeskbotLcdDisplay*>(lv_event_get_user_data(e)); self != nullptr) {
+        const int32_t x1 = std::max<int32_t>(0, area->x1);
+        const int32_t y1 = std::max<int32_t>(0, area->y1);
+        const int32_t x2 = std::min<int32_t>(self->width_ - 1, area->x2);
+        const int32_t y2 = std::min<int32_t>(self->height_ - 1, area->y2);
+        if (x1 <= x2 && y1 <= y2) {
+            self->win_inv_px_ += static_cast<uint64_t>(x2 - x1 + 1) * static_cast<uint64_t>(y2 - y1 + 1);
+        }
+    }
 }
 
 void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
@@ -210,13 +230,31 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
         self->render_start_us_ = now_us;
         return;
     }
+    if (code == LV_EVENT_FLUSH_START) {
+        self->win_flushes_++;
+        if (self->v2_pending_acq_us_ > 0 && self->v2_pending_flush_start_us_ == 0 &&
+            now_us >= self->v2_pending_acq_us_) {
+            const int64_t cf_us = now_us - self->v2_pending_acq_us_;
+            self->win_v2_cf_us_ += static_cast<uint64_t>(cf_us);
+            self->win_v2_cf_cnt_++;
+            self->v2_cf_samples_us_[self->v2_cf_head_] = static_cast<uint32_t>(std::min<int64_t>(cf_us, UINT32_MAX));
+            self->v2_cf_head_ = static_cast<uint8_t>((self->v2_cf_head_ + 1U) & 63U);
+            if (self->v2_cf_cnt_ < 64U) self->v2_cf_cnt_++;
+            self->v2_pending_flush_start_us_ = now_us;
+        }
+        return;
+    }
     if (code == LV_EVENT_FLUSH_WAIT_START) {
         self->flush_wait_start_us_ = now_us;
         return;
     }
     if (code == LV_EVENT_FLUSH_WAIT_FINISH) {
         if (self->flush_wait_start_us_ > 0 && now_us >= self->flush_wait_start_us_) {
-            self->win_flush_wait_us_ += (now_us - self->flush_wait_start_us_);
+            const int64_t fw_us = now_us - self->flush_wait_start_us_;
+            self->win_flush_wait_us_ += fw_us;
+            self->flush_samples_us_[self->flush_sample_head_] = static_cast<uint32_t>(std::min<int64_t>(fw_us, UINT32_MAX));
+            self->flush_sample_head_ = static_cast<uint8_t>((self->flush_sample_head_ + 1U) & 63U);
+            if (self->flush_sample_count_ < 64U) self->flush_sample_count_++;
         }
         self->flush_wait_start_us_ = 0;
         return;
@@ -231,45 +269,135 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
             if (dt_us > self->win_render_max_us_) {
                 self->win_render_max_us_ = dt_us;
             }
+            self->render_samples_us_[self->render_sample_head_] = static_cast<uint32_t>(std::min<int64_t>(dt_us, UINT32_MAX));
+            self->render_sample_head_ = static_cast<uint8_t>((self->render_sample_head_ + 1U) & 63U);
+            if (self->render_sample_count_ < 64U) self->render_sample_count_++;
         }
         self->render_start_us_ = 0;
         self->win_frames_++;
+        if (self->v2_pending_acq_us_ > 0) {
+            const int64_t dma_us = (self->v2_pending_flush_start_us_ > 0 && now_us >= self->v2_pending_flush_start_us_)
+                                       ? (now_us - self->v2_pending_flush_start_us_)
+                                       : 0;
+            self->win_v2_dma_us_ += static_cast<uint64_t>(dma_us);
+            self->win_v2_dma_cnt_++;
+            self->v2_dma_samples_us_[self->v2_dma_head_] = static_cast<uint32_t>(std::min<int64_t>(dma_us, UINT32_MAX));
+            self->v2_dma_head_ = static_cast<uint8_t>((self->v2_dma_head_ + 1U) & 63U);
+            if (self->v2_dma_cnt_ < 64U) self->v2_dma_cnt_++;
+            self->v2_pending_acq_us_ = 0;
+            self->v2_pending_flush_start_us_ = 0;
+        }
 
         const int64_t win_us = now_us - self->perf_win_start_us_;
         if (win_us >= 2000000LL) {
+            auto calc_pct_ms = [](const uint32_t* arr, uint8_t cnt, uint32_t pct) -> float {
+                if (cnt == 0U) return 0.0f;
+                uint32_t tmp[64];
+                for (uint8_t i = 0U; i < cnt; ++i) tmp[i] = arr[i];
+                std::sort(tmp, tmp + cnt);
+                const uint8_t idx = static_cast<uint8_t>(std::min<uint32_t>(cnt - 1U, (static_cast<uint32_t>(cnt) * pct) / 100U));
+                return static_cast<float>(tmp[idx]) * 0.001f;
+            };
             const float win_s = static_cast<float>(win_us) * 1e-6f;
             const float fcnt = static_cast<float>(self->win_frames_);
             const float fps = (win_s > 0.0f) ? (fcnt / win_s) : 0.0f;
             const float avg_ms = (self->win_frames_ > 0U)
                                      ? (static_cast<float>(self->win_render_us_) / (fcnt * 1000.0f))
                                      : 0.0f;
+            const float p95_ms = calc_pct_ms(self->render_samples_us_, self->render_sample_count_, 95U);
+            const float p99_ms = calc_pct_ms(self->render_samples_us_, self->render_sample_count_, 99U);
             const float max_ms = static_cast<float>(self->win_render_max_us_) * 0.001f;
             const float wait_ms = (self->win_frames_ > 0U)
                                       ? (static_cast<float>(self->win_flush_wait_us_) / (fcnt * 1000.0f))
                                       : 0.0f;
+            const float wait_p95_ms = calc_pct_ms(self->flush_samples_us_, self->flush_sample_count_, 95U);
+            const float flushes_pf = (self->win_frames_ > 0U)
+                                         ? (static_cast<float>(self->win_flushes_) / fcnt)
+                                         : 0.0f;
             const float tick_ms = (self->win_ticks_ > 0U)
                                       ? (static_cast<float>(self->win_tick_us_) /
                                          (static_cast<float>(self->win_ticks_) * 1000.0f))
                                       : 0.0f;
+            const float v2_tick_ms = (self->win_ticks_ > 0U)
+                                         ? (static_cast<float>(self->win_v2_tick_us_) /
+                                            (static_cast<float>(self->win_ticks_) * 1000.0f))
+                                         : 0.0f;
+            const float eyes_tick_ms = (self->win_ticks_ > 0U)
+                                           ? (static_cast<float>(self->win_eyes_tick_us_) /
+                                              (static_cast<float>(self->win_ticks_) * 1000.0f))
+                                           : 0.0f;
+            const float sdf_avg_ms = (self->win_sdf_calls_ > 0U)
+                                         ? (static_cast<float>(self->win_sdf_us_) /
+                                            (static_cast<float>(self->win_sdf_calls_) * 1000.0f))
+                                         : 0.0f;
+            const float sdf_max_ms = static_cast<float>(self->win_sdf_max_us_) * 0.001f;
+            const uint32_t sdf_calls_s = (win_s > 0.0f)
+                                             ? static_cast<uint32_t>(static_cast<float>(self->win_sdf_calls_) / win_s)
+                                             : 0U;
+            const float eye_fps = (win_s > 0.0f) ? (static_cast<float>(self->win_eye_ticks_) / win_s) : 0.0f;
+            const uint32_t eye_inv_avg = (self->win_eye_inv_cnt_ > 0U)
+                                             ? (self->win_eye_inv_px_ / self->win_eye_inv_cnt_)
+                                             : 0U;
+            const uint32_t inv_px_avg = (self->win_frames_ > 0U)
+                                            ? static_cast<uint32_t>(self->win_inv_px_ / self->win_frames_)
+                                            : 0U;
+            const uint32_t dma_b_avg = inv_px_avg * 2U;
+            const uint32_t cf_avg_us = (self->win_v2_cf_cnt_ > 0U)
+                                           ? static_cast<uint32_t>(self->win_v2_cf_us_ / self->win_v2_cf_cnt_)
+                                           : 0U;
+            const uint32_t cf_p95_us = static_cast<uint32_t>(
+                calc_pct_ms(self->v2_cf_samples_us_, self->v2_cf_cnt_, 95U) * 1000.0f);
+            const uint32_t dma_avg_us = (self->win_v2_dma_cnt_ > 0U)
+                                            ? static_cast<uint32_t>(self->win_v2_dma_us_ / self->win_v2_dma_cnt_)
+                                            : 0U;
+            const uint32_t dma_p95_us = static_cast<uint32_t>(
+                calc_pct_ms(self->v2_dma_samples_us_, self->v2_dma_cnt_, 95U) * 1000.0f);
 
             taskENTER_CRITICAL(&self->perf_mux_);
             self->perf_stats_.fps = fps;
+            self->perf_stats_.eye_fps = eye_fps;
             self->perf_stats_.tick_avg_ms = tick_ms;
+            self->perf_stats_.v2_tick_avg_ms = v2_tick_ms;
+            self->perf_stats_.eyes_tick_avg_ms = eyes_tick_ms;
+            self->perf_stats_.sdf_avg_ms = sdf_avg_ms;
+            self->perf_stats_.sdf_max_ms = sdf_max_ms;
+            self->perf_stats_.sdf_calls_per_s = sdf_calls_s;
+            self->perf_stats_.sdf_hits = self->win_sdf_hits_;
+            self->perf_stats_.sdf_misses = self->win_sdf_misses_;
+            self->perf_stats_.eye_inv_px_avg = eye_inv_avg;
             self->perf_stats_.render_avg_ms = avg_ms;
+            self->perf_stats_.render_p95_ms = p95_ms;
+            self->perf_stats_.render_p99_ms = p99_ms;
             self->perf_stats_.render_max_ms = max_ms;
             self->perf_stats_.flush_wait_avg_ms = wait_ms;
+            self->perf_stats_.flush_wait_p95_ms = wait_p95_ms;
+            self->perf_stats_.flushes_per_frame = flushes_pf;
+            self->perf_stats_.inv_px_per_frame = inv_px_avg;
+            self->perf_stats_.dma_bytes_per_frame = dma_b_avg;
             self->perf_stats_.frames_in_window = self->win_frames_;
+            self->perf_stats_.trace_comp_flush_avg_us = cf_avg_us;
+            self->perf_stats_.trace_comp_flush_p95_us = cf_p95_us;
+            self->perf_stats_.trace_dma_done_avg_us = dma_avg_us;
+            self->perf_stats_.trace_dma_done_p95_us = dma_p95_us;
+            self->perf_stats_.eye_sdf_deferred = self->win_eye_sdf_deferred_;
             taskEXIT_CRITICAL(&self->perf_mux_);
 
             if ((now_us - self->last_perf_log_us_) >= 10000000LL && self->win_frames_ > 0U) {
                 self->last_perf_log_us_ = now_us;
                 ESP_LOGI(kTag,
-                         "Perf | FPS=%.1f TickAvg=%.1fms RenderAvg=%.1fms Max=%.1fms FlushWait=%.1fms DMAFree=%lu",
+                         "Perf | FPS=%.1f TAvg=%.1fms(V2=%.2f,Ey=%.2f,Sdf=%.2f/%lu) RAvg=%.1fms RP95=%.1fms Max=%.1fms FWait=%.1fms(P95=%.1f) InvPx=%lu DMAFree=%lu",
                          static_cast<double>(fps),
                          static_cast<double>(tick_ms),
+                         static_cast<double>(v2_tick_ms),
+                         static_cast<double>(eyes_tick_ms),
+                         static_cast<double>(sdf_avg_ms),
+                         static_cast<unsigned long>(sdf_calls_s),
                          static_cast<double>(avg_ms),
+                         static_cast<double>(p95_ms),
                          static_cast<double>(max_ms),
                          static_cast<double>(wait_ms),
+                         static_cast<double>(wait_p95_ms),
+                         static_cast<unsigned long>(inv_px_avg),
                          static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_DMA)));
             }
 
@@ -278,8 +406,32 @@ void DeskbotLcdDisplay::RenderPerfEventCb(lv_event_t* e) {
             self->win_render_max_us_ = 0;
             self->win_flush_wait_us_ = 0;
             self->win_tick_us_ = 0;
+            self->win_v2_tick_us_ = 0;
+            self->win_eyes_tick_us_ = 0;
+            self->win_sdf_calls_ = 0;
+            self->win_sdf_us_ = 0;
+            self->win_sdf_max_us_ = 0;
+            self->win_sdf_hits_ = 0;
+            self->win_sdf_misses_ = 0;
+            self->win_eye_inv_px_ = 0;
+            self->win_eye_inv_cnt_ = 0;
+            self->win_eye_ticks_ = 0;
+            self->win_inv_px_ = 0;
+            self->render_sample_head_ = 0U;
+            self->render_sample_count_ = 0U;
+            self->flush_sample_head_ = 0U;
+            self->flush_sample_count_ = 0U;
             self->win_ticks_ = 0;
             self->win_frames_ = 0;
+            self->win_flushes_ = 0;
+            self->win_v2_cf_us_ = 0;
+            self->win_v2_cf_cnt_ = 0;
+            self->win_v2_dma_us_ = 0;
+            self->win_v2_dma_cnt_ = 0;
+            self->v2_cf_head_ = 0U;
+            self->v2_cf_cnt_ = 0U;
+            self->v2_dma_head_ = 0U;
+            self->v2_dma_cnt_ = 0U;
         }
     }
 }
@@ -292,13 +444,67 @@ DisplayPerfStats DeskbotLcdDisplay::GetPerfStats() const {
     return out;
 }
 
+void DeskbotLcdDisplay::ResetPerfWindowLocked() {
+    const uint16_t buf_lines = perf_stats_.buf_lines;
+    const bool double_buf = perf_stats_.double_buffered;
+    perf_win_start_us_ = 0;
+    render_start_us_ = 0;
+    flush_wait_start_us_ = 0;
+    win_render_us_ = 0;
+    win_render_max_us_ = 0;
+    win_flush_wait_us_ = 0;
+    win_tick_us_ = 0;
+    win_v2_tick_us_ = 0;
+    win_eyes_tick_us_ = 0;
+    win_sdf_calls_ = 0;
+    win_sdf_us_ = 0;
+    win_sdf_max_us_ = 0;
+    win_sdf_hits_ = 0;
+    win_sdf_misses_ = 0;
+    win_eye_inv_px_ = 0;
+    win_eye_inv_cnt_ = 0;
+    win_eye_ticks_ = 0;
+    win_inv_px_ = 0;
+    render_sample_head_ = 0U;
+    render_sample_count_ = 0U;
+    flush_sample_head_ = 0U;
+    flush_sample_count_ = 0U;
+    win_ticks_ = 0;
+    win_frames_ = 0;
+    win_flushes_ = 0;
+    v2_pending_acq_us_ = 0;
+    v2_pending_flush_start_us_ = 0;
+    v2_last_present_ms_ = 0U;
+    win_v2_cf_us_ = 0;
+    win_v2_cf_cnt_ = 0;
+    win_v2_dma_us_ = 0;
+    win_v2_dma_cnt_ = 0;
+    v2_cf_head_ = 0U;
+    v2_cf_cnt_ = 0U;
+    v2_dma_head_ = 0U;
+    v2_dma_cnt_ = 0U;
+    win_eye_sdf_deferred_ = 0U;
+    taskENTER_CRITICAL(&perf_mux_);
+    perf_stats_ = DisplayPerfStats{};
+    perf_stats_.buf_lines = buf_lines;
+    perf_stats_.double_buffered = double_buf;
+    taskEXIT_CRITICAL(&perf_mux_);
+}
+
+std::string DeskbotLcdDisplay::GetGraphicsV2LastError() {
+    DisplayLockGuard lock(this);
+    const char* err = graphics_v2_.Status().last_error;
+    return (err && err[0] != '\0') ? std::string(err) : std::string();
+}
+
 void DeskbotLcdDisplay::SetupUI() {
     LcdDisplay::SetupUI();
 
     DisplayLockGuard lock(this);
-    lv_display_add_event_cb(display_, Co5300RounderEventCb, LV_EVENT_INVALIDATE_AREA, nullptr);
+    lv_display_add_event_cb(display_, Co5300RounderEventCb, LV_EVENT_INVALIDATE_AREA, this);
     lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_RENDER_START, this);
     lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_RENDER_READY, this);
+    lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_FLUSH_START, this);
     lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_FLUSH_WAIT_START, this);
     lv_display_add_event_cb(display_, RenderPerfEventCb, LV_EVENT_FLUSH_WAIT_FINISH, this);
     // Target 16 ms (~60 Hz) LVGL refresh cadence with partial dirty-rect flushing.
@@ -405,12 +611,43 @@ void DeskbotLcdDisplay::SetupUI() {
     idle_director_.Attach(scenarios_);
     idle_director_.SetIntervalRange(20.0f, 45.0f);
 
+    // Initialize Graphics V2 runtime strictly OFF by default (zero PSRAM ring alloc when OFF).
+    const bool gfx_v2_default =
+#ifdef DESKBOT_GRAPHICS_V2_DEFAULT_ON
+        (DESKBOT_GRAPHICS_V2_DEFAULT_ON != 0);
+#else
+        false;
+#endif
+    const bool gfx_v2_en = Settings("deskbot_cfg").GetBool("gfx_v2_en", gfx_v2_default);
+    graphics_v2_.Init(&eyes_, "/sdcard/media/v2_pilot",
+                      sd_storage_ ? static_cast<void*>(sd_storage_->GetIoMutex()) : nullptr);
+    graphics_v2_.SetEnabled(gfx_v2_en, lv_tick_get());
+
     // Dialogue/status/wake text intentionally disabled on AMOLED (clean procedural eyes & scenarios only)
 
     // Run procedural eye animation at 16 ms (~60 Hz target) with single dirty-rect scenario rasterizer.
     last_eyes_tick_ms_ = lv_tick_get();
     eyes_timer_ = lv_timer_create(EyesTimerCb, 16, this);
-    ESP_LOGI(kTag, "DeskbotEyes 466x466 procedural AMOLED UI initialized (16 ms eyes / 16 ms refr, 60 Hz target, no text, no neon border)");
+    v2_timer_ = lv_timer_create(V2TimerCb, 4, this);
+    ESP_LOGI(kTag, "DeskbotEyes 466x466 procedural AMOLED UI initialized (16 ms eyes / 4 ms V2 pacing / 16 ms refr)");
+}
+
+void DeskbotLcdDisplay::V2TimerCb(lv_timer_t* timer) {
+    auto* self = static_cast<DeskbotLcdDisplay*>(lv_timer_get_user_data(timer));
+    if (self == nullptr || !self->graphics_v2_.IsEnabled()) {
+        return;
+    }
+    const uint32_t now_ms = lv_tick_get();
+    const int64_t tv0 = esp_timer_get_time();
+    self->graphics_v2_.Tick(now_ms);
+    const int64_t tv1 = esp_timer_get_time();
+    if (tv1 > tv0) self->win_v2_tick_us_ += (tv1 - tv0);
+    self->v2_scene_active_.store(self->graphics_v2_.IsActive(), std::memory_order_release);
+    if (self->graphics_v2_.LastUpdatePresentedFrame()) {
+        self->v2_last_present_ms_ = now_ms;
+        self->v2_pending_acq_us_ = tv1;
+        self->v2_pending_flush_start_us_ = 0;
+    }
 }
 
 void DeskbotLcdDisplay::EyesTimerCb(lv_timer_t* timer) {
@@ -497,15 +734,62 @@ void DeskbotLcdDisplay::EyesTimerCb(lv_timer_t* timer) {
         self->scenarios_.SetMusicFrame(mf, show_badge);
         self->eyes_.SetMusicReactive(mf.external_music_active, mf.bass_pulse, mf.beat_phase,
                                      mf.bands[2], mf.energy);
-        self->idle_director_.Tick(wall_dt_ms, self->eyes_.GetDeviceState(), self->scenarios_);
+        // Rev.12.1: pause autonomous legacy idle scenarios while Graphics V2 owns the stage.
+        if (self->graphics_v2_.IsActive()) {
+            self->idle_director_.NotifyUserActivity();
+        } else {
+            self->idle_director_.Tick(wall_dt_ms, self->eyes_.GetDeviceState(), self->scenarios_);
+        }
         const auto gesture_ev = self->touch_gesture_.Tick(now_ms);
         if (gesture_ev.type != deskbot::TouchGestureType::kNone) {
             self->HandleTouchGestureLocked(gesture_ev);
         }
         self->scenarios_.Tick(dt_ms, self->eyes_.GetDeviceState());
+        if (!self->graphics_v2_.IsEnabled()) {
+            self->v2_scene_active_.store(false, std::memory_order_release);
+        }
+        const bool v2_active = self->graphics_v2_.IsActive();
         const uint32_t eyes_dt_ms = std::clamp<uint32_t>(wall_dt_ms, 1U, 1000U);
+        self->eyes_.SetV2SceneActive(v2_active);
         self->eyes_.SetCovered(self->phone_ui_.IsMediaVisible());
-        self->eyes_.Tick(eyes_dt_ms);
+        self->eyes_accum_dt_ms_ += eyes_dt_ms;
+        // Rev.12.2: defer heavy eye SDF rasterization when a V2 prop deadline or flush is imminent.
+        bool defer_sdf = false;
+        if (v2_active) {
+            const uint32_t ms_to_next = self->graphics_v2_.MsUntilNextFrame(now_ms);
+            const bool prop_imminent = (ms_to_next <= 22U);
+            const bool prop_flushing = (self->v2_pending_acq_us_ != 0) ||
+                                       ((now_ms - self->v2_last_present_ms_) < 12U);
+            if ((prop_imminent || prop_flushing) && self->eyes_accum_dt_ms_ < 64U) {
+                defer_sdf = true;
+                self->win_eye_sdf_deferred_++;
+            }
+        }
+        // Rev.12.1: default v2_eye_fps_cap_ = 60 Hz (tunable 25|30|60) avoids dirty-rect coalescing spikes.
+        const uint32_t eye_period_ms = (v2_active && self->v2_eye_fps_cap_ > 0U && self->v2_eye_fps_cap_ < 60U)
+                                           ? (1000U / static_cast<uint32_t>(self->v2_eye_fps_cap_))
+                                           : 0U;
+        if (!defer_sdf && (eye_period_ms == 0U || self->eyes_accum_dt_ms_ >= eye_period_ms)) {
+            const uint32_t step_ms = std::clamp<uint32_t>(self->eyes_accum_dt_ms_, 1U, 1000U);
+            self->eyes_accum_dt_ms_ = 0U;
+            const int64_t te0 = esp_timer_get_time();
+            self->eyes_.Tick(step_ms);
+            const int64_t te1 = esp_timer_get_time();
+            if (te1 > te0) self->win_eyes_tick_us_ += (te1 - te0);
+            self->win_eye_ticks_++;
+            uint32_t sdf_calls = 0U, sdf_max_us = 0U, sdf_hits = 0U, sdf_misses = 0U;
+            uint32_t eye_inv_px = 0U, eye_inv_cnt = 0U;
+            uint64_t sdf_total_us = 0U;
+            self->eyes_.ConsumeSdfPerf(sdf_calls, sdf_total_us, sdf_max_us,
+                                       sdf_hits, sdf_misses, eye_inv_px, eye_inv_cnt);
+            self->win_sdf_calls_ += sdf_calls;
+            self->win_sdf_us_ += sdf_total_us;
+            self->win_sdf_hits_ += sdf_hits;
+            self->win_sdf_misses_ += sdf_misses;
+            self->win_eye_inv_px_ += eye_inv_px;
+            self->win_eye_inv_cnt_ += eye_inv_cnt;
+            if (sdf_max_us > self->win_sdf_max_us_) self->win_sdf_max_us_ = sdf_max_us;
+        }
         self->sd_media_.Tick(now_ms);
         self->subtitle_.Tick(now_ms, self->eyes_.GetDeviceState());
         self->phone_ui_.SetVoiceMicActive(self->pending_voice_mic_active_.load(std::memory_order_acquire));
@@ -830,7 +1114,11 @@ void DeskbotLcdDisplay::HandleTouchGestureLocked(const deskbot::TouchGestureEven
 
 bool DeskbotLcdDisplay::StopActiveScenarioOrMedia() {
     DisplayLockGuard lock(this);
-    const bool was_active = scenarios_.IsActive() || sd_media_.IsVisible(MediaLayer::kForeground);
+    const bool v2_active = graphics_v2_.IsActive();
+    if (v2_active) {
+        graphics_v2_.Stop(lv_tick_get(), "stop");
+    }
+    const bool was_active = v2_active || scenarios_.IsActive() || sd_media_.IsVisible(MediaLayer::kForeground);
     if (was_active) {
         scenarios_.StopScenario(true);
         sd_media_.HideAll();
@@ -1027,6 +1315,14 @@ void DeskbotLcdDisplay::SetDeviceUiState(deskbot::DeviceUiState state) {
     DisplayLockGuard lock(this);
     if (state != deskbot::DeviceUiState::kIdle) {
         idle_director_.NotifyUserActivity();
+        if (graphics_v2_.IsActive()) {
+            const auto ev = (state == deskbot::DeviceUiState::kListening) ? deskbot::V2EventType::kListening
+                          : (state == deskbot::DeviceUiState::kSpeaking)  ? deskbot::V2EventType::kSpeaking
+                          : (state == deskbot::DeviceUiState::kThinking)  ? deskbot::V2EventType::kThinking
+                          : (state == deskbot::DeviceUiState::kSleepy)    ? deskbot::V2EventType::kSleep
+                                                                          : deskbot::V2EventType::kError;
+            graphics_v2_.EnqueueEvent(ev, deskbot::V2SceneId::kNone, lv_tick_get());
+        }
     }
     if (state == deskbot::DeviceUiState::kListening && !scenarios_.IsActive() &&
         sd_media_.IsVisible(MediaLayer::kForeground)) {
@@ -1080,6 +1376,9 @@ void DeskbotLcdDisplay::SetMusicFrame(const deskbot::MusicFrame& frame, bool sho
 void DeskbotLcdDisplay::OnTouchInput(int32_t x, int32_t y, bool pressed) {
     {
         DisplayLockGuard lock(this);
+        if (pressed && graphics_v2_.IsActive()) {
+            graphics_v2_.EnqueueEvent(deskbot::V2EventType::kTouch, deskbot::V2SceneId::kNone, lv_tick_get());
+        }
         scenarios_.OnUserActivity();
         idle_director_.NotifyUserActivity();
         eyes_.OnTouch(x, y, pressed);
@@ -1135,6 +1434,9 @@ bool DeskbotLcdDisplay::PlayEyeMotion(const char* name) {
 
 bool DeskbotLcdDisplay::PlayScenario(const char* name, uint32_t duration_ms) {
     DisplayLockGuard lock(this);
+    if (graphics_v2_.IsActive()) {
+        graphics_v2_.EnqueueEvent(deskbot::V2EventType::kLegacyScenario, deskbot::V2SceneId::kNone, lv_tick_get());
+    }
     idle_director_.NotifyUserActivity();
     const auto id = deskbot::ScenarioFromName(name);
     if (id != deskbot::ScenarioId::kNone)
@@ -1148,8 +1450,374 @@ bool DeskbotLcdDisplay::PlayCustomScenario(const deskbot::ScenarioDef& def,
                                            uint32_t duration_ms,
                                            uint8_t priority) {
     DisplayLockGuard lock(this);
+    if (graphics_v2_.IsActive()) {
+        graphics_v2_.EnqueueEvent(deskbot::V2EventType::kLegacyScenario, deskbot::V2SceneId::kNone, lv_tick_get());
+    }
     idle_director_.NotifyUserActivity();
     return scenarios_.PlayCustomScenario(def, priority, duration_ms);
+}
+
+void DeskbotLcdDisplay::SetGraphicsV2Enabled(bool enabled, bool persist) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetEnabled(enabled, lv_tick_get());
+    v2_scene_active_.store(graphics_v2_.IsActive(), std::memory_order_release);
+    if (persist) {
+        Settings cfg("deskbot_cfg", true);
+        cfg.SetBool("gfx_v2_en", enabled);
+    }
+}
+
+bool DeskbotLcdDisplay::IsGraphicsV2Enabled() {
+    DisplayLockGuard lock(this);
+    return graphics_v2_.IsEnabled();
+}
+
+void DeskbotLcdDisplay::SetGraphicsV2FpsCap(uint8_t fps_cap) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetPropFpsCap(fps_cap);
+}
+
+void DeskbotLcdDisplay::SetGraphicsV2WorkerPriority(uint8_t prio) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetWorkerPriority(prio);
+}
+
+void DeskbotLcdDisplay::SetGraphicsV2RingSlots(uint8_t slots) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetPreferredRingSlots(slots);
+}
+
+void DeskbotLcdDisplay::SetGraphicsV2DirtyRect(bool enabled) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetDirtyRectEnabled(enabled);
+}
+
+void DeskbotLcdDisplay::SetGraphicsV2EyeFpsCap(uint8_t fps_cap) {
+    DisplayLockGuard lock(this);
+    if (fps_cap == 25U || fps_cap == 30U || fps_cap == 60U) {
+        v2_eye_fps_cap_ = fps_cap;
+        eyes_accum_dt_ms_ = 0U;
+    }
+}
+
+void DeskbotLcdDisplay::SetGraphicsV2IoUnbuffered(bool unbuffered) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetIoUnbuffered(unbuffered);
+}
+
+uint8_t DeskbotLcdDisplay::GetGraphicsV2FpsCap() {
+    DisplayLockGuard lock(this);
+    return graphics_v2_.GetPropFpsCap();
+}
+
+bool DeskbotLcdDisplay::PlayGraphicsV2Scene(const char* scene_name, bool loop) {
+    const auto sid = deskbot::V2SceneFromName(scene_name);
+    if (sid == deskbot::V2SceneId::kNone) return false;
+    DisplayLockGuard lock(this);
+    if (!graphics_v2_.IsEnabled()) return false;
+    if (scenarios_.IsActive()) scenarios_.StopScenario(false);
+    idle_director_.NotifyUserActivity();
+    const bool ok = graphics_v2_.Play(sid, lv_tick_get(), loop, false);
+    v2_scene_active_.store(graphics_v2_.IsActive(), std::memory_order_release);
+    return ok;
+}
+
+bool DeskbotLcdDisplay::PlayGraphicsV2SceneSteady(const char* scene_name) {
+    const auto sid = deskbot::V2SceneFromName(scene_name);
+    if (sid == deskbot::V2SceneId::kNone) return false;
+    DisplayLockGuard lock(this);
+    if (!graphics_v2_.IsEnabled()) return false;
+    if (scenarios_.IsActive()) scenarios_.StopScenario(false);
+    idle_director_.NotifyUserActivity();
+    ResetPerfWindowLocked();
+    const bool ok = graphics_v2_.PlaySteady(sid, lv_tick_get());
+    v2_scene_active_.store(graphics_v2_.IsActive(), std::memory_order_release);
+    return ok;
+}
+
+void DeskbotLcdDisplay::StopGraphicsV2Scene(const char* reason) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.Stop(lv_tick_get(), reason ? reason : "stop");
+    v2_scene_active_.store(graphics_v2_.IsActive(), std::memory_order_release);
+}
+
+void DeskbotLcdDisplay::ReloadGraphicsV2Pack() {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetPackRoot("/sdcard/media/v2_pilot");
+}
+
+void DeskbotLcdDisplay::SetGraphicsV2PackRoot(const char* abs_root) {
+    if (!abs_root || abs_root[0] == '\0') return;
+    DisplayLockGuard lock(this);
+    if (graphics_v2_.IsEnabled()) {
+        graphics_v2_.SetEnabled(false, lv_tick_get());
+    }
+    v2_scene_active_.store(false, std::memory_order_release);
+    graphics_v2_.SetPackRoot(abs_root);
+}
+
+std::string DeskbotLcdDisplay::GraphicsV2StatusJson(uint32_t music_drops, uint32_t ota_defers) {
+    const DisplayPerfStats ps = GetPerfStats();
+    deskbot::DisplayRenderTelemetry dp{};
+    dp.lvgl_fps = ps.fps;
+    dp.eye_fps = ps.eye_fps;
+    dp.tick_avg_ms = ps.tick_avg_ms;
+    dp.v2_tick_avg_ms = ps.v2_tick_avg_ms;
+    dp.eyes_tick_avg_ms = ps.eyes_tick_avg_ms;
+    dp.sdf_avg_ms = ps.sdf_avg_ms;
+    dp.sdf_max_ms = ps.sdf_max_ms;
+    dp.sdf_calls_s = ps.sdf_calls_per_s;
+    dp.sdf_hits = ps.sdf_hits;
+    dp.sdf_misses = ps.sdf_misses;
+    dp.eye_inv_px_avg = ps.eye_inv_px_avg;
+    dp.render_avg_ms = ps.render_avg_ms;
+    dp.render_p95_ms = ps.render_p95_ms;
+    dp.render_p99_ms = ps.render_p99_ms;
+    dp.render_max_ms = ps.render_max_ms;
+    dp.flush_wait_avg_ms = ps.flush_wait_avg_ms;
+    dp.flush_wait_p95_ms = ps.flush_wait_p95_ms;
+    dp.flushes_per_frame = ps.flushes_per_frame;
+    dp.inv_px_avg = ps.inv_px_per_frame;
+    dp.dma_bytes_avg = ps.dma_bytes_per_frame;
+    dp.buf_lines = ps.buf_lines;
+    dp.double_buf = ps.double_buffered;
+    dp.ota_defers = ota_defers;
+    dp.trace_comp_flush_avg_us = ps.trace_comp_flush_avg_us;
+    dp.trace_comp_flush_p95_us = ps.trace_comp_flush_p95_us;
+    dp.trace_dma_done_avg_us = ps.trace_dma_done_avg_us;
+    dp.trace_dma_done_p95_us = ps.trace_dma_done_p95_us;
+    dp.eye_sdf_deferred = ps.eye_sdf_deferred;
+    DisplayLockGuard lock(this);
+    return graphics_v2_.StatusJson(music_drops, &dp);
+}
+
+bool DeskbotLcdDisplay::PanelIoColorTransDoneCb(esp_lcd_panel_io_handle_t io,
+                                                esp_lcd_panel_io_event_data_t* edata,
+                                                void* user_ctx) {
+    (void)io;
+    (void)edata;
+    auto* self = static_cast<DeskbotLcdDisplay*>(user_ctx);
+    if (self == nullptr) {
+        return false;
+    }
+    if (self->r12_bench_active_.load(std::memory_order_acquire)) {
+        self->r12_trans_done_seq_.fetch_add(1U, std::memory_order_relaxed);
+        BaseType_t hp_woken = pdFALSE;
+        if (self->r12_done_sem_ != nullptr) {
+            xSemaphoreGiveFromISR(self->r12_done_sem_, &hp_woken);
+        }
+        return hp_woken == pdTRUE;
+    }
+    if (self->display_ != nullptr) {
+        lv_display_flush_ready(self->display_);
+    }
+    return false;
+}
+
+void DeskbotLcdDisplay::ReapFinishedR12WorkerIfSafe() {
+    if (r12_worker_task_ == nullptr) {
+        return;
+    }
+    // NEVER delete a task that may still be blocked inside SPI driver (portMAX_DELAY).
+    if (!r12_ctrl_.IsWorkerExited() || r12_ctrl_.IsWorkerOrphaned()) {
+        return;
+    }
+    if (eTaskGetState(r12_worker_task_) != eSuspended) {
+        return;
+    }
+    TaskHandle_t h = r12_worker_task_;
+    const bool in_psram = r12_worker_stack_psram_;
+    r12_worker_task_ = nullptr;
+    r12_worker_stack_psram_ = false;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    if (in_psram) {
+        vTaskDeleteWithCaps(h);
+    } else {
+        vTaskDelete(h);
+    }
+#else
+    (void)in_psram;
+    vTaskDelete(h);
+#endif
+}
+
+void DeskbotLcdDisplay::R12SupervisorTimerCb(void* arg) {
+    auto* self = static_cast<DeskbotLcdDisplay*>(arg);
+    if (self == nullptr) {
+        return;
+    }
+    const bool tripped = self->r12_ctrl_.PollSupervisor(esp_timer_get_time());
+    if (tripped) {
+        ESP_LOGE(kTag,
+                 "R12-A supervisor tripped RECOVERY_REQUIRED (job=%lu, stuck_phase=%s, buf_retained=%d, orphaned=%d)",
+                 static_cast<unsigned long>(self->r12_ctrl_.JobId()),
+                 R12BenchPhaseName(self->r12_ctrl_.StuckPhase()),
+                 self->r12_ctrl_.IsBufferRetained() ? 1 : 0,
+                 self->r12_ctrl_.IsWorkerOrphaned() ? 1 : 0);
+        if (self->r12_sup_timer_ != nullptr) {
+            (void)esp_timer_stop(self->r12_sup_timer_);
+        }
+    } else if (self->r12_ctrl_.State() != R12BenchState::kRunning && self->r12_sup_timer_ != nullptr) {
+        (void)esp_timer_stop(self->r12_sup_timer_);
+    }
+}
+
+void DeskbotLcdDisplay::R12WorkerTaskEntry(void* arg) {
+    auto* self = static_cast<DeskbotLcdDisplay*>(arg);
+    if (self != nullptr) {
+        self->r12_ctrl_.RunWorker();
+        if (self->r12_ctrl_.State() != R12BenchState::kRunning && self->r12_sup_timer_ != nullptr) {
+            (void)esp_timer_stop(self->r12_sup_timer_);
+        }
+    }
+    // Never self-delete WithCaps task; caller reaps only after eSuspended && !orphaned.
+    vTaskSuspend(nullptr);
+}
+
+std::string DeskbotLcdDisplay::StartR12TileDmaMicrobench() {
+    ReapFinishedR12WorkerIfSafe();
+    if (r12_worker_task_ != nullptr) {
+        if (r12_ctrl_.IsWorkerOrphaned() || r12_ctrl_.State() == R12BenchState::kRecoveryRequired) {
+            return r12_ctrl_.StatusJson(
+                esp_timer_get_time(),
+                static_cast<uint32_t>(heap_caps_get_minimum_free_size(MALLOC_CAP_DMA)),
+                static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)),
+                static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+        }
+        return "{\"ok\":false,\"error\":\"previous_worker_still_active\"}";
+    }
+
+    static constexpr int kCo5300NopCmd = static_cast<int>(0x02ULL << 24);
+    const R12BenchOps ops = {
+        .now_us = [](void*) -> int64_t { return esp_timer_get_time(); },
+        .sleep_ms = [](void*, uint32_t ms) { vTaskDelay(pdMS_TO_TICKS(ms)); },
+        .acquire_panel = [](void* ctx) -> bool {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            DisplayLockGuard lock(self);
+            if (self->graphics_v2_.IsEnabled() || self->graphics_v2_.IsActive() ||
+                self->panel_ == nullptr || self->panel_io_ == nullptr ||
+                self->display_ == nullptr || self->r12_done_sem_ == nullptr) {
+                return false;
+            }
+            self->r12_paused_refr_timer_ = lv_display_get_refr_timer(self->display_);
+            if (self->r12_paused_refr_timer_ != nullptr) lv_timer_pause(self->r12_paused_refr_timer_);
+            if (self->eyes_timer_ != nullptr) lv_timer_pause(self->eyes_timer_);
+            if (self->v2_timer_ != nullptr) lv_timer_pause(self->v2_timer_);
+            self->r12_bench_active_.store(true, std::memory_order_release);
+            return true;
+        },
+        .release_panel = [](void* ctx) {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            self->r12_bench_active_.store(false, std::memory_order_release);
+            DisplayLockGuard lock(self);
+            if (self->r12_paused_refr_timer_ != nullptr) {
+                lv_timer_resume(self->r12_paused_refr_timer_);
+                self->r12_paused_refr_timer_ = nullptr;
+            }
+            if (self->eyes_timer_ != nullptr) lv_timer_resume(self->eyes_timer_);
+            if (self->v2_timer_ != nullptr) lv_timer_resume(self->v2_timer_);
+            if (self->display_ != nullptr) lv_obj_invalidate(lv_display_get_screen_active(self->display_));
+        },
+        .alloc_dma_buf = [](void*, size_t bytes) -> void* {
+            if (heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL) < bytes + 8192U) {
+                return nullptr;
+            }
+            return heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        },
+        .free_dma_buf = [](void*, void* ptr) { heap_caps_free(ptr); },
+        .nop_fence = [](void* ctx) -> int {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            return static_cast<int>(esp_lcd_panel_io_tx_param(self->panel_io_, kCo5300NopCmd, nullptr, 0));
+        },
+        .submit_bitmap = [](void* ctx, int x1, int y1, int x2, int y2, const void* buf) -> int {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            return static_cast<int>(esp_lcd_panel_draw_bitmap(self->panel_, x1, y1, x2, y2, buf));
+        },
+        .wait_done_cb = [](void* ctx, uint32_t timeout_ms) -> bool {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            return xSemaphoreTake(self->r12_done_sem_, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+        },
+        .drain_done_cb = [](void* ctx) {
+            auto* self = static_cast<DeskbotLcdDisplay*>(ctx);
+            (void)xSemaphoreTake(self->r12_done_sem_, 0);
+        },
+    };
+
+    uint32_t job_id = 0U;
+    std::string err;
+    R12BenchConfig cfg{};
+    if (!r12_ctrl_.StartJob(ops, this, cfg, job_id, err)) {
+        char ebuf[192]{};
+        std::snprintf(ebuf, sizeof(ebuf),
+                      "{\"ok\":false,\"error\":\"%.47s\",\"state\":\"%s\",\"recovery_required\":%s}",
+                      err.c_str(),
+                      R12BenchStateName(r12_ctrl_.State()),
+                      (r12_ctrl_.State() == R12BenchState::kRecoveryRequired) ? "true" : "false");
+        return std::string(ebuf);
+    }
+
+    if (r12_sup_timer_ == nullptr) {
+        const esp_timer_create_args_t args = {
+            .callback = &DeskbotLcdDisplay::R12SupervisorTimerCb,
+            .arg = this,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "r12_sup",
+            .skip_unhandled_events = true,
+        };
+        if (esp_timer_create(&args, &r12_sup_timer_) != ESP_OK) {
+            r12_bench_active_.store(false, std::memory_order_release);
+            r12_ctrl_.AbortBeforeWorkerStart();
+            return "{\"ok\":false,\"error\":\"supervisor_timer_failed\"}";
+        }
+    }
+
+    BaseType_t rc = pdFAIL;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    r12_worker_stack_psram_ = true;
+    rc = xTaskCreatePinnedToCoreWithCaps(
+        &DeskbotLcdDisplay::R12WorkerTaskEntry,
+        "r12_bench",
+        4096,
+        this,
+        2,
+        &r12_worker_task_,
+        0,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (rc != pdPASS || r12_worker_task_ == nullptr) {
+        r12_worker_stack_psram_ = false;
+    }
+#endif
+    if (rc != pdPASS || r12_worker_task_ == nullptr) {
+        r12_worker_stack_psram_ = false;
+        rc = xTaskCreatePinnedToCore(
+            &DeskbotLcdDisplay::R12WorkerTaskEntry, "r12_bench", 4096, this, 2, &r12_worker_task_, 0);
+    }
+    if (rc != pdPASS || r12_worker_task_ == nullptr) {
+        r12_worker_task_ = nullptr;
+        r12_bench_active_.store(false, std::memory_order_release);
+        r12_ctrl_.AbortBeforeWorkerStart();
+        return "{\"ok\":false,\"error\":\"worker_create_failed\"}";
+    }
+
+    (void)esp_timer_start_periodic(r12_sup_timer_, 100000);  // 100 ms independent supervisor
+    ESP_LOGI(kTag, "R12-A async job started (job_id=%lu, mode=dma_sram, psram_dma_direct=0)",
+             static_cast<unsigned long>(job_id));
+    return GetR12TileDmaMicrobenchStatus();
+}
+
+std::string DeskbotLcdDisplay::GetR12TileDmaMicrobenchStatus() {
+    std::string out = r12_ctrl_.StatusJson(
+        esp_timer_get_time(),
+        static_cast<uint32_t>(heap_caps_get_minimum_free_size(MALLOC_CAP_DMA)),
+        static_cast<uint32_t>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)),
+        static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    ReapFinishedR12WorkerIfSafe();
+    return out;
+}
+
+std::string DeskbotLcdDisplay::CancelR12TileDmaMicrobench() {
+    r12_ctrl_.RequestCancel(esp_timer_get_time());
+    return GetR12TileDmaMicrobenchStatus();
 }
 
 void DeskbotLcdDisplay::SetAutoplaySeed(uint32_t seed) {
@@ -1380,6 +2048,9 @@ void DeskbotLcdDisplay::SyncOverlayActiveLocked() {
         if (eyes_timer_ != nullptr) {
             lv_timer_pause(eyes_timer_);
         }
+        if (v2_timer_ != nullptr) {
+            lv_timer_pause(v2_timer_);
+        }
     } else {
         if (eyes_layer_ != nullptr) {
             lv_obj_clear_flag(eyes_layer_, LV_OBJ_FLAG_HIDDEN);
@@ -1387,6 +2058,9 @@ void DeskbotLcdDisplay::SyncOverlayActiveLocked() {
         last_eyes_tick_ms_ = lv_tick_get();
         if (eyes_timer_ != nullptr) {
             lv_timer_resume(eyes_timer_);
+        }
+        if (v2_timer_ != nullptr) {
+            lv_timer_resume(v2_timer_);
         }
     }
     if (overlay_state_cb_) {

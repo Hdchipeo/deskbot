@@ -16,6 +16,7 @@ import {
 import { DEFAULT_MCP_HUB_BASE_URL, memoryToolIdForDevice } from "./mcp_hub_client.mjs";
 import { handleOwnerOta } from "./nemo_ota_api.mjs";
 import { handleAudioCatalogManifest, handleAudioCatalogStage } from "./audio_catalog.mjs";
+import { handleOwnerGraphicsV2 } from "./nemo_graphics_v2_api.mjs";
 import {
   handleOwnerVoiceConfig,
   handleOwnerVoiceUsage,
@@ -52,7 +53,7 @@ function corsHeaders(request) {
     return {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Nemo-Admin-Key",
       "Access-Control-Max-Age": "86400",
       Vary: "Origin",
     };
@@ -655,6 +656,14 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
     return op === "manifest"
       ? handleAudioCatalogManifest(request, env, cors)
       : handleAudioCatalogStage(request, env, owned.device_id, cors);
+  }
+
+  const graphicsV2Match = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})(\/graphics-v2\/.+)$/);
+  if (graphicsV2Match) {
+    const [, deviceId, subPath] = graphicsV2Match;
+    const owned = await requireOwnedDevice(env, auth.userId, deviceId);
+    if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    return handleOwnerGraphicsV2({ request, env, auth, device: owned, subPath });
   }
 
   const voiceCfgMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);

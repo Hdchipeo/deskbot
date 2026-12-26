@@ -14,6 +14,7 @@
 #include "deskbot_imu_reactions.h"
 #include "deskbot_mic_recorder.h"
 #include "deskbot_motion.h"
+#include "deskbot_power_policy.h"
 #include "deskbot_music_jukebox.h"
 #include "deskbot_music_manager.h"
 #include "deskbot_music_types.h"
@@ -28,6 +29,7 @@
 #include "deskbot_sd_scenarios.h"
 #include "deskbot_sd_storage.h"
 #include "deskbot_servo_hal.h"
+#include "deskbot_v2_pilot_pull.h"
 #include "deskbot_voice_gateway.h"
 #include "deskbot_wifi_config_service.h"
 #include "wifi_board.h"
@@ -82,11 +84,11 @@ namespace {
 class DeskbotPmic : public Axp2101 {
 public:
     bool ExternalPowerGood() {
-        // AXP2101 STATUS1.VBUS_GOOD and STATUS2.VBUS_FAULT. A USB-only
-        // board has 0% SOC and no charging current even with valid input.
+        // AXP2101 STATUS1.VBUS_GOOD and STATUS2.VBUS_FAULT / BAT direction.
+        // USB-only boards report 0% SOC and no charging current even with valid input.
         uint8_t status[2]{};
         ReadRegs(0x00, status, sizeof(status));
-        return (status[0] & 0x20) && !(status[1] & 0x08) && (status[1] & 0x60) == 0;
+        return deskbot_fw::ParseAxp2101ExternalPowerGood(status[0], status[1]);
     }
 
     DeskbotPmic(i2c_master_bus_handle_t i2c_bus, uint8_t addr) : Axp2101(i2c_bus, addr) {
@@ -134,7 +136,14 @@ public:
 protected:
     void SetBrightnessImpl(uint8_t brightness) override {
         auto display = Board::GetInstance().GetDisplay();
+        auto* deskbot_disp = static_cast<deskbot_fw::DeskbotLcdDisplay*>(display);
+        if (deskbot_disp != nullptr && deskbot_disp->IsR12PanelBlocked()) {
+            return;
+        }
         DisplayLockGuard lock(display);
+        if (deskbot_disp != nullptr && deskbot_disp->IsR12PanelBlocked()) {
+            return;
+        }
         uint8_t data[1] = {static_cast<uint8_t>((255U * brightness) / 100U)};
         int lcd_cmd = 0x51;
         lcd_cmd &= 0xff;
@@ -188,6 +197,7 @@ private:
     deskbot_fw::DeskbotMusicJukebox jukebox_{};
     deskbot_fw::DeskbotRtcScheduler rtc_scheduler_{};
     deskbot_fw::DeskbotCloudBridge cloud_bridge_{};
+    deskbot_fw::DeskbotV2PilotPuller v2_pilot_puller_{};
     bool music_search_ = false;
     uint32_t lookup_generation_ = 0;
     unsigned requested_assets_ = 0;
@@ -224,6 +234,13 @@ private:
     std::atomic<int8_t> cached_battery_pct_{-1};
     std::atomic<bool> cached_battery_charging_{false};
     std::atomic<bool> cached_battery_discharging_{false};
+    std::atomic<bool> cached_ext_power_good_{false};
+    std::atomic<bool> pmic_policy_synced_{false};
+    std::atomic<bool> last_policy_discharging_{false};
+    std::atomic<bool> last_policy_ext_good_{false};
+    std::atomic<uint32_t> idle_shutdown_suppressed_count_{0U};
+    std::mutex bench_mode_mutex_;
+    deskbot_fw::BenchModeState bench_mode_{};
     std::atomic<int64_t> last_pmic_poll_us_{0};
     std::atomic<int> pending_brightness_commit_{-1};
     std::atomic<int> pending_volume_commit_{-1};
@@ -440,13 +457,64 @@ private:
             }
         });
         power_save_timer_->OnShutdownRequest([this]() {
+            const bool ext_good = (pmic_ != nullptr) && pmic_->ExternalPowerGood();
+            const bool discharging = (pmic_ != nullptr) && pmic_->IsDischarging();
+            cached_ext_power_good_.store(ext_good, std::memory_order_release);
+            cached_battery_discharging_.store(discharging, std::memory_order_relaxed);
+            const auto decision = deskbot_fw::EvaluatePowerSavePolicy(
+                {ext_good, cached_battery_charging_.load(std::memory_order_relaxed), discharging,
+                 ui_overlay_active_.load(std::memory_order_acquire), false});
+            if (!decision.allow_idle_shutdown) {
+                const uint32_t count =
+                    idle_shutdown_suppressed_count_.fetch_add(1U, std::memory_order_relaxed) + 1U;
+                ESP_LOGW(TAG, "Idle shutdown suppressed (#%lu): ExternalPowerGood=1 discharging=0",
+                         static_cast<unsigned long>(count));
+                if (power_save_timer_ != nullptr) {
+                    power_save_timer_->WakeUp();
+                }
+                Application::GetInstance().Schedule([this]() { SyncPowerSaveTimerPolicy(true); });
+                return;
+            }
             mic_recorder_.StopRecording(true);
+            // Release SD clip handles and avoid persisting stale gfx_v2_en=true across power-save shutdown.
+            if (display_ != nullptr && display_->IsGraphicsV2Enabled()) {
+                display_->SetGraphicsV2Enabled(false, true);
+            }
             sd_storage_.Deinit();
             if (pmic_ != nullptr) {
                 pmic_->PowerOff();
             }
         });
         power_save_timer_->SetEnabled(true);
+    }
+
+    void SyncPowerSaveTimerPolicy(bool wake_if_disabled = false) {
+        const bool ext_good = cached_ext_power_good_.load(std::memory_order_acquire);
+        const bool charging = cached_battery_charging_.load(std::memory_order_relaxed);
+        const bool discharging = cached_battery_discharging_.load(std::memory_order_relaxed);
+        const bool overlay = ui_overlay_active_.load(std::memory_order_acquire);
+        const int64_t now_us = esp_timer_get_time();
+        bool expired = false;
+        bool vbus_lost = false;
+        bool bench_active = false;
+        {
+            std::lock_guard<std::mutex> lock(bench_mode_mutex_);
+            bench_active = bench_mode_.RefreshAndIsActive(
+                now_us, ext_good && !discharging, &expired, &vbus_lost);
+        }
+        if (expired) {
+            ESP_LOGI(TAG, "Bench mode expired; normal power-save policy restored");
+        } else if (vbus_lost) {
+            ESP_LOGW(TAG, "Bench mode cleared due to VBUS loss/discharge; battery protection active");
+        }
+        const auto decision = deskbot_fw::EvaluatePowerSavePolicy(
+            {ext_good, charging, discharging, overlay, bench_active});
+        if (power_save_timer_ != nullptr) {
+            power_save_timer_->SetEnabled(decision.timer_enabled);
+            if (!decision.timer_enabled && wake_if_disabled) {
+                power_save_timer_->WakeUp();
+            }
+        }
     }
 
     void InitializeI2c() {
@@ -549,6 +617,8 @@ private:
         io_config.lcd_cmd_bits = 32;
         io_config.lcd_param_bits = 8;
         io_config.flags.quad_mode = true;
+        // Rev.11c safety fix: keep direct PSRAM DMA disabled by default after R12-A bench hung SPI DMA on DB-001.
+        io_config.flags.psram_dma_direct = false;
         ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(SPI2_HOST, &io_config, &panel_io));
 
         const co5300_vendor_config_t vendor_config = {
@@ -618,9 +688,7 @@ private:
                 }
             } else {
                 overlay_servos_detached_.store(false, std::memory_order_release);
-                if (power_save_timer_ != nullptr) {
-                    power_save_timer_->SetEnabled(cached_battery_discharging_.load(std::memory_order_relaxed));
-                }
+                SyncPowerSaveTimerPolicy(false);
             }
         });
 
@@ -1382,21 +1450,24 @@ private:
                 const unsigned long dsp_max = static_cast<unsigned long>(music_mgr_.TakeDspMaxUs());
                 const auto sd_info = sd_storage_.GetInfo();
                 ESP_LOGI(TAG,
-                         "Health | FreeHeap=%lu MinHeap=%lu DMAFree=%lu PSRAM=%lu MotionStackFree=%u SfxStackFree=%u MusicStackFree=%u | "
-                         "FPS=%.1f TAvg=%.1fms RAvg=%.1fms RMax=%.1fms FWait=%.1fms (dbl=%d,lines=%u) | "
+                         "Health | FreeHeap=%lu MinHeap=%lu DMAFree=%lu PSRAM=%lu PSRAMLargest=%lu MotionStackFree=%u SfxStackFree=%u MusicStackFree=%u | "
+                         "FPS=%.1f TAvg=%.1fms RAvg=%.1fms RP95=%.1fms RMax=%.1fms FWait=%.1fms InvPx=%lu (dbl=%d,lines=%u) | "
                          "Pan=%.1f(%u,%s) Tilt=%.1f(%u,%s) | SD=%s(%lluMB,sc=%u,pack=%s,mdl=%s,fnt=%s) | Music=%s(%.1fbpm,meter=%s,bar=%u/%u,sub=%s,vibe=%s,sc=%.2f,mic=%.3f,nf=%.5f,ref=%.3f,agc=%.0fx,per=%.2f,ton=%.2f,bas=%.2f,dsp=%lu/%luus,drops=%lu,psram=%d,therm=%.2f)",
                          static_cast<unsigned long>(esp_get_free_heap_size()),
                          static_cast<unsigned long>(esp_get_minimum_free_heap_size()),
                          static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_DMA)),
                          static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+                         static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),
                          static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
                          static_cast<unsigned>(audio_mgr_.GetStackHighWaterMark()),
                          static_cast<unsigned>(music_mgr_.GetStackHighWaterMark()),
                          static_cast<double>(pstats.fps),
                          static_cast<double>(pstats.tick_avg_ms),
                          static_cast<double>(pstats.render_avg_ms),
+                         static_cast<double>(pstats.render_p95_ms),
                          static_cast<double>(pstats.render_max_ms),
                          static_cast<double>(pstats.flush_wait_avg_ms),
+                         static_cast<unsigned long>(pstats.inv_px_per_frame),
                          pstats.double_buffered ? 1 : 0,
                          static_cast<unsigned>(pstats.buf_lines),
                          static_cast<double>(tel.pan_deg), tel.pan_pulse_us, tel.pan_attached ? "ON" : "OFF",
@@ -1730,7 +1801,14 @@ private:
             if (!(ch >= 'a' && ch <= 'z') && !(ch >= 'A' && ch <= 'Z') &&
                 !(ch >= '0' && ch <= '9') && ch != '_' && ch != '-') ch = '_';
         }
-        char buf[1060]{};
+        const bool ext_pwr = cached_ext_power_good_.load(std::memory_order_acquire);
+        int64_t bench_rem_s = 0;
+        {
+            std::lock_guard<std::mutex> lock(bench_mode_mutex_);
+            bench_rem_s = bench_mode_.RemainingSeconds(esp_timer_get_time());
+        }
+        const bool ps_en = (power_save_timer_ != nullptr) && power_save_timer_->IsEnabled();
+        char buf[960]{};
         std::snprintf(buf, sizeof(buf),
                       "{%s\"voice_state\":\"%s\",\"batt\":%d,\"chg\":%s,\"heap\":%lu,\"psram\":%lu,"
                       "\"internal_free\":%lu,\"dma_free\":%lu,\"display_buf_lines\":%u,"
@@ -1739,7 +1817,7 @@ private:
                       "\"ble_ios_enabled\":%s,\"ble_ios_connected\":%s,"
                       "\"ble_ancs_ready\":%s,\"ble_ams_ready\":%s,"
                       "\"ble_hide_otp\":%s,\"ble_adv_name\":\"%.23s\","
-                      "\"rig_registry_version\":%u,\"rig_registry_sha256\":\"%s\",\"sd_transfer_protocol\":2,\"app_presence\":%s,\"scenario\":\"%.31s\",\"calendar_protocol\":1,\"reset_reason\":\"%s\",\"uptime_s\":%lu}",
+                      "\"rig_registry_version\":%u,\"rig_registry_sha256\":\"%s\",\"sd_transfer_protocol\":2,\"app_presence\":%s,\"scenario\":\"%.31s\",\"calendar_protocol\":1,\"reset_reason\":\"%s\",\"uptime_s\":%lu,\"ext_pwr\":%s,\"bench_s\":%lld,\"ps_en\":%s}",
                       with_type_telemetry ? "\"type\":\"telemetry\"," : "",
                       DeviceStateMachine::GetStateName(Application::GetInstance().GetDeviceState()),
                       batt,
@@ -1764,7 +1842,10 @@ private:
                       deskbot::kRigRegistryVersion, deskbot::kRigRegistrySha256,
                       app_presence_.load() ? "true" : "false", scenario.c_str(),
                       Board::ResetReasonName(esp_reset_reason()),
-                      static_cast<unsigned long>(esp_timer_get_time() / 1000000));
+                      static_cast<unsigned long>(esp_timer_get_time() / 1000000),
+                      ext_pwr ? "true" : "false",
+                      static_cast<long long>(bench_rem_s),
+                      ps_en ? "true" : "false");
         return std::string(buf);
     }
 
@@ -1799,6 +1880,25 @@ private:
         if (std::strcmp(cmd, "get_autoplay_status") == 0 && display_) {
             out_data = display_->AutoplayStatusJson();
             return true;
+        }
+        if (std::strcmp(cmd, "graphics_v2") == 0) {
+            const cJSON* act = cJSON_GetObjectItemCaseSensitive(params, "action");
+            const cJSON* sc = cJSON_GetObjectItemCaseSensitive(params, "scene");
+            const cJSON* fps_j = cJSON_GetObjectItemCaseSensitive(params, "fps");
+            const cJSON* url_j = cJSON_GetObjectItemCaseSensitive(params, "url");
+            const std::string action = cJSON_IsString(act) ? act->valuestring : "status";
+            const std::string scene = cJSON_IsString(sc) ? sc->valuestring : "coffee";
+            const int fps = cJSON_IsNumber(fps_j) ? fps_j->valueint : 0;
+            const std::string url = cJSON_IsString(url_j) ? url_j->valuestring : "";
+            return HandleGraphicsV2Command(action, scene, fps, url, out_data, out_err);
+        }
+        if (std::strcmp(cmd, "bench_mode") == 0) {
+            const cJSON* act = cJSON_GetObjectItemCaseSensitive(params, "action");
+            const cJSON* dur = cJSON_GetObjectItemCaseSensitive(params, "duration_min");
+            const std::string action = cJSON_IsString(act) ? act->valuestring : "status";
+            const int duration_min = cJSON_IsNumber(dur) ? dur->valueint
+                                                         : deskbot_fw::BenchModeState::kDefaultDurationMin;
+            return HandleBenchModeCommand(action, duration_min, out_data, out_err);
         }
         if (std::strcmp(cmd, "sd_rescan") == 0) {
             sd_storage_.RefreshSpaceInfo();
@@ -2931,7 +3031,331 @@ private:
         return result;
     }
 
+    __attribute__((noinline)) bool HandleGraphicsV2Command(const std::string& action,
+                                                           const std::string& scene,
+                                                           int fps,
+                                                           const std::string& url,
+                                                           std::string& out_data,
+                                                           std::string& out_err) {
+        if (display_ == nullptr) {
+            out_err = "no_display";
+            out_data = "{\"error\":\"no_display\"}";
+            return false;
+        }
+        if (action == "pull_pilot") {
+            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err, false)) {
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            out_data = v2_pilot_puller_.StatusJson();
+            return true;
+        }
+        if (action == "pull_pilot_lz4") {
+            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err, true, false)) {
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            out_data = v2_pilot_puller_.StatusJson();
+            return true;
+        }
+        if (action == "pull_pilot_pair") {
+            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err, false, true)) {
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            out_data = v2_pilot_puller_.StatusJson();
+            return true;
+        }
+        if (action == "pack_raw" || action == "pack_lz4" || action == "pack_pair") {
+            if (v2_pilot_puller_.IsRunning()) {
+                out_err = "pull_in_progress";
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            const char* root = (action == "pack_pair")
+                                   ? "/sdcard/media/v2_pilot_pair"
+                                   : (action == "pack_lz4" ? "/sdcard/media/v2_pilot_lz4" : "/sdcard/media/v2_pilot");
+            display_->SetGraphicsV2PackRoot(root);
+            out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
+            return true;
+        }
+        if (action == "pull_status") {
+            out_data = v2_pilot_puller_.StatusJson();
+            return true;
+        }
+        if (action == "pull_cancel") {
+            v2_pilot_puller_.RequestCancel();
+            out_data = v2_pilot_puller_.StatusJson();
+            return true;
+        }
+        if (fps >= 6 && fps <= 20) {
+            display_->SetGraphicsV2FpsCap(static_cast<uint8_t>(fps));
+        }
+        if (action == "enable") {
+            if (v2_pilot_puller_.IsRunning()) {
+                out_err = "pull_in_progress";
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            if (power_save_timer_ != nullptr) {
+                power_save_timer_->WakeUp();
+            }
+            display_->SetGraphicsV2Enabled(true, true);
+        } else if (action == "disable") {
+            display_->SetGraphicsV2Enabled(false, true);
+        } else if (action == "play") {
+            if (v2_pilot_puller_.IsRunning()) {
+                out_err = "pull_in_progress";
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            if (power_save_timer_ != nullptr) {
+                power_save_timer_->WakeUp();
+            }
+            if (!display_->PlayGraphicsV2Scene(scene.c_str(), false)) {
+                const std::string detail = display_->GetGraphicsV2LastError();
+                out_err = detail.empty() ? "play_rejected" : detail;
+                out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
+                return false;
+            }
+        } else if (action == "play_steady") {
+            if (v2_pilot_puller_.IsRunning()) {
+                out_err = "pull_in_progress";
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            if (power_save_timer_ != nullptr) {
+                power_save_timer_->WakeUp();
+            }
+            if (!display_->PlayGraphicsV2SceneSteady(scene.c_str())) {
+                const std::string detail = display_->GetGraphicsV2LastError();
+                out_err = detail.empty() ? "play_rejected" : detail;
+                out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
+                return false;
+            }
+        } else if (action == "prio_1") {
+            display_->SetGraphicsV2WorkerPriority(1U);
+        } else if (action == "prio_3") {
+            display_->SetGraphicsV2WorkerPriority(3U);
+        } else if (action == "ring_2") {
+            display_->SetGraphicsV2RingSlots(2U);
+        } else if (action == "ring_3") {
+            display_->SetGraphicsV2RingSlots(3U);
+        } else if (action == "dirty_on") {
+            display_->SetGraphicsV2DirtyRect(true);
+        } else if (action == "dirty_off") {
+            display_->SetGraphicsV2DirtyRect(false);
+        } else if (action == "eye_fps_25") {
+            display_->SetGraphicsV2EyeFpsCap(25U);
+        } else if (action == "eye_fps_30") {
+            display_->SetGraphicsV2EyeFpsCap(30U);
+        } else if (action == "eye_fps_60") {
+            display_->SetGraphicsV2EyeFpsCap(60U);
+        } else if (action == "r12_microbench") {
+            if (v2_pilot_puller_.IsRunning()) {
+                out_err = "pull_in_progress";
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            out_data = display_->StartR12TileDmaMicrobench();
+            return out_data.find("\"ok\":true") != std::string::npos;
+        } else if (action == "r12_status") {
+            out_data = display_->GetR12TileDmaMicrobenchStatus();
+            return true;
+        } else if (action == "r12_cancel") {
+            out_data = display_->CancelR12TileDmaMicrobench();
+            return true;
+        } else if (action == "stop") {
+            display_->StopGraphicsV2Scene("mcp_stop");
+        } else if (action == "io_buf_on") {
+            display_->SetGraphicsV2IoUnbuffered(false);
+        } else if (action == "io_buf_off") {
+            display_->SetGraphicsV2IoUnbuffered(true);
+        }
+        out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
+        return true;
+    }
+
+    std::string BuildBenchModeStatusJson(const std::string& action,
+                                         bool ok,
+                                         const char* err_code,
+                                         bool ext_good,
+                                         bool charging,
+                                         bool discharging,
+                                         int batt_pct) {
+        const int64_t now_us = esp_timer_get_time();
+        bool bench_active = false;
+        int bench_dur_min = 0;
+        int64_t bench_rem_s = 0;
+        {
+            std::lock_guard<std::mutex> lock(bench_mode_mutex_);
+            bench_active = bench_mode_.IsActive();
+            bench_dur_min = bench_mode_.DurationMinutes();
+            bench_rem_s = bench_mode_.RemainingSeconds(now_us);
+        }
+        // Read-only NVS inspection for wifi.sleep_* (never writes or erases NVS).
+        Settings wifi_settings("wifi", false);
+        const bool nvs_sleep_mode = wifi_settings.GetBool("sleep_mode", true);
+        const int nvs_sleep_dim_min = wifi_settings.GetInt("sleep_dim_min", -1);
+        const int nvs_sleep_off_min = wifi_settings.GetInt("sleep_off_min", -1);
+
+        const bool ps_enabled = (power_save_timer_ != nullptr) && power_save_timer_->IsEnabled();
+        const bool in_sleep = (power_save_timer_ != nullptr) && power_save_timer_->IsInSleepMode();
+        const int idle_ticks = (power_save_timer_ != nullptr) ? power_save_timer_->GetIdleTicks() : 0;
+        const int eff_sleep_s =
+            (power_save_timer_ != nullptr) ? power_save_timer_->GetEffectiveSleepSeconds() : -1;
+        const int eff_shutdown_s =
+            (power_save_timer_ != nullptr) ? power_save_timer_->GetEffectiveShutdownSeconds() : -1;
+        const uint32_t suppressed =
+            idle_shutdown_suppressed_count_.load(std::memory_order_relaxed);
+        const unsigned long uptime_s = static_cast<unsigned long>(now_us / 1000000LL);
+
+        char buf[640]{};
+        if (err_code != nullptr && err_code[0] != '\0') {
+            std::snprintf(
+                buf, sizeof(buf),
+                "{\"ok\":%s,\"action\":\"%.15s\",\"error\":\"%.31s\","
+                "\"bench_mode_active\":%s,\"bench_duration_min\":%d,\"bench_remaining_s\":%lld,"
+                "\"external_power_good\":%s,\"charging\":%s,\"discharging\":%s,\"battery_pct\":%d,"
+                "\"power_save_timer_enabled\":%s,\"in_sleep_mode\":%s,\"idle_ticks_s\":%d,"
+                "\"effective_sleep_s\":%d,\"effective_shutdown_s\":%d,"
+                "\"nvs_sleep_mode\":%s,\"nvs_sleep_dim_min\":%d,\"nvs_sleep_off_min\":%d,"
+                "\"idle_shutdown_suppressed\":%lu,\"uptime_s\":%lu}",
+                ok ? "true" : "false", action.c_str(), err_code,
+                bench_active ? "true" : "false", bench_dur_min, static_cast<long long>(bench_rem_s),
+                ext_good ? "true" : "false", charging ? "true" : "false",
+                discharging ? "true" : "false", batt_pct,
+                ps_enabled ? "true" : "false", in_sleep ? "true" : "false", idle_ticks,
+                eff_sleep_s, eff_shutdown_s,
+                nvs_sleep_mode ? "true" : "false", nvs_sleep_dim_min, nvs_sleep_off_min,
+                static_cast<unsigned long>(suppressed), uptime_s);
+        } else {
+            std::snprintf(
+                buf, sizeof(buf),
+                "{\"ok\":%s,\"action\":\"%.15s\","
+                "\"bench_mode_active\":%s,\"bench_duration_min\":%d,\"bench_remaining_s\":%lld,"
+                "\"external_power_good\":%s,\"charging\":%s,\"discharging\":%s,\"battery_pct\":%d,"
+                "\"power_save_timer_enabled\":%s,\"in_sleep_mode\":%s,\"idle_ticks_s\":%d,"
+                "\"effective_sleep_s\":%d,\"effective_shutdown_s\":%d,"
+                "\"nvs_sleep_mode\":%s,\"nvs_sleep_dim_min\":%d,\"nvs_sleep_off_min\":%d,"
+                "\"idle_shutdown_suppressed\":%lu,\"uptime_s\":%lu}",
+                ok ? "true" : "false", action.c_str(),
+                bench_active ? "true" : "false", bench_dur_min, static_cast<long long>(bench_rem_s),
+                ext_good ? "true" : "false", charging ? "true" : "false",
+                discharging ? "true" : "false", batt_pct,
+                ps_enabled ? "true" : "false", in_sleep ? "true" : "false", idle_ticks,
+                eff_sleep_s, eff_shutdown_s,
+                nvs_sleep_mode ? "true" : "false", nvs_sleep_dim_min, nvs_sleep_off_min,
+                static_cast<unsigned long>(suppressed), uptime_s);
+        }
+        return std::string(buf);
+    }
+
+    __attribute__((noinline)) bool HandleBenchModeCommand(const std::string& action,
+                                                          int duration_min,
+                                                          std::string& out_data,
+                                                          std::string& out_err) {
+        bool ext_good = false;
+        bool charging = false;
+        bool discharging = false;
+        int batt_pct = -1;
+        if (pmic_ != nullptr) {
+            const int64_t now_us = esp_timer_get_time();
+            ext_good = pmic_->ExternalPowerGood();
+            charging = pmic_->IsCharging();
+            discharging = pmic_->IsDischarging();
+            batt_pct = pmic_->GetBatteryLevel();
+            cached_ext_power_good_.store(ext_good, std::memory_order_release);
+            cached_battery_charging_.store(charging, std::memory_order_relaxed);
+            cached_battery_discharging_.store(discharging, std::memory_order_relaxed);
+            cached_battery_pct_.store(static_cast<int8_t>(std::clamp(batt_pct, -1, 100)),
+                                      std::memory_order_relaxed);
+            last_pmic_poll_us_.store(now_us, std::memory_order_release);
+            pmic_policy_synced_.store(true, std::memory_order_release);
+            last_policy_discharging_.store(discharging, std::memory_order_release);
+            last_policy_ext_good_.store(ext_good, std::memory_order_release);
+        }
+
+        if (action == "status") {
+            SyncPowerSaveTimerPolicy(false);
+            out_data = BuildBenchModeStatusJson(action, true, "", ext_good, charging, discharging,
+                                                batt_pct);
+            return true;
+        }
+        if (action == "enable") {
+            const bool on_stable_vbus = ext_good && !discharging;
+            bool enabled_ok = false;
+            if (on_stable_vbus) {
+                std::lock_guard<std::mutex> lock(bench_mode_mutex_);
+                enabled_ok = bench_mode_.Enable(esp_timer_get_time(), duration_min, true);
+            }
+            if (!enabled_ok) {
+                out_err = "vbus_not_good";
+                out_data = BuildBenchModeStatusJson(action, false, "vbus_not_good", ext_good,
+                                                    charging, discharging, batt_pct);
+                return false;
+            }
+            SyncPowerSaveTimerPolicy(true);
+            ESP_LOGI(TAG, "Bench mode enabled (duration_min=%d, ext_pwr=1, discharging=0)",
+                     duration_min);
+            out_data = BuildBenchModeStatusJson(action, true, "", ext_good, charging, discharging,
+                                                batt_pct);
+            return true;
+        }
+        if (action == "disable") {
+            {
+                std::lock_guard<std::mutex> lock(bench_mode_mutex_);
+                bench_mode_.Disable();
+            }
+            SyncPowerSaveTimerPolicy(false);
+            ESP_LOGI(TAG, "Bench mode disabled; normal power-save policy restored");
+            out_data = BuildBenchModeStatusJson(action, true, "", ext_good, charging, discharging,
+                                                batt_pct);
+            return true;
+        }
+        out_err = "unknown_action";
+        out_data = BuildBenchModeStatusJson(action, false, "unknown_action", ext_good, charging,
+                                            discharging, batt_pct);
+        return false;
+    }
+
     __attribute__((noinline)) void InitializeCloudBridge() {
+        v2_pilot_puller_.Init(
+            &sd_storage_,
+            [this](std::string& reason) -> bool {
+                if (display_ != nullptr && display_->IsGraphicsV2Enabled()) {
+                    reason = "v2_must_be_off";
+                    return false;
+                }
+                if (audio_mgr_.IsBgmPlaying() || jukebox_.IsPlaying() || mic_recorder_.IsRecording() ||
+                    rtc_scheduler_.IsRinging() ||
+                    (audio_codec_ != nullptr && audio_codec_->HasRecentTts(250000LL))) {
+                    reason = "audio_busy";
+                    return false;
+                }
+                if (display_ != nullptr) {
+                    const std::string sc = display_->ActiveScenarioName();
+                    if (!sc.empty() && sc != "none") {
+                        reason = "scenario_busy";
+                        return false;
+                    }
+                }
+                if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) {
+                    reason = "device_not_idle";
+                    return false;
+                }
+                return true;
+            },
+            [this]() {
+                if (display_ != nullptr) {
+                    display_->ReloadGraphicsV2Pack();
+                }
+            },
+            [this](bool pull_running) {
+                if (display_ != nullptr) {
+                    display_->SetIdleAutoPlay(!pull_running);
+                }
+            });
         music_search_ = Settings("deskbot_cfg").GetBool("music_search", false);
         cloud_bridge_.SetMusicLookup([this]() { return BuildMusicLookup(); });
         cloud_bridge_.Init(
@@ -3006,6 +3430,8 @@ private:
             ota_hold_.store(false,std::memory_order_release);
         }, [this](deskbot_fw::OtaUiPhase phase, uint8_t progress) {
             if (display_) display_->SetOtaProgress(phase,progress);
+        }, [this]() {
+            return display_ != nullptr && display_->IsGraphicsV2Active();
         });
         cloud_bridge_.SetTranslateCallback([this](uint32_t req_id, const std::string& translated) {
             if (display_ != nullptr) {
@@ -3193,9 +3619,10 @@ private:
                         const auto acfg = audio_mgr_.GetConfig();
                         const auto mf_diag = music_mgr_.GetLatestFrame();
                         const auto sd_info = sd_storage_.GetInfo();
-                        char buf[704];
+                        char buf[768];
                         std::snprintf(buf, sizeof(buf),
                                       "{\"free_heap\":%lu,\"min_heap\":%lu,\"free_dma_heap\":%lu,"
+                                      "\"psram_free\":%lu,\"psram_largest\":%lu,"
                                       "\"fps\":%.1f,\"tick_avg_ms\":%.1f,\"render_avg_ms\":%.1f,\"render_max_ms\":%.1f,"
                                       "\"flush_wait_ms\":%.1f,\"double_buf\":%s,\"buf_lines\":%u,"
                                       "\"pan_deg\":%.1f,\"tilt_deg\":%.1f,\"pwm_active\":%s,\"battery_pct\":%d,"
@@ -3206,6 +3633,8 @@ private:
                                       static_cast<unsigned long>(esp_get_free_heap_size()),
                                       static_cast<unsigned long>(esp_get_minimum_free_heap_size()),
                                       static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_DMA)),
+                                      static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+                                      static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),
                                       static_cast<double>(pstats.fps),
                                       static_cast<double>(pstats.tick_avg_ms),
                                       static_cast<double>(pstats.render_avg_ms),
@@ -3270,6 +3699,40 @@ private:
                 return ok ? (std::string("Playing scenario: ") + name)
                           : (std::string("Unknown scenario: ") + name);
             });
+
+        mcp.AddTool("self.deskbot.graphics_v2",
+                    "Controlled dev trigger for Graphics V2 pilot (action: status|enable|disable|play|play_steady|stop|prio_1|prio_3|ring_2|ring_3|dirty_on|dirty_off|eye_fps_25|eye_fps_30|eye_fps_60|r12_microbench|r12_status|r12_cancel|io_buf_on|io_buf_off|pack_raw|pack_lz4|pack_pair|pull_pilot|pull_pilot_lz4|pull_pilot_pair|pull_status|pull_cancel, scene: coffee|workout|art_studio, fps: 0=keep or 6..20, url: LAN RFC1918 http or https base URL).",
+                    PropertyList({
+                        Property("action", kPropertyTypeString, std::string("status")),
+                        Property("scene", kPropertyTypeString, std::string("coffee")),
+                        Property("fps", kPropertyTypeInteger, 0, 0, 20),
+                        Property("url", kPropertyTypeString, std::string("")),
+                    }),
+                    [this](const PropertyList& props) -> ReturnValue {
+                        const std::string action = props["action"].value<std::string>();
+                        const std::string scene = props["scene"].value<std::string>();
+                        const int fps = props["fps"].value<int>();
+                        const std::string url = props["url"].value<std::string>();
+                        std::string data, err;
+                        HandleGraphicsV2Command(action, scene, fps, url, data, err);
+                        return data;
+                    });
+
+        mcp.AddTool("self.deskbot.bench_mode",
+                    "Timed USB-only Bench Mode and power-save settings read-back (action: status|enable|disable, duration_min: 1..240 default 60). Rejected unless ExternalPowerGood() is true and battery is not discharging.",
+                    PropertyList({
+                        Property("action", kPropertyTypeString, std::string("status")),
+                        Property("duration_min", kPropertyTypeInteger,
+                                 deskbot_fw::BenchModeState::kDefaultDurationMin, 0,
+                                 deskbot_fw::BenchModeState::kMaxDurationMin),
+                    }),
+                    [this](const PropertyList& props) -> ReturnValue {
+                        const std::string action = props["action"].value<std::string>();
+                        const int duration_min = props["duration_min"].value<int>();
+                        std::string data, err;
+                        HandleBenchModeCommand(action, duration_min, data, err);
+                        return data;
+                    });
 
         mcp.AddTool("self.deskbot.sd_status",
                     "Inspect or manage Deskbot-2 microSD storage (action: 'status', 'rescan', 'backup_nvs').",
@@ -4757,6 +5220,12 @@ public:
         InitializeI2c();
         InitializeTca9554();
         InitializeAxp2101();
+        {
+            int init_batt = 0;
+            bool init_chg = false;
+            bool init_dis = false;
+            GetBatteryLevel(init_batt, init_chg, init_dis);
+        }
         rtc_scheduler_.Init(i2c_bus_);
         InitializeImu();
         deskbot_fw::DeskbotCloudBridge::ProvisionUsb();
@@ -4898,21 +5367,31 @@ public:
         if (cached_pct < 0) {
             last_pmic_poll_us_.store(now_us, std::memory_order_release);
         }
-        static bool last_discharging = false;
+        const bool ext_good = pmic_->ExternalPowerGood();
         charging = pmic_->IsCharging();
         discharging = pmic_->IsDischarging();
-        if (discharging != last_discharging) {
-            if (!ui_overlay_active_.load(std::memory_order_acquire)) {
-                power_save_timer_->SetEnabled(discharging);
-            }
-            last_discharging = discharging;
-            const auto req = static_cast<PowerSaveLevel>(requested_wifi_ps_level_.load(std::memory_order_acquire));
-            ApplyEffectiveWifiPowerSave(req, discharging);
-        }
         level = pmic_->GetBatteryLevel();
+        cached_ext_power_good_.store(ext_good, std::memory_order_release);
         cached_battery_pct_.store(static_cast<int8_t>(std::clamp(level, -1, 100)), std::memory_order_relaxed);
         cached_battery_charging_.store(charging, std::memory_order_relaxed);
         cached_battery_discharging_.store(discharging, std::memory_order_relaxed);
+
+        const bool first_sync = !pmic_policy_synced_.exchange(true, std::memory_order_acq_rel);
+        const bool prev_dis = last_policy_discharging_.exchange(discharging, std::memory_order_acq_rel);
+        const bool prev_ext = last_policy_ext_good_.exchange(ext_good, std::memory_order_acq_rel);
+        bool bench_expired = false;
+        bool bench_vbus_lost = false;
+        {
+            std::lock_guard<std::mutex> lock(bench_mode_mutex_);
+            (void)bench_mode_.RefreshAndIsActive(now_us, ext_good && !discharging,
+                                                 &bench_expired, &bench_vbus_lost);
+        }
+        const bool bench_changed = bench_expired || bench_vbus_lost;
+        if (first_sync || (discharging != prev_dis) || (ext_good != prev_ext) || bench_changed) {
+            SyncPowerSaveTimerPolicy(false);
+            const auto req = static_cast<PowerSaveLevel>(requested_wifi_ps_level_.load(std::memory_order_acquire));
+            ApplyEffectiveWifiPowerSave(req, discharging);
+        }
         return true;
     }
 

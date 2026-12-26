@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "revision": "rev3",
+  "scene_scope": "stage_s03_art_studio_only",
+  "status": "review_required",
+  "style_name": "Nemo Stylized 2.5D Stage — Composition Rework (rev. 3)",
+  "display": {
+    "width_px": 466,
+    "height_px": 466,
+    "background_hex": "#000000",
+    "hud_rings_in_main_preview": false,
+    "safe_circle_qa_only_radius_px": 200
+  },
+  "layer_contract": {
+    "L0": "pure_black_background_or_optional_subtle_fx",
+    "L1": "deskbot_eyes_sdf_independent_30fps",
+    "L2": "foreground_easel_3d_back_three_quarter_view",
+    "L3": "foreground_robot_hand_holding_brush_20fps_nga1"
+  },
+  "occlusion_target": {
+    "primary_eye": "left",
+    "left_eye_occluded_pct_range": [10, 25],
+    "right_eye_must_stay_clear": true,
+    "bake_eyes_into_prop": false
+  },
+  "camera": {
+    "type": "ORTHO",
+    "pitch_deg": 12.0,
+    "yaw_deg": 14.0,
+    "view_transform": "Standard",
+    "film_transparent": true,
+    "seed": 42
+  },
+  "palette": {
+    "nemo_cyan": "#35DCFF",
+    "board_back_slate_teal": "#195F7A",
+    "board_back_recess": "#124256",
+    "beechwood": "#C99A6B",
+    "beechwood_dark": "#8F633B",
+    "robot_hand": "#D9F0F8",
+    "robot_cuff": "#156480",
+    "brush_handle": "#2589A8",
+    "ferrule_slate": "#627887",
+    "bristle_coral": "#E85D75",
+    "amber_clamp": "#F0A830",
+    "pot_cyan": "#35DCFF"
+  },
+  "easel_candidate_scales_px": [182, 198, 212]
+}

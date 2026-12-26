@@ -1457,9 +1457,11 @@ void DeskbotPhoneUi::UpdateMedia(const PhoneMediaState& state) {
     }
 
     if (media_fullscreen_) {
+        if (!backdrop_) RebuildBackdrop();
         lv_obj_clear_flag(media_root_, LV_OBJ_FLAG_HIDDEN);
         RefreshMediaProgressUi(now);
     } else {
+        ReleaseBackdrop();
         lv_obj_add_flag(media_root_, LV_OBJ_FLAG_HIDDEN);
     }
 
@@ -1475,6 +1477,7 @@ void DeskbotPhoneUi::MinimizeMediaToIsland() {
         return;
     }
     media_fullscreen_ = false;
+    ReleaseBackdrop();
     if (media_root_ != nullptr) {
         lv_obj_add_flag(media_root_, LV_OBJ_FLAG_HIDDEN);
     }
@@ -1487,6 +1490,7 @@ void DeskbotPhoneUi::ExpandMediaFromIsland() {
         return;
     }
     media_fullscreen_ = true;
+    if (!backdrop_) RebuildBackdrop();
     if (media_root_ != nullptr) {
         lv_obj_clear_flag(media_root_, LV_OBJ_FLAG_HIDDEN);
         nemo_ui::Enter(media_title_lbl_);
@@ -1505,6 +1509,7 @@ void DeskbotPhoneUi::HideMedia() {
     if (pixels_ || lyrics_) ResetSong();
     media_state_.active = false;
     media_fullscreen_ = false;
+    ReleaseBackdrop();
     if (media_root_ != nullptr) {
         lv_obj_add_flag(media_root_, LV_OBJ_FLAG_HIDDEN);
     }
@@ -2444,43 +2449,25 @@ void DeskbotPhoneUi::LayoutPlayer() {
     lv_obj_set_style_bg_color(media_play_btn_,lv_color_hex(on ? 0xFFFFFF : nemo_ui::accent),0);
 }
 
-void DeskbotPhoneUi::ReplaceCover(uint16_t* data) {
-    if (pixels_) {
-        if (cover_) {
-            lv_obj_add_flag(cover_, LV_OBJ_FLAG_HIDDEN);
-            lv_image_set_src(cover_, nullptr);
+void DeskbotPhoneUi::ReleaseBackdrop() {
+    if (backdrop_ != nullptr) {
+        if (wash_ != nullptr) {
+            lv_obj_add_flag(wash_, LV_OBJ_FLAG_HIDDEN);
+            lv_image_set_src(wash_, nullptr);
         }
-        lv_image_cache_drop(&artwork_);
-        artwork_.data = nullptr;
-        std::free(pixels_);
+        lv_image_cache_drop(&backdrop_->image);
+        std::free(backdrop_);
+        backdrop_ = nullptr;
     }
-    pixels_ = data;
-    uint32_t top = 0x47494D, bottom = 0x111215;
-    if (pixels_) {
-        artwork_ = {};
-        artwork_.header.magic = LV_IMAGE_HEADER_MAGIC;
-        artwork_.header.cf = LV_COLOR_FORMAT_RGB565;
-        artwork_.header.w = artwork_.header.h = 52;
-        artwork_.header.stride = 104;
-        artwork_.data_size = 5408;
-        artwork_.data = reinterpret_cast<const uint8_t*>(pixels_);
-        lv_image_set_src(cover_,&artwork_);
-        // Weight saturated pixels more than the white/black border and type.
-        unsigned r=0,g=0,b=0,total=0;
-        for (int i=0;i<52*52;i+=3) {
-            const unsigned v=pixels_[i];
-            const unsigned x=(v>>11)*255/31, y=((v>>5)&63)*255/63, z=(v&31)*255/31;
-            const auto weight=16+std::max({x,y,z})-std::min({x,y,z});
-            r+=x*weight; g+=y*weight; b+=z*weight; total+=weight;
-        }
-        auto shade=[&](unsigned floor,unsigned gain) {
-            auto c=[&](unsigned v) { return floor+v/total*gain/255; };
-            return (c(r)<<16)|(c(g)<<8)|c(b);
-        };
-        top=shade(28,89);
-        bottom=shade(8,20);
+    if (media_root_ != nullptr) {
+        lv_obj_set_style_bg_color(media_root_, lv_color_hex(media_bg_top_), 0);
+        lv_obj_set_style_bg_grad_color(media_root_, lv_color_hex(media_bg_bottom_), 0);
+        lv_obj_set_style_bg_grad_dir(media_root_, LV_GRAD_DIR_VER, 0);
     }
-    if (!media_root_) return;
+}
+
+void DeskbotPhoneUi::RebuildBackdrop() {
+    if (!media_root_ || !media_fullscreen_) return;
     if (!backdrop_) backdrop_ = NewMediaAsset<Backdrop>();
     if (backdrop_) {
         // Sample four broad colour fields once per cover. Keep text contrast
@@ -2542,9 +2529,55 @@ void DeskbotPhoneUi::ReplaceCover(uint16_t* data) {
         }
         lv_obj_invalidate(media_root_);
     }
-    lv_obj_set_style_bg_color(media_root_,lv_color_hex(top),0);
-    lv_obj_set_style_bg_grad_color(media_root_,lv_color_hex(bottom),0);
+    lv_obj_set_style_bg_color(media_root_,lv_color_hex(media_bg_top_),0);
+    lv_obj_set_style_bg_grad_color(media_root_,lv_color_hex(media_bg_bottom_),0);
     lv_obj_set_style_bg_grad_dir(media_root_,backdrop_ ? LV_GRAD_DIR_NONE : LV_GRAD_DIR_VER,0);
+}
+
+void DeskbotPhoneUi::ReplaceCover(uint16_t* data) {
+    if (pixels_) {
+        if (cover_) {
+            lv_obj_add_flag(cover_, LV_OBJ_FLAG_HIDDEN);
+            lv_image_set_src(cover_, nullptr);
+        }
+        lv_image_cache_drop(&artwork_);
+        artwork_.data = nullptr;
+        std::free(pixels_);
+    }
+    pixels_ = data;
+    media_bg_top_ = 0x47494DU;
+    media_bg_bottom_ = 0x111215U;
+    if (pixels_) {
+        artwork_ = {};
+        artwork_.header.magic = LV_IMAGE_HEADER_MAGIC;
+        artwork_.header.cf = LV_COLOR_FORMAT_RGB565;
+        artwork_.header.w = artwork_.header.h = 52;
+        artwork_.header.stride = 104;
+        artwork_.data_size = 5408;
+        artwork_.data = reinterpret_cast<const uint8_t*>(pixels_);
+        lv_image_set_src(cover_,&artwork_);
+        // Weight saturated pixels more than the white/black border and type.
+        unsigned r=0,g=0,b=0,total=0;
+        for (int i=0;i<52*52;i+=3) {
+            const unsigned v=pixels_[i];
+            const unsigned x=(v>>11)*255/31, y=((v>>5)&63)*255/63, z=(v&31)*255/31;
+            const auto weight=16+std::max({x,y,z})-std::min({x,y,z});
+            r+=x*weight; g+=y*weight; b+=z*weight; total+=weight;
+        }
+        auto shade=[&](unsigned floor,unsigned gain) {
+            auto c=[&](unsigned v) { return floor+v/total*gain/255; };
+            return (c(r)<<16)|(c(g)<<8)|c(b);
+        };
+        media_bg_top_=shade(28,89);
+        media_bg_bottom_=shade(8,20);
+    }
+    if (!media_root_) return;
+    if (media_fullscreen_) {
+        RebuildBackdrop();
+    } else {
+        // Music Island mode: keep the 108.6 KiB 233x233 RGB565 backdrop freed until fullscreen expand.
+        ReleaseBackdrop();
+    }
     lv_obj_set_flag(cover_,LV_OBJ_FLAG_HIDDEN,!data);
     lv_obj_set_flag(media_app_badge_,LV_OBJ_FLAG_HIDDEN,data != nullptr);
 }

@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scene_id": "m04_confused",
+  "title_vi": "Bối rối",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 1500,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p067"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5d",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction staged offline"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 180,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.22,
+        "gaze_y": -0.2,
+        "blink": 0,
+        "note": "Asymmetric puzzled glance"
+      },
+      {
+        "at_ms": 1160,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 140,
+        "end_ms": 1240,
+        "layer": "L2",
+        "ref": "p067",
+        "action": "question_sway_upper_right",
+        "anchor_xy_px": [
+          354,
+          128
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Matte question mark upper-right clear zone"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 200,
+        "verb": "confused_tilt",
+        "pan_norm": 0.16,
+        "tilt_norm": 0.04,
+        "easing": "ease_in_out",
+        "note": "Head tilt"
+      },
+      {
+        "at_ms": 1140,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [
+      {
+        "at_ms": 200,
+        "event_id": "q_chirp",
+        "clip": "fx_nemo_curious",
+        "bus": "character_sfx",
+        "gain_db": -10,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 80,
+        "beat": "1_idle",
+        "kind": "anticipation",
+        "note": "Start"
+      },
+      {
+        "at_ms": 260,
+        "beat": "2_q_sway",
+        "kind": "action",
+        "note": "Question mark pops"
+      },
+      {
+        "at_ms": 780,
+        "beat": "3_hold",
+        "kind": "payoff",
+        "note": "Puzzled hold"
+      },
+      {
+        "at_ms": 1220,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Settle"
+      }
+    ]
+  }
+}

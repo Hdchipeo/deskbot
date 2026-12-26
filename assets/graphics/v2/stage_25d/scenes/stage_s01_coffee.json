@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "stage_s01_coffee",
+  "prop_id": "p001",
+  "title": "Scene 01 — Coffee (3D Matte Mug, lift + steam + happy squint)",
+  "eye_fps": 30,
+  "prop_fps": 20,
+  "frames": 102,
+  "duration_ms": 3400,
+  "prop_xy": [233, 336],
+  "enter_frames": [6, 16],
+  "exit_frames": [84, 96],
+  "clip_start_frame": 12,
+  "bg_fx": { "hex": "1582A8", "opacity": 42 },
+  "eye_cues": [
+    { "frame": 0,  "emotion": 0, "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0,  "blink": 0 },
+    { "frame": 8,  "emotion": 0, "variant": 0, "gaze_x": 0.0, "gaze_y": 0.52, "blink": 0 },
+    { "frame": 28, "emotion": 0, "variant": 0, "gaze_x": 0.0, "gaze_y": 0.28, "blink": 0 },
+    { "frame": 48, "emotion": 1, "variant": 1, "gaze_x": 0.0, "gaze_y": 0.14, "blink": 0 },
+    { "frame": 78, "emotion": 0, "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0,  "blink": 1 }
+  ]
+}

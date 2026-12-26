@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "id": "p021",
+  "slug": "sun",
+  "title_vi": "Mặt trời",
+  "category": "weather_space",
+  "priority": "P0",
+  "batch": "P5-B",
+  "style": "stylized_2p5d_stage_v1",
+  "version": "1.0-p5a",
+  "review_state": "approved",
+  "source": {
+    "type": "svg",
+    "path": "assets/graphics/v2/props/p021/source.svg",
+    "provenance": "original_nemo",
+    "license": "original_nemo",
+    "pilot_anchor": null
+  },
+  "material": "stylized_2p5d_vector",
+  "palette": [
+    "sun_gold",
+    "amber_accent"
+  ],
+  "camera": "vector_2d_ortho_v1",
+  "brief": {
+    "silhouette": "Warm rounded sun disk with chunky separated rays and restrained glow.",
+    "action_arc": "Eyes lead toward sun -> Pulse action beat -> damped settle/exit.",
+    "key_light": "Flat directional top-left key tint matched to Rev.4.",
+    "occlusion_rule": "Respect r=200 safe circle; never cover both Nemo eyes simultaneously."
+  },
+  "dimensions": {
+    "scale_class": "badge_64_80",
+    "native_w_px": 76,
+    "native_h_px": 76,
+    "even_aligned": true,
+    "l3_w_px": null,
+    "l3_h_px": null,
+    "base_target_max_px": 68
+  },
+  "placement_466": {
+    "anchor_xy_px": [
+      348,
+      120
+    ],
+    "anchor_norm": [
+      0.75,
+      0.26
+    ],
+    "safe_circle_r_px": 200,
+    "eyes_visible_min_pct": 90,
+    "l3_anchor_xy_px": null
+  },
+  "layers": [
+    "body",
+    "accent"
+  ],
+  "roles": [
+    "ambient_accent"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1"
+  ],
+  "poses": [
+    "idle",
+    "enter",
+    "action",
+    "exit"
+  ],
+  "motion_spec": {
+    "default_motion": "Pulse",
+    "master_fps": 30,
+    "device_fps": 12,
+    "fade_in_ms": 280,
+    "fade_out_ms": 320,
+    "easing": "cubic_ease_in_out",
+    "layer_split": "overlay_l3"
+  },
+  "budget": {
+    "bytes_per_frame_l2": 17328,
+    "bytes_per_frame_l3": 0,
+    "psram_ring2_kib": 33.8,
+    "psram_reserve_kib": 160,
+    "codec_target": "static_rgb565a8"
+  },
+  "sound_profile": {
+    "mode": "intentional_silence",
+    "events": {
+      "shine": "silence"
+    },
+    "notes": "Silent warm visual cue unless explicitly paired with morning chime."
+  },
+  "scene_refs": [
+    "s01_morning_coffee",
+    "s09_alarm_wakeup"
+  ],
+  "legacy_aliases": [
+    "sun",
+    "kSun",
+    "kPixSun"
+  ],
+  "fallback": "static_prop",
+  "qa_notes": "P5-B.1 refined (76x76, bin=17340 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
+  "reviewer_feedback": "P5-B.1 finalized & approved per user instruction (4 spatial/acting fixes verified)."
+}
