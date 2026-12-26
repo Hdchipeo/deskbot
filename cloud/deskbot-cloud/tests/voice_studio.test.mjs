@@ -343,3 +343,29 @@ test("admin audition settings are versioned while the live profile stays approve
   assert.equal(next.voice_persona, catalog.personas[1]);
   assert.equal(next.dsp_profile, "bypass");
 });
+
+test("owner audition requires an exact active publication and reauthorizes after rendering", async t => {
+  const f = await fixture(t);
+  const path = studio(A) + "/preview";
+  await check(f.admin(ADMIN, "POST", draft), 201);
+  await check(handleAdminStudioPreview(request(draftPath("draft-raw"), "PUT", wav(),
+    { "If-Match": "1", "X-Voice-Sample-Version": "p3-fixture" }), f.env, draft.id, "draft-raw"));
+  const input = { preset_id: draft.id, revision: 2, pitch: 0, formant: 1 };
+  await check(f.owner(f.a, path, "POST", input), 409);
+  await publish(f, 2);
+  await check(f.owner(f.b, path, "POST", input), 403);
+  const raw = await f.owner(f.a, path, "POST", input);
+  assert.equal(raw.status, 200);
+  assert.deepEqual(new Uint8Array(await raw.arrayBuffer()), wav());
+  await check(f.owner(f.a, path, "POST", { ...input, revision: 1 }), 409);
+  await check(f.owner(f.a, path, "POST", { ...input, revision: null }), 400);
+  const response = await handleOwnerStudioPreview(
+    request(path, "POST", { preset_id: draft.id, revision: 2 }), f.env,
+    { device_id: A, owner_user_id: "owner-a", ownership_version: 1 },
+    { render: async () => {
+      f.sqlite.prepare("UPDATE devices SET owner_user_id='owner-b' WHERE device_id=?").run(A);
+      return wav(2048);
+    } },
+  );
+  await check(response, 403);
+});

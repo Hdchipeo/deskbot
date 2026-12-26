@@ -154,6 +154,37 @@ class VoicePreviewPlayer {
     }
   }
 
+  Future<bool> playWav(Uint8List bytes) async {
+    if (kIsWeb) return playWebWavBytes(bytes);
+    try {
+      final played = await _channel.invokeMethod<bool>(
+          'playAudioBytes', {'bytes': bytes, 'studio': true});
+      return played == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> setPaused(bool paused) async {
+    if (kIsWeb) return setWebWavPaused(paused);
+    try {
+      return await _channel
+              .invokeMethod<bool>('setPreviewPaused', {'paused': paused}) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> isPlaying() async {
+    if (kIsWeb) return isWebWavPlaying();
+    try {
+      return await _channel.invokeMethod<bool>('isPreviewPlaying') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> stop() async {
     if (kIsWeb) {
       stopWebPreviewAudio();

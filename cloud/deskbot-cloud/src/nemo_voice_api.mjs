@@ -1,6 +1,6 @@
 // Nemo Voice Gateway Control Plane (D1-backed config, HMAC device tokens, dev quotas, metadata usage).
 // Never returns provider API keys or device tokens in HTTP responses.
-import { issueVoiceSnapshot, acknowledgeVoiceSnapshot } from "./voice_studio.mjs";
+import { issueVoiceSnapshot, acknowledgeVoiceSnapshot, notifyVoiceConfig } from "./voice_studio.mjs";
 
 const DEVICE_ID_RE = /^[a-z0-9][a-z0-9-]{2,22}$/;
 const LANG_RE = /^[a-z]{2,3}-[A-Z]{2}$/;
@@ -454,6 +454,7 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
 
   const usage = await loadTodayUsage(db, day, deviceId);
   if (!admin && !await voiceOwnerStillCurrent(db, device)) return errResp("Device not found or forbidden", 403);
+  if (!admin) await notifyVoiceConfig(env, deviceId, device.ownership_version);
   return json({
     ok: true,
     day,
@@ -736,7 +737,10 @@ export async function handleInternalVoiceApplied(request, env) {
   const authErr = verifyInternalSecret(request, env);
   if (authErr) return authErr;
   if (!env.NEMO_DB) return errResp("D1 database not configured", 503);
-  return acknowledgeVoiceSnapshot(env.NEMO_DB, await readJson(request));
+  const body = await readJson(request);
+  const response = await acknowledgeVoiceSnapshot(env.NEMO_DB, body);
+  if (response.ok) await notifyVoiceConfig(env, body.device_id, body.ownership_epoch);
+  return response;
 }
 
 const clampNonNegInt = (v) => {

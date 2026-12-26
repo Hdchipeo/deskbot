@@ -40,6 +40,28 @@ Future<bool> playWebWavBytes(Uint8List wavBytes) async {
   }
 }
 
+bool isWebWavPlaying() {
+  final audio = _activeAudio;
+  return audio != null &&
+      !audio.getProperty<JSBoolean>('paused'.toJS).toDart &&
+      !audio.getProperty<JSBoolean>('ended'.toJS).toDart;
+}
+
+Future<bool> setWebWavPaused(bool paused) async {
+  final audio = _activeAudio;
+  if (audio == null) return false;
+  try {
+    if (paused) {
+      audio.callMethod<JSAny?>('pause'.toJS);
+    } else {
+      await audio.callMethod<JSPromise<JSAny?>>('play'.toJS).toDart;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<bool> speakWebPreview({
   required String text,
   required String language,

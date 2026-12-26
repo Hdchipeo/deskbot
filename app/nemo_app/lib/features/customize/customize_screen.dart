@@ -10,6 +10,8 @@ import '../../core/theme/nemo_theme.dart';
 import 'calibration_card.dart';
 import 'lyrics_panel.dart';
 import 'voice_assistant_card.dart';
+import 'voice_studio_api.dart';
+import 'voice_studio_panel.dart';
 
 class CustomizeScreen extends ConsumerStatefulWidget {
   const CustomizeScreen({super.key});
@@ -108,6 +110,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
       if (mounted) setState(() => _syncingSfx = false);
     }
   }
+
   String _selectedDance = 'auto';
   double _volumePct = 75;
   double _danceIntensity = 80;
@@ -449,6 +452,17 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             deviceId: device.activeDeviceId!,
             online: wsConnected,
             api: ref.read(apiClientProvider),
+          ),
+          const SizedBox(height: 8),
+          VoiceStudioPanel(
+            key: ValueKey((
+              ref.watch(authControllerProvider).user?.id,
+              device.activeDeviceId
+            )),
+            deviceId: device.activeDeviceId!,
+            api: VoiceStudioApi(ref.read(apiClientProvider)),
+            ws: ref.watch(wsClientProvider),
+            online: device.ready,
           ),
           const SizedBox(height: 12),
         ],
@@ -929,8 +943,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     children: [
                       const Text('Độ sôi động'),
                       Text('${_danceIntensity.round()}%',
-                          style: NemoTheme.monoStyle(
-                              color: NemoTheme.accentDeep)),
+                          style:
+                              NemoTheme.monoStyle(color: NemoTheme.accentDeep)),
                     ],
                   ),
                   Slider(

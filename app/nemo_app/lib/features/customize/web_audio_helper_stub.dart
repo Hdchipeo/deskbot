@@ -11,3 +11,7 @@ Future<bool> speakWebPreview({
     false;
 
 void stopWebPreviewAudio() {}
+
+Future<bool> setWebWavPaused(bool paused) async => false;
+
+bool isWebWavPlaying() => false;

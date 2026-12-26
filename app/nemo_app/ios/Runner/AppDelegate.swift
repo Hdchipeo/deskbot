@@ -8,13 +8,32 @@ import AVFoundation
   private let calendarStore = EKEventStore()
   private let bridgeChannelName = "store.chotdiy.nemo/phone_bridge"
   private var previewPlayer: AVAudioPlayer?
+  private var studioSessionActive = false
   private let speechSynth = AVSpeechSynthesizer()
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    NotificationCenter.default.addObserver(self, selector: #selector(previewInterrupted(_:)),
+      name: AVAudioSession.interruptionNotification, object: nil)
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  private func releaseStudioAudioSession() {
+    guard studioSessionActive else { return }
+    studioSessionActive = false
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  @objc private func previewInterrupted(_ notification: Notification) {
+    guard let kind = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+          kind == AVAudioSession.InterruptionType.began.rawValue else { return }
+    DispatchQueue.main.async {
+      self.previewPlayer?.stop()
+      self.previewPlayer = nil
+      self.releaseStudioAudioSession()
+    }
   }
 
   private func readCalendar(reminders: Bool, result: @escaping FlutterResult) {
@@ -95,15 +114,17 @@ import AVFoundation
           }
           self.speechSynth.stopSpeaking(at: .immediate)
           self.previewPlayer?.stop()
+          self.releaseStudioAudioSession()
           do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
             try AVAudioSession.sharedInstance().setActive(true)
+            self.studioSessionActive = args["studio"] as? Bool == true
             let player = try AVAudioPlayer(data: typed.data)
             player.prepareToPlay()
-            player.play()
             self.previewPlayer = player
-            result(true)
+            result(player.play())
           } catch {
+            self.releaseStudioAudioSession()
             result(FlutterError(code: "PLAY_FAILED", message: error.localizedDescription, details: nil))
           }
         case "speakPreview":
@@ -116,6 +137,7 @@ import AVFoundation
           let pitch = (args["pitch"] as? NSNumber)?.floatValue ?? 1.0
           let rate = (args["rate"] as? NSNumber)?.floatValue ?? 0.5
           self.previewPlayer?.stop()
+          self.releaseStudioAudioSession()
           self.speechSynth.stopSpeaking(at: .immediate)
           do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
@@ -129,8 +151,23 @@ import AVFoundation
           utterance.rate = max(AVSpeechUtteranceMinimumSpeechRate, min(AVSpeechUtteranceMaximumSpeechRate, rate))
           self.speechSynth.speak(utterance)
           result(true)
+        case "isPreviewPlaying":
+          let playing = self.previewPlayer?.isPlaying == true
+          if !playing { self.releaseStudioAudioSession() }
+          result(playing)
+        case "setPreviewPaused":
+          guard let player = self.previewPlayer else { result(false); return }
+          let args = call.arguments as? [String: Any]
+          if args?["paused"] as? Bool == true {
+            player.pause()
+            result(true)
+          } else {
+            result(player.play())
+          }
         case "stopPreviewAudio":
           self.previewPlayer?.stop()
+          self.previewPlayer = nil
+          self.releaseStudioAudioSession()
           self.speechSynth.stopSpeaking(at: .immediate)
           result(nil)
         default:

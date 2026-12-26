@@ -10,6 +10,7 @@ import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.Manifest
 import android.media.MediaPlayer
+import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import java.io.File
 import java.util.Locale
@@ -38,6 +39,26 @@ class MainActivity : FlutterActivity() {
     private var previewTtsReady = false
     private var pendingSpeak: (() -> Unit)? = null
 
+    private val previewAudioManager by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    private var previewFocus = false
+    private val previewFocusListener = AudioManager.OnAudioFocusChangeListener { state ->
+        if (state < 0) mainHandler.post { stopPreviewAudio() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun acquirePreviewFocus(): Boolean {
+        previewFocus = previewAudioManager.requestAudioFocus(
+            previewFocusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+        ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        return previewFocus
+    }
+
+    @Suppress("DEPRECATION")
+    private fun releasePreviewFocus() {
+        if (previewFocus) previewAudioManager.abandonAudioFocus(previewFocusListener)
+        previewFocus = false
+    }
+
     private fun stopPreviewAudio() {
         try {
             previewMediaPlayer?.stop()
@@ -46,6 +67,7 @@ class MainActivity : FlutterActivity() {
             previewMediaPlayer?.release()
         } catch (_: Exception) {}
         previewMediaPlayer = null
+        releasePreviewFocus()
         try {
             previewTts?.stop()
         } catch (_: Exception) {}
@@ -179,28 +201,39 @@ class MainActivity : FlutterActivity() {
                         result.error("INVALID_AUDIO", "Missing audio bytes", null)
                     } else {
                         stopPreviewAudio()
+                        if (call.argument<Boolean>("studio") == true && !acquirePreviewFocus()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        val outFile = File(cacheDir, "nemo_voice_preview.wav")
                         try {
-                            val outFile = File(cacheDir, "nemo_voice_preview.wav")
                             outFile.writeBytes(bytes)
-                            val player = MediaPlayer().apply {
-                                setDataSource(outFile.absolutePath)
-                                setOnCompletionListener { mp ->
-                                    mp.release()
-                                    if (previewMediaPlayer === mp) previewMediaPlayer = null
-                                }
-                                setOnErrorListener { mp, _, _ ->
-                                    mp.release()
-                                    if (previewMediaPlayer === mp) previewMediaPlayer = null
-                                    true
-                                }
-                                prepare()
-                                start()
-                            }
+                            val player = MediaPlayer()
                             previewMediaPlayer = player
+                            player.setDataSource(outFile.absolutePath)
+                            player.setOnCompletionListener { if (previewMediaPlayer === it) stopPreviewAudio() }
+                            player.setOnErrorListener { mp, _, _ ->
+                                if (previewMediaPlayer === mp) stopPreviewAudio()
+                                true
+                            }
+                            player.prepare()
+                            player.start()
                             result.success(true)
                         } catch (e: Exception) {
+                            stopPreviewAudio()
                             result.error("PLAY_FAILED", e.message, null)
+                        } finally {
+                            outFile.delete()
                         }
+                    }
+                }
+                "isPreviewPlaying" -> result.success(previewMediaPlayer?.isPlaying == true)
+                "setPreviewPaused" -> {
+                    val player = previewMediaPlayer
+                    if (player == null) result.success(false)
+                    else {
+                        if (call.argument<Boolean>("paused") == true) player.pause() else player.start()
+                        result.success(true)
                     }
                 }
                 "speakPreview" -> {

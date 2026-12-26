@@ -152,11 +152,11 @@ export function handleAdminStudioPresets(request, env, path) {
 export async function handleStudioCatalog(request, env) {
   if (request.method !== "GET") return studioError("method_not_allowed", 405);
   if (!env.NEMO_DB) return studioError("database_unavailable", 503);
-  const result = await env.NEMO_DB.prepare(`SELECT r.preset_id,r.revision,r.config_json
+  const result = await env.NEMO_DB.prepare(`SELECT r.preset_id,r.revision,r.config_json,(r.raw_key IS NOT NULL) AS has_preview
     FROM voice_studio_presets p JOIN voice_studio_revisions r ON r.preset_id=p.id AND r.revision=p.active_revision
     ORDER BY r.preset_id`).all();
   return studioJson({ ok: true, presets: result.results.map(row => ({
-    id: row.preset_id, revision: row.revision, ...JSON.parse(row.config_json),
+    id: row.preset_id, revision: row.revision, has_preview: Boolean(row.has_preview), ...JSON.parse(row.config_json),
   })) });
 }
 
@@ -211,7 +211,18 @@ export async function handleDeviceStudioConfig(request, env, device) {
     if (!current) return studioError("device_forbidden", 403);
     return studioError("preset_or_config_conflict", 409, { config_version: current.config_version });
   }
+  await notifyVoiceConfig(env, device.device_id, device.ownership_version);
   return studioJson({ ok: true, ...saved });
+}
+
+export async function notifyVoiceConfig(env, deviceId, epoch) {
+  try {
+    await env.DESKBOT_DO?.getByName(deviceId).broadcastClientEvent({
+      type: "voice_config_updated", device_id: deviceId, ownership_epoch: epoch,
+    });
+  } catch {
+    // The write is committed. Clients also refetch on reconnect and periodically.
+  }
 }
 
 export async function handleAdminStudioDevice(request, env, deviceId) {
