@@ -114,6 +114,37 @@ def _verify_lvgl9_bin(path: Path) -> dict[str, Any]:
     return {"w": w, "h": h, "stride": stride, "flags": flags, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
+def _to_repo_relative(raw: str, repo_root: Path = REPO_ROOT) -> str:
+    """Rewrite an absolute repo path to a portable repo-relative POSIX path."""
+    if not raw or not raw.startswith("/"):
+        return raw
+    p = Path(raw)
+    root = repo_root.resolve()
+    try:
+        return p.resolve().relative_to(root).as_posix()
+    except ValueError:
+        marker = "/scenarios/"
+        idx = raw.find(marker)
+        if idx >= 0:
+            return raw[idx + 1:]
+        return p.name
+
+
+def _sanitize_cue_sheet_paths(cue_path: Path, repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    """Return cue_sheet JSON with all file references converted to portable relative paths."""
+    doc = json.loads(cue_path.read_text(encoding="utf-8"))
+    if isinstance(doc.get("mix"), dict) and isinstance(doc["mix"].get("file"), str):
+        # mix.wav is copied right alongside cue_sheet.json inside audio_review_pack/<scene>/
+        doc["mix"]["source_file"] = _to_repo_relative(doc["mix"]["file"], repo_root)
+        doc["mix"]["file"] = "mix.wav"
+    stems = doc.get("stems")
+    if isinstance(stems, dict):
+        for stem_info in stems.values():
+            if isinstance(stem_info, dict) and isinstance(stem_info.get("file"), str):
+                stem_info["file"] = _to_repo_relative(stem_info["file"], repo_root)
+    return doc
+
+
 def run_p5f_audit(out_dir: Path = DEFAULT_P5F_OUT, graphics_root: Path = GRAPHICS_ROOT) -> dict[str, Any]:
     out_dir = out_dir.resolve()
     bundle_dir = out_dir / "candidate_bundle_v1.0"
@@ -301,9 +332,23 @@ def run_p5f_audit(out_dir: Path = DEFAULT_P5F_OUT, graphics_root: Path = GRAPHIC
             dst_s.mkdir(parents=True, exist_ok=True)
             shutil.copy2(sd / "mix.wav", dst_s / "mix.wav")
             if (sd / "cue_sheet.json").is_file():
-                shutil.copy2(sd / "cue_sheet.json", dst_s / "cue_sheet.json")
+                sanitized = _sanitize_cue_sheet_paths(sd / "cue_sheet.json")
+                (dst_s / "cue_sheet.json").write_text(
+                    json.dumps(sanitized, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
             exported_audio.append(aid)
     errors.extend(audio_mix_issues)
+
+    # Verify zero hardcoded /Users/ absolute paths anywhere in out_dir metadata
+    abs_path_leaks: list[str] = []
+    for meta in sorted(out_dir.rglob("*")):
+        if meta.is_file() and meta.suffix in (".json", ".md", ".txt") and meta.name != "p5f_audit_metrics.json":
+            txt = meta.read_text(encoding="utf-8", errors="ignore")
+            if "/Users/" in txt:
+                abs_path_leaks.append(meta.relative_to(out_dir).as_posix())
+    if abs_path_leaks:
+        errors.append(f"Absolute /Users/ paths leaked in: {abs_path_leaks}")
 
     # 4. Write Candidate Bundle manifests (catalog, capability matrix, rollback, SHA256SUMS)
     catalog_manifest = {
@@ -386,7 +431,9 @@ def run_p5f_audit(out_dir: Path = DEFAULT_P5F_OUT, graphics_root: Path = GRAPHIC
             "mix_wavs_verified": len(mix_sources),
             "audio_review_scenes_exported": len(exported_audio),
             "bundle_files_hashed": len(sums),
+            "absolute_path_leaks": len(abs_path_leaks),
         },
+        "relative_paths_verified": len(abs_path_leaks) == 0,
         "audio_qa": {
             "worst_master_peak_dbfs": worst_master_peak,
             "worst_master_dc_offset": worst_master_dc,

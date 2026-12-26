@@ -40,7 +40,7 @@
 | Idempotency 3× (P5-E `20/20` gồm `p100` mới) | **PASS** | Identical `(w, h, bin_sha256)` qua 3 lần chạy (cùng P5-B/C đã PASS ở `43ab5eb`) |
 | Safe circle (`r ≤ 200 px`) & PSRAM admission (`≤ 271.5 KiB`) | **PASS** | `28/28` NGP1 packs `out_r200 = 0`, `admission_violations = []` |
 | Audio peak / clipping / DC / silence rules | **PASS** | `80/80` masters `-2.5 dBFS`, `40/40` mixes `-8.63 dBFS`, `0` clip |
-| **Library50 SD Binary Voice Test (`deskbot_voice_test`)** | **NOT_RUN** | Thư mục `scenarios/dist/library50_voice_v5` (và `library50`) không có trong worktree này |
+| **Library50 SD Binary Voice Test (`deskbot_voice_test`)** | **PASS** *(P6-A verified)* | Read-only run on main checkout `library50_voice_v5`: `PASS 50 timelines / 88 decoded voices; intro-once, cooldown, stale/cancel, AI preemption, no catch-up, pre-roll, touch, external music, CRC/missing guard, unchanged eye config; PCM cache 10192052 bytes` |
 | **Human Art / Audio Listening Acceptance** | **NOT_RUN** | `80` prop & `34` animation giữ `review_required`; đã xuất WAV/cue pack chờ Bro nghe thử |
 | **Servo physical calibration & 2ch hardware mixer** | **PARTIAL** | Authoring cues/offline mixer PASS; chưa wire calibration vật lý / stem runtime DB-001 |
 | **DB-001 hardware flash / deploy / OTA** | **NOT_RUN** | Offline only; DB-001 giữ `ota_1` Rev.12.2 (`0302c31`), **`V2 = OFF`** |
