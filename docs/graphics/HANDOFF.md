@@ -1,10 +1,12 @@
-# Nemo Graphics V2 — Official P5 → P6 / P7 HANDOFF
+# Nemo Graphics V2 — Official P6 → P7 HANDOFF
 
 - **Branch:** `feat/nemo-graphics-v2`
-- **Completed P5 Production:** P5-A → P5-B → P5-B.1 (`approved`) → P5-C → P5-D → P5-E → **P5-F Final QA & Asset Handoff**
-- **Candidate Bundle:** `scenarios/dist/nemo_p5_f/candidate_bundle_v1.0/` (`nemo-graphics-v2-p5f-rc1`, `131` files hashed)
+- **Completed Phases:** P5-A → P5-F (`00ec4f9`) → **P6-A (`e462175`) → P6-B (`528654b`) → P6-C (`4459f01`) → P6-D**
+- **Candidate Bundle:** `scenarios/dist/nemo_p5_f/candidate_bundle_v1.0/` (`nemo-graphics-v2-p5f-rc1`, `131` files hashed, `0` absolute path leaks)
 - **`SHA256SUMS` digest:** `f030a8c27ae7cf1cf0806fd97e75f1ede56db0a6307f4842ddd876a3ac952e65`
-- **Decision:** **P6 Offline Integration = `CONDITIONAL GO`** · **DB-001 Hardware / Production = `NO-GO (HOLD until P7)`**
+- **P6 Integration Report:** `docs/graphics/Nemo_P6_Integration_Report.md`
+- **P6 Local Deliverables ZIP:** `scenarios/dist/nemo_p6_deliverables/Nemo_P6_Deliverables_Bundle.zip`
+- **Decision:** **P6 Offline Integration = `PASS`** · **P7 Bench Validation = `CONDITIONAL GO`** · **Production / V2-Default-ON = `HOLD`**
 
 ---
 
