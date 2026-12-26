@@ -344,9 +344,30 @@ class P5ECatalogCompletionTests(unittest.TestCase):
     def test_s05_read_book_psram_admission_under_art_studio(self) -> None:
         d = json.loads((REPO_ROOT / "scenarios/dist/nemo_p5_d/p5d_report_metrics.json").read_text(encoding="utf-8"))
         s05 = next(s for s in d["scenes"] if s["scene_id"] == "s05_read_book")
-        self.assertLessEqual(s05["psram_ring2_kib"], 271.5)
+        self.assertLessEqual(s05["psram_ring2_kib"], 229.6)
         self.assertEqual(s05["audit_30fps"]["frames_outside_r200"], 0)
         self.assertEqual(s05["l3"]["frame_count"], 1)
+
+
+class P5FFinalQATests(unittest.TestCase):
+    def test_p5f_audit_and_candidate_bundle_integrity(self) -> None:
+        m_path = REPO_ROOT / "scenarios/dist/nemo_p5_f/p5f_audit_metrics.json"
+        self.assertTrue(m_path.is_file(), "Run nemo-assets p5f-audit first")
+        rep = json.loads(m_path.read_text(encoding="utf-8"))
+        self.assertTrue(rep["ok"], f"P5-F audit errors: {rep['errors']}")
+        self.assertEqual(rep["admission_violations"], [])
+        self.assertEqual(rep["counts"]["props_verified"], 100)
+        self.assertEqual(rep["counts"]["ngp1_packs_verified"], 28)
+        self.assertEqual(rep["counts"]["timelines_verified"], 40)
+        self.assertEqual(rep["counts"]["master_wavs_verified"], 80)
+        self.assertEqual(rep["counts"]["mix_wavs_verified"], 40)
+        self.assertEqual(rep["gates"]["human_art_audio_acceptance"], "NOT_RUN")
+        self.assertEqual(rep["gates"]["rev12_2_gate_12fps"], "FAIL")
+        self.assertEqual(rep["gates"]["p6_offline_integration"], "CONDITIONAL_GO")
+        self.assertEqual(rep["gates"]["production_db001_release"], "NO_GO")
+        bdir = REPO_ROOT / "scenarios/dist/nemo_p5_f/candidate_bundle_v1.0"
+        for fn in ("catalog_manifest.json", "capability_matrix_p6.json", "rollback_manifest.json", "SHA256SUMS"):
+            self.assertTrue((bdir / fn).is_file(), fn)
 
 
 if __name__ == "__main__":

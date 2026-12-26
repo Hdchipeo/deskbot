@@ -277,14 +277,51 @@ def render_props(out_dir: Path, samples: int) -> None:
         _add_sphere(nm, loc, 0.12, m["cream"], sc.collection, scale=(1.0, 0.45, 0.9))
     save("p099", sc)
 
-    # p100 paper_boat
-    sc, m = _fresh_scene(256, samples, ortho_scale=2.65); m = _extra_mats(m)
+    # p100 paper_boat — classic folded origami paper boat silhouette (bmesh flared hull + pointed prows + central sail peak)
+    import bmesh
+    sc, m = _fresh_scene(256, samples, ortho_scale=2.55); m = _extra_mats(m)
     r = _empty("Boat", sc.collection)
-    _bind(_add_box("BtHull", (0.0, 0.0, -0.22), (1.36, 0.56, 0.36), m["cream"], sc.collection, bevel=0.05), r)
-    _bind(_add_cone("BtBowL", (-0.68, 0.0, -0.16), 0.36, 0.04, 0.44, m["sky"], sc.collection, rot=(0.0, math.radians(-90), 0.0)), r)
-    _bind(_add_cone("BtBowR", (0.68, 0.0, -0.16), 0.36, 0.04, 0.44, m["sky"], sc.collection, rot=(0.0, math.radians(90), 0.0)), r)
-    _bind(_add_cone("BtSail", (0.0, 0.0, 0.26), 0.44, 0.04, 0.68, m["cream"], sc.collection), r)
-    r.rotation_euler = Euler((math.radians(8), math.radians(-6), math.radians(-14)))
+
+    def _mesh_obj(name, verts, faces, mat):
+        me = bpy.data.meshes.new(name)
+        bm = bmesh.new()
+        bverts = [bm.verts.new(v) for v in verts]
+        for f in faces:
+            bm.faces.new([bverts[i] for i in f])
+        bm.normal_update()
+        bm.to_mesh(me)
+        bm.free()
+        obj = bpy.data.objects.new(name, me)
+        obj.data.materials.append(mat)
+        sc.collection.objects.link(obj)
+        return obj
+
+    # Flared trapezoidal origami hull: narrow flat keel at bottom, wide pointed bow/stern prows at top
+    hull_verts = [
+        (-0.50, -0.18, -0.34), (0.50, -0.18, -0.34), (0.50, 0.18, -0.34), (-0.50, 0.18, -0.34),  # 0..3 bottom keel
+        (-0.88, 0.00, 0.18),   (0.88, 0.00, 0.18),                                                # 4,5 pointed bow/stern prows
+        (0.00, -0.34, 0.06),   (0.00, 0.34, 0.06),                                                # 6,7 flared mid side gunwales
+    ]
+    hull_faces = [
+        (0, 1, 2, 3),       # bottom
+        (0, 4, 6), (1, 6, 5), (0, 6, 1),  # front wall triangles
+        (3, 7, 4), (2, 5, 7), (3, 2, 7),  # back wall triangles
+        (4, 3, 0), (5, 1, 2),             # sharp triangular bow/stern undersides
+    ]
+    _bind(_mesh_obj("OrigamiHull", hull_verts, hull_faces, m["cream"]), r)
+
+    # Crisp central folded triangular sail peak
+    sail_verts = [
+        (-0.42, 0.00, -0.02), (0.42, 0.00, -0.02),
+        (0.00, -0.16, 0.02),  (0.00, 0.16, 0.02),
+        (0.00, 0.00, 0.66),
+    ]
+    sail_faces = [(0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4)]
+    _bind(_mesh_obj("OrigamiSail", sail_verts, sail_faces, m["sky"]), r)
+
+    # Subtle matte teal waterline crease strip on front hull
+    _bind(_add_box("BtCrease", (0.0, -0.21, -0.24), (0.98, 0.05, 0.07), m["wave_teal"], sc.collection, bevel=0.015), r)
+    r.rotation_euler = Euler((math.radians(8), math.radians(-4), math.radians(-16)))
     save("p100", sc)
 
 

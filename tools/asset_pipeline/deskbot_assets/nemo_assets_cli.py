@@ -19,6 +19,7 @@ from .p5b1_refinement import DEFAULT_P5B1_OUT, run_p5b1_build
 from .p5c_daily_companion import DEFAULT_P5C_OUT, run_p5c_build
 from .p5d_playful_nemo import DEFAULT_P5D_OUT, run_p5d_build
 from .p5e_catalog_completion import DEFAULT_P5E_OUT, run_p5e_build
+from .p5f_final_qa import DEFAULT_P5F_OUT, run_p5f_audit
 from .qa_graphics import check_icon_qa, render_ab_legacy_sheet, render_multisize_contact_sheet, render_silent_preview_mp4
 from .vector_renderer import rasterize_svg, roundtrip_rgb565a8_image
 
@@ -367,6 +368,12 @@ def _cmd_p5e_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_p5f_audit(args: argparse.Namespace) -> int:
+    summary = run_p5f_audit(args.out.resolve(), args.graphics_root.resolve())
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    return 0 if summary["ok"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nemo-assets", description="Nemo Graphics V2 Asset Factory CLI")
     parser.add_argument("--graphics-root", type=Path, default=DEFAULT_GRAPHICS_ROOT)
@@ -429,6 +436,9 @@ def main(argv: list[str] | None = None) -> int:
     p_p5e = sub.add_parser("p5e-build", help="Run P5-E Catalog Completion build (20 props -> 100/100, m11 -> 40/40, 80/80 Foley)")
     p_p5e.add_argument("--out", type=Path, default=DEFAULT_P5E_OUT)
 
+    p_p5f = sub.add_parser("p5f-audit", help="Run P5-F final 100/40/80 audit, audio QA pack & versioned candidate bundle")
+    p_p5f.add_argument("--out", type=Path, default=DEFAULT_P5F_OUT)
+
     args = parser.parse_args(argv)
     dispatch = {
         "plan": _cmd_plan,
@@ -445,6 +455,7 @@ def main(argv: list[str] | None = None) -> int:
         "p5c-build": _cmd_p5c_build,
         "p5d-build": _cmd_p5d_build,
         "p5e-build": _cmd_p5e_build,
+        "p5f-audit": _cmd_p5f_audit,
     }
     return dispatch[args.cmd](args)
 

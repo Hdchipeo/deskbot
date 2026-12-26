@@ -139,13 +139,16 @@ def _build_die(mats: dict, col) -> bpy.types.Object:
 
 def _build_puzzle_pair(mats: dict, col) -> tuple[bpy.types.Object, bpy.types.Object, bpy.types.Object]:
     root = _empty("PuzzleRoot", col)
+    # base center x=-0.38, body width 0.82 -> right edge sits cleanly at world x=+0.03
     base = _empty("PuzzleBase", col, loc=(-0.38, 0.0, 0.0), parent=root)
     _bind(_add_box("PBaseBody", (0.0, 0.0, 0.0), (0.82, 0.24, 0.82), mats["slate_teal_main"], col, bevel=0.05), base)
     _bind(_add_cyl("PBaseTabTop", (0.0, 0.0, 0.48), 0.19, 0.24, mats["slate_teal_main"], col, rot=(math.radians(90), 0.0, 0.0)), base)
-    _bind(_add_cyl("PBaseSlot", (0.38, -0.02, 0.0), 0.19, 0.26, mats["deep_dark"], col, rot=(math.radians(90), 0.0, 0.0)), base)
+    # Recessed socket centered at world x=0.00 (local +0.38), slightly recessed in +Y
+    _bind(_add_cyl("PBaseSlot", (0.38, 0.02, 0.0), 0.19, 0.20, mats["deep_dark"], col, rot=(math.radians(90), 0.0, 0.0)), base)
+    # mover snaps to world x=+0.44 -> left edge sits flush at +0.03, PMovTabL concentric at x=0.00
     mover = _empty("PuzzleMover", col, loc=(0.44, 0.0, 0.0), parent=root)
     _bind(_add_box("PMovBody", (0.0, 0.0, 0.0), (0.82, 0.24, 0.82), mats["amber"], col, bevel=0.05), mover)
-    _bind(_add_cyl("PMovTabL", (-0.48, 0.0, 0.0), 0.18, 0.24, mats["amber"], col, rot=(math.radians(90), 0.0, 0.0)), mover)
+    _bind(_add_cyl("PMovTabL", (-0.44, -0.01, 0.0), 0.175, 0.25, mats["amber"], col, rot=(math.radians(90), 0.0, 0.0)), mover)
     _bind(_add_cyl("PMovTabTop", (0.0, 0.0, 0.48), 0.19, 0.24, mats["amber"], col, rot=(math.radians(90), 0.0, 0.0)), mover)
     return root, base, mover
 
@@ -537,13 +540,14 @@ def render_scenes(targets: list[str], out_dir: Path, samples: int) -> None:
         _render_seq("s04_debug_bug", out_dir, 52, sc, upd)
 
     if "s05_read_book" in targets:
-        sc, m = _fresh_scene(220, s, ortho_scale=3.15); m = _extra_mats(m)
+        sc, m = _fresh_scene(220, s, ortho_scale=3.20); m = _extra_mats(m)
         bk, pp = _build_open_book(m, sc.collection)
         _bind(_add_box("BookmarkTab", (0.28, -0.58, 0.04), (0.14, 0.26, 0.03), m["coral"], sc.collection, bevel=0.008), bk)
 
         def upd(_i, u):
-            # Angled clearly toward Nemo so viewer sees tilted reading posture + crisp page sweep
-            bk.rotation_euler = Euler((math.radians(24 + 3 * math.sin(u * math.pi * 2)), 0.0, math.radians(-4)))
+            # Negative X rotation tilts +Z open pages toward Nemo (+Y); viewer sees matte teal cover back
+            # + raised crisp 170-deg turning page cresting over the spine ridge
+            bk.rotation_euler = Euler((math.radians(-26 + 3 * math.sin(u * math.pi * 2)), 0.0, math.radians(-8)))
             p = _smooth01((u - 0.42) / 0.24)
             pp.rotation_euler = Euler((0.0, math.radians(-170.0 * p), 0.0))
         _render_seq("s05_read_book", out_dir, 56, sc, upd)
@@ -585,13 +589,13 @@ def render_scenes(targets: list[str], out_dir: Path, samples: int) -> None:
                 mv.location = Vector((0.72, 0.0, 0.20 * math.sin(t * math.pi)))
                 mv.rotation_euler = Euler((0.0, math.radians(90.0 * (1.0 - t)), 0.0))
             elif u < 0.78:
-                # Crisp horizontal snap-in flush into socket + celebratory micro-bounce
+                # Crisp horizontal snap-in flush into socket (x=0.44, tab concentric at x=0.00) + micro-bounce
                 t = _smooth01((u - 0.60) / 0.14) if u < 0.74 else 1.0
-                pop_z = 0.06 * math.sin(max(0.0, (u - 0.72) / 0.06) * math.pi) if u >= 0.72 else 0.0
-                mv.location = Vector((0.72 - 0.36 * t, 0.0, pop_z))
+                pop_z = 0.05 * math.sin(max(0.0, (u - 0.72) / 0.06) * math.pi) if u >= 0.72 else 0.0
+                mv.location = Vector((0.72 - 0.28 * t, 0.0, pop_z))
                 mv.rotation_euler = Euler((0.0, 0.0, 0.0))
             else:
-                mv.location = Vector((0.36, 0.0, 0.0))
+                mv.location = Vector((0.44, 0.0, 0.0))
                 mv.rotation_euler = Euler((0.0, 0.0, 0.0))
             pz.rotation_euler = Euler((math.radians(10), 0.0, math.radians(-6)))
         _render_seq("s11_puzzle", out_dir, 52, sc, upd)
@@ -612,8 +616,8 @@ def render_scenes(targets: list[str], out_dir: Path, samples: int) -> None:
         sc, m = _fresh_scene(240, s, ortho_scale=3.10); m = _extra_mats(m)
         pl, pivs = _build_potted_plant(m, sc.collection)
         pl.location = Vector((-0.24, 0.0, -0.22))
-        can, _ = _build_watering_can(m, sc.collection)
-        drops = [_add_sphere(f"Drop_{k}", (0.0, -0.08, 0.50), 0.058, m["cyan"], sc.collection) for k in range(5)]
+        can, spout_tip = _build_watering_can(m, sc.collection)
+        drops = [_add_sphere(f"Drop_{k}", (0.0, -0.08, 0.50), 0.055, m["cyan"], sc.collection) for k in range(5)]
 
         def upd(_i, u):
             # Watering can enters upper-right, tilts to pour, then exits smoothly
@@ -635,15 +639,19 @@ def render_scenes(targets: list[str], out_dir: Path, samples: int) -> None:
             else:
                 can.hide_render = True
 
-            # 5-droplet arched stream from spout tip straight down into pot soil (-0.24, -0.22)
+            # Compute exact world-space nozzle tip so stream starts flush at the watering can rose!
+            bpy.context.view_layer.update()
+            tip_w = spout_tip.matrix_world.translation
+            soil_w = Vector((-0.24, -0.08, -0.18))
             for k, dr in enumerate(drops):
                 if 0.26 <= u <= 0.58:
                     p = ((u - 0.26) * 4.2 + k * 0.20) % 1.0
-                    sx = 0.08 - 0.32 * p
-                    sz = 0.50 - 0.68 * (p ** 1.35)
+                    sx = tip_w.x + (soil_w.x - tip_w.x) * p
+                    sy = tip_w.y + (soil_w.y - tip_w.y) * p
+                    sz = tip_w.z + (soil_w.z - tip_w.z) * (p ** 1.45)
                     dr.hide_render = False
-                    dr.location = Vector((sx, -0.10, sz))
-                    sc_d = 0.75 + 0.35 * math.sin(math.pi * p)
+                    dr.location = Vector((sx, sy, sz))
+                    sc_d = 0.72 + 0.34 * math.sin(math.pi * p)
                     dr.scale = (sc_d, sc_d, sc_d * 1.25)
                 else:
                     dr.hide_render = True
