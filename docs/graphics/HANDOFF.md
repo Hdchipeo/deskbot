@@ -1,12 +1,14 @@
-# Nemo Graphics V2 — Official P7 → Unified Review HANDOFF
+# Nemo Graphics V2 — Official U1 Unified Integration → U2 / P7b HANDOFF
 
-- **Branch:** `feat/nemo-graphics-v2`
-- **Completed Phases:** P5-A..F (`00ec4f9`) → P6-A (`e462175`) → P6-B (`528654b`) → P6-C (`4459f01`) → P6-D (`d766efa`) → **P7 (Offline Polish, Approved-6 Pack & Final Acceptance Report)**
+- **Active Review Branch:** `integration/nemo-voice-graphics-v2` (branched from `origin/main` `a00e56b`)
+- **Merged Sources (originals preserved untouched):**
+  - Voice Studio P4 Review: `0d94b53a1b362e36eaae66f26e7c7c42a9c0e6ac` (`aa426b8`)
+  - Graphics V2 P0–P7: `012dde7ca56e89335a4b86e07241b72bc94380c7` (`323e4fe`; `dashboard_ui.mjs` regenerated via `npm run build`)
+  - D1 `0012` + `DESKBOT_DO` Persistence: `f05ffb2`
+- **U1 Report:** `docs/graphics/Nemo_Unified_U1_Report.md`
 - **Candidate Bundle:** `scenarios/dist/nemo_p5_f/candidate_bundle_v1.0/` (`nemo-graphics-v2-p5f-rc1`, `131` files hashed, `0` absolute path leaks)
 - **Approved-6 LAN Staging Pack:** `scenarios/dist/nemo_p7_staging_approved6/` (`21` files, `10,257,134 B`, `SHA256SUMS` digest `2da54d7ac0f0f9ff225c6d6e222c5f99583508b1073cef2917aa99bf1c83bdc2`, `0` `review_required`)
-- **Final Report:** `docs/graphics/Nemo_P7_Final_Acceptance_Report.md`
-- **P7 Local Deliverables ZIP:** `scenarios/dist/nemo_p7_deliverables/Nemo_P7_Final_Acceptance_Bundle.zip`
-- **Decision:** **P7 Offline QA & Pack = `PASS`** · **P7 Physical DB-001 Bench = `HOLD (NOT_RUN)`** · **Production / V2-Default-ON = `HOLD`** · **Voice Gateway Review = `READY FOR REVIEW`**
+- **Decision:** **U1 Unified Offline Integration = `PASS` (`150/150` Cloud, `42/42` Flutter, `41/41` Gateway, `10/10` Native DSP, `59/59` Asset, `7/7` Studio, `50/50` Library50)** · **U2/P7b Firmware & Physical Bench = `READY TO START (NO flash yet)`** · **Merge `main` / Production Deploy / V2-Default-ON = `HOLD`**
 
 ---
 
