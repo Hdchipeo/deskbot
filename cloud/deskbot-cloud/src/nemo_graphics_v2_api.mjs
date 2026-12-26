@@ -1,10 +1,15 @@
 // Ownership-checked, device-isolated Graphics V2 Catalog & Staging API for Web Nemo & App.
-// Enforces:
+// U1 Persistence: Uses D1 migration 0012_graphics_v2_staging.sql when env.NEMO_DB is bound
+// (with an in-memory fallback for standalone unit tests) and broadcasts live updates through
+// the existing DESKBOT_DO Durable Object.
+//
+// Invariants:
 // - User (device owner): read catalog, preview metadata, enable/disable scenarios, mixer prefs, cancel.
-// - Admin: draft -> validate -> publish staging -> rollback (RBAC enforced via auth.role or X-Nemo-Admin-Key).
+// - Admin: draft -> validate -> publish staging -> rollback (auth.role==='admin' or X-Nemo-Admin-Key).
 // - Approved-only publish gate: blocks any prop/animation still marked review_required (HTTP 422).
-// - Revision conflict protection (HTTP 409) & strict device ACK matching before applied (HTTP 409 on mismatch).
-// - Never mutates Library50, Voice Studio state, or active firmware slots; V2 defaults to OFF.
+// - Atomic revision guard (HTTP 409) & strict device ACK matching + ownership_epoch + anti-replay (HTTP 409).
+// - Rejects mock/preview ACKs outright (HTTP 400).
+// - Never mutates Library50, Voice Studio state, or active firmware slots; V2 defaults strictly to OFF.
 
 import { GRAPHICS_V2_CATALOG } from "./graphics_v2_catalog_data.mjs";
 
@@ -14,10 +19,22 @@ const PROP_ID_RE = /^p\d{3}$/;
 
 const _deviceStates = new Map();
 const _devicePrefs = new Map();
+const _ackNonces = new Set();
 
 export function resetGraphicsV2StateForTests() {
   _deviceStates.clear();
   _devicePrefs.clear();
+  _ackNonces.clear();
+}
+
+export function resolveUnifiedFeatureFlags(env) {
+  const voiceRaw = String(env?.VOICE_GATEWAY_ENABLED ?? "false").trim().toLowerCase();
+  const gfxRaw = String(env?.GRAPHICS_V2_ENABLED ?? "false").trim().toLowerCase();
+  return {
+    voice_gateway_enabled: voiceRaw === "true" || voiceRaw === "1",
+    graphics_v2_enabled: gfxRaw === "true" || gfxRaw === "1",
+    default_runtime_v2: "OFF",
+  };
 }
 
 function jsonResp(data, status = 200) {
@@ -54,38 +71,218 @@ export function isGraphicsAdmin(request, env, auth) {
   return Boolean(adminKey && provided && timingSafeEqualStr(adminKey, provided));
 }
 
-function getOrCreateState(deviceId) {
-  if (!_deviceStates.has(deviceId)) {
-    _deviceStates.set(deviceId, {
-      schema_version: 1,
-      device_id: deviceId,
-      state: "idle",
-      revision: 0,
-      active_ticket: null,
-      applied_revision: null,
-      applied_bundle_sha256: null,
-      last_draft: null,
-      last_validation: null,
-      rollback_target: GRAPHICS_V2_CATALOG.rollback_manifest?.device_known_good_fallback || {
-        revision: "Rev.12.1",
-      },
-      default_runtime_v2: "OFF",
-      history: [],
-    });
-  }
-  return _deviceStates.get(deviceId);
+function defaultState(deviceId, ownershipEpoch) {
+  return {
+    schema_version: 1,
+    device_id: deviceId,
+    ownership_epoch: ownershipEpoch,
+    state: "idle",
+    revision: 0,
+    active_ticket: null,
+    applied_revision: null,
+    applied_bundle_sha256: null,
+    last_draft: null,
+    last_validation: null,
+    rollback_target: GRAPHICS_V2_CATALOG.rollback_manifest?.device_known_good_fallback || {
+      revision: "Rev.12.1",
+    },
+    default_runtime_v2: "OFF",
+    history: [],
+  };
 }
 
-function getOrCreatePrefs(deviceId) {
-  if (!_devicePrefs.has(deviceId)) {
-    _devicePrefs.set(deviceId, {
-      enabled_scenarios: ["s01_morning_coffee"],
-      mixer: { foley: 0, character_sfx: 0, ambience: -6, voice: 0 },
-      voice_duck_db: -12,
-      preview_fps: 12,
-    });
+function defaultPrefs() {
+  return {
+    enabled_scenarios: ["s01_morning_coffee"],
+    mixer: { foley: 0, character_sfx: 0, ambience: -6, voice: 0 },
+    voice_duck_db: -12,
+    preview_fps: 12,
+  };
+}
+
+function safeParseJson(raw, fallback) {
+  if (raw == null || raw === "") return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
   }
-  return _devicePrefs.get(deviceId);
+}
+
+function rowToState(row, deviceId, ownershipEpoch) {
+  if (!row || Number(row.ownership_epoch) !== ownershipEpoch) {
+    return defaultState(deviceId, ownershipEpoch);
+  }
+  return {
+    schema_version: 1,
+    device_id: deviceId,
+    ownership_epoch: Number(row.ownership_epoch),
+    state: String(row.state || "idle"),
+    revision: Number(row.revision || 0),
+    active_ticket: safeParseJson(row.active_ticket_json, null),
+    applied_revision: row.applied_revision == null ? null : Number(row.applied_revision),
+    applied_bundle_sha256: row.applied_bundle_sha256 || null,
+    last_draft: safeParseJson(row.last_draft_json, null),
+    last_validation: safeParseJson(row.last_validation_json, null),
+    rollback_target: GRAPHICS_V2_CATALOG.rollback_manifest?.device_known_good_fallback || {
+      revision: "Rev.12.1",
+    },
+    default_runtime_v2: String(row.default_runtime_v2 || "OFF"),
+    history: safeParseJson(row.history_json, []),
+  };
+}
+
+async function hasD1Tables(env) {
+  if (!env?.NEMO_DB) return false;
+  try {
+    const row = await env.NEMO_DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='graphics_v2_staging_state'",
+    ).first();
+    return Boolean(row?.name);
+  } catch {
+    return false;
+  }
+}
+
+async function loadPrefs(env, useD1, deviceId, ownershipEpoch) {
+  if (useD1) {
+    const row = await env.NEMO_DB.prepare(
+      "SELECT * FROM graphics_v2_device_prefs WHERE device_id = ?",
+    ).bind(deviceId).first();
+    if (!row || Number(row.ownership_epoch) !== ownershipEpoch) return defaultPrefs();
+    return {
+      enabled_scenarios: safeParseJson(row.enabled_scenarios_json, ["s01_morning_coffee"]),
+      mixer: safeParseJson(row.mixer_json, { foley: 0, character_sfx: 0, ambience: -6, voice: 0 }),
+      voice_duck_db: Number(row.voice_duck_db ?? -12),
+      preview_fps: Number(row.preview_fps ?? 12),
+    };
+  }
+  const key = `${deviceId}@${ownershipEpoch}`;
+  if (!_devicePrefs.has(key)) _devicePrefs.set(key, defaultPrefs());
+  return structuredClone(_devicePrefs.get(key));
+}
+
+async function savePrefs(env, useD1, deviceId, ownershipEpoch, prefs) {
+  if (useD1) {
+    await env.NEMO_DB.prepare(
+      `INSERT INTO graphics_v2_device_prefs
+         (device_id, ownership_epoch, enabled_scenarios_json, mixer_json, voice_duck_db, preview_fps, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, unixepoch())
+       ON CONFLICT(device_id) DO UPDATE SET
+         ownership_epoch = excluded.ownership_epoch,
+         enabled_scenarios_json = excluded.enabled_scenarios_json,
+         mixer_json = excluded.mixer_json,
+         voice_duck_db = excluded.voice_duck_db,
+         preview_fps = excluded.preview_fps,
+         updated_at = unixepoch()`,
+    ).bind(
+      deviceId,
+      ownershipEpoch,
+      JSON.stringify(prefs.enabled_scenarios),
+      JSON.stringify(prefs.mixer),
+      prefs.voice_duck_db,
+      prefs.preview_fps,
+    ).run();
+    return;
+  }
+  _devicePrefs.set(`${deviceId}@${ownershipEpoch}`, prefs);
+}
+
+async function loadState(env, useD1, deviceId, ownershipEpoch) {
+  if (useD1) {
+    const row = await env.NEMO_DB.prepare(
+      "SELECT * FROM graphics_v2_staging_state WHERE device_id = ?",
+    ).bind(deviceId).first();
+    return { state: rowToState(row, deviceId, ownershipEpoch), existed: Boolean(row), rawEpoch: row ? Number(row.ownership_epoch) : null };
+  }
+  const key = `${deviceId}@${ownershipEpoch}`;
+  if (!_deviceStates.has(key)) {
+    const st = defaultState(deviceId, ownershipEpoch);
+    _deviceStates.set(key, structuredClone(st));
+    return { state: st, existed: false, rawEpoch: ownershipEpoch };
+  }
+  return { state: structuredClone(_deviceStates.get(key)), existed: true, rawEpoch: ownershipEpoch };
+}
+
+/**
+ * Atomic CAS update on (device_id, ownership_epoch, prevRevision).
+ * Returns false on revision conflict so concurrent writers receive HTTP 409.
+ */
+async function commitStateCas(env, useD1, deviceId, ownershipEpoch, prevRevision, existed, rawEpoch, nextState) {
+  if (useD1) {
+    if (!existed || rawEpoch !== ownershipEpoch) {
+      if (existed && rawEpoch !== ownershipEpoch) {
+        await env.NEMO_DB.prepare("DELETE FROM graphics_v2_staging_state WHERE device_id = ?").bind(deviceId).run();
+      }
+      const res = await env.NEMO_DB.prepare(
+        `INSERT OR IGNORE INTO graphics_v2_staging_state
+           (device_id, ownership_epoch, revision, state, active_ticket_json, applied_revision,
+            applied_bundle_sha256, last_draft_json, last_validation_json, default_runtime_v2, history_json, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())`,
+      ).bind(
+        deviceId,
+        ownershipEpoch,
+        nextState.revision,
+        nextState.state,
+        nextState.active_ticket ? JSON.stringify(nextState.active_ticket) : null,
+        nextState.applied_revision,
+        nextState.applied_bundle_sha256,
+        nextState.last_draft ? JSON.stringify(nextState.last_draft) : null,
+        nextState.last_validation ? JSON.stringify(nextState.last_validation) : null,
+        nextState.default_runtime_v2,
+        JSON.stringify(nextState.history),
+      ).run();
+      return Number(res?.meta?.changes || 0) === 1;
+    }
+    const res = await env.NEMO_DB.prepare(
+      `UPDATE graphics_v2_staging_state SET
+         revision = ?,
+         state = ?,
+         active_ticket_json = ?,
+         applied_revision = ?,
+         applied_bundle_sha256 = ?,
+         last_draft_json = ?,
+         last_validation_json = ?,
+         default_runtime_v2 = ?,
+         history_json = ?,
+         updated_at = unixepoch()
+       WHERE device_id = ? AND ownership_epoch = ? AND revision = ?`,
+    ).bind(
+      nextState.revision,
+      nextState.state,
+      nextState.active_ticket ? JSON.stringify(nextState.active_ticket) : null,
+      nextState.applied_revision,
+      nextState.applied_bundle_sha256,
+      nextState.last_draft ? JSON.stringify(nextState.last_draft) : null,
+      nextState.last_validation ? JSON.stringify(nextState.last_validation) : null,
+      nextState.default_runtime_v2,
+      JSON.stringify(nextState.history),
+      deviceId,
+      ownershipEpoch,
+      prevRevision,
+    ).run();
+    return Number(res?.meta?.changes || 0) === 1;
+  }
+  const key = `${deviceId}@${ownershipEpoch}`;
+  const cur = _deviceStates.get(key);
+  if (cur && Number(cur.revision) !== Number(prevRevision)) return false;
+  _deviceStates.set(key, structuredClone(nextState));
+  return true;
+}
+
+async function claimAckNonce(env, useD1, { deviceId, fileId, revision, ownershipEpoch, sha256 }) {
+  if (useD1) {
+    const res = await env.NEMO_DB.prepare(
+      `INSERT OR IGNORE INTO graphics_v2_ack_nonces
+         (device_id, file_id, revision, ownership_epoch, sha256, applied_at)
+       VALUES (?, ?, ?, ?, ?, unixepoch())`,
+    ).bind(deviceId, fileId, revision, ownershipEpoch, sha256).run();
+    return Number(res?.meta?.changes || 0) === 1;
+  }
+  const key = `${deviceId}|${fileId}|${revision}|${ownershipEpoch}`;
+  if (_ackNonces.has(key)) return false;
+  _ackNonces.add(key);
+  return true;
 }
 
 function appendHistory(st, event, detail) {
@@ -108,6 +305,25 @@ function checkRevision(st, expectedRevision) {
   return null;
 }
 
+function emitDoEvent(broadcast, deviceId, event, st) {
+  if (typeof broadcast !== "function") return;
+  try {
+    broadcast({
+      type: "graphics_v2_staging",
+      device_id: deviceId,
+      ownership_epoch: st.ownership_epoch,
+      event,
+      state: st.state,
+      revision: st.revision,
+      applied_revision: st.applied_revision,
+      default_runtime_v2: st.default_runtime_v2,
+      ts_ms: Date.now(),
+    });
+  } catch {
+    // Non-fatal broadcast error; D1 holds authoritative state for reconnect sync.
+  }
+}
+
 const _propById = new Map(GRAPHICS_V2_CATALOG.props.map((p) => [p.id, p]));
 const _animById = new Map(GRAPHICS_V2_CATALOG.animations.map((a) => [a.id, a]));
 
@@ -120,25 +336,36 @@ async function readJson(request) {
   }
 }
 
-export async function handleOwnerGraphicsV2({ request, env, auth, device, subPath }) {
+export async function handleOwnerGraphicsV2({ request, env, auth, device, subPath, broadcast = null }) {
   const deviceId = device.device_id;
+  const ownershipEpoch = Number(device.ownership_version ?? 1);
   const admin = isGraphicsAdmin(request, env, auth);
   const method = request.method;
+  const flags = resolveUnifiedFeatureFlags(env);
+  const useD1 = await hasD1Tables(env);
+  const persistence = useD1 ? "d1_0012" : "memory_fallback";
 
   if (subPath === "/graphics-v2/catalog" && method === "GET") {
+    const [{ state: st }, prefs] = await Promise.all([
+      loadState(env, useD1, deviceId, ownershipEpoch),
+      loadPrefs(env, useD1, deviceId, ownershipEpoch),
+    ]);
     return jsonResp({
       ok: true,
       device_id: deviceId,
+      ownership_epoch: ownershipEpoch,
       role: admin ? "admin" : "user",
+      persistence,
+      feature_flags: flags,
       ...GRAPHICS_V2_CATALOG,
-      device_prefs: getOrCreatePrefs(deviceId),
-      staging: getOrCreateState(deviceId),
+      device_prefs: prefs,
+      staging: st,
     });
   }
 
   if (subPath === "/graphics-v2/prefs" && (method === "PATCH" || method === "PUT")) {
     const body = await readJson(request);
-    const prefs = getOrCreatePrefs(deviceId);
+    const prefs = await loadPrefs(env, useD1, deviceId, ownershipEpoch);
     if (Array.isArray(body.enabled_scenarios)) {
       prefs.enabled_scenarios = Array.from(
         new Set(body.enabled_scenarios.map(String).filter((id) => _animById.has(id))),
@@ -157,35 +384,73 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
     if (body.preview_fps === 12 || body.preview_fps === 30) {
       prefs.preview_fps = body.preview_fps;
     }
-    return jsonResp({ ok: true, device_id: deviceId, device_prefs: prefs });
+    await savePrefs(env, useD1, deviceId, ownershipEpoch, prefs);
+    return jsonResp({ ok: true, device_id: deviceId, persistence, device_prefs: prefs });
   }
 
   if (subPath === "/graphics-v2/staging/status" && method === "GET") {
+    const { state: st } = await loadState(env, useD1, deviceId, ownershipEpoch);
     return jsonResp({
       ok: true,
       device_id: deviceId,
+      ownership_epoch: ownershipEpoch,
       role: admin ? "admin" : "user",
-      staging: getOrCreateState(deviceId),
+      persistence,
+      feature_flags: flags,
+      reconnect_sync: true,
+      staging: st,
     });
   }
 
   if (subPath === "/graphics-v2/staging/cancel" && method === "POST") {
     const body = await readJson(request);
-    const st = getOrCreateState(deviceId);
+    const { state: st, existed, rawEpoch } = await loadState(env, useD1, deviceId, ownershipEpoch);
+    const prevRev = st.revision;
     st.state = "cancelled";
     if (st.active_ticket) {
       st.active_ticket.status = "cancelled";
       st.active_ticket.applied = false;
     }
     appendHistory(st, "cancelled", { reason: String(body.reason || "user_or_voice_cancel"), revision: st.revision });
-    return jsonResp({ ok: true, device_id: deviceId, staging: st });
+    const committed = await commitStateCas(env, useD1, deviceId, ownershipEpoch, prevRev, existed, rawEpoch, st);
+    if (!committed) return jsonResp({ ok: false, code: "revision_conflict", error: "Concurrent staging update detected." }, 409);
+    emitDoEvent(broadcast, deviceId, "cancelled", st);
+    return jsonResp({ ok: true, device_id: deviceId, persistence, staging: st });
   }
 
   if (subPath === "/graphics-v2/staging/ack" && method === "POST") {
     const body = await readJson(request);
-    const st = getOrCreateState(deviceId);
+    if (body.mock === true || body.preview === true || body.source === "mock" || body.source === "preview") {
+      return jsonResp(
+        {
+          ok: false,
+          code: "mock_ack_rejected",
+          error: "Mock/preview ACKs are rejected on the real device ACK endpoint.",
+        },
+        400,
+      );
+    }
+    const { state: st, existed, rawEpoch } = await loadState(env, useD1, deviceId, ownershipEpoch);
+    const prevRev = st.revision;
     const ticket = st.active_ticket;
-    if (!ticket || st.state !== "staging_published_awaiting_ack") {
+    if (body.ownership_epoch !== undefined && Number(body.ownership_epoch) !== ownershipEpoch) {
+      appendHistory(st, "ack_rejected", { mismatches: ["ownership_epoch"], device_id: String(body.device_id || "") });
+      await commitStateCas(env, useD1, deviceId, ownershipEpoch, prevRev, existed, rawEpoch, st);
+      return jsonResp(
+        { ok: false, code: "ownership_epoch_mismatch", error: "Device ACK rejected: stale ownership_epoch." },
+        409,
+      );
+    }
+    if (!ticket) {
+      return jsonResp({ ok: false, code: "no_pending_ticket", error: "No active staging publish awaiting ACK." }, 409);
+    }
+    if (st.state === "applied" && String(body.file_id || "") === ticket.file_id && Number(body.revision) === Number(ticket.revision)) {
+      return jsonResp(
+        { ok: false, code: "ack_replay", error: "Duplicate/replayed ACK rejected; ticket already applied." },
+        409,
+      );
+    }
+    if (st.state !== "staging_published_awaiting_ack") {
       return jsonResp({ ok: false, code: "no_pending_ticket", error: "No active staging publish awaiting ACK." }, 409);
     }
     const mismatches = [];
@@ -196,6 +461,7 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
     if (String(body.sha256 || "") !== ticket.bundle_sha256) mismatches.push("sha256");
     if (mismatches.length > 0) {
       appendHistory(st, "ack_rejected", { mismatches, device_id: String(body.device_id || "") });
+      await commitStateCas(env, useD1, deviceId, ownershipEpoch, prevRev, existed, rawEpoch, st);
       return jsonResp(
         {
           ok: false,
@@ -205,13 +471,29 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
         409,
       );
     }
+    const nonceFresh = await claimAckNonce(env, useD1, {
+      deviceId,
+      fileId: ticket.file_id,
+      revision: ticket.revision,
+      ownershipEpoch,
+      sha256: ticket.bundle_sha256,
+    });
+    if (!nonceFresh) {
+      return jsonResp(
+        { ok: false, code: "ack_replay", error: "Duplicate/replayed ACK nonce rejected." },
+        409,
+      );
+    }
     ticket.status = "applied";
     ticket.applied = true;
     st.state = "applied";
     st.applied_revision = ticket.revision;
     st.applied_bundle_sha256 = ticket.bundle_sha256;
     appendHistory(st, "ack_accepted", { revision: ticket.revision, file_id: ticket.file_id });
-    return jsonResp({ ok: true, device_id: deviceId, staging: st });
+    const committed = await commitStateCas(env, useD1, deviceId, ownershipEpoch, prevRev, existed, rawEpoch, st);
+    if (!committed) return jsonResp({ ok: false, code: "revision_conflict", error: "Concurrent staging update detected." }, 409);
+    emitDoEvent(broadcast, deviceId, "ack_accepted", st);
+    return jsonResp({ ok: true, device_id: deviceId, persistence, staging: st });
   }
 
   // Remaining staging routes require Admin RBAC
@@ -229,7 +511,8 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
       );
     }
     const body = await readJson(request);
-    const st = getOrCreateState(deviceId);
+    const { state: st, existed, rawEpoch } = await loadState(env, useD1, deviceId, ownershipEpoch);
+    const prevRev = st.revision;
     const revErr = checkRevision(st, body.expected_revision);
     if (revErr) return revErr;
 
@@ -251,6 +534,7 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
       const nextRev = st.revision + 1;
       const payload = {
         device_id: deviceId,
+        ownership_epoch: ownershipEpoch,
         owner_id: String(auth?.userId || "admin"),
         anim_ids: animIds,
         prop_ids: Array.from(propIds).sort(),
@@ -262,7 +546,9 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
       st.last_draft = { ...payload, revision: nextRev, bundle_sha256: bundleSha };
       st.last_validation = null;
       appendHistory(st, "draft_created", { revision: nextRev, sha256: bundleSha });
-      return jsonResp({ ok: true, device_id: deviceId, staging: st });
+      const committed = await commitStateCas(env, useD1, deviceId, ownershipEpoch, prevRev, existed, rawEpoch, st);
+      if (!committed) return jsonResp({ ok: false, code: "revision_conflict", error: "Concurrent draft update detected." }, 409);
+      return jsonResp({ ok: true, device_id: deviceId, persistence, staging: st });
     }
 
     if (subPath === "/graphics-v2/staging/validate") {
@@ -294,7 +580,9 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
       };
       st.state = ok ? "validated" : "draft";
       appendHistory(st, "draft_validated", { revision: st.last_draft.revision, ok, approved_only_ok: approvedOnlyOk });
-      return jsonResp({ ok: true, device_id: deviceId, staging: st });
+      const committed = await commitStateCas(env, useD1, deviceId, ownershipEpoch, prevRev, existed, rawEpoch, st);
+      if (!committed) return jsonResp({ ok: false, code: "revision_conflict", error: "Concurrent validation update detected." }, 409);
+      return jsonResp({ ok: true, device_id: deviceId, persistence, staging: st });
     }
 
     if (subPath === "/graphics-v2/staging/publish") {
@@ -319,6 +607,7 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
       const ticket = {
         file_id: `gv2-staging-r${draft.revision}`,
         device_id: deviceId,
+        ownership_epoch: ownershipEpoch,
         dst_path: draft.staging_dst_path,
         revision: draft.revision,
         bundle_sha256: draft.bundle_sha256,
@@ -330,7 +619,10 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
       st.state = "staging_published_awaiting_ack";
       st.active_ticket = ticket;
       appendHistory(st, "staging_published", { revision: draft.revision, file_id: ticket.file_id });
-      return jsonResp({ ok: true, device_id: deviceId, staging: st });
+      const committed = await commitStateCas(env, useD1, deviceId, ownershipEpoch, prevRev, existed, rawEpoch, st);
+      if (!committed) return jsonResp({ ok: false, code: "revision_conflict", error: "Concurrent publish update detected." }, 409);
+      emitDoEvent(broadcast, deviceId, "staging_published", st);
+      return jsonResp({ ok: true, device_id: deviceId, persistence, staging: st });
     }
 
     if (subPath === "/graphics-v2/staging/rollback") {
@@ -341,7 +633,10 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
       st.applied_bundle_sha256 = null;
       st.default_runtime_v2 = "OFF";
       appendHistory(st, "rolled_back", { revision: st.revision, reason: String(body.reason || "manual_rollback") });
-      return jsonResp({ ok: true, device_id: deviceId, staging: st });
+      const committed = await commitStateCas(env, useD1, deviceId, ownershipEpoch, prevRev, existed, rawEpoch, st);
+      if (!committed) return jsonResp({ ok: false, code: "revision_conflict", error: "Concurrent rollback update detected." }, 409);
+      emitDoEvent(broadcast, deviceId, "rolled_back", st);
+      return jsonResp({ ok: true, device_id: deviceId, persistence, staging: st });
     }
   }
 

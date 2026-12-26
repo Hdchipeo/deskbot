@@ -663,7 +663,10 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
     const [, deviceId, subPath] = graphicsV2Match;
     const owned = await requireOwnedDevice(env, auth.userId, deviceId);
     if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
-    return handleOwnerGraphicsV2({ request, env, auth, device: owned, subPath });
+    const broadcast = env.DESKBOT_DO
+      ? (ev) => env.DESKBOT_DO.getByName(owned.device_id).broadcastClientEvent(ev)
+      : null;
+    return handleOwnerGraphicsV2({ request, env, auth, device: owned, subPath, broadcast });
   }
 
   const voiceCfgMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);

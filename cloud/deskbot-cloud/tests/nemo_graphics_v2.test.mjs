@@ -2,12 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import {
   handleOwnerGraphicsV2,
   resetGraphicsV2StateForTests,
+  resolveUnifiedFeatureFlags,
 } from "../src/nemo_graphics_v2_api.mjs";
+import { handleNemoApiRequest } from "../src/nemo_api.mjs";
+import { signAccessJwt } from "../src/nemo_auth.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -229,4 +233,151 @@ test("P7 UI polish removes raw undefined auth badge and locks client publish but
   assert.equal(html.includes("id=\"gv2PublishBtn\""), true, "gv2PublishBtn must exist for client lock");
   assert.equal(studioJs.includes("updateGv2PublishLock"), true, "studio.js must lock review_required publish");
   assert.equal(studioJs.includes("Đã khóa publish"), true, "client lock message must be visible");
+});
+
+function createSqliteD1(sqlite) {
+  const prepare = (sql, params = []) => ({
+    bind: (...args) => prepare(sql, args),
+    first: async () => sqlite.prepare(sql).get(...params) ?? null,
+    all: async () => ({ results: sqlite.prepare(sql).all(...params) }),
+    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...params).changes } }),
+  });
+  return { prepare };
+}
+
+test("U1 D1 migration 0012 persists staging, enforces anti-replay, rejects mock ACK, clears on owner transfer, and broadcasts via DESKBOT_DO", async (t) => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  const migDir = path.join(__dirname, "..", "migrations");
+  for (const f of fs.readdirSync(migDir).filter((x) => x.endsWith(".sql")).sort()) {
+    sqlite.exec(fs.readFileSync(path.join(migDir, f), "utf8"));
+  }
+  sqlite.exec(`
+    INSERT INTO users(id,email,password_hash,created_at,updated_at) VALUES
+      ('owner-a','a@example.test','x',0,0),
+      ('owner-b','b@example.test','x',0,0);
+    INSERT INTO devices(device_id,owner_user_id,ownership_version,device_secret_hash,created_at) VALUES
+      ('deskbot-01','owner-a',1,'x',0);
+  `);
+
+  const events = [];
+  const jwtSecret = "u1-test-jwt-secret-0123456789abcdef";
+  const env = {
+    NEMO_DB: createSqliteD1(sqlite),
+    NEMO_JWT_SECRET: jwtSecret,
+    DASHBOARD_ADMIN_KEY: ADMIN_ENV.DASHBOARD_ADMIN_KEY,
+    DESKBOT_DO: {
+      getByName: () => ({
+        broadcastClientEvent: (ev) => events.push(ev),
+      }),
+    },
+  };
+  const ownerAToken = await signAccessJwt(jwtSecret, { sub: "owner-a" });
+  const ownerBToken = await signAccessJwt(jwtSecret, { sub: "owner-b" });
+  const adminHdr = {
+    Authorization: `Bearer ${ownerAToken}`,
+    "X-Nemo-Admin-Key": ADMIN_ENV.DASHBOARD_ADMIN_KEY,
+  };
+  const callApi = (sub, method = "GET", body = null, headers = adminHdr) =>
+    handleNemoApiRequest(req(`/api/v1/devices/deskbot-01${sub}`, method, body, headers), env, {});
+
+  // Owner B cannot access Owner A's device
+  const forbid = await callApi("/graphics-v2/catalog", "GET", null, { Authorization: `Bearer ${ownerBToken}` });
+  assert.equal(forbid.status, 403);
+
+  // Create draft, validate, publish with D1 persistence (clear memory map between calls to prove D1 backing!)
+  resetGraphicsV2StateForTests();
+  const dr = await (await callApi("/graphics-v2/staging/draft", "POST", { anim_ids: ["s01_morning_coffee"] })).json();
+  assert.equal(dr.persistence, "d1_0012");
+  const rev = dr.staging.revision;
+  resetGraphicsV2StateForTests();
+  const vl = await (await callApi("/graphics-v2/staging/validate", "POST", { expected_revision: rev })).json();
+  assert.equal(vl.staging.state, "validated");
+  const pb = await (await callApi("/graphics-v2/staging/publish", "POST", { expected_revision: rev })).json();
+  const ticket = pb.staging.active_ticket;
+  assert.equal(events.at(-1)?.event, "staging_published");
+
+  // Reject mock / preview ACK outright on real endpoint
+  const mockAck = await callApi("/graphics-v2/staging/ack", "POST", {
+    ...ticket,
+    sha256: ticket.bundle_sha256,
+    mock: true,
+  });
+  assert.equal(mockAck.status, 400);
+  assert.equal((await mockAck.json()).code, "mock_ack_rejected");
+
+  // Reject stale ownership_epoch ACK
+  const staleEpoch = await callApi("/graphics-v2/staging/ack", "POST", {
+    device_id: ticket.device_id,
+    file_id: ticket.file_id,
+    dst_path: ticket.dst_path,
+    revision: ticket.revision,
+    sha256: ticket.bundle_sha256,
+    ownership_epoch: 0,
+  });
+  assert.equal(staleEpoch.status, 409);
+  assert.equal((await staleEpoch.json()).code, "ownership_epoch_mismatch");
+
+  // Exact ACK accepted & broadcast via DESKBOT_DO
+  const okAck = await callApi("/graphics-v2/staging/ack", "POST", {
+    device_id: ticket.device_id,
+    file_id: ticket.file_id,
+    dst_path: ticket.dst_path,
+    revision: ticket.revision,
+    sha256: ticket.bundle_sha256,
+    ownership_epoch: 1,
+  });
+  assert.equal(okAck.status, 200);
+  assert.equal((await okAck.json()).staging.state, "applied");
+  assert.equal(events.at(-1)?.event, "ack_accepted");
+
+  // Replayed ACK rejected with 409 ack_replay
+  const replay = await callApi("/graphics-v2/staging/ack", "POST", {
+    device_id: ticket.device_id,
+    file_id: ticket.file_id,
+    dst_path: ticket.dst_path,
+    revision: ticket.revision,
+    sha256: ticket.bundle_sha256,
+    ownership_epoch: 1,
+  });
+  assert.equal(replay.status, 409);
+  assert.equal((await replay.json()).code, "ack_replay");
+
+  // Reconnect sync returns persisted applied revision
+  resetGraphicsV2StateForTests();
+  const status = await (await callApi("/graphics-v2/staging/status", "GET", null, { Authorization: `Bearer ${ownerAToken}` })).json();
+  assert.equal(status.persistence, "d1_0012");
+  assert.equal(status.reconnect_sync, true);
+  assert.equal(status.staging.applied_revision, rev);
+
+  // Ownership transfer trigger clears prior owner's prefs, staging state & ACK nonces
+  // Note: existing Voice trigger automatically increments ownership_version on owner_user_id change.
+  sqlite.exec("UPDATE devices SET owner_user_id='owner-b' WHERE device_id='deskbot-01'");
+  const bCat = await (await callApi("/graphics-v2/catalog", "GET", null, { Authorization: `Bearer ${ownerBToken}` })).json();
+  assert.equal(bCat.staging.revision, 0);
+  assert.equal(bCat.staging.state, "idle");
+  assert.equal(bCat.staging.applied_revision, null);
+  assert.equal(bCat.ownership_epoch, 2);
+});
+
+test("U1 verifies all 4 Voice/Graphics feature-flag combinations keep V2 OFF by default", () => {
+  const combos = [
+    ["false", "false", false, false],
+    ["true", "false", true, false],
+    ["false", "true", false, true],
+    ["true", "true", true, true],
+  ];
+  for (const [vEnv, gEnv, expV, expG] of combos) {
+    const flags = resolveUnifiedFeatureFlags({
+      VOICE_GATEWAY_ENABLED: vEnv,
+      GRAPHICS_V2_ENABLED: gEnv,
+    });
+    assert.equal(flags.voice_gateway_enabled, expV);
+    assert.equal(flags.graphics_v2_enabled, expG);
+    assert.equal(flags.default_runtime_v2, "OFF");
+  }
+  const defaults = resolveUnifiedFeatureFlags({});
+  assert.equal(defaults.voice_gateway_enabled, false);
+  assert.equal(defaults.graphics_v2_enabled, false);
+  assert.equal(defaults.default_runtime_v2, "OFF");
 });
