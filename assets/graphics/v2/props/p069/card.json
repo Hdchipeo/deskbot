@@ -31,7 +31,7 @@
   "dimensions": {
     "scale_class": "prop_96_128",
     "native_w_px": 184,
-    "native_h_px": 104,
+    "native_h_px": 68,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null,
@@ -76,9 +76,9 @@
     "layer_split": "single_l2"
   },
   "budget": {
-    "bytes_per_frame_l2": 57408,
+    "bytes_per_frame_l2": 37536,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 112.1,
+    "psram_ring2_kib": 73.3,
     "psram_reserve_kib": 160,
     "codec_target": "nga1_lz4"
   },
@@ -94,6 +94,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-D rendered (184x104, bin=57420 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0). Pending P5-D Art Gate.",
+  "qa_notes": "P5-D rendered (184x68, bin=37548 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0). Pending P5-D Art Gate.",
   "reviewer_feedback": null
 }

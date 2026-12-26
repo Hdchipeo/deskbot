@@ -663,7 +663,7 @@
       "duration_ms": 420,
       "provenance": "original_nemo_foley",
       "license": "original_nemo",
-      "status": "planned",
+      "status": "authored",
       "description": "Rhythmic light bristle brushing."
     },
     {
@@ -675,7 +675,7 @@
       "duration_ms": 650,
       "provenance": "original_nemo_synth",
       "license": "original_nemo",
-      "status": "planned",
+      "status": "authored",
       "description": "Quiet desk fan spin-up."
     },
     {
@@ -771,7 +771,7 @@
       "duration_ms": 280,
       "provenance": "original_nemo_synth",
       "license": "original_nemo",
-      "status": "planned",
+      "status": "authored",
       "description": "Original soft two-note chirp."
     },
     {
@@ -927,7 +927,7 @@
       "duration_ms": 220,
       "provenance": "original_nemo_synth",
       "license": "original_nemo",
-      "status": "planned",
+      "status": "authored",
       "description": "Neutral system status notice (battery/wifi/temp)."
     },
     {

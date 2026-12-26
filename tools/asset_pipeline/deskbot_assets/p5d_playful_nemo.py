@@ -259,7 +259,19 @@ def run_p5d_build(out_dir: Path = DEFAULT_P5D_OUT) -> dict[str, Any]:
     _gen_drift_svg_frames(GRAPHICS_ROOT / "props" / "p063" / "source.svg", seq_root / "sparkle_l3", (76, 76), 58, n_frames=22, mode="twinkle")
     _gen_png_pop_frames(P5B1_PROPS_OUT / "p062_native.png", seq_root / "star_l3", (76, 76), 58, n_frames=24, twinkle=True)
     _gen_png_pop_frames(P5B1_PROPS_OUT / "p061_native.png", seq_root / "heart_l3", (76, 76), 58, n_frames=24, twinkle=False)
-    _gen_drift_svg_frames(GRAPHICS_ROOT / "props" / "p069" / "source.svg", seq_root / "glasses_l3", (286, 150), 280, n_frames=24, mode="pop")
+    # Compact 1-frame static ROI for reading spectacles (keeps s05_read_book ring2 <= 250 KiB under Rev.12.2 budget!)
+    gl_dir = seq_root / "glasses_l3"
+    if gl_dir.exists():
+        for old_f in gl_dir.glob("frame_*.png"):
+            old_f.unlink()
+    gl_dir.mkdir(parents=True, exist_ok=True)
+    gl_raw = rasterize_svg((GRAPHICS_ROOT / "props" / "p069" / "source.svg").read_text(encoding="utf-8"), 248, supersample=2, source_name="p069.svg")
+    gl_crop = _crop_even_rgba(gl_raw, 248)
+    gw = gl_crop.width - (gl_crop.width % 2)
+    gh = gl_crop.height - (gl_crop.height % 2)
+    gl_pad = Image.new("RGBA", (gw + 4, gh + 4), (0, 0, 0, 0))
+    gl_pad.alpha_composite(gl_crop.crop((0, 0, gw, gh)), (2, 2))
+    gl_pad.save(gl_dir / "frame_0000.png", format="PNG")
     _gen_png_pop_frames(props_out / "p064_native.png", seq_root / "blush_l2", (128, 60), 116, n_frames=20, twinkle=False)
     _gen_png_pop_frames(props_out / "p067_native.png", seq_root / "question_l2", (72, 82), 62, n_frames=24, twinkle=True)
     _gen_tear_fall_frames(props_out / "p065_native.png", seq_root / "tear_l2", n_frames=24)
@@ -292,7 +304,7 @@ def run_p5d_build(out_dir: Path = DEFAULT_P5D_OUT) -> dict[str, Any]:
             "stem": "bok",
             "l2_dir": bl_dir / "s05_read_book" / "l2_frames", "l2_hero": 26,
             "l2_anchor": (233, 348), "l2_enter": (260, 580), "l2_exit": (4280, 4620), "l2_cs": 260, "l2_slide": (0, 10),
-            "l3_dir": seq_root / "glasses_l3", "l3_hero": 12,
+            "l3_dir": seq_root / "glasses_l3", "l3_hero": 0,
             "l3_anchor": (233, 240), "l3_enter": (580, 820), "l3_exit": (4120, 4380), "l3_cs": 580, "l3_slide": (0, -6),
         },
         "s10_game_dice": {

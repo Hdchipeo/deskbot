@@ -72,7 +72,7 @@ def _extra_mats(mats: dict) -> dict:
     m["dog_warm"] = _make_mat("DogWarm", "#D29B65", roughness=0.74, specular=0.20)
     m["blush_pink"] = _make_mat("BlushPink", "#F28BA0", roughness=0.72, specular=0.16, emission_strength=0.10)
     m["bulb_warm"] = _make_mat("BulbWarm", "#FFD76A", roughness=0.35, specular=0.35, emission_strength=0.28)
-    m["lens_cyan"] = _make_mat("LensCyan", "#A9EBFF", roughness=0.08, specular=0.45, alpha=0.34)
+    m["lens_cyan"] = _make_mat("LensCyan", "#D8F6FF", roughness=0.04, specular=0.45, alpha=0.14)
     return m
 
 
@@ -197,27 +197,40 @@ def _build_butterfly(mats: dict, col) -> tuple[bpy.types.Object, bpy.types.Objec
     return root, wl, wr
 
 
-def _build_cat(mats: dict, col) -> tuple[bpy.types.Object, bpy.types.Object, bpy.types.Object]:
+def _build_watering_can(mats: dict, col) -> tuple[bpy.types.Object, bpy.types.Object]:
+    """Compact matte slate-teal/cream watering can angled to pour left into pot soil."""
+    root = _empty("WaterCanRoot", col)
+    _bind(_add_cyl("CanBody", (0.0, 0.0, 0.0), 0.28, 0.44, mats["slate_teal_main"], col, bevel=0.03), root)
+    _bind(_add_cyl("CanRim", (0.0, 0.0, 0.22), 0.29, 0.06, mats["cream"], col, bevel=0.015), root)
+    _bind(_add_torus("CanHandle", (0.28, 0.0, 0.04), 0.16, 0.038, mats["cream"], col, rot=(math.radians(90), 0.0, 0.0)), root)
+    # Tapered spout pointing left-up (when tilted -34 deg around Y, tip points directly down into soil)
+    _bind(_add_cone("CanSpout", (-0.36, 0.0, 0.12), 0.085, 0.042, 0.42, mats["wave_teal"], col, rot=(0.0, math.radians(-62), 0.0)), root)
+    _bind(_add_sphere("CanRose", (-0.54, 0.0, 0.22), 0.065, mats["sun_gold"], col, scale=(0.75, 1.0, 1.0)), root)
+    spout_tip = _empty("CanSpoutTip", col, loc=(-0.56, 0.0, 0.22), parent=root)
+    return root, spout_tip
+
+
+def _build_cat(mats: dict, col) -> tuple[bpy.types.Object, bpy.types.Object, bpy.types.Object, bpy.types.Object]:
     root = _empty("CatRoot", col)
     _bind(_add_sphere("CatBody", (0.0, 0.05, -0.24), 0.48, mats["cat_cream"], col, scale=(1.08, 0.88, 0.94)), root)
-    _bind(_add_sphere("CatHead", (0.0, -0.02, 0.30), 0.46, mats["cat_cream"], col, scale=(1.12, 0.96, 0.94)), root)
-    # Soft matte slate ear outer + coral inner
-    ear_l = _empty("CatEarL", col, loc=(-0.28, 0.02, 0.62), parent=root)
-    _bind(_add_cone("EarLC", (0.0, 0.0, 0.12), 0.18, 0.03, 0.34, mats["cat_slate"], col, rot=(0.0, math.radians(-18), 0.0)), ear_l)
-    _bind(_add_cone("EarLP", (0.02, -0.06, 0.10), 0.10, 0.02, 0.22, mats["blush_pink"], col, rot=(0.0, math.radians(-18), 0.0)), ear_l)
-    _bind(_add_cone("EarRC", (0.28, 0.02, 0.74), 0.18, 0.03, 0.34, mats["cat_slate"], col, rot=(0.0, math.radians(18), 0.0)), root)
-    _bind(_add_cone("EarRP", (0.26, -0.04, 0.72), 0.10, 0.02, 0.22, mats["blush_pink"], col, rot=(0.0, math.radians(18), 0.0)), root)
-    # Friendly simple face
-    for sx in (-1, 1):
-        _bind(_add_sphere(f"CatEye_{sx}", (sx * 0.17, -0.43, 0.34), 0.075, mats["dark_slate"], col, scale=(0.9, 0.5, 1.1)), root)
-        _bind(_add_sphere(f"CatBlush_{sx}", (sx * 0.28, -0.39, 0.22), 0.068, mats["blush_pink"], col, scale=(1.1, 0.35, 0.65)), root)
-    _bind(_add_sphere("CatNose", (0.0, -0.46, 0.26), 0.052, mats["coral"], col, scale=(1.15, 0.6, 0.85)), root)
     _bind(_add_torus("CatCollar", (0.0, 0.0, -0.02), 0.34, 0.06, mats["coral"], col), root)
     _bind(_add_sphere("CatBell", (0.0, -0.34, -0.05), 0.085, mats["sun_gold"], col), root)
+    # Dedicated head pivot so cat nuzzles affectionately without detaching ears/face
+    head = _empty("CatHeadPiv", col, loc=(0.0, -0.02, 0.08), parent=root)
+    _bind(_add_sphere("CatHead", (0.0, 0.0, 0.22), 0.46, mats["cat_cream"], col, scale=(1.12, 0.96, 0.94)), head)
+    ear_l = _empty("CatEarL", col, loc=(-0.28, 0.04, 0.54), parent=head)
+    _bind(_add_cone("EarLC", (0.0, 0.0, 0.12), 0.18, 0.03, 0.34, mats["cat_slate"], col, rot=(0.0, math.radians(-18), 0.0)), ear_l)
+    _bind(_add_cone("EarLP", (0.02, -0.06, 0.10), 0.10, 0.02, 0.22, mats["blush_pink"], col, rot=(0.0, math.radians(-18), 0.0)), ear_l)
+    _bind(_add_cone("EarRC", (0.28, 0.04, 0.66), 0.18, 0.03, 0.34, mats["cat_slate"], col, rot=(0.0, math.radians(18), 0.0)), head)
+    _bind(_add_cone("EarRP", (0.26, -0.02, 0.64), 0.10, 0.02, 0.22, mats["blush_pink"], col, rot=(0.0, math.radians(18), 0.0)), head)
+    for sx in (-1, 1):
+        _bind(_add_sphere(f"CatEye_{sx}", (sx * 0.17, -0.41, 0.26), 0.075, mats["dark_slate"], col, scale=(0.9, 0.5, 1.1)), head)
+        _bind(_add_sphere(f"CatBlush_{sx}", (sx * 0.28, -0.37, 0.14), 0.068, mats["blush_pink"], col, scale=(1.1, 0.35, 0.65)), head)
+    _bind(_add_sphere("CatNose", (0.0, -0.44, 0.18), 0.052, mats["coral"], col, scale=(1.15, 0.6, 0.85)), head)
     tail = _empty("CatTail", col, loc=(0.40, 0.16, -0.44), parent=root)
     _bind(_add_cyl("TailSeg", (0.22, 0.0, 0.24), 0.085, 0.62, mats["cat_slate"], col, rot=(0.0, math.radians(38), 0.0)), tail)
     _bind(_add_sphere("TailTip", (0.40, 0.0, 0.48), 0.09, mats["cream"], col), tail)
-    return root, tail, ear_l
+    return root, tail, ear_l, head
 
 
 # ---------------------------------------------------------------------------
@@ -447,7 +460,7 @@ def render_props(out_dir: Path, samples: int) -> None:
 
     # p092 cat
     sc, m = _fresh_scene(256, samples, ortho_scale=2.75); m = _extra_mats(m)
-    cat, _, _ = _build_cat(m, sc.collection)
+    cat, _, _, _ = _build_cat(m, sc.collection)
     cat.rotation_euler = Euler((math.radians(6), math.radians(-4), math.radians(-10)))
     save("p092", sc)
 
@@ -504,25 +517,35 @@ def render_scenes(targets: list[str], out_dir: Path, samples: int) -> None:
     if "s04_debug_bug" in targets:
         sc, m = _fresh_scene(220, s, ortho_scale=3.0); m = _extra_mats(m)
         mg = _build_magnifier(m, sc.collection)
-        bug = _build_bug(m, sc.collection, scale=0.62)
+        bug = _build_bug(m, sc.collection, scale=0.55)
 
         def upd(_i, u):
             sweep = math.sin(u * math.pi * 2.2) * 0.48
-            mg.location = Vector((sweep * 0.92, -0.15, 0.06 + 0.08 * math.cos(u * math.pi * 4.0)))
+            mx = sweep * 0.92
+            mz = 0.06 + 0.08 * math.cos(u * math.pi * 4.0)
+            mg.location = Vector((mx, -0.18, mz))
             mg.rotation_euler = Euler((math.radians(8), 0.0, math.radians(-10 + sweep * 22)))
             bx = -0.35 + 0.72 * _smooth01(min(1.0, u * 1.4)) if u < 0.7 else 0.37 - 0.16 * (u - 0.7) / 0.3
-            bug.location = Vector((bx, 0.18, -0.04 + 0.05 * math.sin(u * math.pi * 10)))
+            bz = -0.02 + 0.05 * math.sin(u * math.pi * 10)
+            # Optical magnification (~1.9x) whenever the clear lens passes over the bug!
+            dist = math.hypot(mx - bx, (mz + 0.20) - bz)
+            mag_t = _smooth01((0.52 - dist) / 0.34)
+            bsc = 0.55 + 0.51 * mag_t
+            bug.location = Vector((bx, 0.20, bz))
+            bug.scale = (bsc, bsc, bsc)
             bug.rotation_euler = Euler((0.0, 0.0, math.radians(90 * (1 if u < 0.7 else -1))))
         _render_seq("s04_debug_bug", out_dir, 52, sc, upd)
 
     if "s05_read_book" in targets:
-        sc, m = _fresh_scene(240, s, ortho_scale=2.95); m = _extra_mats(m)
+        sc, m = _fresh_scene(220, s, ortho_scale=3.15); m = _extra_mats(m)
         bk, pp = _build_open_book(m, sc.collection)
+        _bind(_add_box("BookmarkTab", (0.28, -0.58, 0.04), (0.14, 0.26, 0.03), m["coral"], sc.collection, bevel=0.008), bk)
 
         def upd(_i, u):
-            bk.rotation_euler = Euler((math.radians(34 + 3 * math.sin(u * math.pi * 2)), 0.0, math.radians(-6)))
-            p = _smooth01((u - 0.40) / 0.24)
-            pp.rotation_euler = Euler((0.0, math.radians(-168.0 * p), 0.0))
+            # Angled clearly toward Nemo so viewer sees tilted reading posture + crisp page sweep
+            bk.rotation_euler = Euler((math.radians(24 + 3 * math.sin(u * math.pi * 2)), 0.0, math.radians(-4)))
+            p = _smooth01((u - 0.42) / 0.24)
+            pp.rotation_euler = Euler((0.0, math.radians(-170.0 * p), 0.0))
         _render_seq("s05_read_book", out_dir, 56, sc, upd)
 
     if "s10_game_dice" in targets:
@@ -546,17 +569,29 @@ def render_scenes(targets: list[str], out_dir: Path, samples: int) -> None:
         pz, _, mv = _build_puzzle_pair(m, sc.collection)
 
         def upd(_i, u):
-            if u < 0.36:
-                t = _smooth01(u / 0.36)
-                mv.location = Vector((0.72 - 0.24 * t, 0.0, 0.14 * math.sin(t * math.pi)))
+            if u < 0.26:
+                # Wrong-angle approach (90 deg, peg pointing UP instead of LEFT) -> bump!
+                t = _smooth01(u / 0.26)
+                mv.location = Vector((0.84 - 0.26 * t, 0.0, 0.08 * math.sin(t * math.pi)))
                 mv.rotation_euler = Euler((0.0, math.radians(90.0), 0.0))
-            elif u < 0.66:
-                t = _smooth01((u - 0.36) / 0.30)
-                mv.location = Vector((0.48 + 0.10 * math.sin(t * math.pi), 0.0, 0.12 * math.sin(t * math.pi)))
+            elif u < 0.34:
+                # Gentle bounce back after misaligned bump
+                t = _smooth01((u - 0.26) / 0.08)
+                mv.location = Vector((0.58 + 0.14 * t, 0.0, 0.05 * math.sin(t * math.pi)))
+                mv.rotation_euler = Euler((0.0, math.radians(90.0), 0.0))
+            elif u < 0.60:
+                # Lift and smoothly rotate 90 deg -> 0 deg so peg faces the socket
+                t = _smooth01((u - 0.34) / 0.26)
+                mv.location = Vector((0.72, 0.0, 0.20 * math.sin(t * math.pi)))
                 mv.rotation_euler = Euler((0.0, math.radians(90.0 * (1.0 - t)), 0.0))
+            elif u < 0.78:
+                # Crisp horizontal snap-in flush into socket + celebratory micro-bounce
+                t = _smooth01((u - 0.60) / 0.14) if u < 0.74 else 1.0
+                pop_z = 0.06 * math.sin(max(0.0, (u - 0.72) / 0.06) * math.pi) if u >= 0.72 else 0.0
+                mv.location = Vector((0.72 - 0.36 * t, 0.0, pop_z))
+                mv.rotation_euler = Euler((0.0, 0.0, 0.0))
             else:
-                t = _smooth01((u - 0.66) / 0.16)
-                mv.location = Vector((0.48 - 0.14 * t, 0.0, 0.0))
+                mv.location = Vector((0.36, 0.0, 0.0))
                 mv.rotation_euler = Euler((0.0, 0.0, 0.0))
             pz.rotation_euler = Euler((math.radians(10), 0.0, math.radians(-6)))
         _render_seq("s11_puzzle", out_dir, 52, sc, upd)
@@ -574,26 +609,54 @@ def render_scenes(targets: list[str], out_dir: Path, samples: int) -> None:
         _render_seq("s12_birthday", out_dir, 56, sc, upd)
 
     if "s13_plant_care" in targets:
-        sc, m = _fresh_scene(240, s, ortho_scale=2.95); m = _extra_mats(m)
+        sc, m = _fresh_scene(240, s, ortho_scale=3.10); m = _extra_mats(m)
         pl, pivs = _build_potted_plant(m, sc.collection)
-        drops = [_add_sphere(f"Drop_{k}", (-0.10 + k * 0.20, -0.12, 0.90), 0.075, m["cyan"], sc.collection) for k in range(2)]
+        pl.location = Vector((-0.24, 0.0, -0.22))
+        can, _ = _build_watering_can(m, sc.collection)
+        drops = [_add_sphere(f"Drop_{k}", (0.0, -0.08, 0.50), 0.058, m["cyan"], sc.collection) for k in range(5)]
 
         def upd(_i, u):
-            perk = _smooth01((u - 0.38) / 0.28)
-            for idx, pv in enumerate(pivs):
-                droop = math.radians(36.0 * (1.0 - perk) * (-1 if idx == 0 else 1))
-                sway = math.radians(6.0 * perk * math.sin(u * math.pi * 6.0 + idx))
-                pv.rotation_euler = Euler((math.radians(14 * (1.0 - perk)), droop + sway, 0.0))
+            # Watering can enters upper-right, tilts to pour, then exits smoothly
+            if u < 0.24:
+                t = _smooth01(u / 0.24)
+                can.hide_render = False
+                can.location = Vector((0.88 - 0.24 * t, -0.06, 0.72 - 0.14 * t))
+                can.rotation_euler = Euler((0.0, math.radians(4.0), 0.0))
+            elif u < 0.58:
+                pour = _smooth01(min(1.0, (u - 0.24) / 0.08)) * _smooth01(min(1.0, (0.58 - u) / 0.08))
+                can.hide_render = False
+                can.location = Vector((0.64, -0.06, 0.58))
+                can.rotation_euler = Euler((0.0, math.radians(-34.0 * pour), 0.0))
+            elif u < 0.76:
+                t = _smooth01((u - 0.58) / 0.18)
+                can.hide_render = False
+                can.location = Vector((0.64 + 0.36 * t, -0.06, 0.58 + 0.28 * t))
+                can.rotation_euler = Euler((0.0, math.radians(8.0 * t), 0.0))
+            else:
+                can.hide_render = True
+
+            # 5-droplet arched stream from spout tip straight down into pot soil (-0.24, -0.22)
             for k, dr in enumerate(drops):
-                if 0.22 <= u <= 0.56:
-                    du = (u - 0.22 - k * 0.08) / 0.24
-                    if 0.0 <= du <= 1.0:
-                        dr.hide_render = False
-                        dr.location = Vector((-0.08 + k * 0.16, -0.10, 0.96 - 0.92 * du))
-                    else:
-                        dr.hide_render = True
+                if 0.26 <= u <= 0.58:
+                    p = ((u - 0.26) * 4.2 + k * 0.20) % 1.0
+                    sx = 0.08 - 0.32 * p
+                    sz = 0.50 - 0.68 * (p ** 1.35)
+                    dr.hide_render = False
+                    dr.location = Vector((sx, -0.10, sz))
+                    sc_d = 0.75 + 0.35 * math.sin(math.pi * p)
+                    dr.scale = (sc_d, sc_d, sc_d * 1.25)
                 else:
                     dr.hide_render = True
+
+            # Droopy wilted leaves -> spring upright with overshoot & happy sway
+            perk = _smooth01((u - 0.44) / 0.24)
+            overshoot = 1.0 + (0.08 * math.sin(max(0.0, (u - 0.62) / 0.18) * math.pi) if 0.62 <= u <= 0.80 else 0.0)
+            leaf_sc = (0.86 + 0.16 * perk) * overshoot
+            for idx, pv in enumerate(pivs):
+                droop = math.radians(42.0 * (1.0 - perk) * (-1 if idx == 0 else 1))
+                sway = math.radians(8.0 * perk * math.sin(u * math.pi * 6.5 + idx))
+                pv.rotation_euler = Euler((math.radians(16 * (1.0 - perk)), droop + sway, 0.0))
+                pv.scale = (leaf_sc, leaf_sc, leaf_sc)
         _render_seq("s13_plant_care", out_dir, 52, sc, upd)
 
     if "s14_butterfly_visit" in targets:
@@ -610,13 +673,22 @@ def render_scenes(targets: list[str], out_dir: Path, samples: int) -> None:
 
     if "s15_cat_friend" in targets:
         sc, m = _fresh_scene(220, s, ortho_scale=2.95); m = _extra_mats(m)
-        cat, tail, ear_l = _build_cat(m, sc.collection)
+        cat, tail, ear_l, head = _build_cat(m, sc.collection)
 
         def upd(_i, u):
-            tail.rotation_euler = Euler((0.0, math.radians(22.0 * math.sin(u * math.pi * 6.0)), 0.0))
-            tw = math.radians(14.0 * math.sin(max(0.0, (u - 0.35) / 0.18) * math.pi)) if 0.35 <= u <= 0.53 else 0.0
+            tail.rotation_euler = Euler((0.0, math.radians(28.0 * math.sin(u * math.pi * 7.0)), 0.0))
+            tw = math.radians(16.0 * math.sin(max(0.0, (u - 0.30) / 0.18) * math.pi)) if 0.30 <= u <= 0.48 else 0.0
             ear_l.rotation_euler = Euler((0.0, -tw, 0.0))
-            cat.location = Vector((0.0, 0.0, 0.05 * math.sin(u * math.pi * 2.0)))
+            # Affectionate head-nuzzle (roll +/- 18 deg + gentle forward nod) during u=0.30..0.75
+            if 0.30 <= u <= 0.75:
+                nu = (u - 0.30) / 0.45
+                env = math.sin(math.pi * nu)
+                nuz_roll = math.radians(18.0 * math.sin(nu * math.pi * 2.0) * env)
+                nuz_nod = math.radians(12.0 * env)
+                head.rotation_euler = Euler((nuz_nod, nuz_roll, math.radians(8.0 * math.sin(nu * math.pi * 2.0) * env)))
+            else:
+                head.rotation_euler = Euler((0.0, 0.0, 0.0))
+            cat.location = Vector((0.0, 0.0, 0.06 * math.sin(u * math.pi * 2.0)))
             cat.rotation_euler = Euler((math.radians(6), math.radians(4 * math.sin(u * math.pi * 2.0)), math.radians(-6)))
         _render_seq("s15_cat_friend", out_dir, 52, sc, upd)
 

@@ -1,10 +1,10 @@
 # Nemo Foley & Audio Library — Provenance & Licensing
 
-## Policy (P5-D Updated)
-- All Foley effects, character synth accents, and ambience beds are **original Nemo procedural creations** (`original_nemo_synth` / `original_nemo_foley`, deterministic NumPy DSP seeds in `p5b_foley.py`, `p5c_foley.py`, and `p5d_foley.py`).
+## Policy (P5-E Catalog Complete — 80/80)
+- All Foley effects, character synth accents, and ambience beds are **original Nemo procedural creations** (`original_nemo_synth` / `original_nemo_foley`, deterministic NumPy DSP seeds in `p5b_foley.py`, `p5c_foley.py`, `p5d_foley.py`, and `p5e_foley.py`).
 - **Zero ripped audio:** No samples, voice lines, chimes, or effects from LivingAI EMO, commercial robots, games, films, or copyrighted music tracks.
 - **Master vs Runtime:** Lossless WAV PCM `48 kHz / 24-bit` (`5–30 ms` edge fades, DC `< 1e-4`, peak `≤ -1.0 dBFS`). Runtime exports: `24 kHz mono` `.ogg` Opus for `DeskbotSdAudioStreamer`.
-- **P5-D Status:** `76` clips synthesized (`status: "authored"`); remaining `4` P5-E-only catalog clips stay `planned`.
+- **P5-E Status:** `80/80` clips synthesized (`status: "authored"`); `0` remaining.
 
 ## Authored Master Checksums (Variation 01)
 | Clip ID | Bus | Vars | Duration (ms) | Peak (dBFS) | Master SHA256 |
@@ -15,6 +15,7 @@
 | `amb_rain_soft` | `ambience` | `1` | `4200.0` | `-5.5` | `ecb3e6332629001927cb6913a44adb65f4c1213dbbf23a6b8c2c1e3ba7b75bd4` |
 | `fx_alarm_ring` | `foley` | `2` | `650.0` | `-3.5` | `078e099fad02ee68b796089ab97a7b449d29f4274bf2aa56534fb4d031870600` |
 | `fx_bell_ring` | `foley` | `2` | `480.0` | `-3.5` | `e16b23f7e0157a60f8a872203a3cee173d3ea5fcde285089115932242de2e768` |
+| `fx_bird_chirp` | `foley` | `2` | `280.0` | `-4.0` | `9b3efb3b56086b6cb481e8368f7e513763281ecec935bde55293b83685854189` |
 | `fx_bounce_soft` | `foley` | `2` | `180.0` | `-4.5` | `5ca3aa23aa72a3d5adf4801e8856188b38e5b2c79a9cfdfc1de0f367ee7d0d82` |
 | `fx_box_squeeze` | `foley` | `2` | `280.0` | `-4.5` | `f96c7b30213084e36600498a0a67311153694f55f1420412726cf5e600a77b45` |
 | `fx_brush_stroke` | `foley` | `4` | `380.0` | `-4.5` | `8c276c5caaf3b0f741afbd4cf22d7afe99513428c897d2777611da5b46067813` |
@@ -33,6 +34,7 @@
 | `fx_dog_woof` | `foley` | `2` | `240.0` | `-4.5` | `6df49bdc39ff6c7e2108a0244d2418918a1ffb84804967d56ce4561494696647` |
 | `fx_easel_turn` | `foley` | `1` | `450.0` | `-4.5` | `9a0cf77715f4c9ea8fef7910bd6823050141577c7e9eef5ad468b5558e44ebc1` |
 | `fx_fabric_swish` | `foley` | `3` | `420.0` | `-5.0` | `09693f7c33367f05325509ea629f0df57e1a0cdef29ec396715e74749275d357` |
+| `fx_fan_whirr` | `foley` | `1` | `650.0` | `-6.5` | `3be79195917ac09d3fb7f642e019939284219724aa0c030372291943ae441aae` |
 | `fx_gamepad_btn` | `foley` | `3` | `75.0` | `-4.5` | `0d76d8534a2c44c6bd5974127186269881c32c36eaccf3ae4ff9c3711b7e82b6` |
 | `fx_gear_ratchet` | `foley` | `2` | `320.0` | `-4.0` | `a078ee6e90f141df0efdf97f105960a0af2d506d2092ede759a45f255cc95b69` |
 | `fx_glass_lift` | `foley` | `2` | `240.0` | `-4.0` | `70dc7a2d4ffb5e4ec74c461c310eefcb86201f9d13e65ff47cc09dae219e877f` |
@@ -54,6 +56,7 @@
 | `fx_nemo_heartbeat` | `character_sfx` | `1` | `480.0` | `-4.0` | `4d733c2888b8557b723b98e66e6c4b8c634520bf39faed9626565c1a774fc1d2` |
 | `fx_nemo_idea` | `character_sfx` | `1` | `320.0` | `-3.5` | `2fdefa3d196eed197b23d1124505817362b5fc6b592bbaeb1961c98c8d1adb91` |
 | `fx_nemo_nervous` | `character_sfx` | `2` | `300.0` | `-4.5` | `065557f8628fc340b5cf6f07b6fe6db1d8fec7911d1c5d2e9a7a9f8a7cddc2a9` |
+| `fx_nemo_notice` | `character_sfx` | `2` | `220.0` | `-4.0` | `237e52d9537d46f3bfe4088c72896f3de0820a1e7102573f2b0038c50996184a` |
 | `fx_nemo_orbit` | `character_sfx` | `1` | `520.0` | `-5.0` | `7f0b9db2f8f4062ec0562ae8187db481925a9da807d8aa001494334c54e3b7d5` |
 | `fx_nemo_pip` | `character_sfx` | `3` | `120.0` | `-4.0` | `3851ef2e7512426b497478c8fcf80963bcdc511b7451d859134ba64d12a99b96` |
 | `fx_nemo_sparkle` | `character_sfx` | `3` | `260.0` | `-4.5` | `09549ffb6c6af5820f7476d46d43e894aaeffcbbb7816b28ccaf4340a453a712` |
@@ -77,6 +80,7 @@
 | `fx_straw_sip` | `foley` | `2` | `360.0` | `-4.5` | `f6de50ce1b20528ad7805dc3b79a899964220d2d876e0bec12f55d9865307fc8` |
 | `fx_switch_click` | `foley` | `2` | `85.0` | `-4.0` | `d9036d533369550d3ceaec54b5550403cbbfc4286d56f50ae0913eb176ff5a19` |
 | `fx_thunder_tiny` | `foley` | `1` | `750.0` | `-4.5` | `e6c3cf4df77482ea4a35784efb8f3d101ffb048b11a7379c4d99e4d8a1920c3d` |
+| `fx_toothbrush` | `foley` | `2` | `420.0` | `-5.5` | `ec21424f72857b598f2d36fe4fabb62d6132f1dd72cbeeb97cb5d323c7914998` |
 | `fx_vinyl_spin` | `foley` | `1` | `650.0` | `-6.5` | `5542f101bceeb7ca8a6133c56361284d5f79be6a66f544f15abd0575cbb8707c` |
 | `fx_water_plop` | `foley` | `2` | `160.0` | `-4.5` | `faadff3a5303a6aec8be5fc41f1b13837d69f859d1f132bd764dcb0e08def547` |
 | `fx_water_slosh` | `foley` | `2` | `360.0` | `-4.0` | `f5d3f4a9b3004fa3b097d685629677deb923808686efd94a99e598e8ff88a49f` |

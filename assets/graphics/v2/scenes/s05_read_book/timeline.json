@@ -38,47 +38,65 @@
         "note": "Idle"
       },
       {
-        "at_ms": 420,
+        "at_ms": 340,
         "emotion": "curious",
         "variant": 0,
         "gaze_x": 0.0,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Look down at angled book"
+      },
+      {
+        "at_ms": 820,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.22,
+        "gaze_y": 0.32,
+        "blink": 0,
+        "note": "Scan line 1 left"
+      },
+      {
+        "at_ms": 1320,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": 0.22,
+        "gaze_y": 0.32,
+        "blink": 0,
+        "note": "Scan line 1 right"
+      },
+      {
+        "at_ms": 1800,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.18,
+        "gaze_y": 0.36,
+        "blink": 0,
+        "note": "Scan line 2 left"
+      },
+      {
+        "at_ms": 2350,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.16,
         "gaze_y": 0.3,
         "blink": 0,
-        "note": "Look down at open book"
+        "note": "Watch curved page turn"
       },
       {
-        "at_ms": 1150,
-        "emotion": "focused",
-        "variant": 0,
-        "gaze_x": -0.14,
-        "gaze_y": 0.34,
-        "blink": 0,
-        "note": "Scan left page"
-      },
-      {
-        "at_ms": 1850,
-        "emotion": "focused",
-        "variant": 0,
-        "gaze_x": 0.14,
-        "gaze_y": 0.34,
-        "blink": 0,
-        "note": "Scan right page"
-      },
-      {
-        "at_ms": 2750,
+        "at_ms": 2920,
         "emotion": "surprise",
         "variant": 0,
         "gaze_x": 0.04,
         "gaze_y": 0.28,
         "blink": 0,
-        "note": "Fun plot twist on next page!"
+        "note": "Fun plot twist on new page!"
       },
       {
-        "at_ms": 3450,
+        "at_ms": 3520,
         "emotion": "happy",
         "variant": 1,
         "gaze_x": 0.0,
-        "gaze_y": 0.26,
+        "gaze_y": 0.24,
         "blink": 0,
         "note": "Laughing smile reading"
       },
@@ -101,25 +119,25 @@
         "action": "open_book_page_turn_toward_nemo",
         "anchor_xy_px": [
           233,
-          344
+          348
         ],
         "opacity": 1.0,
         "easing": "cubic_ease_in_out",
-        "note": "3D open book angled toward Nemo with genuine hinged turning page"
+        "note": "3D open book tilted clearly toward Nemo (rot_x=24 deg) with coral bookmark & 170-deg page turn"
       },
       {
         "at_ms": 580,
         "end_ms": 4380,
         "layer": "L3",
         "ref": "p069",
-        "action": "glasses_frame_eyes_no_pupil_block",
+        "action": "glasses_static_roi_frame_eyes",
         "anchor_xy_px": [
           233,
           240
         ],
-        "opacity": 0.92,
+        "opacity": 0.96,
         "easing": "ease_out",
-        "note": "Thin matte slate frames around eyes (0% pupil obstruction)"
+        "note": "1-frame static compact ROI reading spectacles (keeps s05_read_book ring2 <= 250 KiB under Rev.12.2 budget)"
       }
     ],
     "motion": [

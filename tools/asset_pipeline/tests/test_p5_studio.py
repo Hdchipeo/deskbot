@@ -30,23 +30,22 @@ class P5StudioTests(unittest.TestCase):
         self.assertEqual(res["batch_counts"], {"P5-B": 20, "P5-C": 30, "P5-D": 30, "P5-E": 20})
         self.assertEqual(len(BATCH_MAP), 100)
 
-        # Verify P5-D review state split: 20 approved (P5-B/B.1), 60 review_required (P5-C+D), 20 planned (P5-E)
+        # Verify P5-E review state split: 20 approved (P5-B/B.1), 80 review_required (P5-C+D+E), 0 planned
         states: dict[str, int] = {}
         for i in range(1, 101):
             c = json.loads((GRAPHICS_ROOT / "props" / f"p{i:03d}" / "card.json").read_text(encoding="utf-8"))
             st = c["review_state"]
             states[st] = states.get(st, 0) + 1
-            if st in ("approved", "review_required"):
-                self.assertIn("base_target_max_px", c["dimensions"], f"Missing base_target_max_px on {c['id']}")
+            self.assertIn("base_target_max_px", c["dimensions"], f"Missing base_target_max_px on {c['id']}")
         self.assertEqual(states.get("approved"), 20)
-        self.assertEqual(states.get("review_required"), 60)
-        self.assertEqual(states.get("planned"), 20)
+        self.assertEqual(states.get("review_required"), 80)
+        self.assertEqual(states.get("planned", 0), 0)
         self.assertEqual(res["counts"]["props_approved"], 20)
-        self.assertEqual(res["counts"]["props_review_required"], 60)
-        self.assertEqual(res["counts"]["props_planned"], 20)
-        self.assertEqual(res["counts"]["timelines_total"], 39)
+        self.assertEqual(res["counts"]["props_review_required"], 80)
+        self.assertEqual(res["counts"]["props_planned"], 0)
+        self.assertEqual(res["counts"]["timelines_total"], 40)
         self.assertEqual(res["counts"]["timelines_mini_scene"], 16)
-        self.assertEqual(res["counts"]["timelines_micro"], 11)
+        self.assertEqual(res["counts"]["timelines_micro"], 12)
         self.assertEqual(res["counts"]["timelines_eye"], 12)
 
     def test_p5a_negative_cases_rejected(self) -> None:
@@ -272,8 +271,8 @@ class P5DPlayfulNemoTests(unittest.TestCase):
             self.assertNotIn("<text", txt.lower())
             self.assertNotIn("<script", txt.lower())
 
-    def test_p5d_thirty_prop_cards_and_p5e_untouched(self) -> None:
-        from deskbot_assets.p5_studio import BATCH_P5_D, BATCH_P5_E
+    def test_p5d_thirty_prop_cards_complete(self) -> None:
+        from deskbot_assets.p5_studio import BATCH_P5_D
 
         self.assertEqual(len(BATCH_P5_D), 30)
         for pid in BATCH_P5_D:
@@ -284,10 +283,6 @@ class P5DPlayfulNemoTests(unittest.TestCase):
             self.assertEqual(card["dimensions"]["native_w_px"] % 2, 0)
             self.assertEqual(card["dimensions"]["native_h_px"] % 2, 0)
             self.assertIn("base_target_max_px", card["dimensions"])
-
-        for pid in BATCH_P5_E:
-            card = json.loads((GRAPHICS_ROOT / "props" / pid / "card.json").read_text(encoding="utf-8"))
-            self.assertEqual(card["review_state"], "planned", f"P5-E prop {pid} must stay planned")
 
     def test_p5d_foley_76_clips_quality(self) -> None:
         import wave
@@ -306,6 +301,52 @@ class P5DPlayfulNemoTests(unittest.TestCase):
                 self.assertLess(v1["dc_offset"], 1e-4, cid)
                 self.assertIn(info["runtime_sr"], (24000, 48000), cid)
                 self.assertEqual(info["runtime_codec"], "opus", cid)
+
+
+class P5ECatalogCompletionTests(unittest.TestCase):
+    def test_p5e_twenty_prop_cards_and_zero_planned(self) -> None:
+        from deskbot_assets.p5_studio import BATCH_P5_E
+
+        self.assertEqual(len(BATCH_P5_E), 20)
+        for pid in BATCH_P5_E:
+            card = json.loads((GRAPHICS_ROOT / "props" / pid / "card.json").read_text(encoding="utf-8"))
+            self.assertEqual(card["review_state"], "review_required")
+            self.assertFalse(card["source"]["path"].startswith("planned:"))
+            self.assertTrue((REPO_ROOT / card["source"]["path"]).is_file(), card["source"]["path"])
+            self.assertEqual(card["dimensions"]["native_w_px"] % 2, 0)
+            self.assertEqual(card["dimensions"]["native_h_px"] % 2, 0)
+            self.assertIn("base_target_max_px", card["dimensions"])
+
+        # Final m11_low_battery timeline & storyboard
+        tl_m11 = json.loads((GRAPHICS_ROOT / "scenes" / "m11_low_battery" / "timeline.json").read_text(encoding="utf-8"))
+        self.assertEqual(tl_m11["status"], "review_required")
+        self.assertEqual(tl_m11["prop_refs"], ["p071"])
+        self.assertTrue((GRAPHICS_ROOT / "scenes" / "m11_low_battery" / "storyboard.md").is_file())
+
+    def test_p5e_foley_80_clips_quality(self) -> None:
+        import wave
+        from deskbot_assets.p5e_foley import build_p5e_foley_library
+
+        with tempfile.TemporaryDirectory(prefix="nemo_p5e_foley_") as tmp_str:
+            lib = build_p5e_foley_library(Path(tmp_str), graphics_root=None)
+            self.assertEqual(len(lib), 80)
+            for cid, info in lib.items():
+                v1 = info["variations"][0]
+                with wave.open(v1["master_wav"], "rb") as wf:
+                    self.assertEqual(wf.getframerate(), 48000, cid)
+                    self.assertEqual(wf.getsampwidth(), 3, cid)
+                    self.assertEqual(wf.getnchannels(), 1, cid)
+                self.assertLessEqual(v1["peak_dbfs"], -1.0, cid)
+                self.assertLess(v1["dc_offset"], 1e-4, cid)
+                self.assertIn(info["runtime_sr"], (24000, 48000), cid)
+                self.assertEqual(info["runtime_codec"], "opus", cid)
+
+    def test_s05_read_book_psram_admission_under_art_studio(self) -> None:
+        d = json.loads((REPO_ROOT / "scenarios/dist/nemo_p5_d/p5d_report_metrics.json").read_text(encoding="utf-8"))
+        s05 = next(s for s in d["scenes"] if s["scene_id"] == "s05_read_book")
+        self.assertLessEqual(s05["psram_ring2_kib"], 271.5)
+        self.assertEqual(s05["audit_30fps"]["frames_outside_r200"], 0)
+        self.assertEqual(s05["l3"]["frame_count"], 1)
 
 
 if __name__ == "__main__":

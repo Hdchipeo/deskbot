@@ -49,13 +49,22 @@
         "at_ms": 1380,
         "emotion": "curious",
         "variant": 0,
-        "gaze_x": -0.06,
+        "gaze_x": -0.1,
         "gaze_y": 0.3,
         "blink": 1,
-        "note": "Mutual slow-blink trust"
+        "note": "Mutual slow-blink & watch head-nuzzle left"
       },
       {
-        "at_ms": 2280,
+        "at_ms": 1980,
+        "emotion": "happy",
+        "variant": 1,
+        "gaze_x": 0.1,
+        "gaze_y": 0.26,
+        "blink": 0,
+        "note": "Mirror cat nuzzle right with warm grin!"
+      },
+      {
+        "at_ms": 2550,
         "emotion": "happy",
         "variant": 1,
         "gaze_x": 0.0,
@@ -79,14 +88,14 @@
         "end_ms": 4050,
         "layer": "L2",
         "ref": "p092",
-        "action": "cat_peek_wag_tail_ear_twitch",
+        "action": "cat_head_nuzzle_wag_tail_ear_twitch",
         "anchor_xy_px": [
           233,
           344
         ],
         "opacity": 1.0,
         "easing": "cubic_ease_in_out",
-        "note": "Original matte stylized Nemo cat peeks low foreground, wags tail & twitches ear"
+        "note": "Original matte stylized Nemo cat peeks low foreground, nuzzles head +/-18 deg, wags tail & twitches ear"
       },
       {
         "at_ms": 2250,
@@ -113,17 +122,25 @@
         "note": "Affectionate tilt"
       },
       {
-        "at_ms": 1420,
-        "verb": "slow_nod",
-        "pan_norm": 0.0,
+        "at_ms": 1400,
+        "verb": "nuzzle_l",
+        "pan_norm": -0.12,
         "tilt_norm": -0.06,
         "easing": "ease_in_out",
-        "note": "Friendly slow blink nod"
+        "note": "Mirror cat head-nuzzle left"
       },
       {
-        "at_ms": 2340,
+        "at_ms": 1980,
+        "verb": "nuzzle_r",
+        "pan_norm": 0.12,
+        "tilt_norm": 0.04,
+        "easing": "ease_in_out",
+        "note": "Mirror cat head-nuzzle right"
+      },
+      {
+        "at_ms": 2580,
         "verb": "charmed_sway",
-        "pan_norm": 0.08,
+        "pan_norm": 0.06,
         "tilt_norm": 0.08,
         "easing": "ease_in_out",
         "note": "Warm happy sway"

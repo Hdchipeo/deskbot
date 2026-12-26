@@ -96,27 +96,29 @@ def build_p5d_timelines_spec() -> dict[str, tuple[dict[str, Any], str]]:
             gaps=["New P5-D scene: requires V2SceneId expansion"],
             eye=[
                 _e(0, "neutral", 0.0, 0.0, 0, "Idle"),
-                _e(420, "curious", 0.0, 0.30, 0, "Look down at open book"),
-                _e(1150, "focused", -0.14, 0.34, 0, "Scan left page"),
-                _e(1850, "focused", 0.14, 0.34, 0, "Scan right page"),
-                _e(2750, "surprise", 0.04, 0.28, 0, "Fun plot twist on next page!"),
-                _e(3450, "happy", 0.0, 0.26, 0, "Laughing smile reading", variant=1),
+                _e(340, "curious", 0.0, 0.28, 0, "Look down at angled book"),
+                _e(820, "focused", -0.22, 0.32, 0, "Scan line 1 left"),
+                _e(1320, "focused", 0.22, 0.32, 0, "Scan line 1 right"),
+                _e(1800, "focused", -0.18, 0.36, 0, "Scan line 2 left"),
+                _e(2350, "curious", 0.16, 0.30, 0, "Watch curved page turn"),
+                _e(2920, "surprise", 0.04, 0.28, 0, "Fun plot twist on new page!"),
+                _e(3520, "happy", 0.0, 0.24, 0, "Laughing smile reading", variant=1),
                 _e(4480, "neutral", 0.0, 0.0, 1, "Close book settle blink"),
             ],
             prop=[
                 {
                     "at_ms": 260, "end_ms": 4620, "layer": "L2", "ref": "p041",
                     "action": "open_book_page_turn_toward_nemo",
-                    "anchor_xy_px": [233, 344], "opacity": 1.0,
+                    "anchor_xy_px": [233, 348], "opacity": 1.0,
                     "easing": "cubic_ease_in_out",
-                    "note": "3D open book angled toward Nemo with genuine hinged turning page",
+                    "note": "3D open book tilted clearly toward Nemo (rot_x=24 deg) with coral bookmark & 170-deg page turn",
                 },
                 {
                     "at_ms": 580, "end_ms": 4380, "layer": "L3", "ref": "p069",
-                    "action": "glasses_frame_eyes_no_pupil_block",
-                    "anchor_xy_px": [233, 240], "opacity": 0.92,
+                    "action": "glasses_static_roi_frame_eyes",
+                    "anchor_xy_px": [233, 240], "opacity": 0.96,
                     "easing": "ease_out",
-                    "note": "Thin matte slate frames around eyes (0% pupil obstruction)",
+                    "note": "1-frame static compact ROI reading spectacles (keeps s05_read_book ring2 <= 250 KiB under Rev.12.2 budget)",
                 },
             ],
             motion=[
@@ -333,7 +335,7 @@ def build_p5d_timelines_spec() -> dict[str, tuple[dict[str, Any], str]]:
                     "action": "potted_plant_droop_water_perk",
                     "anchor_xy_px": [233, 344], "opacity": 1.0,
                     "easing": "cubic_ease_in_out",
-                    "note": "Terracotta pot plant perks from droopy leaves to lively sway after water drops",
+                    "note": "Small matte watering can tilts to pour a 5-droplet arched stream into soil; wilted plant revives & sways",
                 },
                 {
                     "at_ms": 2360, "end_ms": 3620, "layer": "L3", "ref": "p063",
@@ -437,17 +439,18 @@ def build_p5d_timelines_spec() -> dict[str, tuple[dict[str, Any], str]]:
             eye=[
                 _e(0, "neutral", 0.0, 0.0, 0, "Idle"),
                 _e(340, "curious", 0.0, 0.28, 0, "Peek down at little cat friend"),
-                _e(1380, "curious", -0.06, 0.30, 1, "Mutual slow-blink trust"),
-                _e(2280, "happy", 0.0, 0.20, 0, "Heart pops — totally charmed!", variant=1),
+                _e(1380, "curious", -0.10, 0.30, 1, "Mutual slow-blink & watch head-nuzzle left"),
+                _e(1980, "happy", 0.10, 0.26, 0, "Mirror cat nuzzle right with warm grin!", variant=1),
+                _e(2550, "happy", 0.0, 0.20, 0, "Heart pops — totally charmed!", variant=1),
                 _e(3850, "neutral", 0.0, 0.0, 1, "Warm blink settle"),
             ],
             prop=[
                 {
                     "at_ms": 260, "end_ms": 4050, "layer": "L2", "ref": "p092",
-                    "action": "cat_peek_wag_tail_ear_twitch",
+                    "action": "cat_head_nuzzle_wag_tail_ear_twitch",
                     "anchor_xy_px": [233, 344], "opacity": 1.0,
                     "easing": "cubic_ease_in_out",
-                    "note": "Original matte stylized Nemo cat peeks low foreground, wags tail & twitches ear",
+                    "note": "Original matte stylized Nemo cat peeks low foreground, nuzzles head +/-18 deg, wags tail & twitches ear",
                 },
                 {
                     "at_ms": 2250, "end_ms": 3620, "layer": "L3", "ref": "p061",
@@ -459,8 +462,9 @@ def build_p5d_timelines_spec() -> dict[str, tuple[dict[str, Any], str]]:
             ],
             motion=[
                 _m(380, "cat_tilt", -0.10, -0.10, "Affectionate tilt"),
-                _m(1420, "slow_nod", 0.0, -0.06, "Friendly slow blink nod"),
-                _m(2340, "charmed_sway", 0.08, 0.08, "Warm happy sway"),
+                _m(1400, "nuzzle_l", -0.12, -0.06, "Mirror cat head-nuzzle left"),
+                _m(1980, "nuzzle_r", 0.12, 0.04, "Mirror cat head-nuzzle right"),
+                _m(2580, "charmed_sway", 0.06, 0.08, "Warm happy sway"),
                 _m(3860, "settle_neutral", 0.0, 0.0, "Neutral"),
             ],
             foley=[
