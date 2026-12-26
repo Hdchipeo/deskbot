@@ -1,12 +1,12 @@
-# Nemo Graphics V2 — Official P6 → P7 HANDOFF
+# Nemo Graphics V2 — Official P7 → Unified Review HANDOFF
 
 - **Branch:** `feat/nemo-graphics-v2`
-- **Completed Phases:** P5-A → P5-F (`00ec4f9`) → **P6-A (`e462175`) → P6-B (`528654b`) → P6-C (`4459f01`) → P6-D**
+- **Completed Phases:** P5-A..F (`00ec4f9`) → P6-A (`e462175`) → P6-B (`528654b`) → P6-C (`4459f01`) → P6-D (`d766efa`) → **P7 (Offline Polish, Approved-6 Pack & Final Acceptance Report)**
 - **Candidate Bundle:** `scenarios/dist/nemo_p5_f/candidate_bundle_v1.0/` (`nemo-graphics-v2-p5f-rc1`, `131` files hashed, `0` absolute path leaks)
-- **`SHA256SUMS` digest:** `f030a8c27ae7cf1cf0806fd97e75f1ede56db0a6307f4842ddd876a3ac952e65`
-- **P6 Integration Report:** `docs/graphics/Nemo_P6_Integration_Report.md`
-- **P6 Local Deliverables ZIP:** `scenarios/dist/nemo_p6_deliverables/Nemo_P6_Deliverables_Bundle.zip`
-- **Decision:** **P6 Offline Integration = `PASS`** · **P7 Bench Validation = `CONDITIONAL GO`** · **Production / V2-Default-ON = `HOLD`**
+- **Approved-6 LAN Staging Pack:** `scenarios/dist/nemo_p7_staging_approved6/` (`21` files, `10,257,134 B`, `SHA256SUMS` digest `2da54d7ac0f0f9ff225c6d6e222c5f99583508b1073cef2917aa99bf1c83bdc2`, `0` `review_required`)
+- **Final Report:** `docs/graphics/Nemo_P7_Final_Acceptance_Report.md`
+- **P7 Local Deliverables ZIP:** `scenarios/dist/nemo_p7_deliverables/Nemo_P7_Final_Acceptance_Bundle.zip`
+- **Decision:** **P7 Offline QA & Pack = `PASS`** · **P7 Physical DB-001 Bench = `HOLD (NOT_RUN)`** · **Production / V2-Default-ON = `HOLD`** · **Voice Gateway Review = `READY FOR REVIEW`**
 
 ---
 
