@@ -1,10 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   handleOwnerGraphicsV2,
   resetGraphicsV2StateForTests,
 } from "../src/nemo_graphics_v2_api.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const ADMIN_ENV = { DASHBOARD_ADMIN_KEY: "test-admin-secret-key" };
 const DEV_A = { device_id: "deskbot-01", owner_user_id: "u1" };
@@ -215,4 +220,13 @@ test("full draft -> validate -> 409 conflict -> publish -> bad ACK 409 -> exact 
   assert.equal(rbd.staging.state, "rolled_back");
   assert.equal(rbd.staging.default_runtime_v2, "OFF");
   assert.equal(rbd.staging.applied_revision, null);
+});
+
+test("P7 UI polish removes raw undefined auth badge and locks client publish button", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8");
+  const studioJs = fs.readFileSync(path.join(__dirname, "..", "public", "assets", "studio.js"), "utf8");
+  assert.equal(html.includes("${d.mode}: ${d.email}"), false, "authBadge must not interpolate raw mode/email");
+  assert.equal(html.includes("id=\"gv2PublishBtn\""), true, "gv2PublishBtn must exist for client lock");
+  assert.equal(studioJs.includes("updateGv2PublishLock"), true, "studio.js must lock review_required publish");
+  assert.equal(studioJs.includes("Đã khóa publish"), true, "client lock message must be visible");
 });

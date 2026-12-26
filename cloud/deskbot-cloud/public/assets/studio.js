@@ -852,6 +852,21 @@ async function loadGraphicsV2Catalog() {
   }
 }
 
+function updateGv2PublishLock() {
+  const btn = document.getElementById('gv2PublishBtn');
+  const meta = document.getElementById('gv2StagingMeta');
+  if (!btn) return;
+  const sel = (gv2State.catalog?.animations || []).find(a => a.id === gv2State.selectedAnimId);
+  const blocked = !sel || sel.review_status !== 'approved';
+  btn.disabled = blocked;
+  btn.title = blocked
+    ? 'Đã khóa publish: chỉ asset approved mới được phát hành staging'
+    : 'Phát hành staging (yêu cầu Admin + ACK khớp hash/revision)';
+  if (blocked && meta && sel) {
+    meta.textContent = `Đã khóa publish: ${sel.id} đang review_required · fallback=${gv2State.staging?.rollback_target?.revision || 'Rev.12.1'}`;
+  }
+}
+
 function renderGraphicsV2StagingMeta() {
   const st = gv2State.staging || { revision: 0, state: 'idle' };
   const pill = document.getElementById('gv2StatePill');
@@ -861,6 +876,7 @@ function renderGraphicsV2StagingMeta() {
     const fb = st.rollback_target?.revision || 'Rev.12.1';
     meta.textContent = `rev=${st.revision || 0} · state=${st.state || 'idle'} · applied=${st.applied_revision ?? 'none'} · fallback=${fb} · reserve ≥160 KiB`;
   }
+  updateGv2PublishLock();
 }
 
 function renderGraphicsV2List() {
@@ -879,13 +895,14 @@ function renderGraphicsV2List() {
     const card = document.createElement('div');
     card.className = 'item' + (a.id === gv2State.selectedAnimId ? ' is-ok' : '');
     const title = document.createElement('strong');
-    title.textContent = `${a.title_vi || a.id} (${a.id})`;
+    title.textContent = a.title_vi && a.title_vi !== a.id ? `${a.title_vi} (${a.id})` : a.id;
     const badge = document.createElement('span');
     badge.className = 'pill';
-    badge.textContent = a.review_status || 'review_required';
+    badge.textContent = a.review_status === 'approved' ? 'Đã duyệt' : 'Chờ duyệt';
     const meta = document.createElement('div');
     meta.className = 'stat-sub mono';
-    meta.textContent = `${a.duration_ms || 0} ms · ring2=${a.psram_ring2_kib || 0} KiB`;
+    const memLabel = Number(a.psram_ring2_kib || 0) > 0 ? `${a.psram_ring2_kib} KiB` : 'eye-only';
+    meta.textContent = `${a.duration_ms || 0} ms · ${memLabel}`;
     const row = document.createElement('div');
     row.className = 'row';
     const toggle = document.createElement('button');
@@ -905,12 +922,13 @@ function renderGraphicsV2List() {
     const pick = document.createElement('button');
     pick.type = 'button';
     pick.textContent = 'Chọn stage';
-    pick.onclick = () => { gv2State.selectedAnimId = a.id; renderGraphicsV2List(); };
+    pick.onclick = () => { gv2State.selectedAnimId = a.id; renderGraphicsV2List(); updateGv2PublishLock(); };
     row.append(badge, toggle, pick);
     card.append(title, meta, row);
     return card;
   });
   box.replaceChildren(...nodes);
+  updateGv2PublishLock();
 }
 
 async function gv2StagingAction(action) {

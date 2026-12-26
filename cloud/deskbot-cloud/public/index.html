@@ -545,7 +545,7 @@
               <div class="row">
                 <button type="button" onclick="gv2StagingAction('draft')">Draft (Admin)</button>
                 <button type="button" onclick="gv2StagingAction('validate')">Validate</button>
-                <button type="button" class="pri" onclick="gv2StagingAction('publish')">Publish Staging</button>
+                <button type="button" id="gv2PublishBtn" class="pri" onclick="gv2StagingAction('publish')">Publish Staging</button>
                 <button type="button" class="danger" onclick="gv2StagingAction('rollback')">Rollback</button>
               </div>
             </div>
@@ -1065,15 +1065,19 @@
       if (d.authenticated) {
         document.getElementById("loginView").classList.add("hidden");
         document.getElementById("appView").classList.remove("hidden");
-        document.getElementById("authBadge").textContent = `${d.mode}: ${d.email}`;
+        const modeLabel = d.mode || "offline";
+        const whoLabel = d.email || d.user || "local";
+        document.getElementById("authBadge").textContent = `${modeLabel}: ${whoLabel}`;
         if (d.mode === "session") document.getElementById("logoutBtn").classList.remove("hidden");
         measureHeader();
         connectWs();
       } else {
+        document.getElementById("authBadge").textContent = "Ngoại tuyến";
         document.getElementById("loginView").classList.remove("hidden");
         document.getElementById("appView").classList.add("hidden");
       }
       } catch {
+        document.getElementById("authBadge").textContent = "Ngoại tuyến";
         document.getElementById("loginView").classList.remove("hidden");
         document.getElementById("appView").classList.add("hidden");
         document.getElementById("loginErr").textContent = "Không kiểm tra được phiên đăng nhập. Vui lòng tải lại trang.";

@@ -176,6 +176,13 @@ class TestGraphicsV2CatalogAndStaging(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_p7_ui_locks_and_mock_ack_gate(self) -> None:
+        html = (STUDIO_DIR / "static" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="v2PublishBtn"', html)
+        self.assertIn('id="v2MockAckToggle"', html)
+        self.assertIn("Mock/Test ACK (dev only)", html)
+        self.assertIn("Publish locked:", html)
+
 
 if __name__ == "__main__":
     unittest.main()

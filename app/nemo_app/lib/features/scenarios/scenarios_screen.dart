@@ -527,12 +527,12 @@ class _GraphicsV2CatalogView extends ConsumerWidget {
               title: Text(item.titleVi,
                   style: const TextStyle(fontWeight: FontWeight.w600)),
               subtitle: Text(
-                '${item.id} · ${item.durationMs} ms · ${item.psramRing2Kib > 0 ? "${item.psramRing2Kib} KiB" : "eye-only"}',
+                '${item.id} · ${item.durationMs} ms · ${item.psramRing2Kib > 0 ? "${item.psramRing2Kib} KiB" : "eye-only"}${item.isApproved ? "" : " · Khóa publish"}',
                 style: const TextStyle(fontSize: 12),
               ),
               leading: Chip(
                 label: Text(
-                  item.isApproved ? 'approved' : 'review_required',
+                  item.isApproved ? 'Đã duyệt' : 'Chờ duyệt',
                   style: const TextStyle(fontSize: 10),
                 ),
                 visualDensity: VisualDensity.compact,

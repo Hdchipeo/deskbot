@@ -1257,20 +1257,31 @@ function v2RenderInspector() {
   // Staging & ACK tab
   const st = V2_STAGING || {};
   const ticket = st.active_ticket;
+  const activeMeta = (V2_CAT.animations || []).find(a => a.id === V2_ACTIVE_ID) || {};
+  const pubBlocked = activeMeta.review_status !== "approved";
+  const mockParam = new URLSearchParams(location.search).get("mock") === "1";
+  const showMockAck = Boolean(window.V2_MOCK_ACK_ENABLED || mockParam);
   const card = document.createElement("div");
   card.className = "card";
   card.innerHTML = `<div class="card-hdr"><span>Staging Workflow</span><span class="v2-badge ${st.state === "applied" ? "approved" : "ok"}">${st.state || "idle"}</span></div>
     <div class="v2-mono">rev=${st.revision ?? 0} | device=${V2_DEVICE_ID} | V2=${st.default_runtime_v2 || "OFF"}</div>
     <div class="v2-mono">fallback=${(st.rollback_target || {}).revision || "Rev.12.1"} | approved-only enforced</div>
+    ${pubBlocked ? `<div class="v2-mono" style="color:#ffb84d;">🔒 Publish locked: ${V2_ACTIVE_ID || "scene"} is review_required</div>` : ""}
     <div style="display:flex;flex-wrap:wrap;gap:6px;">
       <button onclick="v2StageAction('draft')">1. Draft</button>
       <button onclick="v2StageAction('validate')">2. Validate</button>
-      <button class="primary" onclick="v2StageAction('publish')">3. Publish Staging</button>
-      <button class="mint" onclick="v2SimulateAck(true)">4. Exact ACK</button>
-      <button class="danger" onclick="v2SimulateAck(false)">Bad ACK (409)</button>
+      <button id="v2PublishBtn" class="primary" ${pubBlocked ? "disabled title='Blocked: review_required'" : ""} onclick="v2StageAction('publish')">3. Publish Staging</button>
       <button onclick="v2StageAction('cancel')">Cancel</button>
       <button class="danger" onclick="v2StageAction('rollback')">Rollback</button>
     </div>
+    <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--muted);cursor:pointer;">
+      <input id="v2MockAckToggle" type="checkbox" ${showMockAck ? "checked" : ""} onchange="window.V2_MOCK_ACK_ENABLED=this.checked;v2RenderInspector()" />
+      Mock/Test ACK (dev only)
+    </label>
+    ${showMockAck ? `<div style="display:flex;flex-wrap:wrap;gap:6px;">
+      <button class="mint" onclick="v2SimulateAck(true)">4. Exact ACK (mock)</button>
+      <button class="danger" onclick="v2SimulateAck(false)">Bad ACK 409 (mock)</button>
+    </div>` : ""}
     <div class="v2-mono" style="margin-top:6px;">${ticket ? `ticket=${ticket.file_id} dst=${ticket.dst_path} applied=${ticket.applied}` : "No active staging ticket"}</div>
     <div class="v2-mono">${st.last_validation ? `valid=${st.last_validation.ok} approved_only=${st.last_validation.approved_only_ok} max_r2=${st.last_validation.max_ring2_kib}KiB` : ""}</div>`;
   body.appendChild(card);
