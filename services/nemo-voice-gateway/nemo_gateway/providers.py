@@ -18,8 +18,10 @@ class ProviderError(RuntimeError):
 
 def _classify_gemini_close(code, reason: str) -> str:
     low = (reason or '').lower()
-    if any(tok in low for tok in ('credit', 'prepayment', 'billing', 'quota', 'depleted', 'exhausted')):
+    if any(tok in low for tok in ('credit', 'prepayment', 'billing')):
         return 'provider_billing_depleted'
+    if any(tok in low for tok in ('quota', 'rate limit', 'resource exhausted')):
+        return 'provider_quota_exceeded'
     if code == 1008 or any(tok in low for tok in ('api key', 'unauthorized', 'permission')):
         return 'provider_auth_failed'
     return f'provider_closed_{code or 1006}'
@@ -28,6 +30,8 @@ def _classify_gemini_close(code, reason: str) -> str:
 def _classify_http_status(status_code: int) -> str:
     if status_code in (401, 403):
         return 'provider_auth_failed'
+    if status_code == 402:
+        return 'provider_billing_depleted'
     if status_code == 429:
         return 'provider_quota_exceeded'
     return f'provider_http_{status_code}'
@@ -145,22 +149,53 @@ def wrap_pcm16_wav(pcm: bytes, sample_rate: int = 24000, channels: int = 1) -> b
     return header + pcm
 
 
-async def synthesize_voice_preview(api_key: str, model: str, voice: str = '', language: str = 'vi-VN') -> bytes:
+VOICE_PERSONAS = {
+    'nemo_youthful_vi_v1': (
+        'Nemo nói tiếng Việt miền Nam tự nhiên, ưu tiên cách phát âm Sài Gòn. '
+        'Giữ giọng trẻ trung, sáng, tinh nghịch và rõ từng thanh điệu. '
+        'Xưng Nemo hoặc mình. Dùng từ địa phương vừa phải và tránh giả giọng trẻ con.'
+    ),
+    'nemo_youthful_v1': (
+        'Use a bright, youthful, playful voice with clear articulation and natural intonation. '
+        'Keep Vietnamese tones clear and avoid squeaky or baby-talk pronunciation. '
+        'When speaking Vietnamese, use a natural Southern Vietnamese accent, preferably Saigon. '
+        'When speaking English, keep the same personality and use clear English.'
+    ),
+}
+
+
+def audio_generation_config(model, voice, language):
+    speech = {}
+    if voice:
+        speech['voiceConfig'] = {'prebuiltVoiceConfig': {'voiceName': voice}}
+    if model == 'gemini-live-1':
+        speech['languageCode'] = language
+    config = {'responseModalities': ['AUDIO']}
+    if speech:
+        config['speechConfig'] = speech
+    return config
+
+
+async def synthesize_voice_preview(
+    api_key: str, model: str, voice: str = '', language: str = 'vi-VN', persona: str = '',
+    sample_text: str = '', output_transcript: list[str] | None = None,
+) -> bytes:
     """Synthesize a short one-sentence Gemini voice preview sample as 24kHz mono WAV."""
     uri = (
         'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.'
         'v1beta.GenerativeService.BidiGenerateContent'
     )
-    prompt = (
+    prompt = sample_text or (
         'Hello! I am Nemo, your friendly desk robot. Nice to talk with you today.'
         if language == 'en-US'
         else 'Xin chào! Mình là Nemo, trợ lý robot để bàn của bạn. Rất vui được trò chuyện cùng bạn.'
     )
-    gen_cfg = {'responseModalities': ['AUDIO']}
-    if voice:
-        gen_cfg['speechConfig'] = {
-            'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': voice}}
-        }
+    instruction = (
+        'Read the user text aloud verbatim, including every item before and after each pause. Do not add or omit words.'
+        if sample_text else 'Read the exact user text aloud naturally in one short sentence. Do not add extra words.'
+    )
+    if persona in VOICE_PERSONAS:
+        instruction += '\n\n' + VOICE_PERSONAS[persona]
     pcm = bytearray()
     max_bytes = 24000 * 2 * 8
     try:
@@ -174,12 +209,13 @@ async def synthesize_voice_preview(api_key: str, model: str, voice: str = '', la
             await ws.send(json.dumps({
                 'setup': {
                     'model': f'models/{model}',
-                    'generationConfig': gen_cfg,
+                    'generationConfig': audio_generation_config(model, voice, language),
                     'systemInstruction': {
                         'parts': [{
-                            'text': 'Read the exact user text aloud naturally in one short sentence. Do not add extra words.'
+                            'text': instruction
                         }]
                     },
+                    **({'outputAudioTranscription': {}} if output_transcript is not None else {}),
                 }
             }))
             setup_msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=8))
@@ -202,6 +238,8 @@ async def synthesize_voice_preview(api_key: str, model: str, voice: str = '', la
                 raw = await asyncio.wait_for(ws.recv(), timeout=rem)
                 msg = json.loads(raw)
                 content = msg.get('serverContent', {})
+                if output_transcript is not None and content.get('outputTranscription', {}).get('text'):
+                    output_transcript.append(content['outputTranscription']['text'])
                 for part in content.get('modelTurn', {}).get('parts', []):
                     data = part.get('inlineData', {})
                     if data.get('data'):
@@ -231,13 +269,17 @@ class GeminiProvider:
 
     recreate_on_cancel = True
 
-    def __init__(self, key, model='gemini-live-1', language='vi-VN', voice='', preset='vi_general', custom_prompt=''):
+    def __init__(
+        self, key, model='gemini-live-1', language='vi-VN', voice='',
+        preset='vi_general', custom_prompt='', persona='',
+    ):
         self.key = key
         self.model = model
-        self.language = language
+        self.language = 'en-US' if preset == 'english_practice' else language
         self.voice = voice
         self.preset = preset
         self.custom_prompt = (custom_prompt or '').strip()[:500]
+        self.persona = persona
         self.ws = None
 
     def set_listen_mode(self, mode):
@@ -261,11 +303,6 @@ class GeminiProvider:
                 max_size=2**20,
                 max_queue=16,
             )
-            gen_cfg = {'responseModalities': ['AUDIO']}
-            if self.voice:
-                gen_cfg['speechConfig'] = {
-                    'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': self.voice}}
-                }
             if self.preset == 'english_practice':
                 instruction = (
                     'You are Nemo, a friendly English conversation practice partner on a desk robot. '
@@ -280,12 +317,14 @@ class GeminiProvider:
                     'Keep answers brief. '
                     'You cannot control hardware in this pilot; do not claim to perform actions.'
                 )
+            if self.persona in VOICE_PERSONAS:
+                instruction += '\n\n' + VOICE_PERSONAS[self.persona]
             if self.custom_prompt:
                 instruction = f'{instruction}\n\nUser-defined role and style:\n{self.custom_prompt}'
             await self._send({
                 'setup': {
                     'model': f'models/{self.model}',
-                    'generationConfig': gen_cfg,
+                    'generationConfig': audio_generation_config(self.model, self.voice, self.language),
                     'systemInstruction': {
                         'parts': [{
                             'text': instruction
@@ -324,6 +363,7 @@ class GeminiProvider:
         await self.close()
 
     async def events(self):
+        discard_interrupted_turn = False
         try:
             async for raw in self.ws:
                 message = json.loads(raw)
@@ -333,7 +373,15 @@ class GeminiProvider:
                     yield 'usage', message['usageMetadata']
                 content = message.get('serverContent', {})
                 if content.get('interrupted'):
+                    discard_interrupted_turn = not content.get('turnComplete')
                     yield 'interrupted', None
+                    continue
+                if discard_interrupted_turn:
+                    if content.get('turnComplete'):
+                        discard_interrupted_turn = False
+                    # Keep upstream transcription alive for the interrupting user.
+                    if content.get('inputTranscription', {}).get('text'):
+                        yield 'stt', content['inputTranscription']['text']
                     continue
                 for key, event in [('inputTranscription', 'stt'), ('outputTranscription', 'text')]:
                     tx = content.get(key, {}).get('text')

@@ -280,6 +280,8 @@ class VoiceAssistantConfig {
     this.preset = 'vi_general',
     this.language = 'vi-VN',
     this.voice = '',
+    this.voiceCatalog = const [],
+    this.trialVoices = const [],
     this.customPrompt = '',
     this.idleSeconds = 20,
     this.maxSeconds = 300,
@@ -294,6 +296,8 @@ class VoiceAssistantConfig {
   final String preset;
   final String language;
   final String voice;
+  final List<String> voiceCatalog;
+  final List<String> trialVoices;
   final String customPrompt;
   final int idleSeconds;
   final int maxSeconds;
@@ -304,12 +308,19 @@ class VoiceAssistantConfig {
 
   factory VoiceAssistantConfig.fromJson(Map<String, dynamic> json) {
     final usageRaw = json['usage_today'];
+    final catalog = json['voice_catalog'];
+    List<String> readVoices(String key) {
+      final values = catalog is Map ? catalog[key] : null;
+      return values is List ? values.whereType<String>().toList() : const [];
+    }
     return VoiceAssistantConfig(
       deviceId: json['device_id'] as String? ?? '',
       mode: json['mode'] as String? ?? 'xiaozhi',
       preset: json['preset'] as String? ?? 'vi_general',
       language: json['language'] as String? ?? 'vi-VN',
       voice: json['voice'] as String? ?? '',
+      voiceCatalog: readVoices('voices'),
+      trialVoices: readVoices('trial_voices'),
       customPrompt: json['custom_prompt'] as String? ?? '',
       idleSeconds: (json['idle_seconds'] as num?)?.toInt() ?? 20,
       maxSeconds: (json['max_seconds'] as num?)?.toInt() ?? 300,
@@ -339,6 +350,8 @@ class VoiceAssistantConfig {
         preset: preset ?? this.preset,
         language: language ?? this.language,
         voice: voice ?? this.voice,
+        voiceCatalog: voiceCatalog,
+        trialVoices: trialVoices,
         customPrompt: customPrompt ?? this.customPrompt,
         idleSeconds: idleSeconds ?? this.idleSeconds,
         maxSeconds: maxSeconds ?? this.maxSeconds,

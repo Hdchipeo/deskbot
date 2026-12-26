@@ -413,6 +413,14 @@ class GeminiAdapterTest(unittest.IsolatedAsyncioTestCase):
                     },
                 })
                 yield json.dumps({'serverContent': {'interrupted': True}})
+                yield json.dumps({'serverContent': {
+                    'turnComplete': True,
+                    'outputTranscription': {'text': 'stale'},
+                    'modelTurn': {'parts': [{'inlineData': {'mimeType': 'audio/pcm;rate=24000', 'data': 'AAE='}}]},
+                }})
+                yield json.dumps({'serverContent': {
+                    'turnComplete': True, 'outputTranscription': {'text': 'new turn'},
+                }})
 
         ws = Fake()
         captured = {}
@@ -423,17 +431,24 @@ class GeminiAdapterTest(unittest.IsolatedAsyncioTestCase):
             return ws
 
         with patch('nemo_gateway.providers.connect', fake_connect):
-            p = GeminiProvider('not-a-real-key', voice='Aoede')
+            p = GeminiProvider(
+                'not-a-real-key', voice='Leda', language='vi-VN',
+                preset='english_practice', persona='nemo_youthful_v1',
+            )
             await p.start()
             self.assertNotIn('key=', captured['uri'])
             self.assertEqual(captured['headers'], {'x-goog-api-key': 'not-a-real-key'})
             await p.audio(b'\0\0')
             await p.end()
             self.assertEqual(ws.sent[0]['setup']['model'], 'models/gemini-live-1')
-            self.assertEqual(
-                ws.sent[0]['setup']['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName'],
-                'Aoede',
-            )
+            self.assertEqual(ws.sent[0]['setup']['generationConfig']['speechConfig'], {
+                'languageCode': 'en-US',
+                'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': 'Leda'}},
+            })
+            instruction = ws.sent[0]['setup']['systemInstruction']['parts'][0]['text']
+            self.assertIn('English conversation practice partner', instruction)
+            self.assertIn('cannot control hardware', instruction)
+            self.assertIn('Southern Vietnamese', instruction)
             self.assertEqual(ws.sent[1]['realtimeInput']['audio']['mimeType'], 'audio/pcm;rate=16000')
             self.assertTrue(ws.sent[2]['realtimeInput']['audioStreamEnd'])
             events = [e async for e in p.events()]
@@ -446,6 +461,8 @@ class GeminiAdapterTest(unittest.IsolatedAsyncioTestCase):
                     ('audio', b'\0\0'),
                     ('done', None),
                     ('interrupted', None),
+                    ('text', 'new turn'),
+                    ('done', None),
                 ],
             )
             await p.cancel_turn()
@@ -941,6 +958,61 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_control_plane_fresh_snapshot_before_next_hello(self):
+        second_auth = asyncio.Event()
+        release_auth = asyncio.Event()
+        auth_count = 0
+
+        async def fake_control(path, payload, timeout):
+            nonlocal auth_count
+            if not path.endswith('/authorize'):
+                return 200, {'ok': True}
+            auth_count += 1
+            if auth_count > 1:
+                second_auth.set()
+                await release_auth.wait()
+            return 200, {
+                'ok': True, 'allowed': True, 'device_id': 'deskbot-01',
+                'require_fresh_snapshot': True,
+                'config': {'voice': 'Puck' if auth_count == 1 else 'Leda'},
+            }
+
+        secret = 'test-shared-control-secret-32chars!'
+        cfg = Config(token='', port=0, max_concurrent_sessions=2, control_url='https://control.invalid', control_secret=secret)
+        gw = Gateway(cfg, control_client=fake_control)
+        received_voices = []
+        create_provider = gw._create_provider
+
+        def record_provider(overrides):
+            received_voices.append(overrides['voice'])
+            return create_provider(overrides)
+
+        gw._create_provider = record_provider
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        token = derive_device_token(secret, 'deskbot-01', 1)
+        headers = {'Authorization': f'Bearer {token}', 'X-Nemo-Device-Id': 'deskbot-01'}
+        hello = json.dumps({
+            'type': 'hello', 'version': 2, 'transport': 'websocket',
+            'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+        })
+        try:
+            async with connect(f'ws://127.0.0.1:{port}/voice', additional_headers=headers) as ws:
+                await ws.send(hello)
+                self.assertEqual(json.loads(await asyncio.wait_for(ws.recv(), 2))['type'], 'hello')
+            async with connect(f'ws://127.0.0.1:{port}/voice', additional_headers=headers) as ws:
+                await ws.send(hello)
+                await asyncio.wait_for(second_auth.wait(), 2)
+                with self.assertRaises(TimeoutError):
+                    await asyncio.wait_for(ws.recv(), 0.05)
+                release_auth.set()
+                self.assertEqual(json.loads(await asyncio.wait_for(ws.recv(), 2))['type'], 'hello')
+            self.assertEqual(received_voices, ['Puck', 'Leda'])
+        finally:
+            release_auth.set()
+            srv.close()
+            await srv.wait_closed()
+
     async def test_control_plane_cached_quota_deduction(self):
         auth_calls = 0
 
@@ -1189,7 +1261,11 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
 
         secret = 'test-preview-secret-padding-123456'
         cache_dir = os.path.join(tempfile.gettempdir(), 'nemo_voice_preview_cache')
-        cache_file = os.path.join(cache_dir, 'Kore_en-US.wav')
+        import hashlib
+        cache_key = hashlib.sha256(
+            json.dumps(['gemini-live-1', 'Kore', 'en-US', '', 'live-preview-v2']).encode()
+        ).hexdigest()
+        cache_file = os.path.join(cache_dir, f'{cache_key}.wav')
         if os.path.exists(cache_file):
             os.remove(cache_file)
 

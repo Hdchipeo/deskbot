@@ -643,7 +643,17 @@ function renderDeviceVoiceConfig(cfg) {
   document.getElementById('vgDevMode').value = cfg.mode === 'nemo_pilot' ? 'nemo_pilot' : 'xiaozhi';
   document.getElementById('vgDevPreset').value = cfg.preset === 'english_practice' ? 'english_practice' : 'vi_general';
   document.getElementById('vgDevLang').value = cfg.language === 'en-US' ? 'en-US' : 'vi-VN';
-  document.getElementById('vgDevVoice').value = String(cfg.voice || '');
+  const voiceSelect = document.getElementById('vgDevVoice');
+  const voice = String(cfg.voice || '');
+  if (Array.isArray(cfg.voice_catalog?.voices)) {
+    voiceSelect.replaceChildren(...Array.from(new Set([...cfg.voice_catalog.voices, voice]),
+      (id) => new Option(id || 'Mặc định', id)));
+  } else if (![...voiceSelect.options].some((option) => option.value === voice)) {
+    voiceSelect.add(new Option(voice, voice));
+  }
+  voiceSelect.value = voice;
+  studioState.voiceConfigVersion = cfg.config_version;
+  studioState.voiceConfigDevice = cfg.device_id;
   document.getElementById('vgDevIdleSec').value = String(cfg.idle_seconds ?? 20);
   document.getElementById('vgDevMaxSec').value = String(cfg.max_seconds ?? 300);
   document.getElementById('vgDevQuotaOverride').value = cfg.daily_minutes_override != null ? String(cfg.daily_minutes_override) : '';
@@ -758,6 +768,10 @@ async function saveDeviceVoiceConfig(rotateToken = false) {
     document.getElementById('vgDeviceStatus').textContent = 'Hãy chọn mã thiết bị hợp lệ trước khi lưu.';
     return;
   }
+  if (studioState.voiceConfigDevice !== target) {
+    await loadVoiceGatewayPanel();
+    return;
+  }
   const overrideRaw = document.getElementById('vgDevQuotaOverride').value.trim();
   let quotaOverride = null;
   if (overrideRaw !== '') {
@@ -778,6 +792,7 @@ async function saveDeviceVoiceConfig(rotateToken = false) {
     return;
   }
   const payload = {
+    expected_config_version: studioState.voiceConfigVersion,
     mode: document.getElementById('vgDevMode').value,
     preset: document.getElementById('vgDevPreset').value,
     language: document.getElementById('vgDevLang').value,
@@ -798,11 +813,15 @@ async function saveDeviceVoiceConfig(rotateToken = false) {
       body: JSON.stringify(payload),
     });
     const data = await resp.json();
+    if (resp.status === 409) {
+      await loadVoiceGatewayPanel();
+      throw Error('Cấu hình đã thay đổi. Kiểm tra bản mới trước khi lưu lại.');
+    }
     if (!resp.ok || !data.ok) throw Error(data.error || `HTTP ${resp.status}`);
     if (target === activeDevice) renderDeviceVoiceConfig(data.config);
     const syncMsg = data.pushed
-      ? (rotateToken ? 'Đã xoay token và đồng bộ trực tiếp xuống robot.' : 'Đã lưu và đồng bộ trực tiếp xuống robot.')
-      : (rotateToken ? 'Đã xoay token trong D1; sẽ đồng bộ khi robot kết nối lại.' : 'Đã lưu vào D1; sẽ đồng bộ khi robot kết nối lại.');
+      ? 'Đã lưu và gửi cài đặt kết nối tới robot.'
+      : 'Đã lưu cấu hình. Giọng có hiệu lực ở phiên Nemo Voice tiếp theo.';
     document.getElementById('vgDeviceStatus').textContent = syncMsg;
     toast(syncMsg);
     await loadVoiceGatewayPanel({ preserveStatus: true });

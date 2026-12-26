@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -43,7 +44,7 @@ class VoiceAssistantCard extends StatefulWidget {
 }
 
 class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
-  static const List<String> _voices = [
+  static const List<String> _legacyVoices = [
     '',
     'Puck',
     'Aoede',
@@ -114,7 +115,7 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
     _preset =
         cfg.preset == 'english_practice' ? 'english_practice' : 'vi_general';
     _language = cfg.language == 'en-US' ? 'en-US' : 'vi-VN';
-    _voice = _voices.contains(cfg.voice) ? cfg.voice : '';
+    _voice = cfg.voice;
     _idleSeconds = cfg.idleSeconds.clamp(10, 60).toDouble();
     _promptCtrl.text = cfg.customPrompt;
   }
@@ -125,14 +126,16 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
       if (mounted) setState(() => _previewing = false);
       return;
     }
+    final locale = _preset == 'english_practice' ? 'en-US' : _language;
     setState(() => _previewing = true);
     try {
       final result = widget.previewVoice != null
-          ? await widget.previewVoice!(_voice, _language)
+          ? await widget.previewVoice!(_voice, locale)
           : await _previewPlayer.play(
               api: widget.api,
               voice: _voice,
-              language: _language,
+              language: locale,
+              allowFallback: !(_config?.trialVoices.contains(_voice) ?? false),
             );
       if (!mounted) return;
       if (!result.ok && result.message != null) {
@@ -168,10 +171,10 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
     String deviceId,
     Map<String, dynamic> payload,
   ) async {
-    final resp = await widget.api!.raw.put<Map<String, dynamic>>(
-      '/api/v1/devices/$deviceId/voice-config',
-      data: payload,
-    );
+    final uri = '/api/v1/devices/$deviceId/voice-config';
+    final resp = payload.containsKey('expected_config_version')
+        ? await widget.api!.raw.patch<Map<String, dynamic>>(uri, data: payload)
+        : await widget.api!.raw.put<Map<String, dynamic>>(uri, data: payload);
     final raw = resp.data?['config'];
     if (raw is! Map) {
       throw StateError('Không nhận được xác nhận cấu hình từ máy chủ');
@@ -210,14 +213,20 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
   Future<void> _save() async {
     final targetId = widget.deviceId;
     if (targetId.isEmpty || _saving) return;
+    final current = _config;
+    if (current == null) return;
     final req = ++_reqSeq;
+    final prompt = _promptCtrl.text.trim();
+    final idle = _idleSeconds.round();
+    final legacy = current.voiceCatalog.isEmpty;
     final payload = <String, dynamic>{
-      'mode': _mode,
-      'preset': _preset,
-      'language': _language,
-      'voice': _voice,
-      'custom_prompt': _promptCtrl.text.trim(),
-      'idle_seconds': _idleSeconds.round(),
+      if (!legacy) 'expected_config_version': current.configVersion,
+      if (_mode != current.mode) 'mode': _mode,
+      if (_preset != current.preset) 'preset': _preset,
+      if (_language != current.language) 'language': _language,
+      if (_voice != current.voice) 'voice': _voice,
+      if (prompt != current.customPrompt) 'custom_prompt': prompt,
+      if (idle != current.idleSeconds) 'idle_seconds': idle,
     };
     setState(() {
       _saving = true;
@@ -237,20 +246,28 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
           SnackBar(
             content: Text(
               result.pushed
-                  ? 'Đã lưu và đồng bộ ngay xuống Nemo'
-                  : 'Đã lưu cấu hình — sẽ tự đồng bộ khi Nemo online',
+                  ? 'Đã lưu và gửi cài đặt kết nối tới Nemo'
+                  : 'Đã lưu cấu hình. Giọng có hiệu lực ở phiên Nemo Voice tiếp theo.',
             ),
             duration: const Duration(seconds: 2),
           ),
         );
-    } catch (_) {
+    } catch (error) {
       if (!mounted || req != _reqSeq || widget.deviceId != targetId) return;
+      final conflict = error is DioException && error.response?.statusCode == 409;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(
-          const SnackBar(
-            content: Text('Không lưu được cài đặt trợ lý giọng nói'),
+          SnackBar(
+            content: Text(
+              conflict
+                  ? 'Cấu hình đã đổi trên thiết bị khác. Tải lại trước khi lưu.'
+                  : 'Không lưu được cài đặt trợ lý giọng nói',
+            ),
+            action: conflict
+                ? SnackBarAction(label: 'Tải lại', onPressed: _load)
+                : null,
           ),
         );
     }
@@ -428,7 +445,12 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
-                  children: _voices.map((v) {
+                  children: {
+                    ...(cfg == null || cfg.voiceCatalog.isEmpty
+                        ? _legacyVoices
+                        : cfg.voiceCatalog),
+                    if (cfg != null) cfg.voice,
+                  }.map((v) {
                     final label = v.isEmpty ? 'Mặc định' : v;
                     return ChoiceChip(
                       label: Text(label),
@@ -533,7 +555,7 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                 onPressed: _saving ? null : _save,
                 icon: const Icon(Icons.sync_rounded),
                 label: Text(
-                  _saving ? 'Đang lưu…' : 'Lưu & đồng bộ xuống Nemo',
+                  _saving ? 'Đang lưu…' : 'Lưu cấu hình',
                 ),
               ),
             ],

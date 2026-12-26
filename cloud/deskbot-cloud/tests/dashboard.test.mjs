@@ -716,7 +716,7 @@ test('voice gateway admin tab renders overview safely without XSS, saves policy 
     if(String(url).includes('/api/device/deskbot-01/voice-config') && (opts.method||'GET')==='GET') {
       return {ok:true,status:200,json:async()=>({
         ok:true,
-        config:{device_id:'deskbot-01',mode:'nemo_pilot',preset:'vi_general',language:'vi-VN',voice:'Aoede',idle_seconds:20,max_seconds:300,daily_minutes_override:null,config_version:3,gateway_enabled:true,usage_today:{used_sec:180,limit_sec:1800,sessions:3}},
+        config:{device_id:'deskbot-01',mode:'nemo_pilot',preset:'vi_general',language:'vi-VN',voice:'Aoede',voice_catalog:{voices:['','Aoede','Leda']},idle_seconds:20,max_seconds:300,daily_minutes_override:null,config_version:3,gateway_enabled:true,usage_today:{used_sec:180,limit_sec:1800,sessions:3}},
       })};
     }
     if(String(url).includes('/api/admin/voice-gateway/policy') && opts.method==='PUT') {
@@ -725,7 +725,7 @@ test('voice gateway admin tab renders overview safely without XSS, saves policy 
     if(String(url).includes('/api/device/deskbot-01/voice-config') && opts.method==='PUT') {
       return {ok:true,status:200,json:async()=>({
         ok:true,pushed:true,
-        config:{device_id:'deskbot-01',mode:'nemo_pilot',preset:'english_practice',language:'en-US',voice:'Puck',idle_seconds:25,max_seconds:240,daily_minutes_override:15,config_version:4,gateway_enabled:true,usage_today:{used_sec:180,limit_sec:900,sessions:3}},
+        config:{device_id:'deskbot-01',mode:'nemo_pilot',preset:'english_practice',language:'en-US',voice:'Leda',idle_seconds:25,max_seconds:240,daily_minutes_override:15,config_version:4,gateway_enabled:true,usage_today:{used_sec:180,limit_sec:900,sessions:3}},
       })};
     }
     return {ok:false,status:404,json:async()=>({ok:false,error:'Not found'})};
@@ -749,13 +749,13 @@ test('voice gateway admin tab renders overview safely without XSS, saves policy 
   // Update per-device config
   d.getElementById('vgDevPreset').value='english_practice';
   d.getElementById('vgDevLang').value='en-US';
-  d.getElementById('vgDevVoice').value='Puck';
+  d.getElementById('vgDevVoice').value='Leda';
   d.getElementById('vgDevIdleSec').value='25';
   d.getElementById('vgDevMaxSec').value='240';
   d.getElementById('vgDevQuotaOverride').value='15';
   await w.saveDeviceVoiceConfig(false);
   const devCall=calls.find(c=>c.method==='PUT'&&c.url.includes('/api/device/deskbot-01/voice-config'));
   assert.ok(devCall);
-  assert.deepEqual(devCall.body,{mode:'nemo_pilot',preset:'english_practice',language:'en-US',voice:'Puck',idle_seconds:25,max_seconds:240,daily_minutes_override:15});
-  assert.match(d.getElementById('vgDeviceStatus').textContent,/đồng bộ trực tiếp/);
+  assert.deepEqual(devCall.body,{expected_config_version:3,mode:'nemo_pilot',preset:'english_practice',language:'en-US',voice:'Leda',idle_seconds:25,max_seconds:240,daily_minutes_override:15});
+  assert.match(d.getElementById('vgDeviceStatus').textContent,/gửi cài đặt kết nối/);
 });

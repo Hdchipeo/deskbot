@@ -55,6 +55,7 @@ class VoicePreviewPlayer {
     required NemoApiClient? api,
     required String voice,
     required String language,
+    bool allowFallback = true,
   }) async {
     final cacheKey = '${voice}_$language';
     Uint8List? wavBytes = _wavCache[cacheKey];
@@ -99,6 +100,13 @@ class VoicePreviewPlayer {
           // Fall through to native TTS if playback failed.
         }
       }
+    }
+
+    if (!allowFallback) {
+      return const VoicePreviewResult(
+        ok: false,
+        message: 'Chưa phát được mẫu Gemini cho giọng này.',
+      );
     }
 
     if (kIsWeb) {

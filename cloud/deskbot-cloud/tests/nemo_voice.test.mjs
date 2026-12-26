@@ -6,6 +6,7 @@ import {
   deriveDeviceVoiceToken,
   verifyDeviceVoiceToken,
   handleOwnerVoiceConfig,
+  handleAdminDeviceVoiceConfig,
   handleOwnerVoiceUsage,
   handleOwnerVoicePreview,
   handleAdminVoicePolicy,
@@ -19,12 +20,23 @@ import {
 } from "../src/nemo_voice_api.mjs";
 
 const SECRET = "test-voice-gateway-shared-secret-32chars!";
+const OWNER_DEVICE = { device_id: "deskbot-01", owner_user_id: "owner-a", ownership_version: 1 };
+const OWNER_DEVICE_2 = { ...OWNER_DEVICE, device_id: "deskbot-02" };
 
 function makeEnv() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync(new URL("../migrations/0006_nemo_voice_gateway.sql", import.meta.url), "utf8"));
   sqlite.exec(readFileSync(new URL("../migrations/0007_voice_transcripts.sql", import.meta.url), "utf8"));
   sqlite.exec(readFileSync(new URL("../migrations/0008_voice_custom_prompt.sql", import.meta.url), "utf8"));
+  for (const file of ["0001_init_nemo_app", "0003_owner_scope", "0010_voice_owner_scope"]) {
+    sqlite.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
+  }
+  sqlite.exec(`
+    INSERT INTO users(id,email,password_hash,created_at,updated_at)
+      VALUES ('owner-a','owner@example.test','test',0,0);
+    INSERT INTO devices(device_id,owner_user_id,device_secret_hash,created_at)
+      VALUES ('deskbot-01','owner-a','test',0), ('deskbot-02','owner-a','test',0);
+  `);
   const db = {
     prepare(sql) {
       const stmt = sqlite.prepare(sql);
@@ -83,10 +95,9 @@ test("owner config update pushes RPC without leaking token, authorizes, and rota
       language: "en-US",
       preset: "english_practice",
       idle_seconds: 20,
-      max_seconds: 240,
     }),
     env,
-    { device_id: "deskbot-01" },
+    OWNER_DEVICE,
     push,
   );
   assert.equal(putRes.status, 200);
@@ -129,10 +140,10 @@ test("owner config update pushes RPC without leaking token, authorizes, and rota
   assert.equal(okBody.remaining_fleet_sec, 120 * 60);
 
   // Rotate token revokes v1 immediately
-  await handleOwnerVoiceConfig(
+  await handleAdminDeviceVoiceConfig(
     mkReq("PUT", { rotate_token: true }),
     env,
-    { device_id: "deskbot-01" },
+    OWNER_DEVICE.device_id,
     push,
   );
   const revoked = await handleInternalGatewayAuthorize(
@@ -146,8 +157,8 @@ test("kill switch, per-device quota, fleet quota, and idempotent usage ingestion
   const { env } = makeEnv();
   const tok1 = await deriveDeviceVoiceToken(SECRET, "deskbot-01", 1);
   const tok2 = await deriveDeviceVoiceToken(SECRET, "deskbot-02", 1);
-  await handleOwnerVoiceConfig(mkReq("PUT", { mode: "nemo_pilot" }), env, { device_id: "deskbot-01" });
-  await handleOwnerVoiceConfig(mkReq("PUT", { mode: "nemo_pilot" }), env, { device_id: "deskbot-02" });
+  await handleOwnerVoiceConfig(mkReq("PUT", { mode: "nemo_pilot" }), env, OWNER_DEVICE);
+  await handleOwnerVoiceConfig(mkReq("PUT", { mode: "nemo_pilot" }), env, OWNER_DEVICE_2);
 
   // Lower policy to 2 min/device, 3 min fleet for test
   const polPut = await handleAdminVoicePolicy(
@@ -427,7 +438,7 @@ test("custom_prompt persists, validates length, propagates to authorize and chat
   const tooLong = await handleOwnerVoiceConfig(
     mkReq("PUT", { custom_prompt: "a".repeat(501) }),
     env,
-    { device_id: "deskbot-01" },
+    OWNER_DEVICE,
   );
   assert.equal(tooLong.status, 400);
 
@@ -435,7 +446,7 @@ test("custom_prompt persists, validates length, propagates to authorize and chat
   const saved = await (await handleOwnerVoiceConfig(
     mkReq("PUT", { mode: "nemo_pilot", custom_prompt: promptText }),
     env,
-    { device_id: "deskbot-01" },
+    OWNER_DEVICE,
   )).json();
   assert.equal(saved.config.custom_prompt, promptText);
 
@@ -515,4 +526,57 @@ test("voice preview fetches WAV from gateway, caches in R2, and surfaces billing
   assert.equal(rErr.status, 503);
   const errBody = await rErr.json();
   assert.equal(errBody.error, "provider_billing_depleted");
+});
+
+
+test("voice changes are atomic, scoped to the current owner and independent of transport", async () => {
+  const { env, sqlite } = makeEnv();
+  const pushed = [];
+  const write = (method, body) =>
+    handleOwnerVoiceConfig(mkReq(method, body), env, OWNER_DEVICE, (...args) => {
+      pushed.push(args);
+      return { pushed: true };
+    });
+
+  const denied = await write("PUT", { daily_minutes_override: 500 });
+  assert.equal(denied.status, 403);
+  assert.equal((await write("PATCH", { voice: "Leda" })).status, 400);
+  const first = await write("PUT", { mode: "nemo_pilot" });
+  assert.equal(first.status, 200);
+  assert.equal(pushed.length, 1);
+
+  const saves = await Promise.all([
+    write("PATCH", { expected_config_version: 2, voice: "Leda" }),
+    write("PATCH", { expected_config_version: 2, voice: "Zephyr" }),
+  ]);
+  assert.deepEqual(saves.map((res) => res.status).sort(), [200, 409]);
+  const saved = (await saves.find((res) => res.ok).json()).config;
+  assert.equal(saved.config_version, 3);
+  assert.ok(saved.voice_catalog.trial_voices.includes(saved.voice));
+  const legacy = await write("PUT", { voice: "", custom_prompt: "Nói ngắn gọn" });
+  assert.equal((await legacy.json()).config.voice, saved.voice);
+  assert.equal(pushed.length, 1);
+
+  // An MCP update changes the epoch without changing ownership or personal settings.
+  sqlite.exec("UPDATE devices SET mcp_device_id='new-mcp' WHERE device_id='deskbot-01'");
+  assert.equal(sqlite.prepare("SELECT voice FROM device_voice_configs WHERE device_id='deskbot-01'").get().voice, saved.voice);
+  assert.equal((await write("PATCH", { expected_config_version: 4, voice: "Leda" })).status, 403);
+
+  sqlite.exec("UPDATE devices SET owner_user_id=NULL WHERE device_id='deskbot-01'");
+  const config = sqlite.prepare("SELECT * FROM device_voice_configs WHERE device_id='deskbot-01'").get();
+  assert.equal(config.custom_prompt, "");
+  assert.equal(config.voice, "");
+  assert.equal(config.mode, "xiaozhi");
+  assert.equal(config.token_version, 2);
+});
+
+test("trial previews without an approved WAV never open a provider session", async () => {
+  const { env } = makeEnv();
+  const response = await handleOwnerVoicePreview(
+    new Request("https://local/api/v1/voice/preview?voice=Leda&language=vi-VN"),
+    env,
+    { fetchImpl: () => assert.fail("Provider must not be called for a trial cache miss") },
+  );
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "preview_not_ready");
 });

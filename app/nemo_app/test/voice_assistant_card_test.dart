@@ -51,7 +51,7 @@ void main() {
     expect(find.textContaining('Thanh toán'), findsNothing);
   });
 
-  testWidgets('switches to English practice, selects Aoede, and saves payload',
+  testWidgets('switches to English practice, selects a catalog trial voice, and saves payload',
       (tester) async {
     Map<String, dynamic>? savedPayload;
     await tester.pumpWidget(
@@ -67,6 +67,9 @@ void main() {
                 preset: 'vi_general',
                 language: 'vi-VN',
                 voice: '',
+                voiceCatalog: ['', 'Leda'],
+                trialVoices: ['Leda'],
+                configVersion: 6,
                 idleSeconds: 20,
               ),
               saveConfig: (id, payload) async {
@@ -78,7 +81,7 @@ void main() {
                     mode: 'nemo_pilot',
                     preset: 'english_practice',
                     language: 'en-US',
-                    voice: 'Aoede',
+                    voice: 'Leda',
                     idleSeconds: 20,
                   ),
                   pushed: true,
@@ -93,22 +96,20 @@ void main() {
 
     await tester.tap(find.text('Luyện tiếng Anh'));
     await tester.pump();
-    await tester.tap(find.text('Aoede'));
+    await tester.tap(find.text('Leda'));
     await tester.pump();
-    final saveBtn = find.text('Lưu & đồng bộ xuống Nemo');
+    final saveBtn = find.text('Lưu cấu hình');
     await tester.ensureVisible(saveBtn);
     await tester.tap(saveBtn);
     await tester.pumpAndSettle();
 
     expect(savedPayload, {
-      'mode': 'nemo_pilot',
+      'expected_config_version': 6,
       'preset': 'english_practice',
       'language': 'en-US',
-      'voice': 'Aoede',
-      'custom_prompt': '',
-      'idle_seconds': 20,
+      'voice': 'Leda',
     });
-    expect(find.text('Đã lưu và đồng bộ ngay xuống Nemo'), findsOneWidget);
+    expect(find.text('Đã lưu và gửi cài đặt kết nối tới Nemo'), findsOneWidget);
   });
 
   testWidgets('ignores stale response after switching active device',
@@ -239,7 +240,7 @@ void main() {
 
     await tester.tap(find.text('Hài hước'));
     await tester.pump();
-    final saveBtn = find.text('Lưu & đồng bộ xuống Nemo');
+    final saveBtn = find.text('Lưu cấu hình');
     await tester.ensureVisible(saveBtn);
     await tester.tap(saveBtn);
     await tester.pumpAndSettle();

@@ -14,7 +14,7 @@ import {
 } from "./audio_catalog.mjs";
 import { handleNemoApiRequest, verifyNemoWsAuth, releaseDeviceTransfer } from "./nemo_api.mjs";
 import {
-  handleOwnerVoiceConfig,
+  handleAdminDeviceVoiceConfig,
   handleOwnerVoiceUsage,
   handleAdminVoicePolicy,
   handleAdminVoiceOverview,
@@ -863,7 +863,10 @@ export class DeskbotSessionDO extends DurableObject {
     const id = this._getMeta("device_id");
     const reject = error => ws.send(JSON.stringify({type:"rpc_reply",req_id:parsed.req_id,
       device_id:id,ok:false,error}));
-    if (parsed.cmd === "app_presence") return reject("Reserved command");
+    if (parsed.cmd === "app_presence" ||
+        (parsed.cmd === "voice_gateway_config" && parsed.params?.action !== "get")) {
+      return reject("Reserved command");
+    }
     const device = this._activeDeviceSockets().at(-1);
     if (!device || !(await this._authorizedSocket(device))) return reject("Deskbot offline");
     const session = this._getMeta("session");
@@ -1205,7 +1208,7 @@ export default {
       if (voiceCfgMatch) {
         const deviceId = voiceCfgMatch[1];
         const stub = env.DESKBOT_DO.getByName(deviceId);
-        return handleOwnerVoiceConfig(request, env, { device_id: deviceId }, (cmd, params) =>
+        return handleAdminDeviceVoiceConfig(request, env, deviceId, (cmd, params) =>
           stub.pushDeviceRpc(cmd, params),
         );
       }

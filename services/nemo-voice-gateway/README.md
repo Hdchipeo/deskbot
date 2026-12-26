@@ -95,6 +95,18 @@ afplay reply.wav
 
 Kết thúc: Ctrl+C server, `unset GEMINI_API_KEY NEMO_LIVE_CONFIRM`, xóa các file WAV tạm.
 
+## Nghe thử Voice Studio P0B
+
+Chạy từ thư mục Gateway để xem ma trận tám mẫu vi-VN. Mỗi giọng dùng cùng một câu với hai persona.
+
+```bash
+python -m scripts.voice_studio_audition --output-dir /tmp/nemo-audition Leda Zephyr Autonoe Sadachbia
+```
+
+Sau khi xác nhận đúng dự án Gemini và còn quota, dùng cùng lệnh với `--live` trong môi trường đã nạp `GEMINI_API_KEY` và `NEMO_LIVE_CONFIRM=YES`. Script tạo mẫu tuần tự, bỏ qua WAV đã có và dừng khi provider báo lỗi. Chấm độ rõ thanh điệu, giọng miền Nam và chất Nemo trên cùng loa, cùng mức âm lượng.
+
+Cloud chỉ phục vụ mẫu thử đã duyệt từ R2 tại `voice_previews/trial-v1/<voice>_<locale>.wav`. Một lượt nghe từ Web/App khi chưa có mẫu trả về trạng thái chưa sẵn sàng. Bản mẫu thử của app dùng persona `nemo_youthful_v1` như hội thoại.
+
 ## Thử nghiệm LAN với DB-001 (tạm thời, không expose Internet)
 
 ```bash
@@ -107,3 +119,37 @@ python -m nemo_gateway.server
 ```
 
 Lấy IP LAN của Mac mini (`ipconfig getifaddr en0`), cấu hình DB-001 qua Cloud RPC `voice_gateway_config` (xem [`../../docs/nemo-voice-gateway-plan.md`](../../docs/nemo-voice-gateway-plan.md)).
+
+## Voice Studio P1B DSP pilot
+
+Build the pinned MIT Signalsmith worker before opting in a test device.
+
+```bash
+cmake -S native -B build/voice-dsp -DCMAKE_BUILD_TYPE=Release
+cmake --build build/voice-dsp --parallel
+NEMO_DSP_TEST_WORKER="$PWD/build/voice-dsp/nemo-voice-dsp" python -m unittest discover -s tests -v
+```
+
+Set `NEMO_DSP_WORKER` to the absolute executable path and list specific devices in
+`NEMO_DSP_DEVICES`. The Cloud route uses the authenticated device ID from the
+voice token. A LAN-only pilot additionally requires that ID in
+`NEMO_DEVICE_ALLOWLIST` and explicit local voice and persona settings. The
+enabled profile covers Zephyr, Gemini Live 1, vi-VN, and `nemo_youthful_v1`.
+Sadachbia, English practice, and devices outside the list use PCM bypass.
+
+Each opted-in session uses one isolated worker with bounded PCM exchanges.
+A failure before processed PCM has left the DSP stage replays its buffered
+source once. A later failure interrupts that turn and leaves subsequent turns
+on bypass. On barge-in the old generation is invalidated without flushing.
+Only a natural completion flushes the lookahead tail.
+
+The authenticated Gateway preview accepts an optional `X-Nemo-DSP-Device` header.
+Its effect uses the same worker and flags as a session. It caches the raw
+Gemini preview and processes that WAV locally when required. Device-scoped
+responses use `private, no-store`. The existing owner preview catalog remains
+under Cloud control.
+
+```bash
+python -m scripts.benchmark_voice_dsp --worker "$PWD/build/voice-dsp/nemo-voice-dsp" \
+    --source /path/to/zephyr-01.wav --csv /path/to/benchmark-p1b.csv
+```

@@ -12,7 +12,11 @@ const MAX_TRANSCRIPTS_PER_DEVICE = 200;
 const MAX_CHAT_INPUT_CHARS = 1000;
 const MAX_CHAT_DAILY_MESSAGES = 100;
 const MAX_CUSTOM_PROMPT_CHARS = 500;
-const PREVIEW_VOICES = new Set(["", "Puck", "Aoede", "Kore", "Charon", "Fenrir"]);
+const VOICE_CATALOG = {
+  version: 1,
+  voices: ["", "Puck", "Aoede", "Kore", "Charon", "Fenrir", "Leda", "Zephyr", "Autonoe", "Sadachbia"],
+  trial_voices: ["Leda", "Zephyr", "Autonoe", "Sadachbia"],
+};
 const PREVIEW_LANGS = new Set(["vi-VN", "en-US"]);
 const CHAT_AI_MODELS = [
   "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
@@ -221,6 +225,7 @@ function sanitizeConfig(cfg, policy, usage) {
     model: cfg.model,
     language: cfg.language,
     voice: cfg.voice,
+    voice_catalog: VOICE_CATALOG,
     preset: cfg.preset,
     custom_prompt: sanitizeCustomPrompt(cfg.custom_prompt || ""),
     idle_seconds: cfg.idle_seconds,
@@ -247,7 +252,18 @@ function validateIntRange(value, min, max) {
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
-export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc = null) {
+export function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc = null) {
+  if (!device.owner_user_id || !Number.isInteger(device.ownership_version)) {
+    return errResp("Device not found or forbidden", 403);
+  }
+  return handleVoiceConfig(request, env, device, pushDeviceRpc, false);
+}
+
+export function handleAdminDeviceVoiceConfig(request, env, deviceId, pushDeviceRpc = null) {
+  return handleVoiceConfig(request, env, { device_id: deviceId }, pushDeviceRpc, true);
+}
+
+async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   const db = env.NEMO_DB;
   if (!db) return errResp("D1 database not configured", 503);
   const deviceId = device.device_id;
@@ -255,50 +271,63 @@ export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc
 
   const day = currentDayKey();
   const policy = await loadPolicy(db);
-  const current = await loadDeviceConfig(db, deviceId);
+  let current = await loadDeviceConfig(db, deviceId);
 
   if (request.method === "GET") {
     const usage = await loadTodayUsage(db, day, deviceId);
     return json({ ok: true, day, config: sanitizeConfig(current, policy, usage) });
   }
 
-  if (request.method !== "PUT") {
+  if (!["PUT", "PATCH"].includes(request.method)) {
     return errResp("Method not allowed", 405);
   }
 
   const body = await readJson(request);
   if (!body) return errResp("Invalid JSON body", 400);
+  const expected = body.expected_config_version;
+  if ((request.method === "PATCH" || expected !== undefined) &&
+      (!Number.isSafeInteger(expected) || expected < 1)) {
+    return errResp("expected_config_version must be a positive integer", 400);
+  }
+  if (!admin && ["provider", "model", "max_seconds", "daily_minutes_override", "rotate_token", "sync_transport"]
+      .some((field) => Object.hasOwn(body, field))) {
+    return errResp("Field requires admin access", 403);
+  }
 
-  const next = { ...current };
+  const changes = {};
   if (body.mode !== undefined) {
     if (!MODES.has(body.mode)) return errResp("mode must be xiaozhi or nemo_pilot", 400);
-    next.mode = body.mode;
+    changes.mode = body.mode;
   }
   if (body.provider !== undefined) {
     if (!PROVIDERS.has(body.provider)) return errResp("Unsupported provider", 400);
-    next.provider = body.provider;
+    changes.provider = body.provider;
   }
   if (body.model !== undefined) {
     if (typeof body.model !== "string" || !MODEL_RE.test(body.model)) {
       return errResp("Invalid model", 400);
     }
-    next.model = body.model;
+    changes.model = body.model;
   }
   if (body.language !== undefined) {
     if (typeof body.language !== "string" || !LANG_RE.test(body.language)) {
       return errResp("Invalid language tag", 400);
     }
-    next.language = body.language;
+    changes.language = body.language;
   }
   if (body.voice !== undefined) {
     if (typeof body.voice !== "string" || !VOICE_RE.test(body.voice)) {
       return errResp("Invalid voice", 400);
     }
-    next.voice = body.voice;
+    // Keep a previously configured voice even when an older catalog lacks it.
+    if (!admin && !VOICE_CATALOG.voices.includes(body.voice) && body.voice !== current.voice) {
+      return errResp("Unsupported voice", 400);
+    }
+    if (VOICE_CATALOG.voices.includes(body.voice) || admin) changes.voice = body.voice;
   }
   if (body.preset !== undefined) {
     if (!PRESETS.has(body.preset)) return errResp("Invalid preset", 400);
-    next.preset = body.preset;
+    changes.preset = body.preset;
   }
   if (body.custom_prompt !== undefined) {
     if (typeof body.custom_prompt !== "string") {
@@ -307,19 +336,19 @@ export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc
     if (body.custom_prompt.length > MAX_CUSTOM_PROMPT_CHARS) {
       return errResp(`custom_prompt max ${MAX_CUSTOM_PROMPT_CHARS} chars`, 400);
     }
-    next.custom_prompt = sanitizeCustomPrompt(body.custom_prompt);
+    changes.custom_prompt = sanitizeCustomPrompt(body.custom_prompt);
   }
   if (body.idle_seconds !== undefined) {
     if (!validateIntRange(body.idle_seconds, 5, 60)) {
       return errResp("idle_seconds must be integer 5..60", 400);
     }
-    next.idle_seconds = body.idle_seconds;
+    changes.idle_seconds = body.idle_seconds;
   }
   if (body.max_seconds !== undefined) {
     if (!validateIntRange(body.max_seconds, 30, 300)) {
       return errResp("max_seconds must be integer 30..300", 400);
     }
-    next.max_seconds = body.max_seconds;
+    changes.max_seconds = body.max_seconds;
   }
   if (body.daily_minutes_override !== undefined) {
     if (
@@ -328,55 +357,60 @@ export async function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc
     ) {
       return errResp("daily_minutes_override must be null or integer 1..1440", 400);
     }
-    next.daily_minutes_override = body.daily_minutes_override;
+    changes.daily_minutes_override = body.daily_minutes_override;
   }
 
   const rotateToken = body.rotate_token === true;
-  next.token_version = current.token_version + (rotateToken ? 1 : 0);
-  next.config_version = current.config_version + 1;
-  next.updated_at = nowSec();
-
-  await db
-    .prepare(
+  const checkOwner = admin ? "" : `AND EXISTS (
+    SELECT 1 FROM devices WHERE device_id=? AND owner_user_id=? AND ownership_version=?
+  )`;
+  const ownerScope = admin ? [] : [deviceId, device.owner_user_id, device.ownership_version];
+  let next;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (expected !== undefined && current.config_version !== expected) break;
+    const value = { ...current, ...changes };
+    // Old apps display unknown voices as Default and send that value on unrelated saves.
+    if (!admin && expected === undefined && changes.voice === "" &&
+        VOICE_CATALOG.trial_voices.includes(current.voice)) {
+      value.voice = current.voice;
+    }
+    next = await db.prepare(
       `INSERT INTO device_voice_configs
-         (device_id,mode,provider,model,language,voice,preset,custom_prompt,idle_seconds,max_seconds,daily_minutes_override,token_version,config_version,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        (device_id,mode,provider,model,language,voice,preset,custom_prompt,idle_seconds,max_seconds,daily_minutes_override,token_version,config_version,updated_at)
+       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?
+       WHERE ( ? = 1 OR EXISTS (SELECT 1 FROM device_voice_configs WHERE device_id=?) )
+         ${checkOwner}
        ON CONFLICT(device_id) DO UPDATE SET
-         mode=excluded.mode,
-         provider=excluded.provider,
-         model=excluded.model,
-         language=excluded.language,
-         voice=excluded.voice,
-         preset=excluded.preset,
-         custom_prompt=excluded.custom_prompt,
-         idle_seconds=excluded.idle_seconds,
-         max_seconds=excluded.max_seconds,
-         daily_minutes_override=excluded.daily_minutes_override,
-         token_version=excluded.token_version,
-         config_version=excluded.config_version,
-         updated_at=excluded.updated_at`,
-    )
-    .bind(
-      deviceId,
-      next.mode,
-      next.provider,
-      next.model,
-      next.language,
-      next.voice,
-      next.preset,
-      sanitizeCustomPrompt(next.custom_prompt || ""),
-      next.idle_seconds,
-      next.max_seconds,
-      next.daily_minutes_override,
-      next.token_version,
-      next.config_version,
-      next.updated_at,
-    )
-    .run();
+         mode=excluded.mode, provider=excluded.provider, model=excluded.model,
+         language=excluded.language, voice=excluded.voice, preset=excluded.preset,
+         custom_prompt=excluded.custom_prompt, idle_seconds=excluded.idle_seconds,
+         max_seconds=excluded.max_seconds, daily_minutes_override=excluded.daily_minutes_override,
+         token_version=excluded.token_version, config_version=excluded.config_version, updated_at=excluded.updated_at
+       WHERE device_voice_configs.config_version=?
+       RETURNING *`,
+    ).bind(
+      deviceId, value.mode, value.provider, value.model, value.language, value.voice,
+      value.preset, sanitizeCustomPrompt(value.custom_prompt || ""), value.idle_seconds,
+      value.max_seconds, value.daily_minutes_override, current.token_version + Number(rotateToken),
+      current.config_version + 1, nowSec(), current.config_version, deviceId, ...ownerScope, current.config_version,
+    ).first();
+    if (next) break;
+    current = await loadDeviceConfig(db, deviceId);
+  }
+  if (!next) {
+    if (!admin && !await db.prepare(`SELECT 1 AS owned WHERE 1=1 ${checkOwner}`).bind(...ownerScope).first()) {
+      return errResp("Device not found or forbidden", 403);
+    }
+    return errResp("Voice configuration changed", 409, { config_version: current.config_version });
+  }
 
   let pushed = false;
   let pushError = "";
-  if (typeof pushDeviceRpc === "function") {
+  const transportChanged = current.mode !== next.mode || rotateToken || (admin && body.sync_transport === true);
+  const stillCurrent = `SELECT 1 AS current FROM device_voice_configs
+    WHERE device_id=? AND mode=? AND token_version=? ${checkOwner}`;
+  if (transportChanged && typeof pushDeviceRpc === "function" &&
+      await db.prepare(stillCurrent).bind(deviceId, next.mode, next.token_version, ...ownerScope).first()) {
     try {
       let rpcParams;
       if (next.mode === "nemo_pilot") {
@@ -659,11 +693,14 @@ export async function handleInternalGatewayAuthorize(request, env) {
     allowed: true,
     day,
     device_id: verified.deviceId,
+    require_fresh_snapshot: true,
     config: {
+      config_version: cfg.config_version,
       provider: cfg.provider,
       model: cfg.model,
       language: cfg.language,
       voice: cfg.voice,
+      voice_persona: VOICE_CATALOG.trial_voices.includes(cfg.voice) ? "nemo_youthful_v1" : "",
       preset: cfg.preset,
       custom_prompt: sanitizeCustomPrompt(cfg.custom_prompt || ""),
       idle_seconds: cfg.idle_seconds,
@@ -1059,14 +1096,17 @@ export async function handleOwnerVoicePreview(request, env, deps = {}) {
   const voice = (url.searchParams.get("voice") || "").trim();
   const language = (url.searchParams.get("language") || "vi-VN").trim();
 
-  if (!PREVIEW_VOICES.has(voice)) {
+  if (!VOICE_CATALOG.voices.includes(voice)) {
     return errResp("Unsupported voice", 400);
   }
   if (!PREVIEW_LANGS.has(language)) {
     return errResp("Unsupported language", 400);
   }
 
-  const r2Key = `voice_previews/v1/${voice || "default"}_${language}.wav`;
+  const trial = VOICE_CATALOG.trial_voices.includes(voice);
+  // Version legacy assets separately so old Gateways do not poison the trial cache.
+  const prefix = trial ? "trial-v1" : "v1";
+  const r2Key = `voice_previews/${prefix}/${voice || "default"}_${language}.wav`;
   const r2 = env.SD_STAGING;
   if (r2 && typeof r2.get === "function") {
     try {
@@ -1076,7 +1116,7 @@ export async function handleOwnerVoicePreview(request, env, deps = {}) {
           status: 200,
           headers: {
             "Content-Type": "audio/wav",
-            "Cache-Control": "public, max-age=86400",
+            "Cache-Control": trial ? "private, no-store" : "public, max-age=86400",
             "X-Preview-Cache": "r2",
           },
         });
@@ -1085,6 +1125,8 @@ export async function handleOwnerVoicePreview(request, env, deps = {}) {
       // Fall through to gateway synthesis.
     }
   }
+
+  if (trial) return errResp("preview_not_ready", 404);
 
   if (!env.VOICE_GATEWAY_SHARED_SECRET || env.VOICE_GATEWAY_SHARED_SECRET.length < 24) {
     return errResp("preview_unavailable", 503);
@@ -1119,6 +1161,7 @@ export async function handleOwnerVoicePreview(request, env, deps = {}) {
         "X-Voice-Gateway-Secret": env.VOICE_GATEWAY_SHARED_SECRET,
         "User-Agent": "DeskbotCloudPreview/1.0",
       },
+      redirect: "error",
       signal: AbortSignal.timeout(12000),
     });
 

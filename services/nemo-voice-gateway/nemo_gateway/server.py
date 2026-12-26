@@ -23,10 +23,12 @@ from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed, ConnectionClosedError, ConnectionClosedOK
 from websockets.http11 import Response
 from .codec import Codec, pack_frame, unpack_frame
+from .voice_dsp import DspTurnFailed, PILOT_PERSONA, PROFILE, VoiceDsp, process_preview_wav
 from .providers import (
     MockProvider,
     GeminiProvider,
     ProviderError,
+    VOICE_PERSONAS,
     synthesize_voice_preview,
     wrap_pcm16_wav,
 )
@@ -36,7 +38,7 @@ log = logging.getLogger('nemo')
 _LOOPBACK_HOSTS = {'127.0.0.1', '::1', 'localhost'}
 _SENTENCE_BREAKS = frozenset('.?!。？！\n')
 _NEGOTIATED_DURATIONS = (20, 40, 60)
-_PREVIEW_VOICES = frozenset({'', 'Puck', 'Aoede', 'Kore', 'Charon', 'Fenrir'})
+_PREVIEW_VOICE_RE = re.compile(r'[A-Za-z0-9_-]{0,32}')
 _PREVIEW_LANGS = frozenset({'vi-VN', 'en-US'})
 _PREVIEW_CACHE_DIR = os.path.join(tempfile.gettempdir(), 'nemo_voice_preview_cache')
 _TOKEN_RE = re.compile(r'^nv1\.([a-z0-9][a-z0-9-]{2,22})\.([1-9][0-9]{0,8})\.([a-f0-9]{32})$')
@@ -99,6 +101,9 @@ class Config:
     control_url: str = ''
     control_secret: str = ''
     auth_cache_ttl_s: int = 300
+    voice_persona: str = ''
+    dsp_worker: str = ''
+    dsp_devices: tuple[str, ...] = ()
 
     @classmethod
     def env(cls):
@@ -127,7 +132,19 @@ class Config:
             control_url=control_url,
             control_secret=os.environ.get('NEMO_CONTROL_SECRET', '').strip(),
             auth_cache_ttl_s=int(os.environ.get('NEMO_AUTH_CACHE_TTL_S', '300')),
+            voice_persona=os.environ.get('NEMO_GEMINI_PERSONA', '').strip(),
+            dsp_worker=os.environ.get('NEMO_DSP_WORKER', '').strip(),
+            dsp_devices=tuple(
+                device.strip() for device in os.environ.get('NEMO_DSP_DEVICES', '').split(',')
+                if device.strip()
+            ),
         )
+        if cfg.voice_persona and cfg.voice_persona not in VOICE_PERSONAS:
+            raise SystemExit('Unknown NEMO_GEMINI_PERSONA')
+        if cfg.dsp_worker and not os.path.isabs(cfg.dsp_worker):
+            raise SystemExit('NEMO_DSP_WORKER must be an absolute path')
+        if any(not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,31}', device) for device in cfg.dsp_devices):
+            raise SystemExit('Invalid NEMO_DSP_DEVICES entry')
         if cfg.control_url:
             if len(cfg.control_secret) < 24:
                 raise SystemExit('NEMO_CONTROL_SECRET must be at least 24 characters when NEMO_CONTROL_URL is set')
@@ -217,7 +234,7 @@ class Gateway:
     def active(self):
         return bool(self._active_sessions)
 
-    def _default_factory(self, model=None, language=None, voice=None, preset='vi_general', custom_prompt=''):
+    def _default_factory(self, model=None, language=None, voice=None, preset='vi_general', custom_prompt='', persona=''):
         if self.cfg.provider == 'gemini':
             return GeminiProvider(
                 self.cfg.key,
@@ -226,6 +243,7 @@ class Gateway:
                 voice=voice if voice is not None else self.cfg.voice,
                 preset=preset or 'vi_general',
                 custom_prompt=custom_prompt or '',
+                persona=persona or '',
             )
         return MockProvider(auto_trigger_frames=self.cfg.mock_auto_trigger_frames)
 
@@ -238,6 +256,7 @@ class Gateway:
             voice=overrides.get('voice'),
             preset=overrides.get('preset', 'vi_general'),
             custom_prompt=overrides.get('custom_prompt', ''),
+            persona=overrides.get('persona', ''),
         )
 
     def _get_cached_auth(self, device_id, token_version):
@@ -262,6 +281,7 @@ class Gateway:
         self._auth_cache[device_id] = {
             'expires_at': time.monotonic() + self.cfg.auth_cache_ttl_s,
             'token_version': token_version,
+            'require_fresh_snapshot': auth_body.get('require_fresh_snapshot') is True,
             'day': str(auth_body.get('day') or _current_day_key()),
             'config': dict(auth_body.get('config') or {}),
             'remaining_device_sec': max(0, int(auth_body.get('remaining_device_sec', self.cfg.max_seconds))),
@@ -361,6 +381,14 @@ class Gateway:
             body,
         )
 
+    def _dsp_worker(self, device_id, voice, language, persona, model):
+        if (
+            device_id in self.cfg.dsp_devices and voice == 'Zephyr'
+            and language == 'vi-VN' and persona == PILOT_PERSONA and model == 'gemini-live-1'
+        ):
+            return self.cfg.dsp_worker
+        return ''
+
     async def _handle_preview_request(self, request):
         secret = self.cfg.control_secret
         if not secret or len(secret) < 24:
@@ -373,17 +401,43 @@ class Gateway:
         qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
         voice = (qs.get('voice', [''])[0] or '').strip()
         language = (qs.get('language', ['vi-VN'])[0] or 'vi-VN').strip()
-        if voice not in _PREVIEW_VOICES or language not in _PREVIEW_LANGS:
+        # The authenticated Cloud caller owns the curated voice catalog.
+        persona = request.headers.get('X-Nemo-Voice-Persona', '')
+        device_id = request.headers.get('X-Nemo-DSP-Device', '')
+        worker = self._dsp_worker(device_id, voice, language, persona, self.cfg.model)
+
+        async def respond_with_wav(raw):
+            try:
+                wav = await process_preview_wav(raw, worker)
+            except (ValueError, EOFError):
+                return self._binary_response(
+                    503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_invalid_audio"}',
+                )
+            cache_control = 'private, no-store' if device_id else 'public, max-age=86400'
+            return self._binary_response(200, 'OK', 'audio/wav', wav, cache_control)
+
+        if (
+            not _PREVIEW_VOICE_RE.fullmatch(voice)
+            or language not in _PREVIEW_LANGS
+            or (persona and persona not in VOICE_PERSONAS)
+        ):
             return self._binary_response(400, 'Bad Request', 'application/json', b'{"ok":false,"error":"invalid_params"}')
 
         os.makedirs(_PREVIEW_CACHE_DIR, exist_ok=True)
-        cache_path = os.path.join(_PREVIEW_CACHE_DIR, f"{voice or 'default'}_{language}.wav")
+        cache_key = hashlib.sha256(
+            json.dumps([self.cfg.model, voice, language, persona, 'live-preview-v2']).encode()
+        ).hexdigest()
+        cache_path = os.path.join(_PREVIEW_CACHE_DIR, f'{cache_key}.wav')
+        if persona and self.cfg.provider != 'gemini' and self._preview_synth is None:
+            return self._binary_response(
+                503, 'Service Unavailable', 'application/json', b'{"ok":false,"error":"preview_unavailable"}',
+            )
         if os.path.isfile(cache_path):
             try:
                 with open(cache_path, 'rb') as f:
                     cached = f.read()
                 if len(cached) >= 44 and cached[:4] == b'RIFF':
-                    return self._binary_response(200, 'OK', 'audio/wav', cached, 'public, max-age=86400')
+                    return await respond_with_wav(cached)
             except OSError:
                 pass
 
@@ -399,7 +453,7 @@ class Gateway:
                 )
                 wav = wrap_pcm16_wav(pcm, sample_rate=24000, channels=1)
             else:
-                wav = await synthesize_voice_preview(self.cfg.key, self.cfg.model, voice, language)
+                wav = await synthesize_voice_preview(self.cfg.key, self.cfg.model, voice, language, persona)
         except ProviderError as exc:
             err_body = json.dumps({'ok': False, 'error': exc.code}).encode('utf-8')
             return self._binary_response(503, 'Service Unavailable', 'application/json', err_body)
@@ -418,7 +472,7 @@ class Gateway:
             except OSError:
                 pass
 
-        return self._binary_response(200, 'OK', 'audio/wav', wav, 'public, max-age=86400')
+        return await respond_with_wav(wav)
 
     async def check_request(self, conn, request):
         path = request.path.split('?', 1)[0]
@@ -460,6 +514,7 @@ class Gateway:
             'voice': self.cfg.voice,
             'preset': 'vi_general',
             'custom_prompt': '',
+            'persona': self.cfg.voice_persona,
         }
         eff_idle_seconds = self.cfg.idle_seconds
         eff_max_seconds = self.cfg.max_seconds
@@ -486,6 +541,8 @@ class Gateway:
         upstream_task = None
         downlink_task = None
         revalidate_task = None
+        dsp = None
+        dsp_task = None
         transcript_task = None
         transcript_queue = asyncio.Queue(maxsize=32) if self.cfg.control_url else None
         user_turn_fragments = []
@@ -630,6 +687,7 @@ class Gateway:
                 'language': str(remote_cfg.get('language') or self.cfg.language),
                 'voice': str(remote_cfg.get('voice') if remote_cfg.get('voice') is not None else self.cfg.voice),
                 'preset': str(remote_cfg.get('preset') or 'vi_general'),
+                'persona': str(remote_cfg.get('voice_persona') or ''),
                 'custom_prompt': str(remote_cfg.get('custom_prompt') or '').strip()[:500],
             }
             if isinstance(remote_cfg.get('idle_seconds'), int):
@@ -680,7 +738,7 @@ class Gateway:
                         await ws.close(close_code, reason)
 
                 cached = self._get_cached_auth(verified_device_id, verified_ver)
-                if cached is not None:
+                if cached is not None and not cached['require_fresh_snapshot']:
                     counters['auth_cache_hit'] = True
                     counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
                     control_authorized = True
@@ -769,17 +827,40 @@ class Gateway:
                 preroll = deque()
                 pending_end = False
                 upstream_queue = asyncio.Queue(maxsize=16)
-                downlink_queue = asyncio.Queue(maxsize=160)
+                downlink_queue = asyncio.Queue(maxsize=max(32, 2400 // duration))
                 cancel_event = asyncio.Event()
                 send_lock = asyncio.Lock()
+                req_headers = ws.request.headers
+                local_device_id = req_headers.get('X-Nemo-Device-Id', '')
+                if local_device_id not in self.cfg.device_allowlist:
+                    local_device_id = ''
+                device_id = authorized_device_id if self.cfg.control_url else local_device_id
+                worker = self._dsp_worker(
+                    device_id, session_overrides['voice'],
+                    'en-US' if session_overrides['preset'] == 'english_practice' else session_overrides['language'],
+                    session_overrides['persona'], session_overrides['model'],
+                )
+                dsp = VoiceDsp(worker)
+                if worker:
+                    counters['dsp_profile'] = PROFILE
+                    dsp_task = asyncio.create_task(dsp.prepare())
 
-                async def send_json(typ, **kw):
+                async def send_json(typ, generation=None, **kw):
+                    nonlocal speaking
                     async with send_lock:
+                        if generation is not None and generation != active_generation:
+                            return False
+                        if typ == 'tts' and kw['state'] in ('start', 'stop'):
+                            speaking = kw['state'] == 'start'
                         await ws.send(json.dumps(dict(type=typ, session_id=session_id, **kw), ensure_ascii=False))
+                        return True
 
-                async def send_binary(frame):
+                async def send_binary(frame, generation):
                     async with send_lock:
+                        if generation != active_generation:
+                            return False
                         await ws.send(frame)
+                        return True
 
                 await send_json(
                     'hello',
@@ -793,17 +874,21 @@ class Gateway:
                     },
                 )
 
-                def enqueue_downlink(item):
-                    nonlocal counters
-                    if downlink_queue.full():
-                        try:
-                            downlink_queue.get_nowait()
-                        except asyncio.QueueEmpty:
-                            pass
-                    downlink_queue.put_nowait(item)
-                    qsize = downlink_queue.qsize()
-                    if qsize > counters['downlink_queue_peak']:
-                        counters['downlink_queue_peak'] = qsize
+                async def enqueue_downlink(item):
+                    if item[0] == active_generation:
+                        await downlink_queue.put(item)
+                        counters['downlink_queue_peak'] = max(
+                            counters['downlink_queue_peak'], downlink_queue.qsize(),
+                        )
+
+                async def enqueue_pcm(pcm, generation):
+                    if generation != active_generation:
+                        return
+                    pcm_buffer.extend(pcm)
+                    while generation == active_generation and len(pcm_buffer) >= frame_bytes:
+                        chunk = bytes(pcm_buffer[:frame_bytes])
+                        del pcm_buffer[:frame_bytes]
+                        await enqueue_downlink((generation, 'audio', encoder.encode(chunk)))
 
                 async def wait_interruptible(delay_s, gen):
                     if delay_s <= 0:
@@ -818,7 +903,7 @@ class Gateway:
                         return gen == active_generation
 
                 async def clear_turn_output(emit_stop=True, interrupted=False):
-                    nonlocal active_generation, speaking
+                    nonlocal active_generation
                     active_generation += 1
                     cancel_event.set()
                     pcm_buffer.clear()
@@ -826,7 +911,6 @@ class Gateway:
                     pending_sentences.clear()
                     _drain_queue(downlink_queue)
                     if emit_stop and speaking:
-                        speaking = False
                         if interrupted:
                             await send_json('tts', state='stop', interrupted=True)
                         else:
@@ -855,7 +939,8 @@ class Gateway:
                         _drain_queue(upstream_queue)
 
                 async def run_reader(prov, turn_gen):
-                    nonlocal last_activity, active_generation, speaking, cur_prov_in, cur_prov_out
+                    nonlocal last_activity, cur_prov_in, cur_prov_out
+                    drop_turn = False
                     async for kind, value in prov.events():
                         if turn_gen != active_generation:
                             if kind == 'usage':
@@ -869,15 +954,23 @@ class Gateway:
                                 )
                             continue
                         last_activity = time.monotonic()
+                        if drop_turn and kind in ('audio', 'text', 'done'):
+                            if kind == 'done':
+                                drop_turn = False
+                            continue
                         if kind == 'audio':
                             if user_turn_fragments:
                                 flush_transcript('user')
-                            pcm_buffer.extend(value)
-                            while len(pcm_buffer) >= frame_bytes:
-                                chunk = bytes(pcm_buffer[:frame_bytes])
-                                del pcm_buffer[:frame_bytes]
-                                pkt = encoder.encode(chunk)
-                                enqueue_downlink((turn_gen, 'audio', pkt))
+                            try:
+                                processed = await dsp.process(value, turn_gen)
+                            except DspTurnFailed:
+                                if turn_gen == active_generation:
+                                    flush_transcript('assistant', interrupted=True)
+                                    await clear_turn_output(interrupted=True)
+                                    turn_gen = active_generation
+                                    drop_turn = True
+                                continue
+                            await enqueue_pcm(processed, turn_gen)
                         elif kind == 'text':
                             if user_turn_fragments:
                                 flush_transcript('user')
@@ -891,7 +984,7 @@ class Gateway:
                             if sum(map(len, tx_fragments)) > 8192:
                                 tx_fragments.clear()
                             for sentence in _extract_ready_sentences(tx_fragments, force=False):
-                                enqueue_downlink((turn_gen, 'sentence', sentence))
+                                await enqueue_downlink((turn_gen, 'sentence', sentence))
                         elif kind == 'stt':
                             chunk_stt = value[:1024]
                             user_turn_fragments.append(chunk_stt)
@@ -906,7 +999,19 @@ class Gateway:
                             counters['barge_in_count'] += 1
                             await clear_turn_output(emit_stop=True, interrupted=True)
                             turn_gen = active_generation
+                            drop_turn = False
                         elif kind == 'done':
+                            try:
+                                tail = await dsp.flush(turn_gen)
+                            except DspTurnFailed:
+                                if turn_gen == active_generation:
+                                    flush_transcript('assistant', interrupted=True)
+                                    await clear_turn_output(interrupted=True)
+                                    turn_gen = active_generation
+                                continue
+                            await enqueue_pcm(tail, turn_gen)
+                            if turn_gen != active_generation:
+                                continue
                             flush_transcript('user')
                             flush_transcript('assistant', interrupted=False)
                             if pcm_buffer:
@@ -915,10 +1020,12 @@ class Gateway:
                                 chunk = bytes(pcm_buffer).ljust(frame_bytes, b'\x00')
                                 pcm_buffer.clear()
                                 pkt = encoder.encode(chunk)
-                                enqueue_downlink((turn_gen, 'audio', pkt))
+                                await enqueue_downlink((turn_gen, 'audio', pkt))
+                            if turn_gen != active_generation:
+                                continue
                             for sentence in _extract_ready_sentences(tx_fragments, force=True):
-                                enqueue_downlink((turn_gen, 'sentence', sentence))
-                            enqueue_downlink((turn_gen, 'done', None))
+                                await enqueue_downlink((turn_gen, 'sentence', sentence))
+                            await enqueue_downlink((turn_gen, 'done', None))
                         elif kind == 'usage':
                             cur_prov_in = max(cur_prov_in, int(value.get('promptTokenCount') or 0))
                             cur_prov_out = max(cur_prov_out, int(value.get('responseTokenCount') or 0))
@@ -1011,11 +1118,11 @@ class Gateway:
                             continue
                         if kind == 'audio':
                             if not speaking:
-                                await send_json('tts', state='start')
-                                speaking = True
+                                if not await send_json('tts', state='start', generation=gen):
+                                    continue
                                 last_activity = time.monotonic()
                                 while pending_sentences and gen == active_generation:
-                                    await send_json('tts', state='sentence_start', text=pending_sentences.popleft())
+                                    await send_json('tts', state='sentence_start', text=pending_sentences.popleft(), generation=gen)
                                 if not await wait_interruptible(lead_s, gen):
                                     continue
                                 now = time.monotonic()
@@ -1034,7 +1141,8 @@ class Gateway:
                                     continue
                             if gen != active_generation:
                                 continue
-                            await send_binary(pack_frame(version, payload, timestamp))
+                            if not await send_binary(pack_frame(version, payload, timestamp), gen):
+                                continue
                             timestamp += duration
                             sent_at = time.monotonic()
                             last_sent_at = sent_at
@@ -1045,18 +1153,17 @@ class Gateway:
                             counters['output_frames'] += 1
                         elif kind == 'sentence':
                             if speaking:
-                                await send_json('tts', state='sentence_start', text=payload)
+                                await send_json('tts', state='sentence_start', text=payload, generation=gen)
                             else:
                                 pending_sentences.append(payload)
                         elif kind == 'done':
                             while pending_sentences and speaking and gen == active_generation:
-                                await send_json('tts', state='sentence_start', text=pending_sentences.popleft())
+                                await send_json('tts', state='sentence_start', text=pending_sentences.popleft(), generation=gen)
                             if speaking and gen == active_generation:
-                                speaking = False
                                 next_send = None
                                 last_sent_at = None
                                 last_activity = time.monotonic()
-                                await send_json('tts', state='stop')
+                                await send_json('tts', state='stop', generation=gen)
 
                 with Codec(16000, False) as decoder, Codec(24000, True) as encoder:
                     upstream_task = asyncio.create_task(upstream_sender())
@@ -1189,12 +1296,17 @@ class Gateway:
         finally:
             flush_transcript('user')
             flush_transcript('assistant', interrupted=False)
-            for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task):
+            for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task):
                 if t is not None:
                     t.cancel()
-            bg_tasks = [t for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task) if t is not None]
+            bg_tasks = [t for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task) if t is not None]
             if bg_tasks:
                 await asyncio.gather(*bg_tasks, return_exceptions=True)
+            if dsp is not None:
+                await dsp.close()
+                if 'dsp_profile' in counters:
+                    counters['dsp_degraded'] = dsp.failed
+                    counters['dsp_limited_samples'] = dsp.limited_samples
             if transcript_task is not None:
                 if transcript_queue.full():
                     try:
