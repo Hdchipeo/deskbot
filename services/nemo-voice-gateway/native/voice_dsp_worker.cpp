@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 
 namespace {
 constexpr int rate = 24000;
@@ -32,10 +33,10 @@ std::uint32_t read_u32(const std::array<unsigned char, 4>& bytes) {
 
 class Stream {
 public:
-    Stream() {
+    Stream(float pitch, float formant) {
         stretch.configure(1, window, hop, false);
-        stretch.setTransposeSemitones(2.0f);
-        stretch.setFormantFactor(1.03f, true);
+        stretch.setTransposeSemitones(pitch);
+        stretch.setFormantFactor(formant, true);
         delay = stretch.inputLatency() + stretch.outputLatency();
         if (delay <= 0 || delay > static_cast<int>(max_samples)) {
             throw std::runtime_error("invalid native delay");
@@ -126,11 +127,17 @@ private:
 };
 }
 
-int main() {
+int main(int argc, char** argv) {
     try {
         std::ios::sync_with_stdio(false);
         std::cin.tie(nullptr);
-        Stream stream;
+        const float pitch = argc == 3 ? std::stof(argv[1]) : 2.0f;
+        const float formant = argc == 3 ? std::stof(argv[2]) : 1.03f;
+        if ((argc != 1 && argc != 3) || !std::isfinite(pitch) || pitch < -4.0f || pitch > 4.0f ||
+            !std::isfinite(formant) || formant < 0.95f || formant > 1.08f) {
+            return 1;
+        }
+        Stream stream(pitch, formant);
         std::cout.write("NDS1", 4).flush();
         std::array<unsigned char, 4> request{};
         while (std::cin.read(reinterpret_cast<char*>(request.data()), request.size())) {

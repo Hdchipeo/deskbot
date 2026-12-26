@@ -1,5 +1,6 @@
 // Nemo Voice Gateway Control Plane (D1-backed config, HMAC device tokens, dev quotas, metadata usage).
 // Never returns provider API keys or device tokens in HTTP responses.
+import { issueVoiceSnapshot, acknowledgeVoiceSnapshot } from "./voice_studio.mjs";
 
 const DEVICE_ID_RE = /^[a-z0-9][a-z0-9-]{2,22}$/;
 const LANG_RE = /^[a-z]{2,3}-[A-Z]{2}$/;
@@ -263,6 +264,11 @@ export function handleAdminDeviceVoiceConfig(request, env, deviceId, pushDeviceR
   return handleVoiceConfig(request, env, { device_id: deviceId }, pushDeviceRpc, true);
 }
 
+function voiceOwnerStillCurrent(db, device) {
+  return db.prepare("SELECT 1 AS owned FROM devices WHERE device_id=? AND owner_user_id=? AND ownership_version=?")
+    .bind(device.device_id, device.owner_user_id, device.ownership_version).first();
+}
+
 async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   const db = env.NEMO_DB;
   if (!db) return errResp("D1 database not configured", 503);
@@ -275,6 +281,7 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
 
   if (request.method === "GET") {
     const usage = await loadTodayUsage(db, day, deviceId);
+    if (!admin && !await voiceOwnerStillCurrent(db, device)) return errResp("Device not found or forbidden", 403);
     return json({ ok: true, day, config: sanitizeConfig(current, policy, usage) });
   }
 
@@ -446,6 +453,7 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   }
 
   const usage = await loadTodayUsage(db, day, deviceId);
+  if (!admin && !await voiceOwnerStillCurrent(db, device)) return errResp("Device not found or forbidden", 403);
   return json({
     ok: true,
     day,
@@ -688,27 +696,47 @@ export async function handleInternalGatewayAuthorize(request, env) {
     });
   }
 
+  let issued;
+  if (body.snapshot_version === 1) {
+    issued = await issueVoiceSnapshot(db, verified.deviceId, verified.tokenVersion, body.session_id);
+    if (!issued) {
+      return errResp("Voice configuration changed during authorization", 409, {
+        allowed: false, reason: "snapshot_conflict",
+      });
+    }
+  }
+
+  const resolved = issued?.config ?? cfg;
   return json({
     ok: true,
     allowed: true,
     day,
     device_id: verified.deviceId,
     require_fresh_snapshot: true,
+    ...(issued ? { snapshot: issued.snapshot } : {}),
     config: {
-      config_version: cfg.config_version,
-      provider: cfg.provider,
-      model: cfg.model,
-      language: cfg.language,
-      voice: cfg.voice,
-      voice_persona: VOICE_CATALOG.trial_voices.includes(cfg.voice) ? "nemo_youthful_v1" : "",
-      preset: cfg.preset,
-      custom_prompt: sanitizeCustomPrompt(cfg.custom_prompt || ""),
-      idle_seconds: cfg.idle_seconds,
-      max_seconds: cfg.max_seconds,
+      config_version: resolved.config_version,
+      provider: resolved.provider,
+      model: resolved.model,
+      language: resolved.language,
+      voice: resolved.voice,
+      voice_persona: VOICE_CATALOG.trial_voices.includes(resolved.voice) ? "nemo_youthful_v1" : "",
+      preset: resolved.preset,
+      custom_prompt: sanitizeCustomPrompt(resolved.custom_prompt || ""),
+      idle_seconds: resolved.idle_seconds,
+      max_seconds: resolved.max_seconds,
     },
     remaining_device_sec: remainingDeviceSec,
     remaining_fleet_sec: remainingFleetSec,
   });
+}
+
+export async function handleInternalVoiceApplied(request, env) {
+  if (request.method !== "POST") return errResp("Method not allowed", 405);
+  const authErr = verifyInternalSecret(request, env);
+  if (authErr) return authErr;
+  if (!env.NEMO_DB) return errResp("D1 database not configured", 503);
+  return acknowledgeVoiceSnapshot(env.NEMO_DB, await readJson(request));
 }
 
 const clampNonNegInt = (v) => {
@@ -823,6 +851,23 @@ export async function handleInternalGatewayTranscript(request, env, broadcastEve
   const text = body.text.trim().slice(0, 2000);
   if (!text) return errResp("text cannot be empty", 400);
 
+  const epoch = body.ownership_epoch;
+  if (epoch !== undefined && (!Number.isSafeInteger(epoch) || epoch < 1)) {
+    return errResp("Invalid ownership epoch", 400);
+  }
+  // Transferred devices require a session lease. Old Gateways without this field
+  // can still provide voice and usage, but cannot attach text to a new owner.
+  const guarded = epoch === undefined
+    ? "NOT EXISTS (SELECT 1 FROM voice_studio_owner_transfers WHERE device_id=?)"
+    : `EXISTS (SELECT 1 FROM voice_studio_sessions s JOIN devices d ON d.device_id=s.device_id
+       WHERE s.device_id=? AND s.session_id=? AND s.ownership_epoch=?
+       AND d.ownership_version=s.ownership_epoch AND s.expires_at>=unixepoch())`;
+  const ownershipArgs = epoch === undefined ? [body.device_id] : [body.device_id, body.session_id, epoch];
+  const access = await db.prepare(`SELECT
+    (SELECT ownership_version FROM devices WHERE device_id=?) AS epoch
+    WHERE ${guarded}`).bind(body.device_id, ...ownershipArgs).first();
+  if (!access) return errResp("Stale transcript session", 409);
+
   const interrupted = body.interrupted === true ? 1 : 0;
   const isFinal = body.final !== false;
   const rawCreated = Number(body.created_at);
@@ -845,6 +890,7 @@ export async function handleInternalGatewayTranscript(request, env, broadcastEve
         await broadcastEvent({
           type: "voice_transcript",
           device_id: body.device_id,
+          ...(access.epoch ? { ownership_epoch: access.epoch } : {}),
           message,
         });
       } catch {
@@ -858,12 +904,13 @@ export async function handleInternalGatewayTranscript(request, env, broadcastEve
     .prepare(
       `INSERT INTO voice_transcripts
          (id,device_id,session_id,role,text,interrupted,created_at)
-       VALUES (?,?,?,?,?,?,?)
+       SELECT ?,?,?,?,?,?,? WHERE ${guarded}
        ON CONFLICT(id) DO UPDATE SET
          text=excluded.text,
-         interrupted=excluded.interrupted`,
+         interrupted=excluded.interrupted
+       WHERE voice_transcripts.device_id=excluded.device_id AND voice_transcripts.session_id=excluded.session_id`,
     )
-    .bind(body.id, body.device_id, body.session_id, body.role, text, interrupted, createdAt)
+    .bind(body.id, body.device_id, body.session_id, body.role, text, interrupted, createdAt, ...ownershipArgs)
     .run();
 
   const recorded = Number(ins?.meta?.changes || 0) > 0;
@@ -887,6 +934,7 @@ export async function handleInternalGatewayTranscript(request, env, broadcastEve
         await broadcastEvent({
           type: "voice_transcript",
           device_id: body.device_id,
+          ...(access.epoch ? { ownership_epoch: access.epoch } : {}),
           message,
         });
       } catch {
@@ -1021,16 +1069,25 @@ export async function handleOwnerVoiceTranscripts(request, env, device, broadcas
       interrupted: Boolean(r.interrupted),
       created_at: Number(r.created_at),
     }));
+    if (device.owner_user_id && !await voiceOwnerStillCurrent(db, device)) return errResp("Device not found or forbidden", 403);
     return json({ ok: true, device_id: deviceId, messages: page, has_more: hasMore });
   }
 
   if (request.method === "DELETE") {
-    await clearDeviceVoiceTranscripts(db, deviceId);
+    if (device.owner_user_id) {
+      await db.prepare(`DELETE FROM voice_transcripts WHERE device_id=? AND EXISTS (
+        SELECT 1 FROM devices WHERE device_id=? AND owner_user_id=? AND ownership_version=?
+      )`).bind(deviceId, deviceId, device.owner_user_id, device.ownership_version).run();
+      if (!await voiceOwnerStillCurrent(db, device)) return errResp("Device not found or forbidden", 403);
+    } else {
+      await clearDeviceVoiceTranscripts(db, deviceId);
+    }
     if (typeof broadcastEvent === "function") {
       try {
         await broadcastEvent({
           type: "voice_transcripts_cleared",
           device_id: deviceId,
+          ...(device.ownership_version ? { ownership_epoch: device.ownership_version } : {}),
         });
       } catch {
         // Ignore broadcast errors after D1 delete succeeded.
@@ -1210,12 +1267,16 @@ export async function handleOwnerVoicePreview(request, env, deps = {}) {
   }
 }
 
-async function insertAndPruneTranscript(db, msg) {
+async function insertAndPruneTranscript(db, msg, device) {
+  const scope = device.owner_user_id ? `AND EXISTS (
+    SELECT 1 FROM devices WHERE device_id=? AND owner_user_id=? AND ownership_version=?
+  )` : "";
+  const args = device.owner_user_id ? [device.device_id, device.owner_user_id, device.ownership_version] : [];
   const ins = await db
     .prepare(
       `INSERT OR IGNORE INTO voice_transcripts
          (id,device_id,session_id,role,text,interrupted,created_at)
-       VALUES (?,?,?,?,?,?,?)`,
+       SELECT ?,?,?,?,?,?,? WHERE 1=1 ${scope}`,
     )
     .bind(
       msg.id,
@@ -1225,6 +1286,7 @@ async function insertAndPruneTranscript(db, msg) {
       msg.text,
       msg.interrupted ? 1 : 0,
       msg.created_at,
+      ...args,
     )
     .run();
   const recorded = Number(ins?.meta?.changes || 0) > 0;
@@ -1232,14 +1294,14 @@ async function insertAndPruneTranscript(db, msg) {
     await db
       .prepare(
         `DELETE FROM voice_transcripts
-         WHERE device_id=? AND id NOT IN (
+         WHERE device_id=? ${scope} AND id NOT IN (
            SELECT id FROM voice_transcripts
            WHERE device_id=?
            ORDER BY created_at DESC, id DESC
            LIMIT ?
          )`,
       )
-      .bind(msg.device_id, msg.device_id, MAX_TRANSCRIPTS_PER_DEVICE)
+      .bind(msg.device_id, ...args, msg.device_id, MAX_TRANSCRIPTS_PER_DEVICE)
       .run();
   }
   return recorded;
@@ -1260,6 +1322,8 @@ export async function handleOwnerVoiceChat(
   }
   const deviceId = device.device_id;
   if (!DEVICE_ID_RE.test(deviceId)) return errResp("Invalid device_id", 400);
+  const checkAccess = () => device.owner_user_id ? voiceOwnerStillCurrent(db, device) : true;
+  const eventScope = device.ownership_version ? { ownership_epoch: device.ownership_version } : {};
 
   const body = await readJson(request);
   if (!body || typeof body.text !== "string") {
@@ -1314,10 +1378,11 @@ export async function handleOwnerVoiceChat(
     created_at: userTs,
   };
 
-  const userRecorded = await insertAndPruneTranscript(db, userMessage);
+  if (!await checkAccess()) return errResp("Device not found or forbidden", 403);
+  const userRecorded = await insertAndPruneTranscript(db, userMessage, device);
   if (userRecorded && typeof broadcastEvent === "function") {
     try {
-      await broadcastEvent({ type: "voice_transcript", device_id: deviceId, message: userMessage });
+      await broadcastEvent({ type: "voice_transcript", device_id: deviceId, message: userMessage, ...eventScope });
     } catch {
       // Non-fatal: message is already persisted in D1.
     }
@@ -1336,6 +1401,7 @@ export async function handleOwnerVoiceChat(
   let reply = "";
   let usedModel = "";
   for (const model of CHAT_AI_MODELS) {
+    if (!await checkAccess()) return errResp("Device not found or forbidden", 403);
     try {
       const res = await env.AI.run(model, {
         messages,
@@ -1367,16 +1433,18 @@ export async function handleOwnerVoiceChat(
     created_at: Math.max(Date.now(), userTs + 1),
   };
 
-  await insertAndPruneTranscript(db, assistantMessage);
-  if (typeof broadcastEvent === "function") {
+  if (!await checkAccess()) return errResp("Device not found or forbidden", 403);
+  const assistantRecorded = await insertAndPruneTranscript(db, assistantMessage, device);
+  if (assistantRecorded && typeof broadcastEvent === "function") {
     try {
-      await broadcastEvent({ type: "voice_transcript", device_id: deviceId, message: assistantMessage });
+      await broadcastEvent({ type: "voice_transcript", device_id: deviceId, message: assistantMessage, ...eventScope });
     } catch {
       // Non-fatal.
     }
   }
 
   let shownOnRobot = false;
+  if (!await checkAccess()) return errResp("Device not found or forbidden", 403);
   if (showOnRobot && typeof pushDeviceRpc === "function") {
     try {
       const res = await pushDeviceRpc("subtitle_config", {
@@ -1390,6 +1458,7 @@ export async function handleOwnerVoiceChat(
     }
   }
 
+  if (!await checkAccess()) return errResp("Device not found or forbidden", 403);
   return json({
     ok: true,
     model: usedModel,

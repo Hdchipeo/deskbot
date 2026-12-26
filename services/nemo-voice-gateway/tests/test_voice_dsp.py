@@ -12,11 +12,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosedError, InvalidStatus
 
 from nemo_gateway.codec import Codec, pack_frame, unpack_frame
 from nemo_gateway.providers import wrap_pcm16_wav
 from nemo_gateway.server import Config, Gateway, derive_device_token
-from nemo_gateway.voice_dsp import DspTurnFailed, PILOT_PERSONA, VoiceDsp, process_preview_wav
+from nemo_gateway.voice_dsp import DspTurnFailed, PILOT_PERSONA, PROFILE, VoiceDsp, process_preview_wav
 
 WORKER = os.getenv('NEMO_DSP_TEST_WORKER', '')
 TOKEN = 'p1b-mock-device-token-123456789'
@@ -134,6 +135,90 @@ class BypassTests(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(WORKER, 'set NEMO_DSP_TEST_WORKER to run native QA')
 class NativeDspTests(unittest.IsolatedAsyncioTestCase):
+    async def test_studio_preview_authentication_adjustments_and_native_only(self):
+        raw = wrap_pcm16_wav(tone(457), 24000, 1)
+
+        def no_provider():
+            raise AssertionError('Studio preview must not open a provider session')
+
+        gw = Gateway(config(WORKER, control_secret=SECRET), no_provider, preview_synth=no_provider)
+        server = await gw.serve()
+        url = endpoint(server).removesuffix('/voice') + '/internal/voice-dsp-preview'
+        try:
+            with self.assertRaises(InvalidStatus) as error:
+                async with connect(url):
+                    self.fail('private renderer accepted unauthenticated client')
+            self.assertEqual(error.exception.response.status_code, 401)
+            headers = {'X-Voice-Gateway-Secret': SECRET}
+            async with connect(url, additional_headers=headers) as ws:
+                await ws.send(json.dumps({'pitch': 2.4, 'formant': 1.05, 'wav_bytes': len(raw)}))
+                for offset in range(0, len(raw), 8192):
+                    await ws.send(raw[offset:offset + 8192])
+                processed = await asyncio.wait_for(ws.recv(), 3)
+            self.assertEqual(processed, await process_preview_wav(raw, WORKER, parameters=(2.4, 1.05), strict=True))
+            self.assertNotEqual(processed, raw)
+            self.assertNotEqual(processed, await process_preview_wav(raw, WORKER))
+            async with connect(url, additional_headers=headers) as ws:
+                await ws.send(json.dumps({'pitch': 9, 'formant': 1.05}))
+                with self.assertRaises(ConnectionClosedError):
+                    await asyncio.wait_for(ws.recv(), 2)
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    async def test_studio_snapshot_fixed_until_reconnect_and_ack_matches_applied_profile(self):
+        raw = tone(226)
+        snapshot = {'schema_version': 1, 'snapshot_hash': 'a' * 64, 'revision': 7,
+                    'ownership_epoch': 2, 'dsp_profile': PROFILE, 'voice': VOICE,
+                    'model': 'gemini-live-1', 'language': 'vi-VN', 'voice_persona': PILOT_PERSONA}
+        authorizations = []
+        acks = asyncio.Queue()
+
+        async def control(path, payload, timeout):
+            if path.endswith('/authorize'):
+                self.assertEqual(payload['snapshot_version'], 1)
+                authorizations.append(payload['session_id'])
+                return 200, {'allowed': True, 'device_id': ID, 'require_fresh_snapshot': True,
+                             'snapshot': dict(snapshot), 'config': {'voice': 'legacy-default'}}
+            if path.endswith('/applied'):
+                acks.put_nowait(payload)
+            return 200, {}
+
+        gw = Gateway(config(WORKER, control_url='https://fake.invalid', control_secret=SECRET,
+                            max_concurrent_sessions=2),
+                     lambda: ScriptedProvider(raw), control_client=control)
+        server = await gw.serve()
+        headers = {'Authorization': 'Bearer ' + derive_device_token(SECRET, ID, 1)}
+        try:
+            async with connect(endpoint(server), additional_headers=headers) as ws:
+                session = await hello(ws, 20)
+                await event(ws, session, 'listen', state='stop')
+                self.assertEqual(await asyncio.wait_for(acks.get(), 3), {
+                    'device_id': ID, 'session_id': session, 'snapshot_hash': 'a' * 64,
+                    'revision': 7, 'ownership_epoch': 2, 'actual_dsp': PROFILE, 'status': 'applied',
+                })
+                first = await packets(ws)
+                snapshot.update(snapshot_hash='b' * 64, revision=8, dsp_profile='bypass', voice='Sadachbia')
+                await event(ws, session, 'listen', state='stop')
+                self.assertEqual(len(await packets(ws)), len(first))
+                self.assertEqual(authorizations, [session])
+                self.assertTrue(acks.empty())
+            async with connect(endpoint(server), additional_headers=headers) as ws:
+                next_session = await hello(ws, 20)
+                await event(ws, next_session, 'listen', state='stop')
+                self.assertEqual(await asyncio.wait_for(acks.get(), 3), {
+                    'device_id': ID, 'session_id': next_session, 'snapshot_hash': 'b' * 64,
+                    'revision': 8, 'ownership_epoch': 2, 'actual_dsp': 'bypass', 'status': 'applied',
+                })
+                bypass = await packets(ws)
+            self.assertEqual(authorizations, [session, next_session])
+            self.assertNotEqual(first, bypass)
+            with Codec(24000, True) as encoder:
+                self.assertEqual(bypass, [encoder.encode(raw[i:i+960].ljust(960, b'\x00')) for i in range(0, len(raw), 960)])
+        finally:
+            server.close()
+            await server.wait_closed()
+
     async def test_stream_flush_reset_and_preview(self):
         raw = tone(591)
         dsp = VoiceDsp(WORKER)

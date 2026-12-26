@@ -1,3 +1,5 @@
+import { handleAdminStudioPresets } from "./voice_studio.mjs";
+import { handleAdminStudioPreview } from "./voice_studio_preview.mjs";
 import {privacyPage} from "./privacy.mjs";
 import {MusicLookup} from "./music_lookup.mjs";
 import {enrollHub} from "./hub_enrollment.mjs";
@@ -19,6 +21,7 @@ import {
   handleAdminVoicePolicy,
   handleAdminVoiceOverview,
   handleInternalGatewayAuthorize,
+  handleInternalVoiceApplied,
   handleInternalGatewayUsage,
   handleInternalGatewayTranscript,
   ingestDeviceVoiceTranscript,
@@ -371,7 +374,19 @@ export class DeskbotSessionDO extends DurableObject {
   }
 
   async broadcastClientEvent(event) {
-    this._broadcastClients(event);
+    if (Number.isInteger(event.ownership_epoch)) {
+      const current = await this.env.NEMO_DB.prepare("SELECT ownership_version FROM devices WHERE device_id=?")
+        .bind(event.device_id).first();
+      if (current?.ownership_version !== event.ownership_epoch) return { ok: true };
+      for (const socket of this._clientSockets()) {
+        const proof = socket.deserializeAttachment();
+        if (proof && (!proof.user || proof.epoch === event.ownership_epoch) && await this._authorizedClient(socket)) {
+          try { socket.send(JSON.stringify(event)); } catch { /* socket closed */ }
+        }
+      }
+    } else {
+      this._broadcastClients(event);
+    }
     return { ok: true };
   }
 
@@ -1056,6 +1071,9 @@ export default {
     if (path === "/api/internal/voice-gateway/authorize") {
       return handleInternalGatewayAuthorize(request, env);
     }
+    if (path === "/api/internal/voice-gateway/applied") {
+      return handleInternalVoiceApplied(request, env);
+    }
     if (path === "/api/internal/voice-gateway/usage") {
       return handleInternalGatewayUsage(request, env);
     }
@@ -1167,6 +1185,12 @@ export default {
         return jsonResp({ ok: false, error: "Authentication required" }, 401);
       }
 
+      if (path === "/api/admin/voice-gateway/presets" || path.startsWith("/api/admin/voice-gateway/presets/")) {
+        const preview = path.match(/^\/api\/admin\/voice-gateway\/presets\/([^/]+)\/(draft-raw|draft-preview)$/);
+        return preview
+          ? handleAdminStudioPreview(request, env, preview[1], preview[2])
+          : handleAdminStudioPresets(request, env, path);
+      }
       if (path === "/api/admin/voice-gateway/policy") {
         return handleAdminVoicePolicy(request, env);
       }

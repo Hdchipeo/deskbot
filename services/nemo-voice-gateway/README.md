@@ -153,3 +153,21 @@ under Cloud control.
 python -m scripts.benchmark_voice_dsp --worker "$PWD/build/voice-dsp/nemo-voice-dsp" \
     --source /path/to/zephyr-01.wav --csv /path/to/benchmark-p1b.csv
 ```
+
+## Voice Studio P2A control plane
+
+Apply D1 migration `0011_voice_studio.sql` before starting the updated Worker.
+The new Gateway requests a fresh snapshot for each session. It reports the
+revision, snapshot hash, ownership epoch and actual DSP profile after setup.
+Published changes and rollback take effect on the next session. A Studio bypass
+override takes precedence over `NEMO_DSP_DEVICES`, and Zephyr DSP still requires
+the device to be allowlisted. Migration leaves the default preset unset.
+
+For processed previews, bind a private bucket as `VOICE_STUDIO_PREVIEWS` or use
+the existing private `SD_STAGING` binding. Set `VOICE_STUDIO_PREVIEW_URL` in the
+Cloud Worker to the trusted Gateway origin for that environment. The renderer
+requires `VOICE_GATEWAY_SHARED_SECRET` to match the Gateway control secret.
+Upload an existing PCM16 mono WAV (24 kHz, at most 10 seconds) to the admin
+draft endpoint before publishing a preview source. Slider changes use this
+PCM and the native worker. A pending response (`202`) can be retried and a
+quota response (`429`) leaves cached previews available.

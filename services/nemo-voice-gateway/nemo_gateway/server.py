@@ -23,7 +23,7 @@ from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed, ConnectionClosedError, ConnectionClosedOK
 from websockets.http11 import Response
 from .codec import Codec, pack_frame, unpack_frame
-from .voice_dsp import DspTurnFailed, PILOT_PERSONA, PROFILE, VoiceDsp, process_preview_wav
+from .voice_dsp import DspError, DspTurnFailed, PILOT_PERSONA, PROFILE, VoiceDsp, process_preview_wav
 from .providers import (
     MockProvider,
     GeminiProvider,
@@ -220,6 +220,7 @@ class Gateway:
     def __init__(self, cfg, provider_factory=None, control_client=None, preview_synth=None):
         self.cfg = cfg
         self._active_sessions = set()
+        self._active_previews = 0
         self.factory = provider_factory
         self._control_client = control_client
         self._preview_synth = preview_synth
@@ -474,12 +475,48 @@ class Gateway:
 
         return await respond_with_wav(wav)
 
+    async def _render_studio_preview(self, ws):
+        if self._active_previews >= 2 or not self.cfg.dsp_worker:
+            await ws.close(1013, 'preview busy or unavailable')
+            return
+        self._active_previews += 1
+        try:
+            async with asyncio.timeout(6):
+                settings = json.loads(await ws.recv())
+                pitch, formant = settings['pitch'], settings['formant']
+                if (type(pitch) not in (float, int) or type(formant) not in (float, int)
+                        or not -4 <= pitch <= 4 or not .95 <= formant <= 1.08):
+                    raise ValueError('invalid preview parameters')
+                size = settings['wav_bytes']
+                if type(size) is not int or not 44 <= size <= 512 * 1024:
+                    raise ValueError('invalid preview payload')
+                wav = bytearray()
+                while len(wav) < size:
+                    chunk = await ws.recv()
+                    if not isinstance(chunk, bytes) or not 0 < len(chunk) <= min(8192, size - len(wav)):
+                        raise ValueError('invalid preview chunk')
+                    wav.extend(chunk)
+                result = await process_preview_wav(wav, self.cfg.dsp_worker, parameters=(pitch, formant), strict=True)
+                await ws.send(result)
+        except (TimeoutError, ValueError, DspError, TypeError, KeyError):
+            await ws.close(1011, 'preview processing failed')
+        except ConnectionClosed:
+            pass
+        finally:
+            self._active_previews -= 1
+
     async def check_request(self, conn, request):
         path = request.path.split('?', 1)[0]
         if path == '/healthz':
             return conn.respond(HTTPStatus.OK, 'ok\n')
         if path == '/internal/preview-voice':
             return await self._handle_preview_request(request)
+        if path == '/internal/voice-dsp-preview':
+            secret = self.cfg.control_secret
+            provided = request.headers.get('X-Voice-Gateway-Secret', '')
+            if len(secret) < 24 or not hmac.compare_digest(secret, provided):
+                return conn.respond(HTTPStatus.UNAUTHORIZED, 'unauthorized\n')
+            return None
         if path != '/voice':
             return conn.respond(HTTPStatus.NOT_FOUND, 'not found\n')
         auth_header = request.headers.get('Authorization', '')
@@ -498,6 +535,9 @@ class Gateway:
             return conn.respond(HTTPStatus.SERVICE_UNAVAILABLE, 'pilot busy\n')
 
     async def handler(self, ws):
+        if ws.request.path.split('?', 1)[0] == '/internal/voice-dsp-preview':
+            await self._render_studio_preview(ws)
+            return
         if len(self._active_sessions) >= self.cfg.max_concurrent_sessions:
             await ws.close(1013, 'pilot busy')
             return
@@ -543,6 +583,9 @@ class Gateway:
         revalidate_task = None
         dsp = None
         dsp_task = None
+        session_snapshot = None
+        ack_tasks = set()
+        last_ack_state = None
         transcript_task = None
         transcript_queue = asyncio.Queue(maxsize=32) if self.cfg.control_url else None
         user_turn_fragments = []
@@ -645,6 +688,8 @@ class Gateway:
                 'final': bool(final),
                 'created_at': state_slot['created_at'],
             }
+            if session_snapshot is not None:
+                item['ownership_epoch'] = session_snapshot['ownership_epoch']
             if final:
                 state_slot['id'] = None
                 state_slot['created_at'] = 0
@@ -680,8 +725,14 @@ class Gateway:
             cur_prov_in = 0
             cur_prov_out = 0
 
-        def apply_auth_policy(remote_cfg, rem_dev, rem_fleet):
-            nonlocal session_overrides, eff_idle_seconds, eff_max_seconds
+        def apply_auth_policy(remote_cfg, rem_dev, rem_fleet, snapshot=None):
+            nonlocal session_overrides, eff_idle_seconds, eff_max_seconds, session_snapshot
+            if isinstance(snapshot, dict) and snapshot.get('schema_version') == 1:
+                session_snapshot = snapshot
+                remote_cfg = {**remote_cfg, **{
+                    name: snapshot[name] for name in ('voice', 'language', 'model', 'voice_persona')
+                    if name in snapshot
+                }}
             session_overrides = {
                 'model': str(remote_cfg.get('model') or self.cfg.model),
                 'language': str(remote_cfg.get('language') or self.cfg.language),
@@ -754,7 +805,8 @@ class Gateway:
                     auth_task = asyncio.create_task(
                         self._control_post(
                             '/api/internal/voice-gateway/authorize',
-                            {'token': token, 'device_id': logical_id, 'hw_id': hw_id},
+                            {'token': token, 'device_id': logical_id, 'hw_id': hw_id,
+                             'snapshot_version': 1, 'session_id': session_id},
                             timeout=4.0,
                         )
                     )
@@ -785,6 +837,7 @@ class Gateway:
                             auth_body.get('config') or {},
                             auth_body.get('remaining_device_sec', self.cfg.max_seconds),
                             auth_body.get('remaining_fleet_sec', self.cfg.max_seconds),
+                            auth_body.get('snapshot'),
                         )
                         prefetched_hello_raw = await hello_task
                     except BaseException:
@@ -840,10 +893,42 @@ class Gateway:
                     'en-US' if session_overrides['preset'] == 'english_practice' else session_overrides['language'],
                     session_overrides['persona'], session_overrides['model'],
                 )
+                if session_snapshot and session_snapshot.get('dsp_profile') == 'bypass':
+                    worker = ''
                 dsp = VoiceDsp(worker)
                 if worker:
                     counters['dsp_profile'] = PROFILE
                     dsp_task = asyncio.create_task(dsp.prepare())
+
+                def report_applied():
+                    nonlocal last_ack_state
+                    if session_snapshot is None:
+                        return
+                    wanted = session_snapshot.get('dsp_profile')
+                    actual = PROFILE if worker and not dsp.failed else 'bypass'
+                    status = 'degraded' if (wanted is not None and wanted != actual) or dsp.failed else 'applied'
+                    if last_ack_state == (actual, status):
+                        return
+                    last_ack_state = (actual, status)
+
+                    async def send_ack():
+                        code, _ = await self._control_post(
+                            '/api/internal/voice-gateway/applied',
+                            {
+                                'device_id': device_id, 'session_id': session_id,
+                                'snapshot_hash': session_snapshot['snapshot_hash'],
+                                'revision': session_snapshot.get('revision'),
+                                'ownership_epoch': session_snapshot['ownership_epoch'],
+                                'actual_dsp': actual, 'status': status,
+                            },
+                            timeout=2.0,
+                        )
+                        if code != 200:
+                            log.info('voice snapshot ACK response=%s', code)
+
+                    task = asyncio.create_task(send_ack())
+                    ack_tasks.add(task)
+                    task.add_done_callback(ack_tasks.discard)
 
                 async def send_json(typ, generation=None, **kw):
                     nonlocal speaking
@@ -964,12 +1049,14 @@ class Gateway:
                             try:
                                 processed = await dsp.process(value, turn_gen)
                             except DspTurnFailed:
+                                report_applied()
                                 if turn_gen == active_generation:
                                     flush_transcript('assistant', interrupted=True)
                                     await clear_turn_output(interrupted=True)
                                     turn_gen = active_generation
                                     drop_turn = True
                                 continue
+                            report_applied()
                             await enqueue_pcm(processed, turn_gen)
                         elif kind == 'text':
                             if user_turn_fragments:
@@ -1004,11 +1091,13 @@ class Gateway:
                             try:
                                 tail = await dsp.flush(turn_gen)
                             except DspTurnFailed:
+                                report_applied()
                                 if turn_gen == active_generation:
                                     flush_transcript('assistant', interrupted=True)
                                     await clear_turn_output(interrupted=True)
                                     turn_gen = active_generation
                                 continue
+                            report_applied()
                             await enqueue_pcm(tail, turn_gen)
                             if turn_gen != active_generation:
                                 continue
@@ -1040,6 +1129,7 @@ class Gateway:
                 async def start_provider_bg(start_gen):
                     nonlocal provider, reader_task, provider_error
                     t0 = time.monotonic()
+                    prov = None
                     try:
                         prov = self._create_provider(session_overrides)
                         if hasattr(prov, 'set_listen_mode'):
@@ -1051,13 +1141,23 @@ class Gateway:
                         # Re-apply latest listen_mode in case listen.start arrived during handshake.
                         if hasattr(prov, 'set_listen_mode'):
                             prov.set_listen_mode(listen_mode)
-                        provider = prov
                         counters['setup_ms'] = round((time.monotonic() - t0) * 1000, 1)
+                        if dsp_task is not None:
+                            await asyncio.shield(dsp_task)
+                        if start_gen != active_generation:
+                            await close_provider_instance(prov)
+                            return
+                        provider = prov
+                        report_applied()
                         reader_task = asyncio.create_task(run_reader(prov, start_gen))
                         provider_ready.set()
                     except asyncio.CancelledError:
+                        if provider is not prov:
+                            await close_provider_instance(prov)
                         raise
                     except Exception as exc:
+                        if provider is not prov:
+                            await close_provider_instance(prov)
                         provider_error = exc
                         provider_ready.set()
 
@@ -1302,6 +1402,8 @@ class Gateway:
             bg_tasks = [t for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task) if t is not None]
             if bg_tasks:
                 await asyncio.gather(*bg_tasks, return_exceptions=True)
+            if ack_tasks:
+                await asyncio.gather(*ack_tasks, return_exceptions=True)
             if dsp is not None:
                 await dsp.close()
                 if 'dsp_profile' in counters:

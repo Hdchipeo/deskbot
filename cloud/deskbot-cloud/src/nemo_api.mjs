@@ -1,3 +1,5 @@
+import { handleDeviceStudioConfig, handleStudioCatalog } from "./voice_studio.mjs";
+import { handleOwnerStudioPreview } from "./voice_studio_preview.mjs";
 // Multi-user Auth, Device Pairing/Claim, and Ownership-Checked Device APIs for App Nemo.
 // Uses Web Crypto API via nemo_auth.mjs and Cloudflare D1 (env.NEMO_DB).
 
@@ -627,6 +629,17 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   if (otaMatch) {
     const owned = await requireOwnedDevice(env, auth.userId, otaMatch[1]);
     return owned ? handleOwnerOta(request,env,owned) : jsonResp({ok:false,error:"Device not found or forbidden"},403);
+  }
+
+  if (path === "/api/v1/voice/presets") {
+    return handleStudioCatalog(request, env);
+  }
+
+  const studioMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-config\/studio(\/preview)?$/);
+  if (studioMatch) {
+    const owned = await requireOwnedDevice(env, auth.userId, studioMatch[1]);
+    if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    return studioMatch[2] ? handleOwnerStudioPreview(request, env, owned) : handleDeviceStudioConfig(request, env, owned);
   }
 
   if (path === "/api/v1/voice/preview") {

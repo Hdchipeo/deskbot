@@ -26,8 +26,9 @@ class DspTurnFailed(DspError):
 class VoiceDsp:
     """One native worker and one serial stream per session or preview."""
 
-    def __init__(self, executable):
+    def __init__(self, executable, parameters=()):
         self.executable = executable
+        self.parameters = tuple(str(value) for value in parameters)
         self.failed = False
         self.limited_samples = 0
         self._proc = None
@@ -44,7 +45,7 @@ class VoiceDsp:
             try:
                 async with asyncio.timeout(2):
                     self._proc = await asyncio.create_subprocess_exec(
-                        self.executable,
+                        self.executable, *self.parameters,
                         stdin=asyncio.subprocess.PIPE,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.DEVNULL,
@@ -166,7 +167,7 @@ class VoiceDsp:
             return output
 
 
-async def process_preview_wav(wav, executable, chunk_bytes=960):
+async def process_preview_wav(wav, executable, chunk_bytes=960, *, parameters=(), strict=False):
     """Run preview PCM through the same worker and tail handling as realtime."""
     if not executable:
         return wav
@@ -180,7 +181,7 @@ async def process_preview_wav(wav, executable, chunk_bytes=960):
     if chunk_bytes <= 0 or chunk_bytes % 2:
         raise ValueError('invalid preview chunk size')
 
-    dsp = VoiceDsp(executable)
+    dsp = VoiceDsp(executable, parameters)
     try:
         chunks = [
             await dsp.process(raw[i:i + chunk_bytes], 0)
@@ -188,8 +189,12 @@ async def process_preview_wav(wav, executable, chunk_bytes=960):
         ]
         chunks.append(await dsp.flush(0))
         if dsp.failed:
+            if strict:
+                raise DspError('DSP preview worker failed')
             return wav
     except DspTurnFailed:
+        if strict:
+            raise
         return wav
     finally:
         await dsp.close()
