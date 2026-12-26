@@ -70,6 +70,14 @@ public:
     bool IsPackLoaded() const { return pack_loaded_; }
     StreamerPerfStats GetL2Stats() const { return paired_mode_ ? paired_streamer_.GetStats() : l2_.streamer.GetStats(); }
     StreamerPerfStats GetL3Stats() const { return paired_mode_ ? StreamerPerfStats{} : l3_.streamer.GetStats(); }
+    bool IsL2PoolAllocated() const { return l2_.streamer.IsPoolAllocated(); }
+    bool IsL3PoolAllocated() const { return l3_.streamer.IsPoolAllocated(); }
+    bool IsPairedPoolAllocated() const { return paired_streamer_.IsPoolAllocated(); }
+    bool HasAnyActiveWorker() const {
+        return l2_.streamer.HasActiveWorker() ||
+               l3_.streamer.HasActiveWorker() ||
+               paired_streamer_.HasActiveWorker();
+    }
     bool IsPairedMode() const { return paired_mode_; }
     void SetPropFpsCap(uint8_t fps_cap);
     uint8_t GetPropFpsCap() const { return l2_.streamer.GetFpsCap(); }

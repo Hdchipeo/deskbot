@@ -3717,6 +3717,459 @@ bool TestU21OwnerScopedCueArbiter() {
     return true;
 }
 
+int RunVerifyNgp1Manifest(const char* manifest_json_path) {
+    using namespace deskbot;
+    auto fail = [](const char* msg) {
+        std::fprintf(stderr, "[FAIL] NGP1-Verify: %s\n", msg);
+        return 1;
+    };
+    std::ifstream in(manifest_json_path, std::ios::binary);
+    if (!in) return fail("cannot open manifest json");
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+    auto extract_str = [](const std::string& obj, const char* key) -> std::string {
+        const std::string pat = std::string("\"") + key + "\"";
+        size_t p = obj.find(pat);
+        if (p == std::string::npos) return {};
+        p = obj.find(':', p + pat.size());
+        if (p == std::string::npos) return {};
+        p = obj.find('"', p + 1);
+        if (p == std::string::npos) return {};
+        const size_t q = obj.find('"', p + 1);
+        if (q == std::string::npos) return {};
+        return obj.substr(p + 1, q - p - 1);
+    };
+
+    size_t pos = text.find('[');
+    if (pos == std::string::npos) return fail("missing packs array");
+    size_t packs_verified = 0U;
+    uint64_t pairs_verified = 0U;
+    uint64_t l3_verified = 0U;
+    std::vector<uint8_t> first_valid_bytes;
+    std::string first_valid_path;
+
+    std::vector<uint8_t> pair_buf(kNga1MaxFrameBytes * 2U);
+    std::vector<uint8_t> l2_dec(kNga1MaxFrameBytes);
+    std::vector<uint8_t> l3_dec(kNga1MaxFrameBytes);
+    std::vector<uint8_t> l2_ref(kNga1MaxFrameBytes);
+    std::vector<uint8_t> l3_ref(kNga1MaxFrameBytes);
+
+    while ((pos = text.find('{', pos)) != std::string::npos) {
+        const size_t end = text.find('}', pos);
+        if (end == std::string::npos) break;
+        const std::string obj = text.substr(pos, end - pos + 1U);
+        pos = end + 1U;
+        const std::string ngp_path = extract_str(obj, "ngp_path");
+        const std::string l2_path = extract_str(obj, "l2_raw_nga");
+        const std::string l3_path = extract_str(obj, "l3_raw_nga");
+        if (ngp_path.empty() || l2_path.empty()) continue;
+
+        if (first_valid_bytes.empty()) {
+            std::ifstream f(ngp_path, std::ios::binary);
+            first_valid_bytes.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            first_valid_path = ngp_path;
+        }
+
+        Ngp1Reader ngp;
+        if (!ngp.Open(ngp_path.c_str(), false)) {
+            std::fprintf(stderr, "[FAIL] NGP1 Open failed for %s: %s\n", ngp_path.c_str(), ngp.LastError());
+            return 2;
+        }
+        Nga1Reader ref2;
+        if (!ref2.Open(l2_path.c_str(), false)) {
+            std::fprintf(stderr, "[FAIL] ref2 Open failed for %s: %s\n", l2_path.c_str(), ref2.LastError());
+            return 3;
+        }
+        const auto& hdr = ngp.Header();
+        if (hdr.timebase_ms != 1000U) {
+            std::fprintf(stderr, "[FAIL] bad timebase_ms=%u in %s\n", hdr.timebase_ms, ngp_path.c_str());
+            return 4;
+        }
+        if (ngp.PairCount() != ref2.FrameCount() || hdr.l2_w != ref2.Header().canvas_w || hdr.l2_h != ref2.Header().canvas_h) {
+            std::fprintf(stderr, "[FAIL] header mismatch in %s\n", ngp_path.c_str());
+            return 5;
+        }
+        const auto& last2 = ref2.Entry(ref2.FrameCount() - 1U);
+        const uint32_t exp_l2_dur = last2.timestamp_ms + last2.duration_ms;
+        if (hdr.duration_ms != exp_l2_dur) {
+            std::fprintf(stderr, "[FAIL] duration_ms mismatch %u != %u in %s\n", hdr.duration_ms, exp_l2_dur, ngp_path.c_str());
+            return 6;
+        }
+
+        const bool expect_l3 = !l3_path.empty();
+        if (ngp.HasL3() != expect_l3) {
+            std::fprintf(stderr, "[FAIL] HasL3 mismatch in %s\n", ngp_path.c_str());
+            return 7;
+        }
+        Nga1Reader ref3;
+        uint32_t l3_dur = 0U;
+        if (expect_l3) {
+            if (!ref3.Open(l3_path.c_str(), false)) {
+                std::fprintf(stderr, "[FAIL] ref3 Open failed for %s: %s\n", l3_path.c_str(), ref3.LastError());
+                return 8;
+            }
+            if (hdr.l3_w != ref3.Header().canvas_w || hdr.l3_h != ref3.Header().canvas_h) {
+                std::fprintf(stderr, "[FAIL] l3 dims mismatch in %s\n", ngp_path.c_str());
+                return 9;
+            }
+            const auto& last3 = ref3.Entry(ref3.FrameCount() - 1U);
+            l3_dur = last3.timestamp_ms + last3.duration_ms;
+        }
+
+        for (size_t i = 0; i < ngp.PairCount(); ++i) {
+            const auto& e = ngp.Entry(i);
+            const auto& er2 = ref2.Entry(i);
+            if (e.timestamp_ms != er2.timestamp_ms || e.duration_ms != er2.duration_ms) {
+                std::fprintf(stderr, "[FAIL] ts/dur mismatch idx=%zu in %s\n", i, ngp_path.c_str());
+                return 10;
+            }
+            uint32_t l2_len = 0U, l3_len = 0U, l2_crc = 0U, l3_crc = 0U;
+            if (!ngp.ReadPairRaw(i, pair_buf.data(), pair_buf.size(), l2_len, l3_len, l2_crc, l3_crc)) {
+                std::fprintf(stderr, "[FAIL] ReadPairRaw idx=%zu %s: %s\n", i, ngp_path.c_str(), ngp.LastError());
+                return 11;
+            }
+            uint32_t dec2_len = 0U, ref2_len = 0U;
+            if (!ngp.DecodeLayer(false, i, pair_buf.data(), l2_len, l2_dec.data(), l2_dec.size(), dec2_len) ||
+                !ngp.VerifyLayerCrc(l2_dec.data(), dec2_len, l2_crc)) {
+                std::fprintf(stderr, "[FAIL] L2 decode/crc idx=%zu %s: %s\n", i, ngp_path.c_str(), ngp.LastError());
+                return 12;
+            }
+            if (!ref2.ReadFramePayload(i, l2_ref.data(), l2_ref.size(), ref2_len) ||
+                dec2_len != ref2_len || l2_crc != er2.frame_crc32 ||
+                std::memcmp(l2_dec.data(), l2_ref.data(), ref2_len) != 0) {
+                std::fprintf(stderr, "[FAIL] L2 pixel/crc parity mismatch idx=%zu in %s\n", i, ngp_path.c_str());
+                return 13;
+            }
+            if (expect_l3) {
+                const uint32_t t3 = (l3_dur > 0U) ? (e.timestamp_ms % l3_dur) : 0U;
+                const size_t r3_idx = ref3.FrameIndexAtTime(t3);
+                const auto& er3 = ref3.Entry(r3_idx);
+                uint32_t dec3_len = 0U, ref3_len = 0U;
+                if (!ngp.DecodeLayer(true, i, pair_buf.data() + l2_len, l3_len, l3_dec.data(), l3_dec.size(), dec3_len) ||
+                    !ngp.VerifyLayerCrc(l3_dec.data(), dec3_len, l3_crc)) {
+                    std::fprintf(stderr, "[FAIL] L3 decode/crc idx=%zu %s: %s\n", i, ngp_path.c_str(), ngp.LastError());
+                    return 14;
+                }
+                if (!ref3.ReadFramePayload(r3_idx, l3_ref.data(), l3_ref.size(), ref3_len) ||
+                    dec3_len != ref3_len || l3_crc != er3.frame_crc32 ||
+                    std::memcmp(l3_dec.data(), l3_ref.data(), ref3_len) != 0) {
+                    std::fprintf(stderr, "[FAIL] L3 pixel/crc parity mismatch idx=%zu in %s\n", i, ngp_path.c_str());
+                    return 15;
+                }
+                l3_verified++;
+            }
+            pairs_verified++;
+        }
+        packs_verified++;
+    }
+
+    if (packs_verified != 28U || first_valid_bytes.size() <= sizeof(Ngp1Header) + sizeof(Ngp1Entry)) {
+        std::fprintf(stderr, "[FAIL] expected 28 packs verified, got %zu\n", packs_verified);
+        return 16;
+    }
+
+    // Malformed NGP1 negative suite against real C++ validator + reader
+    auto expect_meta_reject = [&](std::vector<uint8_t> buf, size_t fsz, const char* exp_err) -> bool {
+        Ngp1Header h{};
+        std::vector<Ngp1Entry> ents;
+        char err[64]{};
+        const bool ok = ValidateNgp1Metadata(buf.data(), buf.size(), fsz, h, ents, err, sizeof(err));
+        if (ok || (exp_err && std::strcmp(err, exp_err) != 0)) {
+            std::fprintf(stderr, "[FAIL] malformed case expected reject '%s', got ok=%d err='%s'\n",
+                         exp_err ? exp_err : "*", ok ? 1 : 0, err);
+            return false;
+        }
+        return true;
+    };
+    auto resign_hdr = [](std::vector<uint8_t>& buf) {
+        const uint32_t crc = Nga1Crc32(buf.data(), sizeof(Ngp1Header) - sizeof(uint32_t));
+        std::memcpy(buf.data() + sizeof(Ngp1Header) - sizeof(uint32_t), &crc, 4U);
+    };
+    // 1. Truncated header
+    if (!expect_meta_reject(std::vector<uint8_t>(16, 0), 16, "ngp1_bad_size")) return 20;
+    // 2. Bad magic
+    { auto b = first_valid_bytes; b[0] = 'X'; if (!expect_meta_reject(b, b.size(), "ngp1_bad_magic")) return 21; }
+    // 3. Bad version
+    { auto b = first_valid_bytes; uint16_t v = 2; std::memcpy(b.data() + 4, &v, 2); if (!expect_meta_reject(b, b.size(), "ngp1_bad_version")) return 22; }
+    // 4. Bad header CRC
+    { auto b = first_valid_bytes; b[20] ^= 0x01; if (!expect_meta_reject(b, b.size(), "ngp1_header_crc_mismatch")) return 23; }
+    // 5. Shifted l2_max_raw_bytes (exact U3 Attempt 2 failure signature!)
+    {
+        auto b = first_valid_bytes;
+        uint32_t bad_cap = 0x12345;
+        std::memcpy(b.data() + 26, &bad_cap, 4);
+        resign_hdr(b);
+        if (!expect_meta_reject(b, b.size(), "ngp1_bad_raw_cap")) return 24;
+    }
+    // 6. Odd L2 dimension
+    {
+        auto b = first_valid_bytes;
+        uint16_t odd_w = 141;
+        std::memcpy(b.data() + 10, &odd_w, 2);
+        resign_hdr(b);
+        if (!expect_meta_reject(b, b.size(), "ngp1_bad_l2_dims")) return 25;
+    }
+    // 7. Truncated entry table
+    { auto b = first_valid_bytes; b.resize(sizeof(Ngp1Header) + 10); if (!expect_meta_reject(b, b.size(), "ngp1_truncated_table")) return 26; }
+    // 8. Entry dims mismatch
+    {
+        auto b = first_valid_bytes;
+        uint16_t bad_ew = 400;
+        std::memcpy(b.data() + sizeof(Ngp1Header) + 36, &bad_ew, 2);
+        if (!expect_meta_reject(b, b.size(), "ngp1_entry_dims_mismatch")) return 27;
+    }
+    // 9. Bad L2 flag
+    {
+        auto b = first_valid_bytes;
+        uint16_t bad_fl = 9;
+        std::memcpy(b.data() + sizeof(Ngp1Header) + 20, &bad_fl, 2);
+        if (!expect_meta_reject(b, b.size(), "ngp1_bad_l2_flags")) return 28;
+    }
+    // 10. pair_bytes != l2_len + l3_len
+    {
+        auto b = first_valid_bytes;
+        uint32_t bad_pb = 123;
+        std::memcpy(b.data() + sizeof(Ngp1Header) + 12, &bad_pb, 4);
+        if (!expect_meta_reject(b, b.size(), "ngp1_pair_bytes_mismatch")) return 29;
+    }
+    // 11. Offset OOB
+    {
+        auto b = first_valid_bytes;
+        uint32_t oob = static_cast<uint32_t>(b.size() + 10);
+        std::memcpy(b.data() + sizeof(Ngp1Header) + 8, &oob, 4);
+        if (!expect_meta_reject(b, b.size(), "ngp1_offset_oob_or_overlap")) return 30;
+    }
+    // 12. Non-monotonic timestamp
+    {
+        auto b = first_valid_bytes;
+        uint32_t ts0 = 500, ts1 = 100;
+        std::memcpy(b.data() + sizeof(Ngp1Header) + 0, &ts0, 4);
+        std::memcpy(b.data() + sizeof(Ngp1Header) + sizeof(Ngp1Entry) + 0, &ts1, 4);
+        if (!expect_meta_reject(b, b.size(), "ngp1_non_monotonic_ts")) return 31;
+    }
+    // 13. Real Ngp1Reader rejects 1-bit payload flip (CRC mismatch) & corrupt LZ4
+    {
+        Ngp1Reader good;
+        if (!good.Open(first_valid_path.c_str(), false)) return 32;
+        uint32_t l2_len = 0, l3_len = 0, l2_crc = 0, l3_crc = 0, dec_len = 0;
+        if (!good.ReadPairRaw(0, pair_buf.data(), pair_buf.size(), l2_len, l3_len, l2_crc, l3_crc)) return 33;
+        if (!good.DecodeLayer(false, 0, pair_buf.data(), l2_len, l2_dec.data(), l2_dec.size(), dec_len)) return 34;
+        l2_dec[dec_len / 2U] ^= 0x01U;
+        if (good.VerifyLayerCrc(l2_dec.data(), dec_len, l2_crc)) return fail("accepted 1-bit flip CRC");
+        // Corrupt LZ4 stream
+        std::vector<uint8_t> bad_lz4 = {0xFF, 0xFF, 0x01};
+        if (good.DecodeLayer(false, 0, bad_lz4.data(), static_cast<uint32_t>(bad_lz4.size()),
+                             l2_dec.data(), l2_dec.size(), dec_len)) {
+            return fail("accepted corrupt LZ4 payload");
+        }
+    }
+
+    std::printf("[PASS] C++ Ngp1Reader verified %zu/28 packs (%llu pairs, %llu L3 layers, 100%% pixel/CRC/ts parity) + 14 malformed negative tests\n",
+                packs_verified,
+                static_cast<unsigned long long>(pairs_verified),
+                static_cast<unsigned long long>(l3_verified));
+    return 0;
+}
+
+bool TestU23OpenLayerLeakFreeAndApproved6V2(lv_display_t* disp) {
+    using namespace deskbot;
+    auto check = [](bool cond, const char* msg) {
+        if (!cond) {
+            std::fprintf(stderr, "[FAIL] U2.3: %s\n", msg);
+            return false;
+        }
+        return true;
+    };
+
+    lv_obj_t* scr = lv_display_get_screen_active(disp);
+    lv_obj_clean(scr);
+    DeskbotEyes eyes;
+    if (!check(eyes.Init(scr), "eyes.Init")) return false;
+
+    // 1. PackSlotName() & StatusJson() for approved6 / approved6/ / pair / lz4 / raw
+    {
+        GraphicsV2Runtime rt;
+        if (!check(rt.Init(&eyes, "/sdcard/media/v2_approved6", nullptr), "rt.Init approved6")) return false;
+        if (!check(std::strcmp(rt.Compositor().PackSlotName(), "approved6") == 0, "PackSlotName approved6")) return false;
+        if (!check(rt.StatusJson().find("\"pack_slot\":\"approved6\"") != std::string::npos, "StatusJson pack_slot=approved6")) return false;
+        rt.SetPackRoot("/sdcard/media/v2_approved6/");
+        if (!check(std::strcmp(rt.Compositor().PackSlotName(), "approved6") == 0, "PackSlotName approved6/")) return false;
+        rt.SetPackRoot("/sdcard/media/v2_pilot_pair");
+        if (!check(std::strcmp(rt.Compositor().PackSlotName(), "pair") == 0, "PackSlotName pair")) return false;
+        rt.SetPackRoot("/sdcard/media/v2_pilot_lz4");
+        if (!check(std::strcmp(rt.Compositor().PackSlotName(), "lz4") == 0, "PackSlotName lz4")) return false;
+        rt.SetPackRoot("/sdcard/media/v2_pilot");
+        if (!check(std::strcmp(rt.Compositor().PackSlotName(), "raw") == 0, "PackSlotName raw")) return false;
+    }
+
+    // 2. OpenLayer error/fallback/cancel stress (>=120 iterations) — ZERO pool/worker leaks & ZERO .ngp->NGA1
+    {
+        const std::filesystem::path tmp_dir = std::filesystem::temp_directory_path() / "deskbot_u23_openlayer_test";
+        std::filesystem::remove_all(tmp_dir);
+        std::filesystem::create_directories(tmp_dir);
+
+        // Copy valid static .bin fallback from approved6 if present, else generate minimal 4x4 RGB565A8 .bin
+        std::vector<uint8_t> bin_bytes;
+        const std::filesystem::path real_bin("scenarios/dist/nemo_p7_staging_approved6/p080.bin");
+        if (std::filesystem::exists(real_bin)) {
+            std::ifstream bf(real_bin, std::ios::binary);
+            bin_bytes.assign((std::istreambuf_iterator<char>(bf)), std::istreambuf_iterator<char>());
+        } else {
+            bin_bytes.resize(12 + 4 * 4 * 3, 0xFF);
+            bin_bytes[0] = 0x19; bin_bytes[1] = 0x14;
+            uint16_t w = 4, h = 4, st = 8;
+            std::memcpy(bin_bytes.data() + 4, &w, 2);
+            std::memcpy(bin_bytes.data() + 6, &h, 2);
+            std::memcpy(bin_bytes.data() + 8, &st, 2);
+        }
+        { std::ofstream f(tmp_dir / "ok_fb.bin", std::ios::binary); f.write(reinterpret_cast<const char*>(bin_bytes.data()), bin_bytes.size()); }
+        // Corrupt .ngp (forces paired_streamer failure -> OpenLayer sees .ngp in asset_nga)
+        { std::ofstream f(tmp_dir / "bad.ngp", std::ios::binary); const char z[64] = "BAD_NGP_DATA"; f.write(z, sizeof(z)); }
+        // Valid-header NGA1 with corrupt frame-0 CRC (OpenClip PASS, PrimeFirstFrame FAIL)
+        {
+            Nga1Header h{};
+            std::memcpy(h.magic, "NGA1", 4);
+            h.version = 1; h.flags = 1; h.frame_count = 1; h.canvas_w = 4; h.canvas_h = 4; h.timebase_ms = 1000;
+            h.header_crc32 = Nga1Crc32(reinterpret_cast<const uint8_t*>(&h), sizeof(h) - 4);
+            Nga1Entry e{};
+            e.timestamp_ms = 0; e.duration_ms = 50; e.rect_w = 4; e.rect_h = 4; e.stride = 8;
+            e.data_offset = sizeof(h) + sizeof(e); e.data_length = 48; e.color_format = 0x14; e.frame_crc32 = 0xDEADBEEF;
+            std::vector<uint8_t> pay(48, 0x11);
+            std::ofstream f(tmp_dir / "bad_crc.nga", std::ios::binary);
+            f.write(reinterpret_cast<const char*>(&h), sizeof(h));
+            f.write(reinterpret_cast<const char*>(&e), sizeof(e));
+            f.write(reinterpret_cast<const char*>(pay.data()), pay.size());
+        }
+        // Minimal manifest covering all 4 failure cases
+        const char* mf_txt = R"JSON({
+  "schema_version": 1,
+  "pack_revision": "u23-fault-pack",
+  "scenes": [
+    { "id": "coffee", "pair_nga": "bad.ngp", "duration_ms": 2000,
+      "l2": { "asset_nga": "bad.ngp", "fallback_bin": "ok_fb.bin", "encoded_w": 60, "encoded_h": 74, "anchor_xy": [233, 300], "enter_ms": 0, "enter_end_ms": 100, "exit_ms": 1800, "exit_end_ms": 2000, "clip_start_ms": 0, "slide_xy": [0, 0] } },
+    { "id": "water", "duration_ms": 2000,
+      "l2": { "asset_nga": "missing.nga", "fallback_bin": "ok_fb.bin", "encoded_w": 60, "encoded_h": 74, "anchor_xy": [233, 300], "enter_ms": 0, "enter_end_ms": 100, "exit_ms": 1800, "exit_end_ms": 2000, "clip_start_ms": 0, "slide_xy": [0, 0] } },
+    { "id": "coding", "duration_ms": 2000,
+      "l2": { "asset_nga": "bad_crc.nga", "fallback_bin": "ok_fb.bin", "encoded_w": 4, "encoded_h": 4, "anchor_xy": [233, 300], "enter_ms": 0, "enter_end_ms": 100, "exit_ms": 1800, "exit_end_ms": 2000, "clip_start_ms": 0, "slide_xy": [0, 0] } },
+    { "id": "workout", "duration_ms": 2000,
+      "l2": { "asset_nga": "missing.nga", "fallback_bin": "missing.bin", "encoded_w": 60, "encoded_h": 74, "anchor_xy": [233, 300], "enter_ms": 0, "enter_end_ms": 100, "exit_ms": 1800, "exit_end_ms": 2000, "clip_start_ms": 0, "slide_xy": [0, 0] } }
+  ]
+})JSON";
+        { std::ofstream f(tmp_dir / "manifest.json", std::ios::binary); f << mf_txt; }
+
+        GraphicsV2Runtime rt;
+        if (!check(rt.Init(&eyes, tmp_dir.c_str(), nullptr), "fault rt.Init")) return false;
+        rt.SetEnabled(true, 0U);
+        const V2SceneId fault_order[4] = {V2SceneId::kCoffee, V2SceneId::kWater, V2SceneId::kCoding, V2SceneId::kWorkout};
+        uint32_t now_ms = 0U;
+        size_t rss_warmup = 0U;
+
+        for (int i = 0; i < 120; ++i) {
+            const bool sync_prime = (i % 2 == 0);
+            rt.Compositor().SetSyncPrimeForTests(sync_prime);
+            const V2SceneId sc = fault_order[i % 4];
+            rt.Play(sc, now_ms, false);
+            // Case 0 (.ngp fail -> fallback) MUST never touch NGA1 reader or leak any pool/worker.
+            if (sc == V2SceneId::kCoffee) {
+                if (!check(rt.Compositor().GetL2Stats().io_errors == 0U &&
+                           rt.Compositor().GetL2Stats().worker_starts == 0U,
+                           ".ngp never passed to NGA1 reader")) return false;
+                if (!check(rt.Director().Status().source_mode == V2SourceMode::kSdStaticFallback,
+                           "corrupt .ngp falls back cleanly to static .bin")) return false;
+            }
+            if (!check(!rt.Compositor().IsL2PoolAllocated() &&
+                       !rt.Compositor().IsL3PoolAllocated() &&
+                       !rt.Compositor().IsPairedPoolAllocated() &&
+                       !rt.Compositor().HasAnyActiveWorker(),
+                       "zero leaked pool or worker on every OpenLayer error/fallback branch")) return false;
+            now_ms += 40U;
+            rt.Tick(now_ms);
+            if ((i % 3) == 1) {
+                rt.Stop(now_ms, "u23_cancel");
+            }
+            if ((i % 20) == 19) {
+                rt.SetEnabled(false, now_ms);
+                now_ms += 10U;
+                rt.SetEnabled(true, now_ms);
+            }
+            if (i == 12) rss_warmup = GetProcessRssKiB();
+        }
+        const size_t rss_end = GetProcessRssKiB();
+        rt.SetEnabled(false, now_ms);
+        std::filesystem::remove_all(tmp_dir);
+        if (!check(!rt.Compositor().HasAnyActiveWorker() && !rt.Compositor().IsPairedPoolAllocated(),
+                   "clean disable after 120 fault iters")) return false;
+        const int64_t rss_delta_kib = static_cast<int64_t>(rss_end) - static_cast<int64_t>(rss_warmup);
+        if (!check(rss_delta_kib < 4096, "RSS stable across 120 fault/fallback/cancel cycles")) {
+            std::fprintf(stderr, "  rss_warmup=%zu KiB rss_end=%zu KiB delta=%lld KiB\n",
+                         rss_warmup, rss_end, static_cast<long long>(rss_delta_kib));
+            return false;
+        }
+        std::printf("[PASS] U2.3 OpenLayer leak-free stress: 120 iters (sync/async, .ngp guard, OpenClip/PrimeFirstFrame/bin fail, cancel) pools=0 workers=0 rss_delta=%+lld KiB\n",
+                    static_cast<long long>(rss_delta_kib));
+    }
+
+    // 3. Real u2-approved6-v2 SHA256SUMS + 6-scene NGP1 playback verification
+    const std::filesystem::path app6_dir("scenarios/dist/nemo_p7_staging_approved6");
+    if (std::filesystem::exists(app6_dir / "manifest.json")) {
+        std::ifstream sf(app6_dir / "SHA256SUMS", std::ios::binary);
+        std::string sums_txt((std::istreambuf_iterator<char>(sf)), std::istreambuf_iterator<char>());
+        PilotFileHash parsed[kV2Approved6FileCount]{};
+        char err[64]{};
+        if (!check(ParseAndVerifyPilotSha256SumsN(sums_txt.c_str(), sums_txt.size(),
+                                                   kV2Approved6Allowlist, kV2Approved6FileCount,
+                                                   kV2Approved6TrustedFiles, parsed, err, sizeof(err)),
+                   "on-disk u2-approved6-v2 SHA256SUMS matches kV2Approved6TrustedFiles")) return false;
+
+        GraphicsV2Runtime rt;
+        if (!check(rt.Init(&eyes, app6_dir.c_str(), nullptr), "approved6-v2 rt.Init")) return false;
+        rt.SetPropFpsCap(12U);
+        rt.Compositor().SetSyncPrimeForTests(false);
+        rt.SetEnabled(true, 0U);
+        if (!check(std::strcmp(rt.Director().Status().pack_revision, "u2-approved6-v2") == 0,
+                   "pack_revision == u2-approved6-v2")) return false;
+        uint32_t now_ms = 0U;
+        const V2SceneId all6[6] = {
+            V2SceneId::kArtStudio, V2SceneId::kCoffee, V2SceneId::kWorkout,
+            V2SceneId::kWater, V2SceneId::kCoding, V2SceneId::kBedtime,
+        };
+        for (const auto sid : all6) {
+            if (!check(rt.Play(sid, now_ms, false), "approved6-v2 Play")) return false;
+            for (int k = 0; k < 20; ++k) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                now_ms += 40U;
+                rt.Tick(now_ms);
+                eyes.Tick(40U);
+                lv_refr_now(disp);
+            }
+            const auto st = rt.Director().Status();
+            const auto perf = rt.Compositor().GetL2Stats();
+            if (!check(rt.Compositor().IsPairedMode() &&
+                       st.source_mode == V2SourceMode::kSdNga1Stream &&
+                       perf.frames_decoded > 0U &&
+                       perf.frames_displayed > 0U &&
+                       perf.io_errors == 0U,
+                       "approved6-v2 scene plays NGP1 cleanly with zero errors")) {
+                std::fprintf(stderr, "  scene=%s paired=%d src=%s dec=%u disp=%u err=%u last_err=%s\n",
+                             V2SceneToName(sid), rt.Compositor().IsPairedMode() ? 1 : 0,
+                             V2SourceModeToName(st.source_mode), perf.frames_decoded,
+                             perf.frames_displayed, perf.io_errors, rt.Compositor().LastError());
+                rt.SetEnabled(false, now_ms);
+                lv_obj_clean(scr);
+                return false;
+            }
+            rt.Stop(now_ms, "next_scene");
+            now_ms += 20U;
+        }
+        rt.SetEnabled(false, now_ms);
+        if (!check(!rt.Compositor().HasAnyActiveWorker() && !rt.Compositor().IsPairedPoolAllocated(),
+                   "approved6-v2 teardown frees pools/workers")) return false;
+        std::puts("[PASS] U2.3 u2-approved6-v2: 6/6 approved scenes play via NGP1 paired mode (0 errors, 21/21 SHA verified)");
+    }
+    lv_obj_clean(scr);
+    return true;
+}
+
 int main(int argc, char** argv) {
     lv_init();
     TestFb fb{kW, kH, std::vector<uint16_t>(static_cast<size_t>(kW) * kH, 0)};
@@ -3729,6 +4182,9 @@ int main(int argc, char** argv) {
 
     if (argc == 4 && std::strcmp(argv[1], "--render-previews") == 0) {
         return RenderRuntimePreviews(argv[2], argv[3], disp, fb);
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--verify-ngp1-manifest") == 0) {
+        return RunVerifyNgp1Manifest(argv[2]);
     }
     if (argc == 6 && std::strcmp(argv[1], "--soak") == 0) {
         return RunWallClockSoak(argv[2], static_cast<uint32_t>(std::strtoul(argv[3], nullptr, 10)), argv[4], argv[5], disp);
@@ -3746,6 +4202,7 @@ int main(int argc, char** argv) {
     if (!TestR12BSdfParityAndDirtyTileBands()) return 13;
     if (!TestU2Approved6AndCueSink()) return 17;
     if (!TestU21OwnerScopedCueArbiter()) return 18;
+    if (!TestU23OpenLayerLeakFreeAndApproved6V2(disp)) return 19;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);

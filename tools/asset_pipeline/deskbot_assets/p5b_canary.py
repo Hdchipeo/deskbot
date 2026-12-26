@@ -138,106 +138,10 @@ def _encode_rgb24_with_audio_mp4(raw_path: Path, wav_path: Path, w: int, h: int,
 
 
 def _pack_ngp1_from_raw_ngas(l2_path: Path, l3_path: Path | None, out_path: Path) -> dict[str, Any]:
-    """Matches tools/asset_pipeline/build_rev12_paired_pack.py binary layout verbatim."""
-    nga_hdr_fmt = "<4sHHHHHHHII"
-    nga_ent_fmt = "<IIHHHHIIIHHI"
-    nga_hdr_sz = struct.calcsize(nga_hdr_fmt)
-    nga_ent_sz = struct.calcsize(nga_ent_fmt)
-    ngp_hdr_fmt = "<4sHHHHHHHIIIII"
-    ngp_ent_fmt = "<IIIIIHHIIIHHHHI"
-    ngp_hdr_sz = struct.calcsize(ngp_hdr_fmt)
-    ngp_ent_sz = struct.calcsize(ngp_ent_fmt)
-    ngp_flag_lz4 = 0x0002
+    """Delegates to the single canonical NGP1 serializer in clip_packer.py."""
+    from .clip_packer import pack_ngp1_from_raw_ngas
 
-    def load_nga(p: Path):
-        data = p.read_bytes()
-        magic, ver, flags, fc, cw, ch, *_ = struct.unpack_from(nga_hdr_fmt, data, 0)
-        assert magic == b"NGA1" and ver == 1 and flags == NGA1_FLAG_RAW_SEQUENTIAL
-        frs = []
-        for i in range(fc):
-            t_ms, dur_ms, _rx, _ry, rw, rh, _st, off, length, _cf, fflags, fcrc = struct.unpack_from(
-                nga_ent_fmt, data, nga_hdr_sz + i * nga_ent_sz
-            )
-            assert fflags == NGA1_FRAME_FLAG_RAW
-            pay = data[off : off + length]
-            assert (zlib.crc32(pay) & 0xFFFFFFFF) == fcrc
-            frs.append((t_ms, dur_ms, pay, fcrc))
-        dur_total = (frs[-1][0] + frs[-1][1]) if frs else 0
-        return cw, ch, dur_total, frs
-
-    def enc(raw: bytes) -> tuple[bytes, int]:
-        comp = lz4_block_compress(raw, hc=True, hc_level=9)
-        if len(comp) < len(raw):
-            dec = lz4_block_decompress(comp, len(raw))
-            assert dec == raw
-            return comp, 1
-        return raw, 0
-
-    l2_w, l2_h, l2_dur, l2_frs = load_nga(l2_path)
-    l3_w = l3_h = l3_dur = 0
-    l3_frs = []
-    if l3_path is not None:
-        l3_w, l3_h, l3_dur, l3_frs = load_nga(l3_path)
-
-    cur_off = ngp_hdr_sz + len(l2_frs) * ngp_ent_sz
-    entries: list[bytes] = []
-    blobs: list[bytes] = []
-    raw_sum = comp_sum = max_pair = 0
-
-    for t_ms, dur_ms, raw2, crc2 in l2_frs:
-        w2, fl2 = enc(raw2)
-        raw_sum += len(raw2)
-        comp_sum += len(w2)
-        if l3_frs:
-            t3 = t_ms % l3_dur if l3_dur > 0 else 0
-            cand = l3_frs[0]
-            for f3 in l3_frs:
-                if f3[0] <= t3:
-                    cand = f3
-                else:
-                    break
-            raw3, crc3 = cand[2], cand[3]
-            w3, fl3 = enc(raw3)
-            raw_sum += len(raw3)
-            comp_sum += len(w3)
-            blob = w2 + w3
-            l3_len = len(w3)
-        else:
-            blob = w2
-            l3_len = 0
-            fl3 = 0
-            crc3 = 0
-        max_pair = max(max_pair, len(blob))
-        entries.append(struct.pack(
-            ngp_ent_fmt,
-            t_ms, dur_ms, cur_off, len(blob), len(w2),
-            0, 0, l3_len,
-            crc2, crc3,
-            fl2, fl3, 0, 0, 0,
-        ))
-        blobs.append(blob)
-        cur_off += len(blob)
-
-    hdr_wo_crc = struct.pack(
-        ngp_hdr_fmt,
-        b"NGP1", 1, ngp_flag_lz4, len(l2_frs),
-        l2_w, l2_h, l3_w, l3_h,
-        l2_dur, l2_w * l2_h * 3, l3_w * l3_h * 3 if l3_frs else 0,
-        max_pair, 0,
-    )[:-4]
-    hdr = hdr_wo_crc + struct.pack("<I", zlib.crc32(hdr_wo_crc) & 0xFFFFFFFF)
-    out_bytes = hdr + b"".join(entries) + b"".join(blobs)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_bytes(out_bytes)
-    return {
-        "file": out_path.name,
-        "bytes": len(out_bytes),
-        "raw_bytes": raw_sum,
-        "ratio": round(comp_sum / max(1, raw_sum), 3),
-        "pair_count": len(l2_frs),
-        "max_pair_bytes": max_pair,
-        "sha256": _sha256_file(out_path),
-    }
+    return pack_ngp1_from_raw_ngas(l2_path, l3_path, out_path)
 
 
 def _generate_zzz_l3_frames(svg_path: Path, out_dir: Path, n_frames: int = 30) -> list[Image.Image]:

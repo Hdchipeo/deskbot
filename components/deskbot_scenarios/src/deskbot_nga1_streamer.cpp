@@ -1265,6 +1265,7 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
 #endif
         if (!open_ok) {
             std::snprintf(last_err_, sizeof(last_err_), "%s", reader_.LastError());
+            FreeSlotBuffers();
             return false;
         }
     }
@@ -1274,7 +1275,7 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
         pair_comp_buf_ = AllocBulk(need_comp);
         if (!pair_comp_buf_) {
             pair_comp_cap_ = 0U;
-            reader_.Close();
+            FreeSlotBuffers();
             std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_comp_oom");
             return false;
         }

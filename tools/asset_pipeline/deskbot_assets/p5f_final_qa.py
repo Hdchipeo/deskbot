@@ -82,7 +82,9 @@ def _analyze_wav_24bit(path: Path) -> dict[str, Any]:
 
 
 def _verify_ngp1_crc(path: Path) -> dict[str, Any]:
-    """Minimal header + payload size + CRC32 integrity verification for NGP1/NGA1 files."""
+    """Full canonical NGP1 header/entry/payload+CRC32 verification (or NGA1 header/CRC)."""
+    from .clip_packer import verify_ngp1_bytes
+
     data = path.read_bytes()
     if len(data) < 16:
         raise ValueError(f"Truncated pack file: {path}")
@@ -90,11 +92,19 @@ def _verify_ngp1_crc(path: Path) -> dict[str, Any]:
     if magic not in (b"NGP1", b"NGA1"):
         raise ValueError(f"Unexpected magic {magic!r} in {path}")
     if magic == b"NGP1":
-        # Header: magic(4), version(u16), flags(u16), pair_count(u16), ...
-        ver, _flags, count = struct.unpack_from("<HHH", data, 4)
-        if ver != 1 or count == 0:
-            raise ValueError(f"Invalid NGP1 header ver={ver} count={count} in {path}")
-        return {"magic": "NGP1", "version": ver, "count": count, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        info = verify_ngp1_bytes(data)
+        return {
+            "magic": "NGP1",
+            "version": info["version"],
+            "count": info["pair_count"],
+            "timebase_ms": info["timebase_ms"],
+            "duration_ms": info["duration_ms"],
+            "l2_wh": info["l2_wh"],
+            "l3_wh": info["l3_wh"],
+            "max_pair_bytes": info["max_pair_bytes"],
+            "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
     ver, count = struct.unpack_from("<HH", data, 4)
     return {"magic": "NGA1", "version": ver, "count": count, "bytes": len(data), "crc32": f"0x{zlib.crc32(data) & 0xFFFFFFFF:08X}", "sha256": hashlib.sha256(data).hexdigest()}
 

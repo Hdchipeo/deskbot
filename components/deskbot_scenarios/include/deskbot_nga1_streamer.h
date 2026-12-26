@@ -128,6 +128,14 @@ public:
 
     const Nga1Header& Header() const { return reader_.Header(); }
     bool IsOpen() const { return open_.load(std::memory_order_acquire); }
+    bool IsPoolAllocated() const { return pool_allocated_; }
+    bool HasActiveWorker() const {
+#ifdef ESP_PLATFORM
+        return task_ != nullptr;
+#else
+        return worker_.joinable();
+#endif
+    }
     const char* LastError() const { return last_err_; }
     StreamerPerfStats GetStats() const;
     void SetFpsCap(uint8_t fps_cap);
@@ -294,6 +302,14 @@ public:
     bool GetIoUnbuffered() const { return io_unbuffered_.load(std::memory_order_acquire); }
     void SetExternalIoMutex(void* mutex_handle) { ext_io_mutex_ = mutex_handle; }
     bool IsOpen() const { return open_.load(std::memory_order_acquire); }
+    bool IsPoolAllocated() const { return pool_allocated_; }
+    bool HasActiveWorker() const {
+#ifdef ESP_PLATFORM
+        return task_ != nullptr;
+#else
+        return worker_.joinable();
+#endif
+    }
     bool HasL3() const { return reader_.HasL3(); }
     const char* LastError() const { return last_err_; }
     StreamerPerfStats GetStats() const;

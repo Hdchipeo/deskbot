@@ -1,5 +1,6 @@
 #include "deskbot_graphics_v2_compositor.h"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -36,6 +37,21 @@ float SmoothStep01(float t) {
 }
 
 constexpr int32_t kCanvasSize = 466;
+
+bool HasSuffixIgnoreCase(const char* str, const char* suffix) {
+    if (!str || !suffix) return false;
+    const size_t slen = std::strlen(str);
+    const size_t suflen = std::strlen(suffix);
+    if (slen < suflen) return false;
+    const char* tail = str + (slen - suflen);
+    for (size_t i = 0; i < suflen; ++i) {
+        if (std::tolower(static_cast<unsigned char>(tail[i])) !=
+            std::tolower(static_cast<unsigned char>(suffix[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
 
 int32_t AlignEven(int32_t v) {
     return v & ~1;
@@ -377,12 +393,17 @@ void GraphicsV2Compositor::SetPackRoot(const char* pack_root_dir) {
 }
 
 const char* GraphicsV2Compositor::PackSlotName() const {
-    if (pack_root_.size() >= 4U &&
-        pack_root_.compare(pack_root_.size() - 4U, 4U, "pair") == 0) {
+    size_t len = pack_root_.size();
+    while (len > 0U && pack_root_[len - 1U] == '/') {
+        --len;
+    }
+    if (len >= 9U && pack_root_.compare(len - 9U, 9U, "approved6") == 0) {
+        return "approved6";
+    }
+    if (len >= 4U && pack_root_.compare(len - 4U, 4U, "pair") == 0) {
         return "pair";
     }
-    if (pack_root_.size() >= 3U &&
-        pack_root_.compare(pack_root_.size() - 3U, 3U, "lz4") == 0) {
+    if (len >= 3U && pack_root_.compare(len - 3U, 3U, "lz4") == 0) {
         return "lz4";
     }
     return "raw";
@@ -563,11 +584,19 @@ bool GraphicsV2Compositor::LoadFallbackBin(LayerSlot& slot, const char* abs_path
     }
     const size_t got = std::fread(slot.fallback_buf, 1, static_cast<size_t>(fsz), fp);
     std::fclose(fp);
-    if (got != static_cast<size_t>(fsz)) return false;
+    if (got != static_cast<size_t>(fsz)) {
+        FreeFallbackBuf(slot.fallback_buf);
+        slot.fallback_buf = nullptr;
+        slot.fallback_cap = 0U;
+        return false;
+    }
 
     char err[64]{};
     if (!ValidateLvglRgb565A8Bin(slot.fallback_buf, got, slot.fallback_info, err, sizeof(err))) {
         std::snprintf(last_err_, sizeof(last_err_), "%s", err);
+        FreeFallbackBuf(slot.fallback_buf);
+        slot.fallback_buf = nullptr;
+        slot.fallback_cap = 0U;
         return false;
     }
     const size_t rgb_bytes = static_cast<size_t>(slot.fallback_info.width) *
@@ -602,26 +631,32 @@ bool GraphicsV2Compositor::OpenLayer(LayerSlot& slot, const V2LayerTiming& cfg, 
     }
 
     char abs_nga[256]{};
-    if (JoinSafeRootPath(pack_root_.c_str(), cfg.asset_nga, abs_nga, sizeof(abs_nga))) {
+    // Never pass a paired .ngp container into the single-layer NGA1 reader.
+    if (cfg.asset_nga[0] != '\0' &&
+        !HasSuffixIgnoreCase(cfg.asset_nga, ".ngp") &&
+        JoinSafeRootPath(pack_root_.c_str(), cfg.asset_nga, abs_nga, sizeof(abs_nga))) {
         const size_t needed = (cfg.expected_w > 0 && cfg.expected_h > 0)
                                   ? static_cast<size_t>(cfg.expected_w) * cfg.expected_h * 3U
                                   : kNga1MaxFrameBytes;
-        if (slot.streamer.AllocatePool(std::min<size_t>(needed, kNga1MaxFrameBytes)) &&
+        const size_t alloc_bytes = std::min<size_t>(needed, kNga1MaxFrameBytes);
+        bool opened = false;
+        if (slot.streamer.AllocatePool(alloc_bytes) &&
             slot.streamer.OpenClip(abs_nga, generation, !sync_prime_)) {
-            if (sync_prime_) {
-                if (!slot.streamer.PrimeFirstFrame(generation)) {
-                    slot.streamer.CloseClip(generation);
-                } else {
-                    slot.using_fallback = false;
-                    slot.active = true;
-                    return true;
-                }
-            } else {
-                slot.using_fallback = false;
-                slot.active = true;
-                return true;
+            if (!sync_prime_ || slot.streamer.PrimeFirstFrame(generation)) {
+                opened = true;
             }
         }
+        if (opened) {
+            slot.using_fallback = false;
+            slot.active = true;
+            return true;
+        }
+        // Preserve exact failure reason and release reader + worker + PSRAM pool on EVERY error path.
+        if (last_err_[0] == '\0' && slot.streamer.LastError()[0] != '\0') {
+            std::snprintf(last_err_, sizeof(last_err_), "%s", slot.streamer.LastError());
+        }
+        slot.streamer.CloseClip(generation);
+        slot.streamer.FreePool();
     }
 
     // Graceful degradation: try validated static RGB565A8 .bin fallback before failing scene.
@@ -758,9 +793,14 @@ bool GraphicsV2Compositor::BeginScene(const V2SceneTimeline& scene, uint32_t gen
                     out_mode = V2SourceMode::kSdNga1Stream;
                     return true;
                 }
+                if (last_err_[0] == '\0' && paired_streamer_.LastError()[0] != '\0') {
+                    std::snprintf(last_err_, sizeof(last_err_), "%s", paired_streamer_.LastError());
+                }
                 paired_streamer_.CloseClip(generation);
+            } else if (last_err_[0] == '\0' && paired_streamer_.LastError()[0] != '\0') {
+                std::snprintf(last_err_, sizeof(last_err_), "%s", paired_streamer_.LastError());
             }
-            paired_streamer_.FreeSlotBuffers();
+            paired_streamer_.FreePool();
         }
         active_ring_slots_ = 2U;
     }

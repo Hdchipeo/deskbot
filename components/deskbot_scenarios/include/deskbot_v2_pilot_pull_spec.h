@@ -79,17 +79,17 @@ inline constexpr const char* kV2PilotPairAllowlist[kV2PilotPairFileCount] = {
     "wrk_l2.bin",
 };
 
-// Exact allowlist + compile-time trusted SHA-256 digests for U2/P7b `u2-approved6-v1` (21 files, ~10.25 MB).
+// Exact allowlist + compile-time trusted SHA-256 digests for U2.3 `u2-approved6-v2` (21 files, ~10.25 MB).
 // Strictly ONLY the 6 approved signature scenes & 14 approved props (zero review_required assets).
 // Staged separately into /sdcard/media/v2_approved6{,_stage,_prev}; NEVER overwrites Library50 or pilot packs.
 inline constexpr PilotTrustedEntry kV2Approved6TrustedFiles[kV2Approved6FileCount] = {
-    {"manifest.json", "60732ab3c2c90c2fb3033b6916cd94965cba2763aebf81cb8207020afc34fe01"},
-    {"art_pair.ngp",  "46ac85f3c121f0af12919da0c042565e22560f13a451112753993c75e0686576"},
-    {"bed_pair.ngp",  "1324219897ab1fcb2a5341394c0936e06cdf56a9d126c17359f5990f477c6223"},
-    {"cod_pair.ngp",  "7bdd210e6e06f3258a42d610482dec751656b06c1df25cc2e6ee76735cbfda38"},
-    {"cof_pair.ngp",  "3d3ca091291dbbe9a6a31a731a2c5c25451a2a21f866b8b17e6edb7c8f21b0c1"},
-    {"wat_pair.ngp",  "a5161e93d87ec42d1af5343b55fbae914de02f79b6b0ab9d0d10d6a2029acd3a"},
-    {"wrk_pair.ngp",  "45429697c760d2abab558238907b13dc1c14612c8780af6f061ea3c54629f161"},
+    {"manifest.json", "3d4cb8937156b19d2abf9d01afb64ffba18503f06dfe70e8e6a2449b45ed85ed"},
+    {"art_pair.ngp",  "5d7cf07842adb4100192e21aba0e273886913ecd1a2197dae99bb613b7239822"},
+    {"bed_pair.ngp",  "1185aca2d4e04bac16e4e9c762905b6fbf97cc541466fcaa810b7c2b3386bda2"},
+    {"cod_pair.ngp",  "7b1ebb71f2a3af372a9ff5a3b5e69ad87f2501b5cefcec8abb5a668178de9c23"},
+    {"cof_pair.ngp",  "d40fc667741f5a59c7e8e89ee1635ecd93ada0b91e5bb9e87b0c5b5a2c8f01e2"},
+    {"wat_pair.ngp",  "718310392f6fc85b72f5646c4d334b9b5c841daeb114b0affc7d4b08feb81d54"},
+    {"wrk_pair.ngp",  "9913ceea5926c71799899ceed7896c7fbb0dd12bfcbb0f809634595c0f2b0dd8"},
     {"p001.bin",      "137831813363e54309e3994c3142cd1290ea08eb031906f75611f198aad49d1b"},
     {"p002.bin",      "cc65c2d47c3f1f97ff6948019a820e6f7f2493c07e119b97cfba612ca60469fd"},
     {"p011.bin",      "86d26e632a9618d7d0f11e6212cb7b897a0c1aa5a46cdf45643a8d780e7dbf19"},

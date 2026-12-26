@@ -38,6 +38,22 @@ _HEADER_SIZE = struct.calcsize(_HEADER_FMT)
 _ENTRY_FMT = "<IIHHHHIIIHHI"  # 36 bytes
 _ENTRY_SIZE = struct.calcsize(_ENTRY_FMT)
 
+# Canonical NGP1 sequential paired L2+L3 wire format.
+# Must match components/deskbot_scenarios/include/deskbot_nga1_reader.h verbatim.
+NGP1_MAGIC = b"NGP1"
+NGP1_VERSION = 1
+NGP1_FLAG_ALLOW_LZ4 = 0x0002
+NGP1_FRAME_RAW = 0
+NGP1_FRAME_LZ4 = 1
+NGP1_HEADER_FMT = "<4sHHHHHHHIIIII"  # 38 bytes
+NGP1_HEADER_SIZE = struct.calcsize(NGP1_HEADER_FMT)
+NGP1_ENTRY_FMT = "<IIIIIHHIIIHHHHI"  # 48 bytes
+NGP1_ENTRY_SIZE = struct.calcsize(NGP1_ENTRY_FMT)
+assert NGP1_HEADER_SIZE == 38, f"NGP1 header must be 38B, got {NGP1_HEADER_SIZE}"
+assert NGP1_ENTRY_SIZE == 48, f"NGP1 entry must be 48B, got {NGP1_ENTRY_SIZE}"
+NGA1_MAX_FRAME_BYTES = 466 * 466 * 3
+NGA1_MAX_FILE_BYTES = 16 * 1024 * 1024
+
 _LIBLZ4_CACHE: Any = False
 
 
@@ -584,3 +600,356 @@ def verify_staging_bundle(bundle_dir: Path) -> tuple[bool, list[str]]:
             errors.append(f"Invalid NGA1 clip {rel}: {exc}")
 
     return len(errors) == 0, errors
+
+
+def pack_ngp1_header(
+    flags: int,
+    pair_count: int,
+    l2_w: int,
+    l2_h: int,
+    l3_w: int,
+    l3_h: int,
+    timebase_ms: int,
+    duration_ms: int,
+    l2_max_raw_bytes: int,
+    l3_max_raw_bytes: int,
+) -> bytes:
+    """Packs the canonical 38-byte NGP1 header matching C++ Ngp1Header verbatim."""
+    hdr_wo_crc = struct.pack(
+        NGP1_HEADER_FMT[:-1],
+        NGP1_MAGIC,
+        NGP1_VERSION,
+        flags,
+        pair_count,
+        l2_w,
+        l2_h,
+        l3_w,
+        l3_h,
+        timebase_ms,
+        duration_ms,
+        l2_max_raw_bytes,
+        l3_max_raw_bytes,
+    )
+    hdr_crc = zlib.crc32(hdr_wo_crc) & 0xFFFFFFFF
+    hdr = hdr_wo_crc + struct.pack("<I", hdr_crc)
+    assert len(hdr) == NGP1_HEADER_SIZE
+    return hdr
+
+
+def pack_ngp1_entry(
+    timestamp_ms: int,
+    duration_ms: int,
+    pair_offset: int,
+    pair_bytes: int,
+    l2_len: int,
+    l2_flags: int,
+    l3_flags: int,
+    l2_crc32: int,
+    l3_len: int,
+    l3_crc32: int,
+    l2_w: int,
+    l2_h: int,
+    l3_w: int,
+    l3_h: int,
+    reserved: int = 0,
+) -> bytes:
+    """Packs one canonical 48-byte NGP1 entry matching C++ Ngp1Entry verbatim."""
+    ent = struct.pack(
+        NGP1_ENTRY_FMT,
+        timestamp_ms,
+        duration_ms,
+        pair_offset,
+        pair_bytes,
+        l2_len,
+        l2_flags,
+        l3_flags,
+        l2_crc32,
+        l3_len,
+        l3_crc32,
+        l2_w,
+        l2_h,
+        l3_w,
+        l3_h,
+        reserved,
+    )
+    assert len(ent) == NGP1_ENTRY_SIZE
+    return ent
+
+
+def verify_ngp1_bytes(data: bytes) -> dict[str, Any]:
+    """Strict validator matching C++ ValidateNgp1Metadata + full payload decode & CRC32 check."""
+    file_size = len(data)
+    if file_size < NGP1_HEADER_SIZE or file_size > NGA1_MAX_FILE_BYTES:
+        raise ValueError(f"ngp1_bad_size: {file_size}")
+    (
+        magic,
+        ver,
+        flags,
+        pair_count,
+        l2_w,
+        l2_h,
+        l3_w,
+        l3_h,
+        timebase_ms,
+        duration_ms,
+        l2_max_raw,
+        l3_max_raw,
+        hdr_crc,
+    ) = struct.unpack_from(NGP1_HEADER_FMT, data, 0)
+    if magic != NGP1_MAGIC:
+        raise ValueError(f"ngp1_bad_magic: {magic!r}")
+    if ver != NGP1_VERSION:
+        raise ValueError(f"ngp1_bad_version: {ver}")
+    if pair_count == 0 or pair_count > NGA1_MAX_FRAMES:
+        raise ValueError(f"ngp1_bad_pair_count: {pair_count}")
+    if (
+        l2_w == 0 or l2_h == 0 or l2_w > NGA1_MAX_DIM or l2_h > NGA1_MAX_DIM
+        or (l2_w & 1) != 0 or (l2_h & 1) != 0
+    ):
+        raise ValueError(f"ngp1_bad_l2_dims: {l2_w}x{l2_h}")
+    has_l3 = (l3_w > 0 or l3_h > 0)
+    if has_l3 and (
+        l3_w == 0 or l3_h == 0 or l3_w > NGA1_MAX_DIM or l3_h > NGA1_MAX_DIM
+        or (l3_w & 1) != 0 or (l3_h & 1) != 0
+    ):
+        raise ValueError(f"ngp1_bad_l3_dims: {l3_w}x{l3_h}")
+    exp_hdr_crc = zlib.crc32(data[: NGP1_HEADER_SIZE - 4]) & 0xFFFFFFFF
+    if exp_hdr_crc != hdr_crc:
+        raise ValueError(f"ngp1_header_crc_mismatch: got=0x{hdr_crc:08x} exp=0x{exp_hdr_crc:08x}")
+    l2_raw_exp = l2_w * l2_h * 3
+    l3_raw_exp = (l3_w * l3_h * 3) if has_l3 else 0
+    if (
+        l2_raw_exp == 0 or l2_raw_exp > NGA1_MAX_FRAME_BYTES or l2_max_raw != l2_raw_exp
+        or l3_raw_exp > NGA1_MAX_FRAME_BYTES or l3_max_raw != l3_raw_exp
+    ):
+        raise ValueError(f"ngp1_bad_raw_cap: l2={l2_max_raw}/{l2_raw_exp} l3={l3_max_raw}/{l3_raw_exp}")
+
+    data_start = NGP1_HEADER_SIZE + pair_count * NGP1_ENTRY_SIZE
+    if data_start > file_size:
+        raise ValueError(f"ngp1_truncated_table: {data_start} > {file_size}")
+
+    prev_end = data_start
+    prev_ts = -1
+    max_pair_bytes = 0
+    for i in range(pair_count):
+        (
+            t_ms,
+            dur_ms,
+            pair_off,
+            pair_bytes,
+            l2_len,
+            l2_flags,
+            l3_flags,
+            l2_crc,
+            l3_len,
+            l3_crc,
+            e_l2_w,
+            e_l2_h,
+            e_l3_w,
+            e_l3_h,
+            _reserved,
+        ) = struct.unpack_from(NGP1_ENTRY_FMT, data, NGP1_HEADER_SIZE + i * NGP1_ENTRY_SIZE)
+        if e_l2_w != l2_w or e_l2_h != l2_h or e_l3_w != l3_w or e_l3_h != l3_h:
+            raise ValueError(f"ngp1_entry_dims_mismatch at idx={i}")
+        if l2_flags not in (NGP1_FRAME_RAW, NGP1_FRAME_LZ4):
+            raise ValueError(f"ngp1_bad_l2_flags at idx={i}: {l2_flags}")
+        if has_l3:
+            if l3_flags not in (NGP1_FRAME_RAW, NGP1_FRAME_LZ4):
+                raise ValueError(f"ngp1_bad_l3_flags at idx={i}: {l3_flags}")
+            if l3_len == 0 or l3_len > l3_raw_exp:
+                raise ValueError(f"ngp1_bad_l3_len at idx={i}: {l3_len}")
+        elif l3_len != 0:
+            raise ValueError(f"ngp1_unexpected_l3 at idx={i}: {l3_len}")
+        if l2_len == 0 or l2_len > l2_raw_exp:
+            raise ValueError(f"ngp1_bad_l2_len at idx={i}: {l2_len}")
+        if l2_len + l3_len != pair_bytes:
+            raise ValueError(f"ngp1_pair_bytes_mismatch at idx={i}: {l2_len}+{l3_len}!={pair_bytes}")
+        if pair_off < prev_end or pair_off + pair_bytes > file_size:
+            raise ValueError(f"ngp1_offset_oob_or_overlap at idx={i}")
+        if i > 0 and t_ms < prev_ts:
+            raise ValueError(f"ngp1_non_monotonic_ts at idx={i}: {t_ms}<{prev_ts}")
+        prev_end = pair_off + pair_bytes
+        prev_ts = t_ms
+        max_pair_bytes = max(max_pair_bytes, pair_bytes)
+
+        w2 = data[pair_off : pair_off + l2_len]
+        dec2 = lz4_block_decompress(w2, l2_raw_exp) if l2_flags == NGP1_FRAME_LZ4 else w2
+        if len(dec2) != l2_raw_exp or (zlib.crc32(dec2) & 0xFFFFFFFF) != l2_crc:
+            raise ValueError(f"ngp1_l2_crc_or_decode_fail at idx={i}")
+        if has_l3:
+            w3 = data[pair_off + l2_len : pair_off + pair_bytes]
+            dec3 = lz4_block_decompress(w3, l3_raw_exp) if l3_flags == NGP1_FRAME_LZ4 else w3
+            if len(dec3) != l3_raw_exp or (zlib.crc32(dec3) & 0xFFFFFFFF) != l3_crc:
+                raise ValueError(f"ngp1_l3_crc_or_decode_fail at idx={i}")
+
+    return {
+        "magic": "NGP1",
+        "version": ver,
+        "flags": flags,
+        "pair_count": pair_count,
+        "l2_wh": [l2_w, l2_h],
+        "l3_wh": [l3_w, l3_h] if has_l3 else None,
+        "timebase_ms": timebase_ms,
+        "duration_ms": duration_ms,
+        "l2_max_raw_bytes": l2_max_raw,
+        "l3_max_raw_bytes": l3_max_raw,
+        "max_pair_bytes": max_pair_bytes,
+        "bytes": file_size,
+    }
+
+
+def _load_raw_nga1_frames(path: Path) -> tuple[int, int, int, list[dict[str, Any]]]:
+    data = path.read_bytes()
+    magic, ver, flags, fc, cw, ch, _px, _py, _tb, _hcrc = struct.unpack_from(_HEADER_FMT, data, 0)
+    if magic != NGA1_MAGIC or ver != NGA1_VERSION or flags != NGA1_FLAG_RAW_SEQUENTIAL:
+        raise ValueError(f"Expected RAW sequential NGA1 in {path}, got magic={magic!r} ver={ver} flags=0x{flags:x}")
+    frames: list[dict[str, Any]] = []
+    for i in range(fc):
+        t_ms, dur_ms, rx, ry, rw, rh, _st, off, length, _cf, fflags, fcrc = struct.unpack_from(
+            _ENTRY_FMT, data, _HEADER_SIZE + i * _ENTRY_SIZE
+        )
+        if rx != 0 or ry != 0 or rw != cw or rh != ch or fflags != NGA1_FRAME_FLAG_RAW:
+            raise ValueError(f"Non-full-frame RAW entry at idx={i} in {path}")
+        payload = data[off : off + length]
+        if (zlib.crc32(payload) & 0xFFFFFFFF) != fcrc:
+            raise ValueError(f"NGA1 CRC32 mismatch at idx={i} in {path}")
+        frames.append({
+            "t_ms": t_ms,
+            "dur_ms": dur_ms,
+            "w": rw,
+            "h": rh,
+            "payload": payload,
+            "crc32": fcrc,
+        })
+    duration_ms = (frames[-1]["t_ms"] + frames[-1]["dur_ms"]) if frames else 0
+    return cw, ch, duration_ms, frames
+
+
+def _encode_ngp1_layer(raw: bytes) -> tuple[bytes, int]:
+    comp = lz4_block_compress(raw, hc=True, hc_level=9)
+    if len(comp) < len(raw):
+        return comp, NGP1_FRAME_LZ4
+    return raw, NGP1_FRAME_RAW
+
+
+def pack_ngp1_from_raw_ngas(
+    l2_path: Path,
+    l3_path: Path | None,
+    out_path: Path,
+    *,
+    timebase_ms: int = 1000,
+) -> dict[str, Any]:
+    """Canonical NGP1 packer shared by Rev.12-C and all P5 asset pipeline builders."""
+    l2_w, l2_h, l2_dur, l2_frames = _load_raw_nga1_frames(l2_path)
+    l3_w = 0
+    l3_h = 0
+    l3_dur = 0
+    l3_frames: list[dict[str, Any]] = []
+    if l3_path is not None:
+        l3_w, l3_h, l3_dur, l3_frames = _load_raw_nga1_frames(l3_path)
+
+    pair_count = len(l2_frames)
+    if pair_count == 0:
+        raise ValueError(f"Empty L2 NGA1 clip: {l2_path}")
+    l2_max_raw = l2_w * l2_h * 3
+    l3_max_raw = (l3_w * l3_h * 3) if l3_frames else 0
+
+    cur_offset = NGP1_HEADER_SIZE + pair_count * NGP1_ENTRY_SIZE
+    entries: list[bytes] = []
+    blobs: list[bytes] = []
+    total_raw = 0
+    total_comp = 0
+    max_pair_bytes = 0
+
+    for f2 in l2_frames:
+        raw2 = f2["payload"]
+        crc2 = f2["crc32"]
+        wire2, fl2 = _encode_ngp1_layer(raw2)
+        total_raw += len(raw2)
+        total_comp += len(wire2)
+
+        dec2 = lz4_block_decompress(wire2, len(raw2)) if fl2 == NGP1_FRAME_LZ4 else wire2
+        if dec2 != raw2 or (zlib.crc32(dec2) & 0xFFFFFFFF) != crc2:
+            raise ValueError(f"NGP1 L2 roundtrip mismatch for {out_path.name} t_ms={f2['t_ms']}")
+
+        if l3_frames:
+            t3 = f2["t_ms"] % l3_dur if l3_dur > 0 else 0
+            f3 = l3_frames[0]
+            for cand in l3_frames:
+                if cand["t_ms"] <= t3:
+                    f3 = cand
+                else:
+                    break
+            raw3 = f3["payload"]
+            crc3 = f3["crc32"]
+            wire3, fl3 = _encode_ngp1_layer(raw3)
+            total_raw += len(raw3)
+            total_comp += len(wire3)
+            dec3 = lz4_block_decompress(wire3, len(raw3)) if fl3 == NGP1_FRAME_LZ4 else wire3
+            if dec3 != raw3 or (zlib.crc32(dec3) & 0xFFFFFFFF) != crc3:
+                raise ValueError(f"NGP1 L3 roundtrip mismatch for {out_path.name} t_ms={f2['t_ms']}")
+            l3_len = len(wire3)
+            pair_blob = wire2 + wire3
+        else:
+            crc3 = 0
+            fl3 = 0
+            l3_len = 0
+            pair_blob = wire2
+
+        pair_bytes = len(pair_blob)
+        max_pair_bytes = max(max_pair_bytes, pair_bytes)
+        entries.append(pack_ngp1_entry(
+            timestamp_ms=f2["t_ms"],
+            duration_ms=f2["dur_ms"],
+            pair_offset=cur_offset,
+            pair_bytes=pair_bytes,
+            l2_len=len(wire2),
+            l2_flags=fl2,
+            l3_flags=fl3,
+            l2_crc32=crc2,
+            l3_len=l3_len,
+            l3_crc32=crc3,
+            l2_w=l2_w,
+            l2_h=l2_h,
+            l3_w=l3_w,
+            l3_h=l3_h,
+            reserved=0,
+        ))
+        blobs.append(pair_blob)
+        cur_offset += pair_bytes
+
+    hdr = pack_ngp1_header(
+        flags=NGP1_FLAG_ALLOW_LZ4,
+        pair_count=pair_count,
+        l2_w=l2_w,
+        l2_h=l2_h,
+        l3_w=l3_w,
+        l3_h=l3_h,
+        timebase_ms=timebase_ms,
+        duration_ms=l2_dur,
+        l2_max_raw_bytes=l2_max_raw,
+        l3_max_raw_bytes=l3_max_raw,
+    )
+    out_bytes = hdr + b"".join(entries) + b"".join(blobs)
+    verify_ngp1_bytes(out_bytes)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+    tmp_path.write_bytes(out_bytes)
+    os.replace(tmp_path, out_path)
+    return {
+        "file": out_path.name,
+        "pair_count": pair_count,
+        "bytes": len(out_bytes),
+        "raw_bytes": total_raw,
+        "raw_payload_bytes": total_raw,
+        "comp_payload_bytes": total_comp,
+        "ratio": round(total_comp / max(1, total_raw), 3),
+        "pct_vs_raw": round((1.0 - total_comp / max(1, total_raw)) * 100.0, 2),
+        "max_pair_bytes": max_pair_bytes,
+        "l2_wh": [l2_w, l2_h],
+        "l3_wh": [l3_w, l3_h] if l3_frames else [0, 0],
+        "timebase_ms": timebase_ms,
+        "duration_ms": l2_dur,
+        "sha256": _sha256_file(out_path),
+    }
