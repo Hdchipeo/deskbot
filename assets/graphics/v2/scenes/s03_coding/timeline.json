@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "scene_id": "s03_coding",
+  "title_vi": "Lập trình — Bug khó chịu",
+  "status": "card_ready",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 6000,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": ["p011", "p012", "p014", "p015", "p035"],
+  "rig_refs": ["rig_stage_ortho_v1", "rig_laptop_hinge", "rig_tabletop_edge"],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5b",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "New P5-B canary scene: requires V2SceneId expansion and kMaxScenes > 4 in GraphicsV2Director",
+      "Dual-layer coding (laptop L2 + bug/checkmark L3) needs admission profiling against 160 KiB reserve",
+      "Multi-cue typing/bug/success audio requires pre-mixed stem or sequential sfx_ch scheduling"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      { "at_ms": 0, "emotion": "neutral", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 0, "note": "Idle start" },
+      { "at_ms": 200, "emotion": "curious", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.30, "blink": 0, "note": "Look down before laptop opens" },
+      { "at_ms": 840, "emotion": "focused", "variant": 0, "gaze_x": -0.14, "gaze_y": 0.24, "blink": 0, "note": "Scan code left" },
+      { "at_ms": 1450, "emotion": "focused", "variant": 0, "gaze_x": 0.14, "gaze_y": 0.24, "blink": 0, "note": "Scan code right" },
+      { "at_ms": 2240, "emotion": "surprise", "variant": 0, "gaze_x": 0.22, "gaze_y": 0.10, "blink": 0, "note": "Spot bug crawling out!" },
+      { "at_ms": 2760, "emotion": "focused", "variant": 1, "gaze_x": 0.30, "gaze_y": 0.14, "blink": 0, "note": "Track bug path" },
+      { "at_ms": 3200, "emotion": "determined", "variant": 1, "gaze_x": 0.0, "gaze_y": 0.22, "blink": 0, "note": "Squint lock onto Enter" },
+      { "at_ms": 3880, "emotion": "happy", "variant": 2, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 0, "note": "Bug gone! Proud laugh" },
+      { "at_ms": 5320, "emotion": "neutral", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 1, "note": "Soft blink back to idle" }
+    ],
+    "prop": [
+      { "at_ms": 240, "end_ms": 5650, "layer": "L2", "ref": "p011", "action": "rise_open_type_close_lower", "anchor_xy_px": [233, 326], "opacity": 1.0, "easing": "cubic_ease_in_out", "note": "Laptop with integrated p012 keyboard and p014 minimal code pane" },
+      { "at_ms": 2200, "end_ms": 3620, "layer": "L3", "ref": "p015", "action": "crawl_out_twitch_flee", "anchor_xy_px": [298, 224], "opacity": 1.0, "easing": "ease_out", "note": "Playful geometric bug exits frame after Enter" },
+      { "at_ms": 3740, "end_ms": 5120, "layer": "L3", "ref": "p035", "action": "checkmark_pop_fade", "anchor_xy_px": [312, 168], "opacity": 1.0, "easing": "back_out", "note": "Success badge after bug flees (sequential L3 slot)" }
+    ],
+    "motion": [
+      { "at_ms": 280, "verb": "chin_bow", "pan_norm": 0.0, "tilt_norm": -0.14, "easing": "ease_in_out", "note": "Follow eyes to laptop" },
+      { "at_ms": 1350, "verb": "focus_nod", "pan_norm": 0.04, "tilt_norm": -0.10, "easing": "ease_in_out", "note": "Subtle coding rhythm" },
+      { "at_ms": 2280, "verb": "bug_recoil", "pan_norm": 0.14, "tilt_norm": 0.08, "easing": "ease_out", "note": "Surprise head tilt & pull-back" },
+      { "at_ms": 3240, "verb": "enter_nod", "pan_norm": 0.0, "tilt_norm": -0.16, "easing": "cubic_ease_out", "note": "Decisive Enter nod" },
+      { "at_ms": 5200, "verb": "settle_neutral", "pan_norm": 0.0, "tilt_norm": 0.0, "easing": "cubic_ease_out", "note": "Return neutral" }
+    ],
+    "foley": [
+      { "at_ms": 250, "event_id": "laptop_whoosh", "clip": "fx_whoosh_soft", "bus": "foley", "gain_db": -16, "loop": false },
+      { "at_ms": 360, "event_id": "hinge_open", "clip": "fx_laptop_open", "bus": "foley", "gain_db": -8, "loop": false },
+      { "at_ms": 840, "stop_ms": 2160, "event_id": "keys_loop", "clip": "fx_keys_01", "bus": "foley", "gain_db": -11, "fade_ms": 40, "loop": false },
+      { "at_ms": 2260, "event_id": "bug_start", "clip": "fx_bug_skitter", "bus": "foley", "gain_db": -10, "loop": false },
+      { "at_ms": 3210, "event_id": "enter_hit", "clip": "fx_key_enter", "bus": "foley", "gain_db": -7, "loop": false },
+      { "at_ms": 3340, "event_id": "bug_flee", "clip": "fx_bug_flee", "bus": "foley", "gain_db": -12, "loop": false },
+      { "at_ms": 5100, "event_id": "hinge_close", "clip": "fx_laptop_close", "bus": "foley", "gain_db": -9, "loop": false }
+    ],
+    "character_sfx": [
+      { "at_ms": 2300, "event_id": "bug_startle_pip", "clip": "fx_nemo_surprise", "bus": "character_sfx", "gain_db": -10, "loop": false },
+      { "at_ms": 3820, "event_id": "fix_success", "clip": "fx_nemo_success", "bus": "character_sfx", "gain_db": -9, "loop": false },
+      { "at_ms": 4200, "event_id": "fix_happy", "clip": "fx_nemo_happy", "bus": "character_sfx", "gain_db": -12, "loop": false }
+    ],
+    "ambience": [],
+    "voice_state": [
+      { "at_ms": 0, "state": "allow_wake", "preemptible": true, "note": "Voice immediately preempts laptop/bug animation" }
+    ],
+    "markers": [
+      { "at_ms": 200, "beat": "1_anticipation", "kind": "anticipation", "note": "Eyes glance down before lid opens" },
+      { "at_ms": 840, "beat": "2_typing_action", "kind": "action", "note": "Typing ramps up" },
+      { "at_ms": 2260, "beat": "3_bug_twist", "kind": "payoff", "note": "Bug skitters out of screen" },
+      { "at_ms": 3210, "beat": "4_enter_contact", "kind": "contact", "note": "Decisive Enter key thump" },
+      { "at_ms": 5320, "beat": "5_settle", "kind": "settle", "note": "Laptop closed & blink idle" }
+    ]
+  }
+}

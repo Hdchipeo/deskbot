@@ -1,15 +1,16 @@
 {
   "schema_version": 1,
   "name": "Nemo Asset Factory Animation Catalog",
-  "version": "1.0",
-  "status": "design_spec_not_runtime_config",
-  "source_branch": "feat/nemo-voice-gateway",
-  "base_commit": "8d169d75c9d935c65fd12be522c83d16fedc941a",
+  "version": "1.1-p5a",
+  "status": "p5a_reconciled_review_required",
+  "source_branch": "feat/nemo-graphics-v2",
+  "base_commit": "0302c31",
   "counts": {
     "total": 40,
     "eye_procedural": 12,
     "micro_reaction": 12,
-    "mini_scene": 16
+    "mini_scene": 16,
+    "reserved": 1
   },
   "animations": [
     {
@@ -289,8 +290,14 @@
         "p001",
         "p021"
       ],
-      "action_vi": "Nhìn cốc, hơi nước, nhấp, vui",
-      "review_status": "planned"
+      "legacy_aliases": [
+        "coffee",
+        "p001",
+        "coffee_break"
+      ],
+      "pilot_anchor": "stage_25d_rev4/coffee_rev4.json",
+      "action_vi": "Nhìn cốc, hơi nước, nhấp, hơi nóng giật nhẹ, hài lòng",
+      "review_status": "approved"
     },
     {
       "id": "s02_drink_water",
@@ -301,22 +308,29 @@
       "icon_refs": [
         "p002"
       ],
-      "action_vi": "Nâng ly, mức nước giảm",
+      "legacy_aliases": [
+        "drink_water"
+      ],
+      "action_vi": "Nâng ly, mức nước giảm, gật vui",
       "review_status": "planned"
     },
     {
       "id": "s03_coding",
       "title_vi": "Lập trình",
-      "duration_ms": 5500,
+      "duration_ms": 6000,
       "kind": "mini_scene",
       "target_fps": 20,
       "icon_refs": [
         "p011",
         "p012",
         "p014",
+        "p015",
         "p035"
       ],
-      "action_vi": "Mở laptop, gõ, code, hoàn thành",
+      "legacy_aliases": [
+        "coding_pc"
+      ],
+      "action_vi": "Mở laptop, gõ code, bug chạy ra, xử lý Enter, tick hoàn thành",
       "review_status": "planned"
     },
     {
@@ -349,7 +363,7 @@
     {
       "id": "s06_sketch",
       "title_vi": "Vẽ tranh",
-      "duration_ms": 5000,
+      "duration_ms": 4800,
       "kind": "mini_scene",
       "target_fps": 20,
       "icon_refs": [
@@ -358,8 +372,13 @@
         "p045",
         "p062"
       ],
-      "action_vi": "Bút/cọ vẽ, khoe tác phẩm",
-      "review_status": "planned"
+      "legacy_aliases": [
+        "art_studio",
+        "stage_s03_art_studio"
+      ],
+      "pilot_anchor": "stage_25d_rev4/art_studio_rev4.json",
+      "action_vi": "Chuẩn bị easel, cọ vẽ tiếp xúc thật, ngắm và xoay khoe tác phẩm",
+      "review_status": "approved"
     },
     {
       "id": "s07_weather_rain",
@@ -482,8 +501,27 @@
       "review_status": "planned"
     },
     {
+      "id": "s17_workout",
+      "title_vi": "Tập thể dục",
+      "duration_ms": 4400,
+      "kind": "mini_scene",
+      "target_fps": 20,
+      "icon_refs": [
+        "p089"
+      ],
+      "legacy_aliases": [
+        "workout",
+        "p089"
+      ],
+      "pilot_anchor": "stage_25d_rev4/workout_rev4.json",
+      "action_vi": "Cầm tạ, nhấc nặng có nhịp, cố thêm một lần, hạ gọn vui vẻ",
+      "review_status": "approved"
+    }
+  ],
+  "reserved_animations": [
+    {
       "id": "s16_focus_timer",
-      "title_vi": "Tập trung",
+      "title_vi": "Tập trung (Reserved)",
       "duration_ms": 4200,
       "kind": "mini_scene",
       "target_fps": 20,
@@ -491,8 +529,9 @@
         "p011",
         "p037"
       ],
-      "action_vi": "Laptop, timer, quay về idle",
-      "review_status": "planned"
+      "status": "reserved",
+      "published_in_library50": false,
+      "reconciliation_note": "Moved to reserved_animations in P5-A so active mini_scene count stays 16 with approved pilot s17_workout promoted. Focus logic merges into s03_coding / pomodoro_focus__v1."
     }
   ]
 }

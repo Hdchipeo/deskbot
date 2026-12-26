@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "p089",
+  "slug": "exercise_weight",
+  "title_vi": "Tạ tập thể dục",
+  "category": "daily_care",
+  "priority": "P1",
+  "batch": "P5-B",
+  "style": "stylized_2p5d_stage_v1",
+  "version": "1.0-p5a",
+  "review_state": "approved",
+  "source": {
+    "type": "blender",
+    "path": "assets/graphics/v2/stage_25d_rev4/blender/nemo_stage_rev4_builder.py",
+    "provenance": "original_nemo",
+    "license": "original_nemo",
+    "pilot_anchor": "stage_25d_rev4/workout_rev4.json"
+  },
+  "material": "matte_rubber_and_satin_metal",
+  "palette": [
+    "weight_dark",
+    "brushed_metal",
+    "robot_hand",
+    "nemo_cyan"
+  ],
+  "camera": "stage_ortho_v1",
+  "brief": {
+    "silhouette": "Wide matte dark barbell with twin robot hands gripping symmetrically across low foreground.",
+    "action_arc": "Focus eyes -> heavy dip -> straining lift with tiny hold tremor -> damped gravity lower -> proud smile.",
+    "key_light": "Rev.4 key #FFF7EB 265 / fill #C8EEFC 122 / rim #35DCFF 135",
+    "occlusion_rule": "Barbell stays below eye line at all heights; full both-eye acting."
+  },
+  "dimensions": {
+    "scale_class": "hero_160_208",
+    "native_w_px": 208,
+    "native_h_px": 160,
+    "even_aligned": true,
+    "l3_w_px": null,
+    "l3_h_px": null
+  },
+  "placement_466": {
+    "anchor_xy_px": [
+      233,
+      335
+    ],
+    "anchor_norm": [
+      0.5,
+      0.72
+    ],
+    "safe_circle_r_px": 200,
+    "eyes_visible_min_pct": 90,
+    "l3_anchor_xy_px": null
+  },
+  "layers": [
+    "bar",
+    "plates_l",
+    "plates_r",
+    "hand_l",
+    "hand_r"
+  ],
+  "roles": [
+    "foreground_hero"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_hand_grip_l",
+    "rig_hand_grip_r"
+  ],
+  "poses": [
+    "idle",
+    "grip",
+    "dip",
+    "lift_strain",
+    "lower",
+    "relax"
+  ],
+  "motion_spec": {
+    "default_motion": "Bounce",
+    "master_fps": 30,
+    "device_fps": 12,
+    "fade_in_ms": 300,
+    "fade_out_ms": 350,
+    "easing": "cubic_ease_in_out",
+    "layer_split": "single_l2"
+  },
+  "budget": {
+    "bytes_per_frame_l2": 99840,
+    "bytes_per_frame_l3": 0,
+    "psram_ring2_kib": 195.0,
+    "psram_reserve_kib": 160,
+    "codec_target": "nga1_lz4"
+  },
+  "sound_profile": {
+    "mode": "foley_actions",
+    "events": {
+      "grip": "fx_weight_grip",
+      "effort": "fx_nemo_effort",
+      "set": "fx_weight_thump"
+    },
+    "notes": "Mapped to assets/graphics/v2/foley/catalog.json (planned audio masters for P5-B)."
+  },
+  "scene_refs": [
+    "s17_workout"
+  ],
+  "legacy_aliases": [],
+  "fallback": "static_prop",
+  "qa_notes": "Anchored to verified Rev.4 wrk_l2 (208x160, 76f@20fps, single-layer). Best pacing reference on DB-001.",
+  "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
+}

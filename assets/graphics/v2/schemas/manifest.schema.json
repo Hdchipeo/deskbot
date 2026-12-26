@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://deskbot.local/schemas/manifest.schema.json",
+  "title": "Nemo Graphics V2 P5 Inventory & Batch Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "milestone",
+    "baseline_commit",
+    "art_direction",
+    "counts",
+    "batch_counts",
+    "pilot_anchors",
+    "runtime_gates",
+    "props",
+    "animations"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "milestone": { "type": "string", "minLength": 1 },
+    "baseline_commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "art_direction": { "const": "stylized_2p5d_stage_v1" },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["props_total", "props_p0", "props_p1", "props_approved", "props_planned", "rigs_not_counted", "animations_active", "animations_reserved", "foley_clips"],
+      "properties": {
+        "props_total": { "const": 100 },
+        "props_p0": { "const": 20 },
+        "props_p1": { "const": 80 },
+        "props_approved": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "props_planned": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "rigs_not_counted": { "type": "integer", "minimum": 1 },
+        "animations_active": { "const": 40 },
+        "animations_reserved": { "type": "integer", "minimum": 0 },
+        "foley_clips": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "batch_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["P5-B", "P5-C", "P5-D", "P5-E"],
+      "properties": {
+        "P5-B": { "const": 20 },
+        "P5-C": { "const": 30 },
+        "P5-D": { "const": 30 },
+        "P5-E": { "const": 20 }
+      }
+    },
+    "pilot_anchors": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scene_id", "pilot_id", "prop_refs", "l2_wh", "l3_wh", "duration_ms", "source_manifest"],
+        "properties": {
+          "scene_id": { "type": "string" },
+          "pilot_id": { "type": "string" },
+          "prop_refs": { "type": "array", "items": { "type": "string" } },
+          "l2_wh": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer" } },
+          "l3_wh": { "type": ["array", "null"], "minItems": 2, "maxItems": 2, "items": { "type": "integer" } },
+          "duration_ms": { "type": "integer" },
+          "source_manifest": { "type": "string" }
+        }
+      }
+    },
+    "runtime_gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v2_default", "gate_12fps", "rev12_2_soak", "rev12_1_fallback_sha256", "psram_reserve_kib", "psram_dma_direct", "full_crc32"],
+      "properties": {
+        "v2_default": { "const": "OFF" },
+        "gate_12fps": { "const": "FAIL" },
+        "rev12_2_soak": { "const": "PARTIAL" },
+        "rev12_1_fallback_sha256": { "type": "string" },
+        "psram_reserve_kib": { "const": 160 },
+        "psram_dma_direct": { "const": false },
+        "full_crc32": { "const": true }
+      }
+    },
+    "props": { "type": "array", "minItems": 100, "maxItems": 100 },
+    "animations": { "type": "array", "minItems": 40, "maxItems": 40 }
+  }
+}

@@ -13,6 +13,7 @@ from PIL import Image
 from .catalog_v2 import load_animations, load_catalog, select_icons, validate_catalog_v2
 from .clip_packer import pack_nga1, pack_staging_bundle, verify_nga1, verify_staging_bundle
 from .motion_compiler import compute_clip_input_hash, evaluate_motion_clip
+from .p5_studio import export_p5_inventory, render_p5a_preview_sheets, validate_p5_studio
 from .qa_graphics import check_icon_qa, render_ab_legacy_sheet, render_multisize_contact_sheet, render_silent_preview_mp4
 from .vector_renderer import rasterize_svg, roundtrip_rgb565a8_image
 
@@ -266,6 +267,36 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _cmd_p5_validate(args: argparse.Namespace) -> int:
+    root = args.graphics_root.resolve()
+    result = validate_p5_studio(root)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0 if result["ok"] else 1
+
+
+def _cmd_inventory(args: argparse.Namespace) -> int:
+    root = args.graphics_root.resolve()
+    out_dir = args.out.resolve()
+    manifest = export_p5_inventory(root, out_dir, baseline_commit=args.baseline)
+    print(json.dumps({
+        "ok": True,
+        "milestone": manifest["milestone"],
+        "baseline_commit": manifest["baseline_commit"],
+        "counts": manifest["counts"],
+        "batch_counts": manifest["batch_counts"],
+        "out": str(out_dir / "manifests"),
+    }, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _cmd_p5_preview(args: argparse.Namespace) -> int:
+    root = args.graphics_root.resolve()
+    out_dir = args.out.resolve()
+    files = render_p5a_preview_sheets(root, out_dir)
+    print(json.dumps({"ok": True, "previews": files}, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nemo-assets", description="Nemo Graphics V2 Asset Factory CLI")
     parser.add_argument("--graphics-root", type=Path, default=DEFAULT_GRAPHICS_ROOT)
@@ -304,6 +335,15 @@ def main(argv: list[str] | None = None) -> int:
     p_ver = sub.add_parser("verify", help="Verify staging bundle SHA256SUMS, LVGL9 .bin, and NGA1 clips")
     p_ver.add_argument("--bundle", type=Path, required=True)
 
+    sub.add_parser("p5-validate", help="Validate P5-A Art Bible, rigs, Foley, 100 prop cards, 40 animations, 6 timelines")
+
+    p_inv = sub.add_parser("inventory", help="Export P5-A inventory manifest JSON and CSV tables")
+    p_inv.add_argument("--baseline", default="0302c31")
+    p_inv.add_argument("--out", type=Path, default=REPO_ROOT / "scenarios" / "dist" / "nemo_p5_a")
+
+    p_p5prev = sub.add_parser("p5-preview", help="Render P5-A visual review sheets (anchors, 6 timelines, 100-prop roadmap)")
+    p_p5prev.add_argument("--out", type=Path, default=REPO_ROOT / "scenarios" / "dist" / "nemo_p5_a")
+
     args = parser.parse_args(argv)
     dispatch = {
         "plan": _cmd_plan,
@@ -312,6 +352,9 @@ def main(argv: list[str] | None = None) -> int:
         "preview": _cmd_preview,
         "pack": _cmd_pack,
         "verify": _cmd_verify,
+        "p5-validate": _cmd_p5_validate,
+        "inventory": _cmd_inventory,
+        "p5-preview": _cmd_p5_preview,
     }
     return dispatch[args.cmd](args)
 

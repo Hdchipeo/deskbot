@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "scene_id": "s06_sketch",
+  "title_vi": "Vẽ tranh (Art Studio)",
+  "status": "approved",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 4800,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": "stage_25d_rev4/art_studio_rev4.json",
+  "prop_refs": ["p042", "p044", "p045", "p062"],
+  "rig_refs": ["rig_stage_ortho_v1", "rig_hand_grip_r", "rig_easel_canvas"],
+  "runtime_mapping": {
+    "director_scene_id": "art_studio",
+    "prop_runtime": "implemented_pilot",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Highest dual-layer PSRAM/SD load in pilot (L2 192x158 + L3 100x136); ring2 default",
+      "V2SceneTimeline lacks audio and servo cue tracks in current firmware"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      { "at_ms": 0, "emotion": "neutral", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 0, "note": "Idle start" },
+      { "at_ms": 267, "emotion": "neutral", "variant": 0, "gaze_x": -0.38, "gaze_y": 0.34, "blink": 0, "note": "Glance down-left before easel enters" },
+      { "at_ms": 800, "emotion": "focused", "variant": 0, "gaze_x": -0.26, "gaze_y": 0.30, "blink": 0, "note": "Paint stroke 1 focus" },
+      { "at_ms": 1400, "emotion": "focused", "variant": 0, "gaze_x": -0.14, "gaze_y": 0.24, "blink": 0, "note": "Follow brush tip" },
+      { "at_ms": 2000, "emotion": "focused", "variant": 0, "gaze_x": -0.24, "gaze_y": 0.28, "blink": 0, "note": "Paint stroke 2 focus" },
+      { "at_ms": 2667, "emotion": "happy", "variant": 1, "gaze_x": -0.18, "gaze_y": 0.20, "blink": 0, "note": "Admire painting" },
+      { "at_ms": 3333, "emotion": "happy", "variant": 2, "gaze_x": -0.06, "gaze_y": 0.26, "blink": 0, "note": "Proud reveal" },
+      { "at_ms": 4200, "emotion": "neutral", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 1, "note": "Recovery blink" }
+    ],
+    "prop": [
+      { "at_ms": 333, "end_ms": 4600, "layer": "L2", "ref": "rig_easel_canvas", "action": "enter_hold_reveal_exit", "anchor_xy_px": [206, 328], "opacity": 1.0, "easing": "cubic_ease_in_out", "note": "Rev.4 art_l2 easel 192x158 (left eye occluded 10-25%)" },
+      { "at_ms": 533, "end_ms": 2667, "layer": "L3", "ref": "p044", "action": "brush_two_contact_strokes", "anchor_xy_px": [261, 220], "opacity": 1.0, "easing": "ease_in_out", "note": "Rev.4 art_l3 brush+hand 100x136" }
+    ],
+    "motion": [
+      { "at_ms": 350, "verb": "look_down_left", "pan_norm": -0.18, "tilt_norm": -0.10, "easing": "ease_in_out", "note": "Follow eyes to easel" },
+      { "at_ms": 1450, "verb": "track_stroke", "pan_norm": -0.10, "tilt_norm": -0.08, "easing": "ease_in_out", "note": "Subtle stroke follow" },
+      { "at_ms": 3250, "verb": "proud_tilt", "pan_norm": 0.08, "tilt_norm": 0.06, "easing": "cubic_ease_out", "note": "Show off revealed art" },
+      { "at_ms": 4220, "verb": "settle_neutral", "pan_norm": 0.0, "tilt_norm": 0.0, "easing": "cubic_ease_out", "note": "Return neutral" }
+    ],
+    "foley": [
+      { "at_ms": 340, "event_id": "easel_in", "clip": "fx_whoosh_soft", "bus": "foley", "gain_db": -16, "loop": false },
+      { "at_ms": 740, "event_id": "paint_dab", "clip": "fx_palette_dab", "bus": "foley", "gain_db": -13, "loop": false },
+      { "at_ms": 1080, "event_id": "stroke_1", "clip": "fx_brush_stroke", "bus": "foley", "gain_db": -10, "loop": false },
+      { "at_ms": 1850, "event_id": "stroke_2", "clip": "fx_brush_stroke", "bus": "foley", "gain_db": -10, "loop": false },
+      { "at_ms": 3180, "event_id": "easel_reveal_turn", "clip": "fx_easel_turn", "bus": "foley", "gain_db": -12, "loop": false }
+    ],
+    "character_sfx": [
+      { "at_ms": 3420, "event_id": "reveal_sparkle", "clip": "fx_nemo_sparkle", "bus": "character_sfx", "gain_db": -14, "loop": false },
+      { "at_ms": 3600, "event_id": "admire_happy", "clip": "fx_nemo_happy", "bus": "character_sfx", "gain_db": -11, "loop": false }
+    ],
+    "ambience": [],
+    "voice_state": [
+      { "at_ms": 0, "state": "allow_wake", "preemptible": true, "note": "Immediate cancel on wake/voice" }
+    ],
+    "markers": [
+      { "at_ms": 267, "beat": "1_anticipation", "kind": "anticipation", "note": "Eyes glance down-left" },
+      { "at_ms": 1080, "beat": "2_stroke1_contact", "kind": "contact", "note": "Brush tip contacts canvas" },
+      { "at_ms": 3180, "beat": "3_reveal_payoff", "kind": "payoff", "note": "Easel flips to painted artwork" },
+      { "at_ms": 4200, "beat": "4_settle", "kind": "settle", "note": "Withdraw & soft blink" }
+    ]
+  }
+}

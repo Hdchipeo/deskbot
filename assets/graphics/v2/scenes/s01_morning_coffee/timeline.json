@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "scene_id": "s01_morning_coffee",
+  "title_vi": "Cà phê sáng",
+  "status": "approved",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 4500,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": "stage_25d_rev4/coffee_rev4.json",
+  "prop_refs": ["p001", "p021"],
+  "rig_refs": ["rig_stage_ortho_v1", "rig_hand_grip_r", "rig_cup_liquid", "rig_steam_ribbon"],
+  "runtime_mapping": {
+    "director_scene_id": "coffee",
+    "prop_runtime": "implemented_pilot",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "V2SceneTimeline lacks audio and servo cue tracks in current firmware",
+      "Ambience + Foley require pre-mix or sfx_ch/bgm_ch sharing when Jukebox is active"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      { "at_ms": 0, "emotion": "neutral", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 0, "note": "Idle start" },
+      { "at_ms": 333, "emotion": "neutral", "variant": 0, "gaze_x": 0.04, "gaze_y": 0.32, "blink": 0, "note": "Eyes lead down toward mug" },
+      { "at_ms": 933, "emotion": "happy", "variant": 0, "gaze_x": 0.02, "gaze_y": 0.22, "blink": 0, "note": "Warm anticipation" },
+      { "at_ms": 1800, "emotion": "surprise", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.14, "blink": 0, "note": "Tiny hot-steam startle" },
+      { "at_ms": 2200, "emotion": "happy", "variant": 2, "gaze_x": 0.0, "gaze_y": 0.10, "blink": 0, "note": "Cozy sip squint" },
+      { "at_ms": 2900, "emotion": "happy", "variant": 1, "gaze_x": 0.0, "gaze_y": 0.16, "blink": 0, "note": "Satisfied smile" },
+      { "at_ms": 3900, "emotion": "neutral", "variant": 0, "gaze_x": 0.0, "gaze_y": 0.0, "blink": 1, "note": "Soft blink back to idle" }
+    ],
+    "prop": [
+      { "at_ms": 467, "end_ms": 3867, "layer": "L2", "ref": "p001", "action": "enter_lift_sip_lower", "anchor_xy_px": [264, 301], "opacity": 1.0, "easing": "cubic_ease_in_out", "note": "Rev.4 cof_l2 mug+hand 174x162" },
+      { "at_ms": 600, "end_ms": 3667, "layer": "L3", "ref": "rig_steam_ribbon", "action": "steam_curl_rise", "anchor_xy_px": [234, 231], "opacity": 0.9, "easing": "ease_out", "note": "Rev.4 cof_l3 steam 68x120" }
+    ],
+    "motion": [
+      { "at_ms": 420, "verb": "look_down", "pan_norm": 0.04, "tilt_norm": -0.18, "easing": "ease_in_out", "note": "Follow eyes after 87ms lead" },
+      { "at_ms": 1820, "verb": "tiny_recoil", "pan_norm": 0.0, "tilt_norm": 0.08, "easing": "ease_out", "note": "Hot sip micro pull-back" },
+      { "at_ms": 2700, "verb": "small_nod", "pan_norm": 0.0, "tilt_norm": -0.12, "easing": "ease_in_out", "note": "Satisfied nod" },
+      { "at_ms": 3850, "verb": "settle_neutral", "pan_norm": 0.0, "tilt_norm": 0.0, "easing": "cubic_ease_out", "note": "Return neutral" }
+    ],
+    "foley": [
+      { "at_ms": 500, "event_id": "mug_lift", "clip": "fx_ceramic_lift", "bus": "foley", "gain_db": -10, "loop": false },
+      { "at_ms": 1200, "event_id": "steam_puff", "clip": "fx_steam_puff", "bus": "foley", "gain_db": -18, "loop": false },
+      { "at_ms": 1760, "event_id": "coffee_sip", "clip": "fx_sip", "bus": "foley", "gain_db": -11, "loop": false },
+      { "at_ms": 3620, "event_id": "mug_set", "clip": "fx_ceramic_set", "bus": "foley", "gain_db": -9, "loop": false }
+    ],
+    "character_sfx": [
+      { "at_ms": 1840, "event_id": "steam_oops", "clip": "fx_nemo_surprise", "bus": "character_sfx", "gain_db": -14, "loop": false },
+      { "at_ms": 2450, "event_id": "cozy_happy", "clip": "fx_nemo_happy", "bus": "character_sfx", "gain_db": -11, "loop": false }
+    ],
+    "ambience": [
+      { "at_ms": 0, "stop_ms": 4400, "event_id": "morning_bed", "clip": "amb_morning_room", "bus": "ambience", "gain_db": -26, "fade_ms": 350, "loop": true }
+    ],
+    "voice_state": [
+      { "at_ms": 0, "state": "allow_wake", "preemptible": true, "note": "Wake/voice immediately cancels scene and stops audio buses" }
+    ],
+    "markers": [
+      { "at_ms": 333, "beat": "1_anticipation", "kind": "anticipation", "note": "Eyes glance down before mug lifts" },
+      { "at_ms": 1760, "beat": "2_sip_action", "kind": "contact", "note": "Mug rim meets lip zone" },
+      { "at_ms": 1840, "beat": "3_hot_payoff", "kind": "payoff", "note": "Playful tiny steam startle" },
+      { "at_ms": 3900, "beat": "4_settle", "kind": "settle", "note": "Return neutral idle with soft blink" }
+    ]
+  }
+}

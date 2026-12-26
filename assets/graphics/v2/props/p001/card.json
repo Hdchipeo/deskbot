@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "id": "p001",
+  "slug": "coffee_mug",
+  "title_vi": "Ly cà phê",
+  "category": "food_drink",
+  "priority": "P0",
+  "batch": "P5-B",
+  "style": "stylized_2p5d_stage_v1",
+  "version": "1.0-p5a",
+  "review_state": "approved",
+  "source": {
+    "type": "blender",
+    "path": "assets/graphics/v2/stage_25d_rev4/blender/nemo_stage_rev4_builder.py",
+    "provenance": "original_nemo",
+    "license": "original_nemo",
+    "pilot_anchor": "stage_25d_rev4/coffee_rev4.json"
+  },
+  "material": "matte_ceramic",
+  "palette": [
+    "cream_matte",
+    "mug_ceramic",
+    "espresso",
+    "steam_mist"
+  ],
+  "camera": "stage_ortho_v1",
+  "brief": {
+    "silhouette": "Rounded cream-glazed matte ceramic mug with clear viewer-right handle and 2-3 translucent steam ribbons.",
+    "action_arc": "Eyes lead down -> weighted hand lift -> gentle tilt sip -> cozy steam startle/smile -> lower settle.",
+    "key_light": "Rev.4 key #FFF7EB 265 / fill #C8EEFC 122 / rim #35DCFF 135",
+    "occlusion_rule": "Foreground low center; both eyes remain readable during sip and smile."
+  },
+  "dimensions": {
+    "scale_class": "hero_160_208",
+    "native_w_px": 174,
+    "native_h_px": 162,
+    "even_aligned": true,
+    "l3_w_px": 68,
+    "l3_h_px": 120
+  },
+  "placement_466": {
+    "anchor_xy_px": [
+      264,
+      301
+    ],
+    "anchor_norm": [
+      0.57,
+      0.65
+    ],
+    "safe_circle_r_px": 200,
+    "eyes_visible_min_pct": 85,
+    "l3_anchor_xy_px": [
+      234,
+      231
+    ]
+  },
+  "layers": [
+    "body",
+    "handle",
+    "liquid",
+    "hand",
+    "steam"
+  ],
+  "roles": [
+    "foreground_hero",
+    "foreground_fx"
+  ],
+  "rig_refs": [
+    "rig_stage_ortho_v1",
+    "rig_hand_grip_r",
+    "rig_cup_liquid",
+    "rig_steam_ribbon"
+  ],
+  "poses": [
+    "idle",
+    "look",
+    "raise",
+    "sip",
+    "lower",
+    "settle"
+  ],
+  "motion_spec": {
+    "default_motion": "Steam",
+    "master_fps": 30,
+    "device_fps": 12,
+    "fade_in_ms": 300,
+    "fade_out_ms": 350,
+    "easing": "cubic_ease_in_out",
+    "layer_split": "dual_l2_l3"
+  },
+  "budget": {
+    "bytes_per_frame_l2": 84564,
+    "bytes_per_frame_l3": 24480,
+    "psram_ring2_kib": 213.0,
+    "psram_reserve_kib": 160,
+    "codec_target": "ngp1_lz4"
+  },
+  "sound_profile": {
+    "mode": "foley_actions",
+    "events": {
+      "lift": "fx_ceramic_lift",
+      "sip": "fx_sip",
+      "steam": "fx_steam_puff",
+      "set": "fx_ceramic_set"
+    },
+    "notes": "Mapped to assets/graphics/v2/foley/catalog.json (planned audio masters for P5-B)."
+  },
+  "scene_refs": [
+    "s01_morning_coffee"
+  ],
+  "legacy_aliases": [
+    "coffee_cup",
+    "kCoffeeCup",
+    "kPixCoffee"
+  ],
+  "fallback": "static_prop",
+  "qa_notes": "Anchored to verified Rev.4 cof_l2 (174x162, 68f@20fps) and cof_l3 (68x120, 68f@20fps). Dual-layer admitted on DB-001.",
+  "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
+}
