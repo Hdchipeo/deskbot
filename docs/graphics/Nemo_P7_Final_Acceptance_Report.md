@@ -73,3 +73,13 @@
 2. **DMA Headroom khi False Wake-Word:** Chống `dma_min` rơi xuống `3,059 B` khi MQTT/UDP voice mở đồng thời với Jukebox (`≥ 4,096 B` cứng).
 3. **Physical Servo Calibration & 2ch Hardware Stem Mixer:** Wire mapping vật lý servo & audio stem trên DB-001.
 4. **D1/DO Persistence:** Chuyển in-memory staging Map ở `nemo_graphics_v2_api.mjs` sang bảng D1 trước khi đưa lên production.
+
+---
+
+## 6. Unified Integration with `feat/nemo-voice-gateway`
+
+- **Remote:** `https://github.com/Hdchipeo/deskbot.git`
+- **Branch URL:** `https://github.com/Hdchipeo/deskbot/tree/feat/nemo-graphics-v2`
+- **Base Ref:** `origin/feat/nemo-voice-gateway` (`8d169d7`)
+- **Integration Invariants:** `V2 = OFF` default; `Library50`, `ota_0`, NVS, and Voice Gateway routes/D1 tables untouched; `kMinPsramReserveBytes = 160 KiB`; full ROM CRC32; `psram_dma_direct = false`; fallback **Rev.12.1** (`cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d`).
+- **Release Gate:** Review branch ready; **NO merge to `main`, NO production deploy** until P7 physical bench acceptance completes.
