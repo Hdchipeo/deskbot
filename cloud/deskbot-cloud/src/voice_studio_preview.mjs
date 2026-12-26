@@ -116,7 +116,7 @@ export async function handleOwnerStudioPreview(request, env, device, deps = {}) 
   if (!desired.config_json) return studioError("preview_not_ready", 404);
   const spec = JSON.parse(desired.config_json);
   spec.dsp_profile = desired.dsp_override ?? spec.dsp_profile;
-  if (desired.preset === "english_practice" || desired.language !== "vi-VN") {
+  if (desired.preset === "english_practice" || spec.language !== "vi-VN" || (desired.language && desired.language !== "vi-VN")) {
     return studioError("preview_not_ready", 404);
   }
   const response = await studioPreview(env, bucket, desired.raw_key, spec, body,

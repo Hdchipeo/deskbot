@@ -313,3 +313,33 @@ test("preview isolates draft WAVs, coalesces cache misses, caps quota and rechec
     return wav(4096);
   } }), 403);
 });
+
+test("admin audition settings are versioned while the live profile stays approved", async t => {
+  const f = await fixture(t);
+  const catalog = (await check(f.admin(ADMIN))).catalog;
+  assert.deepEqual(catalog.voices, ["Zephyr", "Sadachbia"]);
+  const preview = { pitch: 3, formant: 1.06, eq_low: -2, eq_high: 3 };
+  await check(f.admin(ADMIN, "POST", { ...draft, language: "en-US", preview }), 400);
+  await check(f.admin(ADMIN, "POST", { ...draft, voice: "Sadachbia", dsp_profile: "bypass", preview }), 400);
+  await check(f.admin(ADMIN, "POST", { ...draft, preview: { ...preview, eq_high: 7 } }), 400);
+  await check(f.admin(ADMIN, "POST", { ...draft, preview }), 201);
+  assert.deepEqual((await check(f.admin(ADMIN))).presets[0].draft.preview, preview);
+  await publish(f);
+  await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version: 1, sound_preset_id: draft.id }));
+  const old = (await check(f.authorize(A, "studio_a01"))).snapshot;
+  assert.equal(old.dsp_profile, ZEPHYR_PROFILE);
+  assert.equal(old.preview, undefined);
+
+  f.sqlite.prepare("UPDATE voice_studio_presets SET draft_raw_key=? WHERE id=?").run("test-raw", draft.id);
+  await check(f.admin(draftPath("draft"), "PATCH", { ...draft, expected_version: 2, preview: {...preview, pitch: 2.1} }));
+  assert.equal((await check(f.admin(ADMIN))).presets[0].draft_has_raw, true);
+  await check(f.admin(draftPath("draft"), "PATCH", {
+    ...draft, expected_version: 3, language: "en-US", persona: catalog.personas[1], dsp_profile: "bypass", preview,
+  }));
+  assert.equal((await check(f.admin(ADMIN))).presets[0].draft_has_raw, false);
+  await publish(f, 4);
+  const next = (await check(f.authorize(A, "studio_a02"))).snapshot;
+  assert.equal(next.language, "en-US");
+  assert.equal(next.voice_persona, catalog.personas[1]);
+  assert.equal(next.dsp_profile, "bypass");
+});

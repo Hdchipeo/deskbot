@@ -2,6 +2,10 @@
 export const ZEPHYR_PROFILE = "zephyr-38-8-p2-f103-v1";
 export const STUDIO_PERSONA = "nemo_youthful_v1";
 const BYPASS = "bypass";
+const CATALOG = {
+  voices: ["Zephyr", "Sadachbia"], locales: ["vi-VN", "en-US"],
+  personas: [STUDIO_PERSONA, "nemo_youthful_vi_v1"], profiles: [ZEPHYR_PROFILE, BYPASS],
+};
 const PRESET_ID = /^[a-z][a-z0-9_-]{1,39}$/;
 const SESSION_ID = /^[a-zA-Z0-9_-]{8,64}$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -31,15 +35,27 @@ export const digestFields = (fields) => digestHex(new TextEncoder().encode(JSON.
 
 function parseDraft(body) {
   if (typeof body.label !== "string" || !body.label.trim() || body.label.length > 80 ||
-      !["Zephyr", "Sadachbia"].includes(body.voice) ||
+      !CATALOG.voices.includes(body.voice) ||
       ![BYPASS, ZEPHYR_PROFILE].includes(body.dsp_profile) ||
       (body.voice === "Sadachbia" && body.dsp_profile !== BYPASS)) return null;
+  const language = body.language ?? "vi-VN";
+  const persona = body.persona ?? STUDIO_PERSONA;
+  if (!CATALOG.locales.includes(language) || !CATALOG.personas.includes(persona) ||
+      (body.dsp_profile === ZEPHYR_PROFILE && (language !== "vi-VN" || persona !== STUDIO_PERSONA))) return null;
+  const preview = body.preview;
+  if (preview !== undefined && (!preview || !Number.isFinite(preview.pitch) ||
+      Math.round(preview.pitch * 10) / 10 !== preview.pitch || Math.abs(preview.pitch) > 4 ||
+      !Number.isFinite(preview.formant) || Math.round(preview.formant * 100) / 100 !== preview.formant ||
+      preview.formant < 0.95 || preview.formant > 1.08 ||
+      ![preview.eq_low, preview.eq_high].every(value => Number.isInteger(value) && Math.abs(value) <= 6) ||
+      (body.voice === "Sadachbia" && (preview.pitch !== 0 || preview.formant !== 1 || preview.eq_low !== 0 || preview.eq_high !== 0)))) return null;
   return {
     label: body.label.trim(),
     voice: body.voice,
     model: "gemini-live-1",
-    language: "vi-VN",
-    persona: STUDIO_PERSONA,
+    language,
+    persona,
+    ...(preview ? { preview: { pitch: preview.pitch, formant: preview.formant, eq_low: preview.eq_low, eq_high: preview.eq_high } } : {}),
     dsp_profile: body.dsp_profile,
   };
 }
@@ -51,7 +67,7 @@ async function adminPresets(request, db, path) {
       db.prepare("SELECT id,label,version,active_revision,draft_json,(draft_raw_key IS NOT NULL) AS draft_has_raw FROM voice_studio_presets ORDER BY id"),
       db.prepare("SELECT default_preset_id,version FROM voice_studio_settings WHERE id=1"),
     ]);
-    return studioJson({ ok: true, presets: rows.results.map(adminPreset), defaults: defaults.results[0] });
+    return studioJson({ ok: true, presets: rows.results.map(adminPreset), defaults: defaults.results[0], catalog: CATALOG });
   }
   const history = path.slice(prefix.length).match(/^\/([a-z][a-z0-9_-]{1,39})\/revisions$/);
   if (history && request.method === "GET") {
@@ -93,9 +109,10 @@ async function adminPresets(request, db, path) {
     if (!draft) return studioError("invalid_preset", 400);
     const encoded = JSON.stringify(draft);
     const row = await db.prepare(`UPDATE voice_studio_presets
-      SET draft_raw_key=CASE WHEN json_extract(draft_json,'$.voice')=? THEN draft_raw_key END,
+      SET draft_raw_key=CASE WHEN json_extract(draft_json,'$.voice')=?
+        AND json_extract(draft_json,'$.language')=? AND json_extract(draft_json,'$.persona')=? THEN draft_raw_key END,
           label=?,draft_json=?,version=version+1
-      WHERE id=? AND version=? RETURNING *`).bind(draft.voice, draft.label, encoded, id, body.expected_version).first();
+      WHERE id=? AND version=? RETURNING *`).bind(draft.voice, draft.language, draft.persona, draft.label, encoded, id, body.expected_version).first();
     return row ? studioJson({ ok: true, preset: adminPreset(row) }) : studioError("preset_conflict", 409);
   }
   if (action === "publish") {
@@ -154,20 +171,7 @@ export async function handleDeviceStudioConfig(request, env, device) {
   if (!db) return studioError("database_unavailable", 503);
   const row = await findOwnedDesired(db, device);
   if (!row) return studioError("device_forbidden", 403);
-  if (request.method === "GET") {
-    const { snapshot } = await makeSnapshot(row);
-    const applied = await db.prepare(`SELECT a.status,a.actual_dsp,a.config_version,a.preset_id,a.revision,a.snapshot_hash,a.applied_at
-      FROM voice_studio_applied a JOIN devices d ON d.device_id=a.device_id
-      WHERE a.device_id=? AND d.owner_user_id=? AND a.ownership_epoch=? AND d.ownership_version=a.ownership_epoch`)
-      .bind(device.device_id, device.owner_user_id, device.ownership_version).first();
-    if (!await findOwnedDesired(db, device)) return studioError("device_forbidden", 403);
-    return studioJson({ ok: true, config_version: row.config_version,
-      sound_preset_id: row.sound_preset_id, pinned_revision: row.pinned_revision,
-      dsp_override: row.dsp_override, desired: snapshot, applied: applied && {
-        ...applied, preset_id: applied.preset_id || null, revision: applied.revision || null,
-        is_current: applied.snapshot_hash === snapshot.snapshot_hash,
-      } });
-  }
+  if (request.method === "GET") return readStudioDevice(db, row, device);
   if (request.method !== "PATCH") return studioError("method_not_allowed", 405);
   const body = await objectBody(request);
   if (!body || !positiveInt(body.expected_config_version) ||
@@ -210,13 +214,39 @@ export async function handleDeviceStudioConfig(request, env, device) {
   return studioJson({ ok: true, ...saved });
 }
 
+export async function handleAdminStudioDevice(request, env, deviceId) {
+  if (request.method !== "GET") return studioError("method_not_allowed", 405);
+  const db = env.NEMO_DB;
+  if (!db) return studioError("database_unavailable", 503);
+  const row = await db.prepare("SELECT * FROM voice_studio_desired WHERE device_id=?").bind(deviceId).first();
+  return row ? readStudioDevice(db, row) : studioError("device_not_found", 404);
+}
+
+async function readStudioDevice(db, row, device) {
+  const { snapshot } = await makeSnapshot(row);
+  const applied = await db.prepare(`SELECT status,actual_dsp,config_version,preset_id,revision,snapshot_hash,applied_at
+    FROM voice_studio_applied WHERE device_id=? AND ownership_epoch=?`)
+    .bind(row.device_id, row.ownership_epoch).first();
+  const current = await db.prepare("SELECT ownership_version FROM devices WHERE device_id=?").bind(row.device_id).first();
+  if (current?.ownership_version !== row.ownership_epoch || (device && !await findOwnedDesired(db, device))) {
+    return studioError(device ? "device_forbidden" : "device_changed", device ? 403 : 409);
+  }
+  return studioJson({ ok: true, config_version: row.config_version, mode: row.mode,
+    sound_preset_id: row.sound_preset_id, pinned_revision: row.pinned_revision,
+    dsp_override: row.dsp_override, desired: snapshot, applied: applied && {
+      ...applied, preset_id: applied.preset_id || null, revision: applied.revision || null,
+      is_current: applied.snapshot_hash === snapshot.snapshot_hash && row.mode === "nemo_pilot",
+    } });
+}
+
 async function makeSnapshot(row) {
   const studio = row.config_json ? JSON.parse(row.config_json) : null;
-  const language = row.preset === "english_practice" ? "en-US" : (row.language || "vi-VN");
+  const legacyLanguage = row.language && row.language !== "vi-VN" ? row.language : null;
+  const language = row.preset === "english_practice" ? "en-US" : (legacyLanguage || studio?.language || "vi-VN");
   const model = row.model || "gemini-live-1";
   const voice = studio?.voice ?? row.voice ?? "";
   const requested = row.dsp_override ?? studio?.dsp_profile ?? null;
-  const dsp_profile = requested === ZEPHYR_PROFILE && (voice !== "Zephyr" || language !== "vi-VN" || model !== "gemini-live-1")
+  const dsp_profile = requested === ZEPHYR_PROFILE && (voice !== "Zephyr" || language !== "vi-VN" || model !== "gemini-live-1" || (studio && studio.persona !== STUDIO_PERSONA))
     ? BYPASS : requested;
   const snapshot = {
     schema_version: 1, device_id: row.device_id, ownership_epoch: row.ownership_epoch,

@@ -1,4 +1,4 @@
-import { handleAdminStudioPresets } from "./voice_studio.mjs";
+import { handleAdminStudioDevice, handleAdminStudioPresets } from "./voice_studio.mjs";
 import { handleAdminStudioPreview } from "./voice_studio_preview.mjs";
 import {privacyPage} from "./privacy.mjs";
 import {MusicLookup} from "./music_lookup.mjs";
@@ -1227,6 +1227,9 @@ export default {
         logEvent("info", "device_transfer_released", { deviceId, user: auth.email });
         return jsonResp({ ok: true, device_id: deviceId, transfer_released: true });
       }
+
+      const studioDevice = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/voice-config\/studio$/);
+      if (studioDevice) return handleAdminStudioDevice(request, env, studioDevice[1]);
 
       const voiceCfgMatch = path.match(/^\/api\/device\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);
       if (voiceCfgMatch) {

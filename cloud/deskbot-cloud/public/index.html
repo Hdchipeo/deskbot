@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deskbot Studio · CHOTDIY</title>
   <link rel="stylesheet" href="/assets/fonts/fonts.css" />
+  <link rel="stylesheet" href="/assets/voice-studio.css" />
   <style>
     :root {
       --bg:#fff; --card:#fff; --card2:#f5f5f7; --border:#e5e5ea;
@@ -841,10 +842,69 @@
         <div class="page-heading">
           <div>
             <div class="eyebrow">08 / TRỢ LÝ GIỌNG NÓI</div>
-            <h1 id="voiceTitle">Nemo Voice Gateway</h1>
-            <p>Quản lý hạn mức, Kill Switch, cấu hình từng robot và theo dõi phiên hội thoại.</p>
+            <h1 id="voiceTitle">Nemo Voice Studio</h1>
+            <p>Quản lý preset, nghe thử và kiểm tra cấu hình robot đã xác nhận.</p>
           </div>
-          <button id="vgRefreshBtn" onclick="loadVoiceGatewayPanel()">Làm mới <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"/></svg></button>
+          <button id="vgRefreshBtn" onclick="loadVoiceGatewayPanel(); window.nemoVoiceStudio?.enter(activeDevice)">Làm mới <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"/></svg></button>
+        </div>
+
+        <div id="nvs" class="nvs">
+          <div class="nvs-status card">
+            <div><span class="nvs-caption">Robot đang chọn</span><strong id="nvs-device">—</strong></div>
+            <div><span class="nvs-caption">Desired revision</span><strong id="nvs-desired">—</strong></div>
+            <div><span class="nvs-caption">Applied revision</span><strong id="nvs-applied">—</strong></div>
+            <span id="nvs-ack" class="pill" aria-live="polite">Đang tải</span>
+          </div>
+          <div class="nvs-workbench">
+            <aside class="card">
+              <h2>Preset</h2>
+              <div id="nvs-presets" class="nvs-list"></div>
+              <button id="nvs-new" type="button">+ Tạo bản nháp</button>
+            </aside>
+            <div class="card nvs-editor">
+              <h2>Bản nháp</h2>
+              <p id="nvs-notice" role="status"></p>
+              <fieldset id="nvs-form" disabled>
+                <div class="nvs-formgrid">
+                  <label>Mã preset <input id="nvs-id" maxlength="40" placeholder="zephyr-b"></label>
+                  <label>Tên preset <input id="nvs-label" maxlength="80"></label>
+                  <label>Voice <select id="nvs-voice"></select></label>
+                  <label>Locale <select id="nvs-language"></select></label>
+                  <label>Persona <select id="nvs-persona"></select></label>
+                  <label>DSP hội thoại <select id="nvs-profile"></select></label>
+                </div>
+                <div class="nvs-preview-head">
+                  <h3>Preview A/B</h3>
+                  <p>Pitch, formant và EQ tại đây dành cho bản nghe thử. DSP hội thoại dùng profile đã duyệt theo cờ robot.</p>
+                </div>
+                <div class="nvs-sliders">
+                  <div><label for="nvs-pitch">Pitch</label><output id="nvs-pitch-value" for="nvs-pitch"></output><input id="nvs-pitch" type="range" min="-4" max="4" step=".1"></div>
+                  <div><label for="nvs-formant">Formant</label><output id="nvs-formant-value" for="nvs-formant"></output><input id="nvs-formant" type="range" min=".95" max="1.08" step=".01"></div>
+                  <div><label for="nvs-low">EQ low</label><output id="nvs-low-value" for="nvs-low"></output><input id="nvs-low" type="range" min="-6" max="6" step="1"></div>
+                  <div><label for="nvs-high">EQ high</label><output id="nvs-high-value" for="nvs-high"></output><input id="nvs-high" type="range" min="-6" max="6" step="1"></div>
+                </div>
+                <div class="nvs-sample">
+                  <label>Mẫu nguồn PCM WAV <input id="nvs-file" type="file" accept=".wav,audio/wav"></label>
+                  <button id="nvs-upload" type="button">Nạp WAV</button>
+                  <button id="nvs-preview" type="button">Tải A/B</button>
+                </div>
+                <p id="nvs-sample-state" class="nvs-help">PCM16 mono 24 kHz, tối đa 10 giây.</p>
+                <div class="nvs-ab">
+                  <label>A · Raw <audio id="nvs-raw" controls preload="metadata" aria-label="A Raw"></audio></label>
+                  <label>B · Processed <audio id="nvs-processed" controls preload="metadata" aria-label="B Processed"></audio></label>
+                </div>
+                <div class="row nvs-actions">
+                  <button type="button" id="nvs-save" class="pri">Save Draft</button>
+                  <button type="button" id="nvs-publish">Publish</button>
+                  <button type="button" id="nvs-reload" hidden>Tải lại bản mới nhất</button>
+                </div>
+                <div class="nvs-history">
+                  <label>Revision đã publish <select id="nvs-history"></select></label>
+                  <button type="button" id="nvs-rollback">Rollback</button>
+                </div>
+              </fieldset>
+            </div>
+          </div>
         </div>
 
         <div class="grid">
@@ -1005,6 +1065,7 @@
 
   <dialog id="mediaPicker" class="media-picker" aria-labelledby="mediaPickerTitle"><div class="list-heading"><h2 id="mediaPickerTitle">Chọn ảnh từ microSD</h2><button onclick="closeMediaPicker()" aria-label="Đóng chọn ảnh">Đóng</button></div><div class="row"><button data-device-action onclick="loadMediaPicker('media/gifs')">GIF</button><button data-device-action onclick="loadMediaPicker('media/wallpapers')">Hình nền</button></div><p id="mediaPickerPath" class="mono"></p><div id="mediaPickerList" class="list" aria-live="polite"></div></dialog>
   <script src="/assets/studio.js"></script>
+  <script src="/assets/voice-studio.js"></script>
   <script>
     let ws = null;
     let pending = new Map();
@@ -1033,7 +1094,8 @@
         document.getElementById("authBadge").textContent = `${d.mode}: ${d.email}`;
         if (d.mode === "session") document.getElementById("logoutBtn").classList.remove("hidden");
         measureHeader();
-        connectWs();
+        if (document.getElementById("deviceId").value.trim()) connectWs();
+        if (!activeDevice && document.body.dataset.page === "voice") window.nemoVoiceStudio?.enter("");
       } else {
         document.getElementById("loginView").classList.remove("hidden");
         document.getElementById("appView").classList.add("hidden");
@@ -1144,7 +1206,8 @@
       }
       toggleMenu(false);
       if (id === "mic") enterMicTab(); else leaveMicTab();
-      if (id === "voice") loadVoiceGatewayPanel();
+      if (id === "voice") { loadVoiceGatewayPanel(); window.nemoVoiceStudio?.enter(activeDevice); }
+      else window.nemoVoiceStudio?.leave();
       if (id === "ctrl" && deviceOnline && transportConnected) loadSubtitleConfig();
       if ((id === "ctrl" || id === "home") && scenarioFamilies === null && !catalogLoading && deviceOnline && transportConnected) loadScenarios();
       document.getElementById("mainContent").focus({preventScroll:true});
@@ -1273,7 +1336,7 @@
       resetDeviceView();
       document.getElementById("overviewDevice").textContent = dev;
       renderConnection();
-      if (document.body.dataset.page === "voice") loadVoiceGatewayPanel();
+      if (document.body.dataset.page === "voice") { loadVoiceGatewayPanel(); window.nemoVoiceStudio?.enter(activeDevice); }
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       const socket = new WebSocket(`${proto}//${location.host}/ws/client?device=${encodeURIComponent(dev)}`);
       ws = socket;
