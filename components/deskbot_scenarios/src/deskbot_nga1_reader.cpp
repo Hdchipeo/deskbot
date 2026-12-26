@@ -718,7 +718,8 @@ bool NgaPackManifest::LoadFromFile(const char* manifest_abs_path, char* err, siz
         const V2SceneId sid = V2SceneFromName(id_str);
         if (sid == V2SceneId::kNone) continue;
 
-        V2SceneTimeline tl{};
+        V2SceneTimeline& tl = scenes[scene_count];
+        std::memset(&tl, 0, sizeof(V2SceneTimeline));
         tl.id = sid;
         int64_t dur = 0;
         if (ExtractJsonInt(sblk, "duration_ms", dur) && dur > 0) {
@@ -793,7 +794,7 @@ bool NgaPackManifest::LoadFromFile(const char* manifest_abs_path, char* err, siz
                 }
             }
         }
-        scenes[scene_count++] = tl;
+        scene_count++;
     }
 
     if (scene_count == 0U) {

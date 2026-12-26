@@ -90,7 +90,9 @@ void GraphicsV2Director::SetSceneCatalog(const V2SceneTimeline* scenes, size_t c
 }
 
 bool GraphicsV2Director::RegisterBuiltinPilotTimelines() {
-    std::array<V2SceneTimeline, 6> catalog{};
+    // Populate member scenes_ in-place to avoid an 8.3 KiB stack array on ESP32-S3's 8 KiB main_task stack.
+    std::memset(scenes_.data(), 0, sizeof(scenes_));
+    auto& catalog = scenes_;
 
     // 1. Art Studio / Sketch (approved — s06_sketch)
     catalog[0].id = V2SceneId::kArtStudio;
@@ -208,7 +210,8 @@ bool GraphicsV2Director::RegisterBuiltinPilotTimelines() {
     catalog[5].audio_cue_count = 1;
     catalog[5].audio_cues[0] = {1200, 0, V2AudioBus::kCharacterSfx, 62, false, "sfx/fx_yawn.ogg"};
 
-    SetSceneCatalog(catalog.data(), catalog.size());
+    scene_count_ = 6U;
+    SyncStatus();
     return true;
 }
 
