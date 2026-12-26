@@ -8,7 +8,7 @@
   "batch": "P5-B",
   "style": "stylized_2p5d_stage_v1",
   "version": "1.0-p5a",
-  "review_state": "review_required",
+  "review_state": "approved",
   "source": {
     "type": "blender",
     "path": "assets/graphics/v2/p5b/blender/nemo_p5b_builder.py",
@@ -30,8 +30,8 @@
   },
   "dimensions": {
     "scale_class": "prop_96_128",
-    "native_w_px": 58,
-    "native_h_px": 128,
+    "native_w_px": 62,
+    "native_h_px": 136,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null
@@ -75,9 +75,9 @@
     "layer_split": "single_l2"
   },
   "budget": {
-    "bytes_per_frame_l2": 22272,
+    "bytes_per_frame_l2": 25296,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 43.5,
+    "psram_ring2_kib": 49.4,
     "psram_reserve_kib": 160,
     "codec_target": "nga1_lz4"
   },
@@ -93,6 +93,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-B.1 refined (58x128, bin=22284 B, edge_opaque=0, eye_occ=0.51%, fringe_suspect=0).",
-  "reviewer_feedback": null
+  "qa_notes": "P5-B.1 refined (62x136, bin=25308 B, edge_opaque=0, eye_occ=0.69%, fringe_suspect=0).",
+  "reviewer_feedback": "P5-B.1 finalized & approved per user instruction (4 spatial/acting fixes verified)."
 }

@@ -8,7 +8,7 @@
   "batch": "P5-B",
   "style": "stylized_2p5d_stage_v1",
   "version": "1.0-p5a",
-  "review_state": "review_required",
+  "review_state": "approved",
   "source": {
     "type": "blender",
     "path": "assets/graphics/v2/p5b/blender/nemo_p5b_builder.py",
@@ -32,8 +32,8 @@
   },
   "dimensions": {
     "scale_class": "prop_96_128",
-    "native_w_px": 128,
-    "native_h_px": 96,
+    "native_w_px": 136,
+    "native_h_px": 102,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null
@@ -78,9 +78,9 @@
     "layer_split": "single_l2"
   },
   "budget": {
-    "bytes_per_frame_l2": 36864,
+    "bytes_per_frame_l2": 41616,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 72.0,
+    "psram_ring2_kib": 81.3,
     "psram_reserve_kib": 160,
     "codec_target": "nga1_lz4"
   },
@@ -96,6 +96,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-B.1 refined (128x96, bin=36876 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
-  "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
+  "qa_notes": "P5-B.1 refined (136x102, bin=41628 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
+  "reviewer_feedback": "P5-B.1 finalized & approved per user instruction (4 spatial/acting fixes verified)."
 }

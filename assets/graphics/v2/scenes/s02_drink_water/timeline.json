@@ -2,7 +2,7 @@
   "schema_version": 1,
   "scene_id": "s02_drink_water",
   "title_vi": "Uống nước",
-  "status": "review_required",
+  "status": "approved",
   "clock": "scene_monotonic_ms",
   "duration_ms": 3600,
   "master_fps": 30,

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "scene_id": "s08_bedtime",
   "title_vi": "Đi ngủ êm dịu",
-  "status": "review_required",
+  "status": "approved",
   "clock": "scene_monotonic_ms",
   "duration_ms": 5500,
   "master_fps": 30,
@@ -10,12 +10,10 @@
   "interrupt_policy": "voice_preempts_scene",
   "pilot_anchor": null,
   "prop_refs": [
-    "p082",
     "p080"
   ],
   "rig_refs": [
-    "rig_stage_ortho_v1",
-    "rig_fabric_fold"
+    "rig_stage_ortho_v1"
   ],
   "runtime_mapping": {
     "director_scene_id": null,
@@ -24,7 +22,7 @@
     "servo_runtime": "normalized_cue_not_wired_to_director",
     "gaps": [
       "New P5-B.1 canary scene: requires V2SceneId expansion in GraphicsV2Director",
-      "p081 bed intentionally excluded from scene and preserved in catalog for future props"
+      "p081 bed, p082 pillow, and p083 blanket completely excluded from scene (preserved in catalog)"
     ]
   },
   "tracks": {
@@ -39,25 +37,25 @@
         "note": "Awake neutral start"
       },
       {
-        "at_ms": 480,
+        "at_ms": 500,
         "emotion": "neutral",
         "variant": 0,
         "gaze_x": 0.0,
-        "gaze_y": 0.08,
+        "gaze_y": 0.06,
         "blink": 1,
         "note": "Soft awake blink"
       },
       {
-        "at_ms": 1000,
+        "at_ms": 1050,
         "emotion": "surprise",
         "variant": 0,
         "gaze_x": 0.0,
         "gaze_y": -0.06,
         "blink": 0,
-        "note": "Big yawn inhale"
+        "note": "Yawn inhale wide open"
       },
       {
-        "at_ms": 1620,
+        "at_ms": 1650,
         "emotion": "relaxed",
         "variant": 1,
         "gaze_x": 0.0,
@@ -66,13 +64,22 @@
         "note": "Cozy yawn exhale squint"
       },
       {
-        "at_ms": 2380,
+        "at_ms": 2350,
         "emotion": "sleepy",
         "variant": 0,
         "gaze_x": -0.04,
+        "gaze_y": 0.2,
+        "blink": 1,
+        "note": "Lids starting to droop"
+      },
+      {
+        "at_ms": 3150,
+        "emotion": "sleepy",
+        "variant": 1,
+        "gaze_x": -0.06,
         "gaze_y": 0.22,
         "blink": 2,
-        "note": "Heavy lids drooping slowly"
+        "note": "Heavy eyelids closing slowly"
       },
       {
         "at_ms": 3850,
@@ -86,37 +93,23 @@
     ],
     "prop": [
       {
-        "at_ms": 400,
-        "end_ms": 5400,
-        "layer": "L2",
-        "ref": "p082",
-        "action": "soft_pillow_squash_breathe",
-        "anchor_xy_px": [
-          233,
-          358
-        ],
-        "opacity": 1.0,
-        "easing": "cubic_ease_in_out",
-        "note": "Soft organic cream pillow only (NO bed)"
-      },
-      {
         "at_ms": 3950,
         "end_ms": 5450,
-        "layer": "L3",
+        "layer": "L2",
         "ref": "p080",
         "action": "small_zzz_clear_corner",
         "anchor_xy_px": [
-          336,
-          128
+          346,
+          118
         ],
         "opacity": 0.85,
         "easing": "ease_out",
-        "note": "Compact Zzz in upper-right clear margin, 0% eye overlap"
+        "note": "Compact Zzz in upper-right clear margin, NO bed/pillow/blanket, 0% eye overlap"
       }
     ],
     "motion": [
       {
-        "at_ms": 980,
+        "at_ms": 1000,
         "verb": "yawn_lift",
         "pan_norm": -0.04,
         "tilt_norm": 0.08,
@@ -127,9 +120,9 @@
         "at_ms": 1680,
         "verb": "yawn_settle",
         "pan_norm": -0.08,
-        "tilt_norm": -0.1,
+        "tilt_norm": -0.08,
         "easing": "ease_out",
-        "note": "Relaxed head drop onto pillow"
+        "note": "Relaxed head drop after yawn"
       },
       {
         "at_ms": 2450,
@@ -148,19 +141,10 @@
         "note": "Calm sleeping hold"
       }
     ],
-    "foley": [
-      {
-        "at_ms": 1520,
-        "event_id": "pillow_settle",
-        "clip": "fx_pillow_thump",
-        "bus": "foley",
-        "gain_db": -12,
-        "loop": false
-      }
-    ],
+    "foley": [],
     "character_sfx": [
       {
-        "at_ms": 1120,
+        "at_ms": 1100,
         "event_id": "big_yawn",
         "clip": "fx_nemo_yawn",
         "bus": "character_sfx",

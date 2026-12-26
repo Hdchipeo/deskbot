@@ -734,19 +734,19 @@ def render_s03_coding(out_dir: Path, samples: int) -> None:
 
     sc, mats, _ = _fresh_scene(300, samples, ortho_scale=3.10)
     root, hinge, keys, code_bars = _build_laptop_3q(mats, sc.collection, lid_open_rad=0.0)
-    root.location = Vector((-0.04, 0.0, -0.22))
-    # Rotate 3/4 so screen angles toward Nemo/upper-left while viewer still sees glowing code + keyboard deck!
-    root.rotation_euler = Euler((math.radians(6.0), 0.0, math.radians(32.0)))
+    root.location = Vector((-0.10, 0.0, -0.22))
+    # Rotate 3/4 so screen clearly faces Nemo (+X/+Y back-right) while viewer sees oblique 3/4 lid & full keyboard!
+    root.rotation_euler = Euler((math.radians(10.0), 0.0, math.radians(108.0)))
 
-    # Dual shared robot hands hovering over left/right keyboard halves!
-    hand_l = build_nemo_robot_hand("TypeL", mats, sc.collection, grip_axis="X", grip_radius=0.05, scale_fac=0.58)
-    hand_r = build_nemo_robot_hand("TypeR", mats, sc.collection, grip_axis="X", grip_radius=0.05, scale_fac=0.58)
+    # Dual shared robot hands approaching from Nemo's palm-rest side (-Y_local) directly onto keycaps (z_top ~ -0.095)!
+    hand_l = build_nemo_robot_hand("TypeL", mats, sc.collection, grip_axis="X", grip_radius=0.05, scale_fac=0.54)
+    hand_r = build_nemo_robot_hand("TypeR", mats, sc.collection, grip_axis="X", grip_radius=0.05, scale_fac=0.54)
     _parent_keep(hand_l, root)
     _parent_keep(hand_r, root)
-    hl_base = Vector((-0.34, -0.18, 0.14))
-    hr_base = Vector((0.36, -0.18, 0.14))
-    hand_l.rotation_euler = Euler((math.radians(-68.0), math.pi / 2.0, math.radians(170.0)))
-    hand_r.rotation_euler = Euler((math.radians(-68.0), math.pi / 2.0, math.radians(10.0)))
+    hl_base = Vector((-0.34, -0.20, -0.045))
+    hr_base = Vector((0.34, -0.20, -0.045))
+    hand_l.rotation_euler = Euler((math.radians(-78.0), math.pi / 2.0, math.radians(180.0)))
+    hand_r.rotation_euler = Euler((math.radians(-78.0), math.pi / 2.0, math.radians(0.0)))
 
     key_rest_z = {k: k.location.z for k, _, _, _ in keys}
     n_l2 = 108
@@ -758,9 +758,9 @@ def render_s03_coding(out_dir: Path, samples: int) -> None:
             open_u = 1.0 - _smoothstep((t_ms - 5040.0) / 560.0)
         else:
             open_u = 1.0
-        hinge.rotation_euler = Euler((-open_u * math.radians(104.0), 0.0, 0.0))
+        hinge.rotation_euler = Euler((-open_u * math.radians(112.0), 0.0, 0.0))
 
-        # Animate hands tapping keys directly!
+        # Animate hands pressing directly down onto keycaps (no floating gap!)
         typing_on = 840.0 <= t_ms <= 2160.0
         enter_hit = 3140.0 <= t_ms <= 3440.0
         hands_show = 760.0 <= t_ms <= 3680.0
@@ -771,17 +771,18 @@ def render_s03_coding(out_dir: Path, samples: int) -> None:
 
         if typing_on:
             ph = (t_ms - 840.0) * 0.022
-            tap_l = max(0.0, math.sin(ph)) * 0.11
-            tap_r = max(0.0, -math.sin(ph)) * 0.11
-            hand_l.location = hl_base + Vector((0.08 * math.sin(ph * 0.35), 0.06 * math.cos(ph * 0.5), -tap_l))
-            hand_r.location = hr_base + Vector((-0.08 * math.cos(ph * 0.35), 0.06 * math.sin(ph * 0.5), -tap_r))
+            tap_l = max(0.0, math.sin(ph)) * 0.048
+            tap_r = max(0.0, -math.sin(ph)) * 0.048
+            hand_l.location = hl_base + Vector((0.08 * math.sin(ph * 0.35), 0.07 * math.cos(ph * 0.5), -tap_l))
+            hand_r.location = hr_base + Vector((-0.08 * math.cos(ph * 0.35), 0.07 * math.sin(ph * 0.5), -tap_r))
         elif enter_hit:
             u = math.sin((t_ms - 3140.0) / 300.0 * math.pi)
-            hand_l.location = hl_base + Vector((-0.06, 0.0, 0.08))
-            hand_r.location = Vector((0.52, -0.02, 0.12 - 0.15 * u))
+            hand_l.location = hl_base + Vector((-0.04, -0.02, 0.03))
+            # Right hand reaches directly to amber Enter key (kx ~ +0.54, ky ~ +0.02, z_top ~ -0.095)
+            hand_r.location = Vector((0.54, -0.02, -0.035 - 0.062 * u))
         else:
-            hand_l.location = hl_base + Vector((0.0, -0.05, 0.10))
-            hand_r.location = hr_base + Vector((0.0, -0.05, 0.10))
+            hand_l.location = hl_base + Vector((0.0, -0.04, 0.04))
+            hand_r.location = hr_base + Vector((0.0, -0.04, 0.04))
 
         for idx, (k, is_enter, kx, ky) in enumerate(keys):
             dz = 0.0
@@ -860,14 +861,17 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
     sc.collection.children.link(l3_col)
 
     bw, bh, bd = 1.66, 0.98, 0.13
-    canvas_front_y = 0.092
+    canvas_front_y = 0.095
     easel = bpy.data.objects.new("EaselRoot", None)
     easel.location = Vector((0.0, 0.0, -0.06))
-    # Face Nemo/side-back during painting -> rotate 180 deg out to reveal artwork directly to camera!
-    paint_euler = Euler((math.radians(-6.0), math.radians(-2.0), math.radians(24.0)))
-    reveal_euler = Euler((math.radians(8.0), math.radians(2.0), math.radians(-156.0)))
+    # Clear 3/4 view during painting: cream canvas (+Y_local) angles toward Nemo AND is visible to camera;
+    # reveal rotates cleanly outward (-168 deg) to showcase the finished artwork straight to the viewer!
+    paint_euler = Euler((math.radians(6.0), 0.0, math.radians(-114.0)))
+    reveal_euler = Euler((math.radians(8.0), 0.0, math.radians(-168.0)))
     l2_col.objects.link(easel)
 
+    art_sun = _add_cyl("ArtSun", (0.34, 0.102, 0.19), 0.13, 0.014, mats["sun_gold"], l2_col, rot=(math.pi / 2.0, 0, 0), bevel=0.005)
+    art_wave = _add_box("ArtWave", (0, 0.103, -0.25), (bw - 0.28, 0.012, 0.19), mats["wave_teal"], l2_col, bevel=0.010)
     parts_l2 = [
         _add_box("FTop", (0, 0, bh * 0.5 - 0.055), (bw, bd, 0.11), mats["slate_teal_main"], l2_col, bevel=0.028),
         _add_box("FBot", (0, 0, -bh * 0.5 + 0.055), (bw, bd, 0.11), mats["slate_teal_main"], l2_col, bevel=0.028),
@@ -881,14 +885,12 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
         _add_box("BottomLedge", (0, -0.06, -bh * 0.5 - 0.018), (bw + 0.06, 0.24, 0.095), mats["slate_teal_main"], l2_col, bevel=0.022),
         _add_cyl("PotCoral", (0.44, -0.11, -bh * 0.5 + 0.105), 0.09, 0.14, mats["coral"], l2_col, bevel=0.018),
         _add_cyl("PotAmber", (0.22, -0.11, -bh * 0.5 + 0.098), 0.082, 0.13, mats["amber"], l2_col, bevel=0.018),
-        # Thick cream canvas sheet + sky + sun + hills + seamless heart artwork on +Y_local!
         _add_box("CanvasSheet", (0, 0.078, 0.02), (bw - 0.14, 0.036, bh - 0.08), mats["cream"], l2_col, bevel=0.010),
         _add_box("ArtSky", (0, 0.095, 0.02), (bw - 0.28, 0.010, bh - 0.22), mats["canvas_sky"], l2_col, bevel=0.004),
-        _add_cyl("ArtSun", (0.34, 0.102, 0.19), 0.13, 0.014, mats["sun_gold"], l2_col, rot=(math.pi / 2.0, 0, 0), bevel=0.005),
-        _add_box("ArtWave", (0, 0.103, -0.25), (bw - 0.28, 0.012, 0.19), mats["wave_teal"], l2_col, bevel=0.010),
+        art_sun,
+        art_wave,
         _add_box("ArtTrim", (0, 0.110, -0.365), (bw - 0.28, 0.022, 0.065), mats["cream"], l2_col, bevel=0.004),
     ]
-    # Seamless painted coral heart accent on revealed canvas
     art_h = _build_seamless_heart(mats, l2_col)
     art_h.scale = (0.22, 0.06, 0.22)
     art_h.location = Vector((-0.34, 0.112, 0.14))
@@ -896,7 +898,7 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
     for o in parts_l2:
         _parent_keep(o, easel)
 
-    # Compact brush + hand with exact tip_local = (0,0,0.88) touching canvas_front_y!
+    # Brush + hand: tip_local = (0,0,0.88) stays strictly on canvas interior y=0.095, z in [-0.16, +0.22]!
     grip = bpy.data.objects.new("BrushGrip", None)
     l3_col.objects.link(grip)
     tip_local = Vector((0.0, 0.0, 0.88))
@@ -908,19 +910,20 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
     _set_smooth(bristles)
     _link_to_col(bristles, l3_col)
     cap = _add_cyl("BCap", (0, 0, -0.43), 0.054, 0.070, mats["amber"], l3_col, verts=20, bevel=0.018)
-    hand = build_nemo_robot_hand("Studio", mats, l3_col, grip_axis="Z", grip_radius=0.054, scale_fac=0.80)
+    hand = build_nemo_robot_hand("Studio", mats, l3_col, grip_axis="Z", grip_radius=0.054, scale_fac=0.78)
     hand.location = Vector((0, 0, -0.04))
     for o in (handle, ferrule, bristles, cap, hand):
         _parent_keep(o, grip)
 
-    # Paint transform matrix
+    # Paint transform matrix & outward canvas normal so handle always stays cleanly in FRONT of +Y_local!
     paint_mat = Matrix.Translation(Vector((0.0, 0.0, -0.06))) @ paint_euler.to_matrix().to_4x4()
+    canvas_n_world = (paint_euler.to_matrix() @ Vector((0.0, 1.0, 0.0))).normalized()
     l2_frames, l3_frames = 92, 46
     contact_errs = []
 
     for i in range(l2_frames):
         f = i + 1
-        t = 0.0 if f <= 48 else (_smoothstep((f - 48) / 20.0) if f <= 68 else 1.0)
+        t = 0.0 if f <= 48 else (_smoothstep((f - 48) / 18.0) if f <= 66 else 1.0)
         easel.location = Vector((0.0, 0.0, -0.06 + 0.04 * t))
         easel.rotation_euler = Euler((
             paint_euler.x + (reveal_euler.x - paint_euler.x) * t,
@@ -930,39 +933,58 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
         easel.keyframe_insert("location", frame=f)
         easel.keyframe_insert("rotation_euler", frame=f)
 
+        # Progressively reveal artwork synced exactly to brush Stroke 1 (f=7..20) & Stroke 2 (f=26..37)!
+        s1 = _smoothstep((f - 7) / 13.0)
+        s2 = _smoothstep((f - 26) / 11.0)
+        art_wave.scale = (max(0.02, s1), 1.0, 1.0)
+        art_sun.scale = (max(0.02, s1), max(0.02, s1), max(0.02, s1))
+        art_h.scale = (0.22 * max(0.05, s2), 0.06 * max(0.05, s2), 0.22 * max(0.05, s2))
+        art_wave.keyframe_insert("scale", frame=f)
+        art_sun.keyframe_insert("scale", frame=f)
+        art_h.keyframe_insert("scale", frame=f)
+
     for i in range(l3_frames):
         f = i + 1
-        if f <= 7:
-            u = _smoothstep((f - 1) / 6.0)
-            tip_e = _lerp_vec(Vector((0.50, canvas_front_y + 0.14, 0.56)), Vector((0.36, canvas_front_y, 0.44)), u)
-            ty = math.radians(-142.0)
-            on_s = f == 7
+        if f <= 6:
+            # Approach & dab (550..800 ms)
+            u = _smoothstep((f - 1) / 5.0)
+            tip_e = _lerp_vec(Vector((-0.52, canvas_front_y + 0.20, -0.08)), Vector((-0.40, canvas_front_y, -0.14)), u)
+            ang_bias = -0.18
+            on_s = f == 6
         elif f <= 20:
-            u = _smoothstep((f - 8) / 12.0)
-            tip_e = _lerp_vec(Vector((0.36, canvas_front_y, 0.44)), Vector((-0.02, canvas_front_y, 0.44)), u)
-            ty = math.radians(-140.0 + 14.0 * u)
+            # Stroke 1 continuous contact INSIDE canvas interior: (-0.40,-0.14) -> (+0.36,-0.04)
+            u = _smoothstep((f - 7) / 13.0)
+            tip_e = _lerp_vec(Vector((-0.40, canvas_front_y, -0.14)), Vector((0.36, canvas_front_y, -0.04)), u)
+            ang_bias = -0.12 + 0.24 * u
             on_s = True
         elif f <= 25:
+            # Brief lift & travel to upper-left canvas
             u = _smoothstep((f - 20) / 5.0)
             arc = math.sin(math.pi * u) * 0.12
-            tip_e = _lerp_vec(Vector((-0.02, canvas_front_y, 0.44)), Vector((0.38, canvas_front_y, 0.40)), u)
-            tip_e.z += arc
-            tip_e.y += arc * 0.35
-            ty = math.radians(-126.0 - 16.0 * u)
+            tip_e = _lerp_vec(Vector((0.36, canvas_front_y, -0.04)), Vector((-0.34, canvas_front_y, 0.18)), u)
+            tip_e.y += arc
+            tip_e.z += arc * 0.25
+            ang_bias = 0.12 - 0.28 * u
             on_s = False
-        elif f <= 36:
-            u = _smoothstep((f - 26) / 10.0)
-            tip_e = _lerp_vec(Vector((0.38, canvas_front_y, 0.40)), Vector((0.08, canvas_front_y, 0.38)), u)
-            ty = math.radians(-142.0 + 12.0 * u)
+        elif f <= 37:
+            # Stroke 2 continuous contact INSIDE canvas interior: (-0.34,+0.18) -> (+0.28,+0.12)
+            u = _smoothstep((f - 26) / 11.0)
+            tip_e = _lerp_vec(Vector((-0.34, canvas_front_y, 0.18)), Vector((0.28, canvas_front_y, 0.12)), u)
+            ang_bias = -0.10 + 0.22 * u
             on_s = True
         else:
-            u = _smoothstep((f - 36) / 10.0)
-            tip_e = _lerp_vec(Vector((0.08, canvas_front_y, 0.38)), Vector((0.56, canvas_front_y + 0.18, 0.58)), u)
-            ty = math.radians(-130.0 - 14.0 * u)
+            # Clean pull-back & exit off-canvas
+            u = _smoothstep((f - 37) / 9.0)
+            tip_e = _lerp_vec(Vector((0.28, canvas_front_y, 0.12)), Vector((0.52, canvas_front_y + 0.24, 0.26)), u)
+            ang_bias = 0.16
             on_s = False
-        rot_b = Euler((math.radians(-14.0), ty, math.radians(-10.0)))
-        grip.location = (paint_mat @ tip_e) - (rot_b.to_matrix() @ tip_local)
-        grip.rotation_euler = rot_b
+
+        # Orient brush +Z (handle->tip) strictly into canvas front along -dir_handle
+        dir_handle = (canvas_n_world * 0.85 + Vector((0.38 + ang_bias * 0.4, -0.10, 0.42))).normalized()
+        quat_b = Vector((0.0, 0.0, 1.0)).rotation_difference(-dir_handle)
+        rot_mat_b = quat_b.to_matrix()
+        grip.location = (paint_mat @ tip_e) - (rot_mat_b @ tip_local)
+        grip.rotation_euler = quat_b.to_euler()
         grip.keyframe_insert("location", frame=f)
         grip.keyframe_insert("rotation_euler", frame=f)
         if on_s:
@@ -1185,58 +1207,61 @@ def render_s01_morning_coffee(out_dir: Path, samples: int) -> None:
 
 
 # ==============================================================================
-# Target 7: s17_workout (Expanded weighty travel: z -0.42 -> -0.52 -> +0.44 -> -0.42)
+# Target 7: s17_workout (ONE centered hand gripping balanced dumbbell — zero 2nd hand!)
 # ==============================================================================
 def render_s17_workout(out_dir: Path, samples: int) -> None:
     l2_dir = out_dir / "s17_workout" / "l2_frames"
     l2_dir.mkdir(parents=True, exist_ok=True)
-    sc, mats, _ = _fresh_scene(280, samples, ortho_scale=3.20)
+    sc, mats, _ = _fresh_scene(280, samples, ortho_scale=2.95)
     bar_root = bpy.data.objects.new("BarbellRoot", None)
     sc.collection.objects.link(bar_root)
 
-    parts = [_add_cyl("BarShaft", (0, 0, 0), 0.056, 2.24, mats["metal"], sc.collection, verts=28, rot=(0, math.pi / 2.0, 0), bevel=0.012)]
+    parts = [_add_cyl("BarShaft", (0, 0, 0), 0.056, 1.52, mats["metal"], sc.collection, verts=28, rot=(0, math.pi / 2.0, 0), bevel=0.012)]
     for side, sx in (("L", -1.0), ("R", 1.0)):
-        parts.append(_add_cyl(f"Col_{side}", (sx * 0.66, 0, 0), 0.11, 0.10, mats["slate_teal_main"], sc.collection, verts=28, rot=(0, math.pi / 2.0, 0), bevel=0.02))
-        parts.append(_add_cyl(f"PBig_{side}", (sx * 0.80, 0, 0), 0.42, 0.15, mats["weight_dark"], sc.collection, verts=40, rot=(0, math.pi / 2.0, 0), bevel=0.036))
-        parts.append(_add_cyl(f"PRing_{side}", (sx * 0.89, 0, 0), 0.30, 0.03, mats["amber"], sc.collection, verts=32, rot=(0, math.pi / 2.0, 0), bevel=0.008))
-        parts.append(_add_cyl(f"PSm_{side}", (sx * 0.96, 0, 0), 0.28, 0.11, mats["weight_deep"], sc.collection, verts=36, rot=(0, math.pi / 2.0, 0), bevel=0.028))
-        parts.append(_add_cyl(f"Lock_{side}", (sx * 1.07, 0, 0), 0.092, 0.08, mats["metal"], sc.collection, verts=24, rot=(0, math.pi / 2.0, 0), bevel=0.018))
-        h = build_nemo_robot_hand(f"W_{side}", mats, sc.collection, grip_axis="X", grip_radius=0.056, scale_fac=0.84)
-        h.location = Vector((sx * 0.36, 0, 0))
-        h.rotation_euler = Euler((math.radians(-10.0), math.pi / 2.0, math.pi if sx < 0 else 0.0))
-        parts.append(h)
+        parts.append(_add_cyl(f"Col_{side}", (sx * 0.40, 0, 0), 0.105, 0.09, mats["slate_teal_main"], sc.collection, verts=28, rot=(0, math.pi / 2.0, 0), bevel=0.02))
+        parts.append(_add_cyl(f"PBig_{side}", (sx * 0.52, 0, 0), 0.40, 0.14, mats["weight_dark"], sc.collection, verts=40, rot=(0, math.pi / 2.0, 0), bevel=0.036))
+        parts.append(_add_cyl(f"PRing_{side}", (sx * 0.60, 0, 0), 0.28, 0.03, mats["amber"], sc.collection, verts=32, rot=(0, math.pi / 2.0, 0), bevel=0.008))
+        parts.append(_add_cyl(f"PSm_{side}", (sx * 0.67, 0, 0), 0.27, 0.10, mats["weight_deep"], sc.collection, verts=36, rot=(0, math.pi / 2.0, 0), bevel=0.028))
+        parts.append(_add_cyl(f"Lock_{side}", (sx * 0.77, 0, 0), 0.088, 0.075, mats["metal"], sc.collection, verts=24, rot=(0, math.pi / 2.0, 0), bevel=0.018))
+
+    # Exactly ONE centered robot hand gripping dead-middle of the balanced bar!
+    hand_c = build_nemo_robot_hand("W_Center", mats, sc.collection, grip_axis="X", grip_radius=0.056, scale_fac=0.86)
+    hand_c.location = Vector((0.0, 0.0, 0.0))
+    hand_c.rotation_euler = Euler((math.radians(-12.0), math.pi / 2.0, 0.0))
+    parts.append(hand_c)
+
     for o in parts:
         _parent_keep(o, bar_root)
 
     n_frames = 72
     for f in range(1, n_frames + 1):
-        if f <= 10:
-            z, roll = -0.42, 0.0
-        elif f <= 18:
-            u = _smoothstep((f - 10) / 8.0)
-            z = -0.42 - 0.10 * math.sin(math.pi * u)
-            roll = math.radians(-1.5 * math.sin(math.pi * u))
-        elif f <= 38:
-            t = (f - 18) / 20.0
+        if f <= 9:
+            z, roll = -0.44, 0.0
+        elif f <= 17:
+            u = _smoothstep((f - 9) / 8.0)
+            z = -0.44 - 0.10 * math.sin(math.pi * u)
+            roll = math.radians(-1.2 * math.sin(math.pi * u))
+        elif f <= 36:
+            t = (f - 17) / 19.0
             p = t * t * (2.2 - 1.2 * t)
-            z = -0.42 + 0.86 * p
-            roll = math.radians(2.2 * math.sin(math.pi * t * 3.0) * (1.0 - t))
-        elif f <= 49:
-            trem = 0.018 * math.sin((f - 38) * 2.1)
-            z = 0.44 + trem
-            roll = math.radians(1.6 * math.cos((f - 38) * 1.8))
-        elif f <= 64:
-            t = (f - 49) / 15.0
+            z = -0.54 + 1.00 * p
+            roll = math.radians(1.5 * math.sin(math.pi * t * 3.0) * (1.0 - t))
+        elif f <= 48:
+            trem = 0.016 * math.sin((f - 36) * 2.1)
+            z = 0.46 + trem
+            roll = math.radians(1.2 * math.cos((f - 36) * 1.8))
+        elif f <= 62:
+            t = (f - 48) / 14.0
             p = 1.0 - (1.0 - t) ** 2.7
-            z = 0.44 - 0.86 * p
-            roll = math.radians(-1.0 * math.sin(math.pi * t))
+            z = 0.46 - 0.90 * p
+            roll = math.radians(-0.9 * math.sin(math.pi * t))
         else:
-            z, roll = -0.42, 0.0
+            z, roll = -0.44, 0.0
         bar_root.location = Vector((0.0, 0.0, z))
         bar_root.rotation_euler = Euler((math.radians(4.0), roll, 0.0))
         sc.render.filepath = str(l2_dir / f"frame_{f - 1:04d}.png")
         bpy.ops.render.render(write_still=True)
-    print(f"[SCENE_OK] s17_workout expanded travel ({n_frames} frames)", flush=True)
+    print(f"[SCENE_OK] s17_workout single-hand centered balanced ({n_frames} frames)", flush=True)
 
 
 def main() -> int:

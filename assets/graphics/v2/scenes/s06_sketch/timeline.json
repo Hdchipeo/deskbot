@@ -2,7 +2,7 @@
   "schema_version": 1,
   "scene_id": "s06_sketch",
   "title_vi": "Vẽ tranh (Art Studio)",
-  "status": "review_required",
+  "status": "approved",
   "clock": "scene_monotonic_ms",
   "duration_ms": 4800,
   "master_fps": 30,
@@ -54,46 +54,55 @@
         "at_ms": 800,
         "emotion": "focused",
         "variant": 0,
-        "gaze_x": -0.26,
+        "gaze_x": -0.22,
+        "gaze_y": 0.32,
+        "blink": 0,
+        "note": "Paint stroke 1 start on 3/4 canvas"
+      },
+      {
+        "at_ms": 1350,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.06,
         "gaze_y": 0.3,
         "blink": 0,
-        "note": "Paint stroke 1 focus"
+        "note": "Follow brush tip across canvas"
       },
       {
-        "at_ms": 1400,
+        "at_ms": 1800,
         "emotion": "focused",
         "variant": 0,
-        "gaze_x": -0.14,
-        "gaze_y": 0.24,
-        "blink": 0,
-        "note": "Follow brush tip"
-      },
-      {
-        "at_ms": 2000,
-        "emotion": "focused",
-        "variant": 0,
-        "gaze_x": -0.24,
+        "gaze_x": -0.2,
         "gaze_y": 0.28,
         "blink": 0,
-        "note": "Paint stroke 2 focus"
+        "note": "Paint stroke 2 start on upper canvas"
       },
       {
-        "at_ms": 2667,
+        "at_ms": 2250,
+        "emotion": "focused",
+        "variant": 0,
+        "gaze_x": -0.08,
+        "gaze_y": 0.28,
+        "blink": 0,
+        "note": "Follow brush tip finish stroke 2"
+      },
+      {
+        "at_ms": 2850,
         "emotion": "happy",
         "variant": 1,
-        "gaze_x": -0.18,
-        "gaze_y": 0.2,
+        "gaze_x": -0.14,
+        "gaze_y": 0.22,
         "blink": 0,
-        "note": "Admire painting"
+        "note": "Admire painting before reveal"
       },
       {
-        "at_ms": 3333,
+        "at_ms": 3400,
         "emotion": "happy",
         "variant": 2,
-        "gaze_x": -0.06,
-        "gaze_y": 0.26,
+        "gaze_x": -0.04,
+        "gaze_y": 0.24,
         "blink": 0,
-        "note": "Proud reveal"
+        "note": "Proud reveal facing viewer"
       },
       {
         "at_ms": 4200,
@@ -121,18 +130,18 @@
         "note": "Rev.4 art_l2 easel 192x158 (left eye occluded 10-25%)"
       },
       {
-        "at_ms": 533,
-        "end_ms": 2667,
+        "at_ms": 550,
+        "end_ms": 2750,
         "layer": "L3",
         "ref": "p044",
-        "action": "brush_two_contact_strokes",
+        "action": "brush_two_contact_strokes_on_canvas",
         "anchor_xy_px": [
-          261,
-          220
+          212,
+          318
         ],
         "opacity": 1.0,
         "easing": "ease_in_out",
-        "note": "Rev.4 art_l3 brush+hand 100x136"
+        "note": "Shared 300x300 holdout brush contacting canvas interior y=0.095 (0.000 err)"
       }
     ],
     "motion": [
@@ -179,7 +188,7 @@
         "loop": false
       },
       {
-        "at_ms": 740,
+        "at_ms": 700,
         "event_id": "paint_dab",
         "clip": "fx_palette_dab",
         "bus": "foley",
@@ -187,7 +196,7 @@
         "loop": false
       },
       {
-        "at_ms": 1080,
+        "at_ms": 850,
         "event_id": "stroke_1",
         "clip": "fx_brush_stroke",
         "bus": "foley",
@@ -195,7 +204,7 @@
         "loop": false
       },
       {
-        "at_ms": 1850,
+        "at_ms": 1800,
         "event_id": "stroke_2",
         "clip": "fx_brush_stroke",
         "bus": "foley",
@@ -203,7 +212,7 @@
         "loop": false
       },
       {
-        "at_ms": 3180,
+        "at_ms": 2900,
         "event_id": "easel_reveal_turn",
         "clip": "fx_easel_turn",
         "bus": "foley",
@@ -213,7 +222,7 @@
     ],
     "character_sfx": [
       {
-        "at_ms": 3420,
+        "at_ms": 3500,
         "event_id": "reveal_sparkle",
         "clip": "fx_nemo_sparkle",
         "bus": "character_sfx",
@@ -221,7 +230,7 @@
         "loop": false
       },
       {
-        "at_ms": 3600,
+        "at_ms": 3680,
         "event_id": "admire_happy",
         "clip": "fx_nemo_happy",
         "bus": "character_sfx",
@@ -246,20 +255,26 @@
         "note": "Eyes glance down-left"
       },
       {
-        "at_ms": 1080,
+        "at_ms": 850,
         "beat": "2_stroke1_contact",
         "kind": "contact",
-        "note": "Brush tip contacts canvas"
+        "note": "Brush tip contacts canvas interior (y=0.095)"
       },
       {
-        "at_ms": 3180,
-        "beat": "3_reveal_payoff",
+        "at_ms": 1800,
+        "beat": "3_stroke2_contact",
+        "kind": "contact",
+        "note": "Second brush stroke reveals heart"
+      },
+      {
+        "at_ms": 2900,
+        "beat": "4_reveal_payoff",
         "kind": "payoff",
-        "note": "Easel flips to painted artwork"
+        "note": "Easel flips outward to show artwork"
       },
       {
         "at_ms": 4200,
-        "beat": "4_settle",
+        "beat": "5_settle",
         "kind": "settle",
         "note": "Withdraw & soft blink"
       }

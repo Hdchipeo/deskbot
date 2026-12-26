@@ -188,8 +188,11 @@ def _process_props_p5b1(out_dir: Path, blender_dir: Path, eye_bg_466: Image.Imag
         l2_b = nw * nh * 3
         card["budget"]["bytes_per_frame_l2"] = l2_b
         card["budget"]["psram_ring2_kib"] = round(l2_b * 2 / 1024.0, 1)
-        if pid == "p081":
+        if pid in ("p081", "p082", "p083"):
             card["scene_refs"] = []
+        if pid == "p089":
+            card["rig_refs"] = ["rig_stage_ortho_v1", "rig_hand_grip_r"]
+            card["layers"] = ["bar", "plates_l", "plates_r", "hand_center"]
         if pid == "p002":
             card["sound_profile"]["events"] = {"lift": "fx_glass_lift", "slosh": "fx_water_slosh", "gulp": "fx_gulp", "set": "fx_glass_set"}
         card["qa_notes"] = (
@@ -345,7 +348,7 @@ def run_p5b1_build(out_dir: Path = DEFAULT_P5B1_OUT) -> dict[str, Any]:
     _generate_small_zzz_frames(GRAPHICS_ROOT / "props" / "p080" / "source.svg", zzz_dir, n_frames=30)
 
     # Render neutral DeskbotEyes backdrop for 20-prop sheet
-    tmp_dummy = _pack_rgba_sequence("_dummy_b1", bl_dir / "s08_bedtime" / "l2_frames", raw_dir, raw_dir, fps=20)["raw_nga_path"]
+    tmp_dummy = _pack_rgba_sequence("_dummy_b1", bl_dir / "s02_drink_water" / "l2_frames", raw_dir, raw_dir, fps=20)["raw_nga_path"]
     eye_spec = raw_dir / "neutral_eye_bg.txt"
     eye_spec.write_text("FPS 30\nFRAMES 2\nHIDE_PROPS 1\nEYE 0 0 0 0.0 0.0 0\n", encoding="utf-8")
     eye_bg = _render_single_eye_tile(eye_spec, tmp_dummy, raw_dir / "neutral_eye_bg.rgb24")
@@ -365,14 +368,14 @@ def run_p5b1_build(out_dir: Path = DEFAULT_P5B1_OUT) -> dict[str, Any]:
         "s06_sketch": {
             "stem": "art",
             "l2_dir": bl_dir / "s06_sketch" / "l2_frames", "l2_hero": 80,
-            "l2_anchor": (212, 316), "l2_enter": (333, 733), "l2_exit": (4200, 4600), "l2_cs": 533, "l2_slide": (-6, 8),
+            "l2_anchor": (212, 318), "l2_enter": (333, 733), "l2_exit": (4200, 4600), "l2_cs": 550, "l2_slide": (-6, 8),
             "l3_dir": bl_dir / "s06_sketch" / "l3_frames", "l3_hero": 22,
-            "l3_anchor": (212, 316), "l3_enter": (533, 733), "l3_exit": (2400, 2667), "l3_cs": 533, "l3_slide": (-6, 8),
+            "l3_anchor": (212, 318), "l3_enter": (550, 750), "l3_exit": (2450, 2750), "l3_cs": 550, "l3_slide": (-6, 8),
         },
         "s17_workout": {
             "stem": "wrk",
             "l2_dir": bl_dir / "s17_workout" / "l2_frames", "l2_hero": 36,
-            "l2_anchor": (233, 326), "l2_enter": (400, 733), "l2_exit": (3800, 4300), "l2_cs": 533, "l2_slide": (0, 10),
+            "l2_anchor": (233, 326), "l2_enter": (400, 733), "l2_exit": (3800, 4300), "l2_cs": 500, "l2_slide": (0, 10),
             "l3_dir": None,
         },
         "s03_coding": {
@@ -384,10 +387,9 @@ def run_p5b1_build(out_dir: Path = DEFAULT_P5B1_OUT) -> dict[str, Any]:
         },
         "s08_bedtime": {
             "stem": "bed",
-            "l2_dir": bl_dir / "s08_bedtime" / "l2_frames", "l2_hero": 40,
-            "l2_anchor": (233, 348), "l2_enter": (400, 820), "l2_exit": (5050, 5400), "l2_cs": 400, "l2_slide": (0, 10),
-            "l3_dir": zzz_dir, "l3_hero": 16,
-            "l3_anchor": (336, 128), "l3_enter": (3950, 4200), "l3_exit": (5150, 5450), "l3_cs": 3950, "l3_slide": (4, 8),
+            "l2_dir": zzz_dir, "l2_hero": 16,
+            "l2_anchor": (346, 118), "l2_enter": (3950, 4200), "l2_exit": (5150, 5450), "l2_cs": 3950, "l2_slide": (4, 8),
+            "l3_dir": None,
         },
         "s02_drink_water": {
             "stem": "wat",

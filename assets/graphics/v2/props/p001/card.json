@@ -8,7 +8,7 @@
   "batch": "P5-B",
   "style": "stylized_2p5d_stage_v1",
   "version": "1.0-p5a",
-  "review_state": "review_required",
+  "review_state": "approved",
   "source": {
     "type": "blender",
     "path": "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py",
@@ -115,5 +115,5 @@
   ],
   "fallback": "static_prop",
   "qa_notes": "P5-B.1 refined (148x106, bin=47076 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
-  "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
+  "reviewer_feedback": "P5-B.1 finalized & approved per user instruction (4 spatial/acting fixes verified)."
 }

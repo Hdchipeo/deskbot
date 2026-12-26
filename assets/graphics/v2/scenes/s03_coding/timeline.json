@@ -2,7 +2,7 @@
   "schema_version": 1,
   "scene_id": "s03_coding",
   "title_vi": "Lập trình — Bug khó chịu",
-  "status": "review_required",
+  "status": "approved",
   "clock": "scene_monotonic_ms",
   "duration_ms": 6000,
   "master_fps": 30,
@@ -57,34 +57,34 @@
         "at_ms": 840,
         "emotion": "focused",
         "variant": 0,
-        "gaze_x": -0.14,
-        "gaze_y": 0.28,
+        "gaze_x": -0.18,
+        "gaze_y": 0.32,
         "blink": 0,
-        "note": "Read code left"
+        "note": "Read code left on Nemo-facing 3/4 screen"
       },
       {
         "at_ms": 1450,
         "emotion": "focused",
         "variant": 0,
-        "gaze_x": 0.14,
-        "gaze_y": 0.28,
+        "gaze_x": 0.02,
+        "gaze_y": 0.34,
         "blink": 0,
-        "note": "Read code right"
+        "note": "Read code right on Nemo-facing 3/4 screen"
       },
       {
         "at_ms": 2240,
         "emotion": "surprise",
         "variant": 0,
-        "gaze_x": 0.24,
+        "gaze_x": 0.28,
         "gaze_y": 0.26,
         "blink": 0,
-        "note": "Spot bug on laptop rim"
+        "note": "Spot bug on laptop right rim"
       },
       {
         "at_ms": 2760,
         "emotion": "focused",
         "variant": 1,
-        "gaze_x": 0.3,
+        "gaze_x": 0.28,
         "gaze_y": 0.28,
         "blink": 0,
         "note": "Track bug along laptop edge"
@@ -93,8 +93,8 @@
         "at_ms": 3200,
         "emotion": "determined",
         "variant": 1,
-        "gaze_x": 0.06,
-        "gaze_y": 0.28,
+        "gaze_x": 0.1,
+        "gaze_y": 0.32,
         "blink": 0,
         "note": "Squint lock onto Enter"
       },

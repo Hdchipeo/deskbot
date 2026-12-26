@@ -8,7 +8,7 @@
   "batch": "P5-B",
   "style": "stylized_2p5d_stage_v1",
   "version": "1.0-p5a",
-  "review_state": "review_required",
+  "review_state": "approved",
   "source": {
     "type": "blender",
     "path": "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py",
@@ -103,5 +103,5 @@
   ],
   "fallback": "static_prop",
   "qa_notes": "P5-B.1 refined (200x156, bin=93612 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
-  "reviewer_feedback": null
+  "reviewer_feedback": "P5-B.1 finalized & approved per user instruction (4 spatial/acting fixes verified)."
 }

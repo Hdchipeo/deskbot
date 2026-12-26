@@ -312,7 +312,7 @@
         "drink_water"
       ],
       "action_vi": "Nâng ly, mức nước giảm, gật vui",
-      "review_status": "planned"
+      "review_status": "approved"
     },
     {
       "id": "s03_coding",
@@ -331,7 +331,7 @@
         "coding_pc"
       ],
       "action_vi": "Mở laptop, gõ code, bug chạy ra, xử lý Enter, tick hoàn thành",
-      "review_status": "planned"
+      "review_status": "approved"
     },
     {
       "id": "s04_debug_bug",
@@ -400,11 +400,10 @@
       "kind": "mini_scene",
       "target_fps": 20,
       "icon_refs": [
-        "p082",
         "p080"
       ],
-      "action_vi": "Tỉnh → ngáp → mí rũ → nhắm êm trên gối mềm, Zzz nhỏ góc phải",
-      "review_status": "review_required"
+      "action_vi": "Tỉnh → ngáp → mí nhắm dần → đầu nghiêng nhẹ, Zzz nhỏ góc phải (không giường/gối/chăn)",
+      "review_status": "approved"
     },
     {
       "id": "s09_alarm_wakeup",

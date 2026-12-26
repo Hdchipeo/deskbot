@@ -8,7 +8,7 @@
   "batch": "P5-B",
   "style": "stylized_2p5d_stage_v1",
   "version": "1.0-p5a",
-  "review_state": "review_required",
+  "review_state": "approved",
   "source": {
     "type": "blender",
     "path": "assets/graphics/v2/p5b1/blender/nemo_p5b1_builder.py",
@@ -32,8 +32,8 @@
   },
   "dimensions": {
     "scale_class": "hero_160_208",
-    "native_w_px": 210,
-    "native_h_px": 100,
+    "native_w_px": 170,
+    "native_h_px": 98,
     "even_aligned": true,
     "l3_w_px": null,
     "l3_h_px": null
@@ -55,15 +55,13 @@
     "bar",
     "plates_l",
     "plates_r",
-    "hand_l",
-    "hand_r"
+    "hand_center"
   ],
   "roles": [
     "foreground_hero"
   ],
   "rig_refs": [
     "rig_stage_ortho_v1",
-    "rig_hand_grip_l",
     "rig_hand_grip_r"
   ],
   "poses": [
@@ -84,9 +82,9 @@
     "layer_split": "single_l2"
   },
   "budget": {
-    "bytes_per_frame_l2": 63000,
+    "bytes_per_frame_l2": 49980,
     "bytes_per_frame_l3": 0,
-    "psram_ring2_kib": 123.0,
+    "psram_ring2_kib": 97.6,
     "psram_reserve_kib": 160,
     "codec_target": "nga1_lz4"
   },
@@ -104,6 +102,6 @@
   ],
   "legacy_aliases": [],
   "fallback": "static_prop",
-  "qa_notes": "P5-B.1 refined (210x100, bin=63012 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
-  "reviewer_feedback": "Rev.4 pilot visual direction approved; audio/card metadata queued for P5-A gate."
+  "qa_notes": "P5-B.1 refined (170x98, bin=49992 B, edge_opaque=0, eye_occ=0.0%, fringe_suspect=0).",
+  "reviewer_feedback": "P5-B.1 finalized & approved per user instruction (4 spatial/acting fixes verified)."
 }

@@ -30,13 +30,13 @@ class P5StudioTests(unittest.TestCase):
         self.assertEqual(res["batch_counts"], {"P5-B": 20, "P5-C": 30, "P5-D": 30, "P5-E": 20})
         self.assertEqual(len(BATCH_MAP), 100)
 
-        # Verify P5-B.1 review state split: 20 review_required (awaiting Bro gate), 80 planned
+        # Verify finalized P5-B.1 review state split: 20 approved, 80 planned
         states: dict[str, int] = {}
         for i in range(1, 101):
             c = json.loads((GRAPHICS_ROOT / "props" / f"p{i:03d}" / "card.json").read_text(encoding="utf-8"))
             st = c["review_state"]
             states[st] = states.get(st, 0) + 1
-        self.assertEqual(states.get("review_required"), 20)
+        self.assertEqual(states.get("approved"), 20)
         self.assertEqual(states.get("planned"), 80)
 
     def test_p5a_negative_cases_rejected(self) -> None:
@@ -166,11 +166,11 @@ class P5BCanaryTests(unittest.TestCase):
 
     def test_p5b1_bed_excluded_from_scene_and_check_has_no_circle(self) -> None:
         tl_bed = json.loads((GRAPHICS_ROOT / "scenes" / "s08_bedtime" / "timeline.json").read_text(encoding="utf-8"))
-        self.assertNotIn("p081", tl_bed["prop_refs"])
-        self.assertIn("p082", tl_bed["prop_refs"])
-        self.assertIn("p080", tl_bed["prop_refs"])
-        c81 = json.loads((GRAPHICS_ROOT / "props" / "p081" / "card.json").read_text(encoding="utf-8"))
-        self.assertEqual(c81["scene_refs"], [])
+        for excl in ("p081", "p082", "p083"):
+            self.assertNotIn(excl, tl_bed["prop_refs"])
+            ce = json.loads((GRAPHICS_ROOT / "props" / excl / "card.json").read_text(encoding="utf-8"))
+            self.assertEqual(ce["scene_refs"], [])
+        self.assertEqual(tl_bed["prop_refs"], ["p080"])
         chk_svg = (GRAPHICS_ROOT / "props" / "p035" / "source.svg").read_text(encoding="utf-8")
         self.assertNotIn("<circle", chk_svg.lower())
 

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "scene_id": "s01_morning_coffee",
   "title_vi": "Cà phê sáng",
-  "status": "review_required",
+  "status": "approved",
   "clock": "scene_monotonic_ms",
   "duration_ms": 4500,
   "master_fps": 30,
