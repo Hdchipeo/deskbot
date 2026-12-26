@@ -1,20 +1,15 @@
-# Nemo Graphics V2 — Official U2.1 Unified Candidate → DB-001 Bench HANDOFF
+# Nemo Graphics V2 — Official U3 DB-001 Preflight → Hardware Acceptance HANDOFF
 
-- **Active Review Branch:** `integration/nemo-voice-graphics-v2` (branched from `origin/main` `a00e56b`)
-- **Merged Sources (originals preserved untouched):**
-  - Voice Studio P4 Review: `0d94b53a1b362e36eaae66f26e7c7c42a9c0e6ac` (`aa426b8`)
-  - Graphics V2 P0–P7: `012dde7ca56e89335a4b86e07241b72bc94380c7` (`323e4fe`; `dashboard_ui.mjs` regenerated via `npm run build`)
-  - D1 `0012` + `DESKBOT_DO` Persistence: `f05ffb2` (U1 report: `81ec36d`)
-- **U2.1 Candidate (`nemo-u2-1-rc1`, `2.6.0-nemo.18`, ESP-IDF `v6.0.2`) — supersedes U2/P7b `398d2601…`:**
-  - U2.1 Fix Commit: **`50a5965a012fef4633e48a23620e8f1e809d3912`** (`V2CueArbiter` + owner/generation-scoped `DeskbotAudioManager` & servo cancel; removed `StopAll()` from V2 voice preemption)
-  - Staged Binary (local, gitignored): `scenarios/dist/nemo_u2_1_candidate/xiaozhi_u2_1_1593d9cc.bin` (`4,674,400 B`, `18.95%` / `19%` OTA free, DIRAM `175,871 B / 51.46%`, `+0 B` vs U2 & Rev.12.2)
-  - Candidate SHA-256: **`1593d9cc128b2036a076f1f527f712e497d3aa4e88b0fc4440a5fb0282e194c0`** (`SHA256SUMS` digest `6387fe7976e7111305ae359f749e75bc1e3b393657c471300395ef10b147b30e`)
-- **U2.1 Report:** `docs/graphics/Nemo_Unified_U2_1_Report.md`
-- **Previous U2/P7b Commits & Report (superseded):** `0c7105f`, `da68e42`, `9996c5f` (`docs/graphics/Nemo_Unified_U2_P7b_Report.md`)
-- **U1 Report:** `docs/graphics/Nemo_Unified_U1_Report.md`
-- **Candidate Bundle:** `scenarios/dist/nemo_p5_f/candidate_bundle_v1.0/` (`nemo-graphics-v2-p5f-rc1`, `131` files hashed, `0` absolute path leaks)
-- **Approved-6 Runtime LAN Staging Pack:** `scenarios/dist/nemo_p7_staging_approved6/` (`u2-approved6-v1`, `21` files, `10,254,507 B`, cap `16 MiB`, `SHA256SUMS` digest **`3667f0442dd9e18027d32e666e6f1dcb83be84cda9d3f2dd43483b598d113ee4`**, `0` `review_required`)
-- **Decision:** **U2.1 Offline Candidate, Sanitizer, Regressions & ESP-IDF v6.0.2 Build = `PASS` (Host Release + ASan/UBSan `[ALL PASS]`, `18/18` Sim, `50/50` Library50, `41` Gateway tests OK / `9` skipped)** · **DB-001 Flash & Physical Bench = `HOLD` (chờ duyệt SHA-256 mới `1593d9cc…` + xác nhận nguồn)** · **Merge `main` / Production Deploy / V2-Default-ON = `HOLD`**
+- **Active Review Branch:** `integration/nemo-voice-graphics-v2` (base `f5b9797850cf6a08d5bd9e8b0c9cd4214b197693`)
+- **U3 Read-Only Preflight Report:** `docs/graphics/Nemo_Unified_U3_Bench_Report.md` (evidence: `scenarios/dist/nemo_u3_bench/u3_preflight_readonly.json`)
+- **DB-001 Live Status (read-only, untouched):** `online: true` (`uptime_s=56,411`, `/dev/cu.usbmodem21201`, `NO_SERIAL_LOCKS`, `ext_pwr=true`, `batt=0`, `psram_largest=540,672 B`, `dma_min=5,135 B`, `dma_largest=6,400 B`, `sd_free=7,446 MB`, `scenarios=50`, **`V2=OFF`**, `ota_1` still Rev.12.2 `a735cf8a…`, `camera_present=false`)
+- **Candidate Ready for Approval (`nemo-u2-1-rc1`, `2.6.0-nemo.18`, ESP-IDF `v6.0.2`):**
+  - Fix Commit: `50a5965a012fef4633e48a23620e8f1e809d3912` (`V2CueArbiter` + owner/generation-scoped audio & servo cancel)
+  - Binary: `scenarios/dist/nemo_u2_1_candidate/xiaozhi_u2_1_1593d9cc.bin` (`4,674,400 B`, `18.95%` / `19%` OTA free, DIRAM `175,871 B / 51.46%`)
+  - Candidate SHA-256: **`1593d9cc128b2036a076f1f527f712e497d3aa4e88b0fc4440a5fb0282e194c0`** (`V2` default `OFF` verified in `sdkconfig`)
+- **Approved-6 Pack (`u2-approved6-v1`):** `21` files, `10,254,507 B`, digest `3667f0442dd9e18027d32e666e6f1dcb83be84cda9d3f2dd43483b598d113ee4`, **`21/21 EXACT_MATCH`** vs firmware `kV2Approved6TrustedFiles`
+- **Previous Reports:** `docs/graphics/Nemo_Unified_U2_1_Report.md`, `Nemo_Unified_U2_P7b_Report.md`, `Nemo_Unified_U1_Report.md`
+- **Decision:** **U3 Preflight & Independent Verification = `PASS` (`151/151` Cloud, `0` Flutter errors / `42/42` test, `21/21` allowlist parity)** · **DB-001 Flash & Physical Bench = `HOLD (NOT_RUN)` (chờ Bro xác nhận nguồn an toàn, quyền flash SHA `1593d9cc…` và quan sát vật lý)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
 
 ---
 
