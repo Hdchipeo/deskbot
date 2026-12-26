@@ -381,3 +381,51 @@ test("U1 verifies all 4 Voice/Graphics feature-flag combinations keep V2 OFF by 
   assert.equal(defaults.graphics_v2_enabled, false);
   assert.equal(defaults.default_runtime_v2, "OFF");
 });
+
+test("U2 production fails closed (503) without D1 0012 and enforces live behavior for all 4 Voice/Graphics flag combos", async () => {
+  resetGraphicsV2StateForTests();
+  const prodNoD1 = await handleOwnerGraphicsV2({
+    request: req("/api/v1/devices/deskbot-01/graphics-v2/catalog"),
+    env: { ...ADMIN_ENV, ENVIRONMENT: "production" },
+    auth: USER_AUTH,
+    device: DEV_A,
+    subPath: "/graphics-v2/catalog",
+  });
+  assert.equal(prodNoD1.status, 503);
+  assert.equal((await prodNoD1.json()).code, "persistence_unavailable");
+
+  const hdr = { "X-Nemo-Admin-Key": ADMIN_ENV.DASHBOARD_ADMIN_KEY };
+  for (const [voiceFlag, gfxFlag, expectPublishStatus] of [
+    ["false", "false", 403],
+    ["true", "false", 403],
+    ["false", "true", 200],
+    ["true", "true", 200],
+  ]) {
+    resetGraphicsV2StateForTests();
+    const env = {
+      ...ADMIN_ENV,
+      VOICE_GATEWAY_ENABLED: voiceFlag,
+      GRAPHICS_V2_ENABLED: gfxFlag,
+    };
+    const d = await (await handleOwnerGraphicsV2({
+      request: req("/api/v1/devices/deskbot-01/graphics-v2/staging/draft", "POST", { anim_ids: ["s01_morning_coffee"] }, hdr),
+      env, auth: USER_AUTH, device: DEV_A, subPath: "/graphics-v2/staging/draft",
+    })).json();
+    await handleOwnerGraphicsV2({
+      request: req("/api/v1/devices/deskbot-01/graphics-v2/staging/validate", "POST", { expected_revision: d.staging.revision }, hdr),
+      env, auth: USER_AUTH, device: DEV_A, subPath: "/graphics-v2/staging/validate",
+    });
+    const pub = await handleOwnerGraphicsV2({
+      request: req("/api/v1/devices/deskbot-01/graphics-v2/staging/publish", "POST", { expected_revision: d.staging.revision }, hdr),
+      env, auth: USER_AUTH, device: DEV_A, subPath: "/graphics-v2/staging/publish",
+    });
+    assert.equal(pub.status, expectPublishStatus, `flags=(voice=${voiceFlag},gfx=${gfxFlag})`);
+    const body = await pub.json();
+    if (expectPublishStatus === 403) {
+      assert.equal(body.code, "graphics_v2_disabled");
+    } else {
+      assert.equal(body.staging.default_runtime_v2, "OFF");
+      assert.equal(body.staging.state, "staging_published_awaiting_ack");
+    }
+  }
+});

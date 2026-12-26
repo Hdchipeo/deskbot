@@ -27,6 +27,11 @@ export function resetGraphicsV2StateForTests() {
   _ackNonces.clear();
 }
 
+export function isProductionEnv(env) {
+  const mode = String(env?.ENVIRONMENT || env?.NODE_ENV || env?.CF_ENV || "").trim().toLowerCase();
+  return mode === "production" || mode === "prod";
+}
+
 export function resolveUnifiedFeatureFlags(env) {
   const voiceRaw = String(env?.VOICE_GATEWAY_ENABLED ?? "false").trim().toLowerCase();
   const gfxRaw = String(env?.GRAPHICS_V2_ENABLED ?? "false").trim().toLowerCase();
@@ -343,6 +348,16 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
   const method = request.method;
   const flags = resolveUnifiedFeatureFlags(env);
   const useD1 = await hasD1Tables(env);
+  if (!useD1 && isProductionEnv(env)) {
+    return jsonResp(
+      {
+        ok: false,
+        code: "persistence_unavailable",
+        error: "D1 migration 0012_graphics_v2_staging.sql is required in production (memory fallback disabled).",
+      },
+      503,
+    );
+  }
   const persistence = useD1 ? "d1_0012" : "memory_fallback";
 
   if (subPath === "/graphics-v2/catalog" && method === "GET") {
@@ -586,6 +601,16 @@ export async function handleOwnerGraphicsV2({ request, env, auth, device, subPat
     }
 
     if (subPath === "/graphics-v2/staging/publish") {
+      if (env?.GRAPHICS_V2_ENABLED !== undefined && !flags.graphics_v2_enabled) {
+        return jsonResp(
+          {
+            ok: false,
+            code: "graphics_v2_disabled",
+            error: "Graphics V2 staging publish is blocked while GRAPHICS_V2_ENABLED is OFF.",
+          },
+          403,
+        );
+      }
       const draft = st.last_draft;
       const val = st.last_validation;
       if (!draft || !val) {
