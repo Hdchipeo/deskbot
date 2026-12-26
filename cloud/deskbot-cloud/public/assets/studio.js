@@ -828,3 +828,102 @@ async function probeDeviceVoiceRuntime() {
   badge.textContent = `${r.active_transport || 'idle'} · timeout ${r.hello_timeout_ms || 0}ms`;
   document.getElementById('vgDeviceStatus').textContent = `Runtime robot: mode=${r.mode} · fallback=${Number(r.fallback_count || 0)} · fail_streak=${Number(r.primary_fail_streak || 0)} · cooldown=${r.in_cooldown ? 'có' : 'không'} · has_token=${r.has_token ? 'có' : 'không'}`;
 }
+
+// =========================================================================
+// Graphics V2 Catalog & Staging (P6-C — Web Nemo Sync, zero Voice conflict)
+// =========================================================================
+const gv2State = { catalog: null, selectedAnimId: 's01_morning_coffee', prefs: null, staging: null };
+
+async function loadGraphicsV2Catalog() {
+  const target = activeDevice || 'deskbot-01';
+  try {
+    const resp = await fetch(`/api/v1/devices/${encodeURIComponent(target)}/graphics-v2/catalog`, { credentials: 'include' });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw Error(data.error || `HTTP ${resp.status}`);
+    gv2State.catalog = data;
+    gv2State.prefs = data.device_prefs || { enabled_scenarios: [] };
+    gv2State.staging = data.staging || { revision: 0, state: 'idle' };
+    const c = data.counts || {};
+    document.getElementById('gv2CountPill').textContent = `${c.props_total || 100} props · ${c.animations_active || 40} anims · ${c.foley_authored || 80} Foley`;
+    renderGraphicsV2List();
+    renderGraphicsV2StagingMeta();
+  } catch (err) {
+    listState('gv2List', 'Chưa tải được catalog V2', err?.message || 'Cần đăng nhập thiết bị sở hữu.');
+  }
+}
+
+function renderGraphicsV2StagingMeta() {
+  const st = gv2State.staging || { revision: 0, state: 'idle' };
+  const pill = document.getElementById('gv2StatePill');
+  if (pill) pill.textContent = `V2: ${st.default_runtime_v2 || 'OFF'} · ${st.state || 'idle'}`;
+  const meta = document.getElementById('gv2StagingMeta');
+  if (meta) {
+    const fb = st.rollback_target?.revision || 'Rev.12.1';
+    meta.textContent = `rev=${st.revision || 0} · state=${st.state || 'idle'} · applied=${st.applied_revision ?? 'none'} · fallback=${fb} · reserve ≥160 KiB`;
+  }
+}
+
+function renderGraphicsV2List() {
+  const box = document.getElementById('gv2List');
+  if (!box || !gv2State.catalog) return;
+  const q = String(document.getElementById('gv2Search')?.value || '').trim().toLowerCase();
+  const f = String(document.getElementById('gv2Filter')?.value || 'all');
+  const enabled = new Set(gv2State.prefs?.enabled_scenarios || []);
+  const items = (gv2State.catalog.animations || []).filter(a => {
+    if (f !== 'all' && a.review_status !== f) return false;
+    if (q && !`${a.id} ${a.title_vi || ''} ${a.category || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if (!items.length) { listState('gv2List', 'Không có kết quả', 'Thử đổi từ khóa hoặc bộ lọc.'); return; }
+  const nodes = items.slice(0, 24).map(a => {
+    const card = document.createElement('div');
+    card.className = 'item' + (a.id === gv2State.selectedAnimId ? ' is-ok' : '');
+    const title = document.createElement('strong');
+    title.textContent = `${a.title_vi || a.id} (${a.id})`;
+    const badge = document.createElement('span');
+    badge.className = 'pill';
+    badge.textContent = a.review_status || 'review_required';
+    const meta = document.createElement('div');
+    meta.className = 'stat-sub mono';
+    meta.textContent = `${a.duration_ms || 0} ms · ring2=${a.psram_ring2_kib || 0} KiB`;
+    const row = document.createElement('div');
+    row.className = 'row';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.textContent = enabled.has(a.id) ? 'Đang bật' : 'Bật';
+    toggle.onclick = async () => {
+      const next = new Set(gv2State.prefs?.enabled_scenarios || []);
+      if (next.has(a.id)) next.delete(a.id); else next.add(a.id);
+      const target = activeDevice || 'deskbot-01';
+      const r = await fetch(`/api/v1/devices/${encodeURIComponent(target)}/graphics-v2/prefs`, {
+        method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled_scenarios: Array.from(next) }),
+      });
+      const d = await r.json();
+      if (d.ok) { gv2State.prefs = d.device_prefs; renderGraphicsV2List(); }
+    };
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.textContent = 'Chọn stage';
+    pick.onclick = () => { gv2State.selectedAnimId = a.id; renderGraphicsV2List(); };
+    row.append(badge, toggle, pick);
+    card.append(title, meta, row);
+    return card;
+  });
+  box.replaceChildren(...nodes);
+}
+
+async function gv2StagingAction(action) {
+  const target = activeDevice || 'deskbot-01';
+  const body = action === 'draft'
+    ? { anim_ids: [gv2State.selectedAnimId], expected_revision: gv2State.staging?.revision ?? 0 }
+    : { expected_revision: gv2State.staging?.revision ?? 0 };
+  const resp = await fetch(`/api/v1/devices/${encodeURIComponent(target)}/graphics-v2/staging/${action}`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data.ok) { toast(data.error || `HTTP ${resp.status}`); return; }
+  gv2State.staging = data.staging;
+  renderGraphicsV2StagingMeta();
+  toast(`Graphics V2 staging: ${data.staging.state} (rev ${data.staging.revision})`);
+}

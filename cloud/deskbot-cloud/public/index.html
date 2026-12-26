@@ -516,6 +516,41 @@
         <p class="library-note">Ảnh chụp Deskbot dùng để minh họa; mỗi kịch bản sẽ chạy trên robot đã kết nối.</p><div class="library-toolbar"><input id="scenTag" type="search" placeholder="Tìm tên, chủ đề hoặc tag…" aria-label="Tìm kịch bản" oninput="scheduleScenarioSearch()" /><select id="scenCategory" aria-label="Nhóm kịch bản" onchange="loadScenarios()"><option value="all">Tất cả chủ đề</option><option value="idle_play">Vui chơi</option><option value="music">Âm nhạc</option><option value="relax">Thư giãn</option><option value="food">Ăn uống</option><option value="holiday">Lễ hội</option><option value="work_search">Làm việc</option><option value="weather">Thời tiết</option><option value="utility">Tiện ích</option></select><button id="reloadScenarios" data-device-action onclick="loadScenarios()"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"/></svg> Tải danh sách</button></div>
         <div class="library-summary"><span id="scenarioCount">Đang chờ thư viện từ thiết bị</span><span id="scenarioRequestState" role="status"></span></div>
         <div id="scenList" class="scenario-grid" aria-live="polite"></div>
+        <details id="graphicsV2Panel" class="customization-panel">
+          <summary>Graphics V2 Catalog &amp; Staging (100 props / 40 anims / 80 Foley)</summary>
+          <div class="card" id="gv2Card">
+            <div class="row" style="justify-content:space-between;margin-bottom:8px">
+              <div>
+                <div class="eyebrow">P5-F RC1 · STAGING CÔ LẬP</div>
+                <h3>Thư viện Graphics V2</h3>
+              </div>
+              <div class="row">
+                <span class="pill" id="gv2CountPill">100 props · 40 anims · 80 Foley</span>
+                <span class="pill" id="gv2StatePill">V2 Default: OFF</span>
+              </div>
+            </div>
+            <p class="stat-sub">Xem trước trên web/app không phải FPS phần cứng thực tế DB-001 (Rev.12.2 Gate 12 FPS: FAIL / HOLD tới P7). Chỉ asset <code>approved</code> mới được phát hành staging; <code>review_required</code> bị chặn tự động.</p>
+            <div class="library-toolbar">
+              <input id="gv2Search" type="search" placeholder="Tìm ID hoặc tên animation V2…" aria-label="Tìm animation Graphics V2" oninput="renderGraphicsV2List()" />
+              <select id="gv2Filter" aria-label="Lọc trạng thái duyệt Graphics V2" onchange="renderGraphicsV2List()">
+                <option value="all">Tất cả trạng thái</option>
+                <option value="approved">approved (đã duyệt)</option>
+                <option value="review_required">review_required (chờ duyệt)</option>
+              </select>
+              <button type="button" onclick="loadGraphicsV2Catalog()">Tải catalog V2</button>
+            </div>
+            <div id="gv2List" class="scenario-grid" aria-live="polite"></div>
+            <div class="row" style="margin-top:10px;justify-content:space-between">
+              <span class="mono stat-sub" id="gv2StagingMeta">rev=0 · state=idle · fallback=Rev.12.1 · reserve ≥160 KiB</span>
+              <div class="row">
+                <button type="button" onclick="gv2StagingAction('draft')">Draft (Admin)</button>
+                <button type="button" onclick="gv2StagingAction('validate')">Validate</button>
+                <button type="button" class="pri" onclick="gv2StagingAction('publish')">Publish Staging</button>
+                <button type="button" class="danger" onclick="gv2StagingAction('rollback')">Rollback</button>
+              </div>
+            </div>
+          </div>
+        </details>
         <details id="customizationPanel" class="customization-panel"><summary>Tùy chỉnh mắt, âm thanh & hiển thị</summary>
         <div class="grid customization-grid">
           <div class="card">
