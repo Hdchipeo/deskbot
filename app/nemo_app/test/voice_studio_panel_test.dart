@@ -18,7 +18,7 @@ class StudioFixture extends VoiceStudioApi {
   int version = 1;
   int epoch = 1;
   String? selected;
-  String? ackHash;
+  String? ackHash, ackPreset;
   bool degraded = false;
   final previews = <(String, bool)>[];
   bool forbidden = false;
@@ -36,7 +36,7 @@ class StudioFixture extends VoiceStudioApi {
           'has_preview': true
         }),
         VoiceStudioPreset({
-          'id': 'sadachbia',
+          'id': 'sadachbia-bypass',
           'revision': 2,
           'label': 'Sadachbia 06',
           'voice': 'Sadachbia',
@@ -63,7 +63,7 @@ class StudioFixture extends VoiceStudioApi {
           : {
               'is_current': true,
               'snapshot_hash': ackHash,
-              'preset_id': selected,
+              'preset_id': ackPreset ?? selected,
               'revision': 2,
               'status': degraded ? 'degraded' : 'applied',
               'actual_dsp': degraded ? 'bypass' : 'zephyr-38-8-p2-f103-v1'
@@ -124,7 +124,7 @@ void main() {
     expect(api.writes.single,
         {'expected_config_version': 1, 'sound_preset_id': 'zephyr-b'});
     expect(find.textContaining('bấm Áp dụng lại'), findsOneWidget);
-    expect(find.text('Zephyr B'), findsWidgets);
+    expect(find.text('Nemo Thân Thiện'), findsWidgets);
     await tester.ensureVisible(find.text('Áp dụng'));
     await tester.tap(find.text('Áp dụng'));
     await tester.pumpAndSettle();
@@ -164,7 +164,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.text('Đã áp dụng'), findsNothing);
-    expect(find.text('Zephyr B'), findsNothing);
+    expect(find.text('Nemo Thân Thiện'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await ws.live.close();
     await ws.dispose();
@@ -192,7 +192,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
     final zephyr = find.byKey(const ValueKey('voice-listen-zephyr-b'));
-    final sad = find.byKey(const ValueKey('voice-listen-sadachbia'));
+    final sad = find.byKey(const ValueKey('voice-listen-sadachbia-bypass'));
     await tester.tap(zephyr);
     await tester.pumpAndSettle();
     expect(calls, isEmpty);
@@ -203,7 +203,7 @@ void main() {
     await tester.tap(sad);
     await tester.pumpAndSettle();
     expect(calls, ['playAudioBytes', 'stopPreviewAudio']);
-    expect(api.previews.last, ('sadachbia', true));
+    expect(api.previews.last, ('sadachbia-bypass', true));
     expect(api.writes, isEmpty);
     await tester.pumpWidget(const SizedBox());
     await ws.live.close();
@@ -234,13 +234,46 @@ void main() {
         expect(find.textContaining('Robot đang ngoại tuyến'), findsOneWidget);
         final first = tester
             .getTopLeft(find.byKey(const ValueKey('voice-preset-zephyr-b')));
-        final second = tester
-            .getTopLeft(find.byKey(const ValueKey('voice-preset-sadachbia')));
+        final second = tester.getTopLeft(
+            find.byKey(const ValueKey('voice-preset-sadachbia-bypass')));
         expect(second.dy == first.dy, width >= 768);
       }
     }
     await tester.pumpWidget(const SizedBox());
     await tester.binding.setSurfaceSize(null);
+    await ws.live.close();
+    await ws.dispose();
+  });
+  testWidgets('shows the acknowledged voice separately from the queued voice',
+      (tester) async {
+    final api = StudioFixture()
+      ..selected = 'zephyr-b'
+      ..ackPreset = 'zephyr-b'
+      ..ackHash = 'version-1';
+    final ws = StudioSocket();
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: SingleChildScrollView(
+      child:
+          VoiceStudioPanel(deviceId: 'robot-a', api: api, ws: ws, online: true),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('Giọng hiện tại'), findsOneWidget);
+    final sad = find.byKey(const ValueKey('voice-preset-sadachbia-bypass'));
+    await tester.ensureVisible(sad);
+    await tester.tap(sad);
+    await tester.pumpAndSettle();
+    expect(find.text('Chưa lưu: Nemo Điềm Tĩnh'), findsOneWidget);
+    final apply = find.text('Áp dụng');
+    await tester.ensureVisible(apply);
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    expect(find.text('Xác nhận gần nhất'), findsOneWidget);
+    expect(find.text('Đang chờ: Nemo Điềm Tĩnh'), findsOneWidget);
+    expect(find.text('Đã áp dụng'), findsNothing);
+    expect(api.writes.single,
+        {'expected_config_version': 1, 'sound_preset_id': 'sadachbia-bypass'});
+    await tester.pumpWidget(const SizedBox());
     await ws.live.close();
     await ws.dispose();
   });

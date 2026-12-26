@@ -366,6 +366,25 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     };
   }
 
+  String _friendlyName(VoiceStudioPreset preset) => switch (preset.id) {
+        'zephyr-b' => 'Nemo Thân Thiện',
+        'sadachbia-06' || 'sadachbia-bypass' => 'Nemo Điềm Tĩnh',
+        _ => preset.label,
+      };
+
+  String _snapshotName(Map<String, dynamic>? snapshot) {
+    final preset = _findPreset(snapshot?['preset_id'], snapshot?['revision']);
+    if (preset != null) return _friendlyName(preset);
+    final voice = snapshot?['voice'];
+    if (voice is String && voice.isNotEmpty) return voice;
+    return switch (snapshot?['preset_id']) {
+      'zephyr-b' => 'Nemo Thân Thiện',
+      'sadachbia-06' || 'sadachbia-bypass' => 'Nemo Điềm Tĩnh',
+      null => 'Giọng mặc định',
+      _ => 'Giọng đã lưu',
+    };
+  }
+
   Widget _hero(BuildContext context, VoiceStudioConfig? config) {
     final colors = Theme.of(context).colorScheme;
     final status = config?.status(online: widget.online);
@@ -373,19 +392,30 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     final applied = config?.applied;
     final confirmed = _findPreset(applied?['preset_id'], applied?['revision']);
     final desired = _findPreset(saved?['preset_id'], saved?['revision']);
-    final shown = confirmed ?? desired;
-    final rawName = saved?['voice'];
-    final title = shown?.label ??
-        (rawName is String && rawName.isNotEmpty ? rawName : 'Giọng mặc định');
+    final shown = applied == null ? desired : confirmed;
+    final title = _snapshotName(applied ?? saved);
+    final heading = switch (status) {
+      VoiceStudioStatus.pending when applied != null => 'Xác nhận gần nhất',
+      VoiceStudioStatus.pending => 'Giọng đang chờ',
+      null => null,
+      _ => 'Giọng hiện tại',
+    };
     final supporting = switch (status) {
       VoiceStudioStatus.applied => 'Nemo đã nhận giọng này.',
-      VoiceStudioStatus.original => 'Nemo đang dùng bản giọng gốc của preset.',
-      VoiceStudioStatus.pending when confirmed != null =>
-        'Đây là giọng xác nhận gần nhất. Thay đổi sẽ dùng ở cuộc trò chuyện mới.',
+      VoiceStudioStatus.original =>
+        'Nemo đang dùng bản giọng gốc của giọng này.',
       VoiceStudioStatus.pending =>
-        'Nemo sẽ nhận giọng đã chọn khi bắt đầu cuộc trò chuyện mới.',
+        'Nemo sẽ nhận bản đã lưu ở cuộc trò chuyện mới.',
       null => 'Chọn giọng phù hợp với cách bạn muốn Nemo trò chuyện.',
     };
+    final draftPreset = _findPreset(_presetId);
+    final draft = !_presetEdited
+        ? _snapshotName(saved)
+        : _presetId == null
+            ? 'Mặc định của hệ thống'
+            : draftPreset == null
+                ? 'Giọng đã chọn'
+                : _friendlyName(draftPreset);
     final (statusIcon, statusColor) = switch (status) {
       VoiceStudioStatus.applied => (
           Icons.check_circle_rounded,
@@ -448,6 +478,13 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                  if (heading != null)
+                    Text(heading,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        )),
                   Text(title,
                       style: const TextStyle(
                           fontSize: 25,
@@ -481,6 +518,19 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
             Text(supporting,
                 style: TextStyle(
                     fontSize: 13, height: 1.4, color: colors.onSurfaceVariant)),
+          ],
+          if (status == VoiceStudioStatus.pending && applied != null) ...[
+            const SizedBox(height: 10),
+            Text('Đang chờ: ${_snapshotName(saved)}',
+                key: const ValueKey('voice-studio-pending-voice'),
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          ],
+          if (_dirty) ...[
+            const SizedBox(height: 8),
+            Text('Chưa lưu: $draft${_override == 'bypass' ? ' · Bản gốc' : ''}',
+                key: const ValueKey('voice-studio-draft-voice'),
+                style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
           ],
           if (config == null && _busy && !_accessLost) ...[
             const SizedBox(height: 12),
@@ -547,7 +597,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                            Text(preset.label,
+                            Text(_friendlyName(preset),
                                 style: const TextStyle(
                                     fontSize: 16, fontWeight: FontWeight.w700)),
                             const SizedBox(height: 3),
@@ -564,10 +614,10 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           IconButton(
             key: ValueKey('voice-listen-${preset.id}'),
             tooltip: loading
-                ? 'Đang tải mẫu ${preset.label}'
+                ? 'Đang tải mẫu ${_friendlyName(preset)}'
                 : !preset.hasPreview
-                    ? 'Chưa có mẫu ${preset.label}'
-                    : '$playLabel ${preset.label}',
+                    ? 'Chưa có mẫu ${_friendlyName(preset)}'
+                    : '$playLabel ${_friendlyName(preset)}',
             constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
             onPressed:
                 preset.hasPreview && !loading ? () => _listen(preset) : null,
@@ -620,7 +670,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                           onSelected: (_) => _changeVariant(false)),
                     ]),
                     Text(
-                        'Đang chọn mẫu ${preset.label}. Bấm biểu tượng nghe trên thẻ để tải hoặc phát.',
+                        'Đang chọn mẫu ${_friendlyName(preset)}. Bấm biểu tượng nghe trên thẻ để tải hoặc phát.',
                         style: TextStyle(
                             fontSize: 12, color: colors.onSurfaceVariant)),
                   ]),
@@ -707,6 +757,10 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           title:
               const Text('Chi tiết nâng cao', style: TextStyle(fontSize: 14)),
           children: [
+            if (config.desired['voice'] case final String voice
+                when voice.isNotEmpty)
+              ListTile(
+                  title: const Text('Giọng kỹ thuật'), subtitle: Text(voice)),
             ListTile(
                 title: const Text('Revision đã lưu'),
                 trailing: Text(_revision(config.desired))),

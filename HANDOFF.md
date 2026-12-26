@@ -42,3 +42,10 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 - Chạm Nghe thử để tải mẫu và chạm Phát mẫu để phát. So sánh bản gốc/bản Nemo nằm trong mục mở rộng. Chuyển mẫu, đổi thiết bị hoặc rời màn hình sẽ dừng phát. Revision, ACK và tùy chọn bypass nằm trong Chi tiết nâng cao.
 - Vai trò, locale và luyện tiếng Anh ở Cách Nemo trò chuyện. Cao độ/độ sáng vẫn khóa theo gate parity. REST, WebSocket, cache, feature flag và cấu hình Gateway kế thừa nguyên trạng.
 - Dùng CI của commit P3.2 cho các bước ký bản thử. Staging cô lập, thiết bị native thật và DB-001 vẫn là gate trước beta. Các artifact release từ CI hiện dùng cấu hình unsigned.
+
+## P4 · Nghiệm thu cô lập
+
+- Nhãn hiển thị Nemo Thân Thiện và Nemo Điềm Tĩnh giữ nguyên ID preset, revision và profile đã duyệt. Hero phân biệt giọng đang dùng hoặc xác nhận gần nhất, bản đã lưu đang chờ ACK, và bản sửa chưa lưu. Cao độ/EQ owner tiếp tục khóa.
+- Bản Android debug của đợt nghiệm thu dùng khóa thử và URL fixture riêng. Dùng endpoint và khóa của staging đã xác minh khi cần cài cho đợt pilot. Bản iOS unsigned không cài được lên iPhone; cần provisioning khớp bundle ID và thiết bị đích.
+- Khi quay lui một preset, giữ migration additive, trở về revision đã publish bằng rollback và đợi Gateway ACK mới. Một ACK từ trước rollback không xác nhận phiên mới. Dùng bypass theo từng thiết bị làm phương án giảm rủi ro.
+- Gate release giữ HOLD cho đến khi staging từ xa được xác minh, có kiểm thử điện thoại thật và nghiệm thu DB-001 tại loa. Đo quota Gemini trên dự án được phép trước bất kỳ lượt live nào. Chỉ dùng log đã che bí mật và dữ liệu fixture trong bàn giao.
