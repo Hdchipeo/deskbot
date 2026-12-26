@@ -1556,6 +1556,11 @@ void DeskbotLcdDisplay::SetGraphicsV2PackRoot(const char* abs_root) {
     graphics_v2_.SetPackRoot(abs_root);
 }
 
+void DeskbotLcdDisplay::SetGraphicsV2CueSink(deskbot::IV2CueSink* sink) {
+    DisplayLockGuard lock(this);
+    graphics_v2_.SetCueSink(sink);
+}
+
 std::string DeskbotLcdDisplay::GraphicsV2StatusJson(uint32_t music_drops, uint32_t ota_defers) {
     const DisplayPerfStats ps = GetPerfStats();
     deskbot::DisplayRenderTelemetry dp{};

@@ -7,6 +7,14 @@ namespace deskbot {
 
 namespace {
 
+bool IsVoiceEvent(V2EventType t) {
+    return t == V2EventType::kWake ||
+           t == V2EventType::kListening ||
+           t == V2EventType::kThinking ||
+           t == V2EventType::kSpeaking ||
+           t == V2EventType::kBargeIn;
+}
+
 bool IsPreemptingEvent(V2EventType t) {
     switch (t) {
         case V2EventType::kStop:
@@ -82,51 +90,125 @@ void GraphicsV2Director::SetSceneCatalog(const V2SceneTimeline* scenes, size_t c
 }
 
 bool GraphicsV2Director::RegisterBuiltinPilotTimelines() {
-    std::array<V2SceneTimeline, 3> pilot{};
+    std::array<V2SceneTimeline, 6> catalog{};
 
-    // Scene 01 — Art Studio
-    pilot[0].id = V2SceneId::kArtStudio;
-    pilot[0].duration_ms = 4800;
-    pilot[0].l2 = {"art_l2.nga", "art_l2.bin", 204, 326, 333, 733, 4200, 4600, 533, -8, 10, 0, 0, true};
-    pilot[0].l3 = {"art_l3.nga", "art_l3.bin", 204, 326, 533, 733, 2400, 2667, 533, 8, -6, 0, 0, true};
-    pilot[0].eye_cue_count = 8;
-    pilot[0].eye_cues[0] = {0,    EmotionId::kNeutral,  0,  0.00f, 0.00f, 0, 0.00f, 0.00f};
-    pilot[0].eye_cues[1] = {267,  EmotionId::kNeutral,  0, -0.38f, 0.34f, 0, 0.00f, 0.00f};
-    pilot[0].eye_cues[2] = {800,  EmotionId::kThinking, 0, -0.26f, 0.30f, 0, 0.08f, 0.04f};
-    pilot[0].eye_cues[3] = {1400, EmotionId::kThinking, 0, -0.14f, 0.24f, 0, 0.10f, 0.06f};
-    pilot[0].eye_cues[4] = {2000, EmotionId::kThinking, 0, -0.24f, 0.28f, 0, 0.08f, 0.04f};
-    pilot[0].eye_cues[5] = {2667, EmotionId::kHappy,    1, -0.18f, 0.20f, 0, 0.12f, 0.00f};
-    pilot[0].eye_cues[6] = {3333, EmotionId::kHappy,    2, -0.06f, 0.26f, 0, 0.16f, 0.00f};
-    pilot[0].eye_cues[7] = {4200, EmotionId::kNeutral,  0,  0.00f, 0.00f, 1, 0.00f, 0.00f};
+    // 1. Art Studio / Sketch (approved — s06_sketch)
+    catalog[0].id = V2SceneId::kArtStudio;
+    catalog[0].duration_ms = 4800;
+    catalog[0].l2 = {"art_l2.nga", "art_l2.bin", 204, 326, 333, 733, 4200, 4600, 533, -8, 10, 0, 0, true};
+    catalog[0].l3 = {"art_l3.nga", "art_l3.bin", 204, 326, 533, 733, 2400, 2667, 533, 8, -6, 0, 0, true};
+    catalog[0].eye_cue_count = 8;
+    catalog[0].eye_cues[0] = {0,    EmotionId::kNeutral,  0,  0.00f, 0.00f, 0, 0.00f, 0.00f};
+    catalog[0].eye_cues[1] = {267,  EmotionId::kNeutral,  0, -0.38f, 0.34f, 0, 0.00f, 0.00f};
+    catalog[0].eye_cues[2] = {800,  EmotionId::kThinking, 0, -0.26f, 0.30f, 0, 0.08f, 0.04f};
+    catalog[0].eye_cues[3] = {1400, EmotionId::kThinking, 0, -0.14f, 0.24f, 0, 0.10f, 0.06f};
+    catalog[0].eye_cues[4] = {2000, EmotionId::kThinking, 0, -0.24f, 0.28f, 0, 0.08f, 0.04f};
+    catalog[0].eye_cues[5] = {2667, EmotionId::kHappy,    1, -0.18f, 0.20f, 0, 0.12f, 0.00f};
+    catalog[0].eye_cues[6] = {3333, EmotionId::kHappy,    2, -0.06f, 0.26f, 0, 0.16f, 0.00f};
+    catalog[0].eye_cues[7] = {4200, EmotionId::kNeutral,  0,  0.00f, 0.00f, 1, 0.00f, 0.00f};
+    catalog[0].servo_cue_count = 3;
+    catalog[0].servo_cues[0] = {320, -0.18f, -0.20f, 450};
+    catalog[0].servo_cues[1] = {2600, 0.10f, 0.12f, 420};
+    catalog[0].servo_cues[2] = {4100, 0.00f, 0.00f, 480};
+    catalog[0].audio_cue_count = 2;
+    catalog[0].audio_cues[0] = {600, 0, V2AudioBus::kFoley, 70, false, "sfx/fx_brush_stroke.ogg"};
+    catalog[0].audio_cues[1] = {3100, 0, V2AudioBus::kCharacterSfx, 68, false, "sfx/fx_nemo_happy.ogg"};
 
-    // Scene 02 — Morning Coffee
-    pilot[1].id = V2SceneId::kCoffee;
-    pilot[1].duration_ms = 4200;
-    pilot[1].l2 = {"cof_l2.nga", "cof_l2.bin", 233, 318, 467, 800, 3467, 3867, 533, 0, 14, 0, 0, true};
-    pilot[1].l3 = {"cof_l3.nga", "cof_l3.bin", 233, 318, 600, 933, 3267, 3667, 533, 0, 10, 0, 0, true};
-    pilot[1].eye_cue_count = 6;
-    pilot[1].eye_cues[0] = {0,    EmotionId::kNeutral, 0, 0.00f, 0.00f, 0, 0.00f, 0.00f};
-    pilot[1].eye_cues[1] = {333,  EmotionId::kNeutral, 0, 0.04f, 0.32f, 0, 0.00f, 0.00f};
-    pilot[1].eye_cues[2] = {933,  EmotionId::kHappy,   0, 0.02f, 0.22f, 0, 0.10f, 0.00f};
-    pilot[1].eye_cues[3] = {1800, EmotionId::kHappy,   2, 0.00f, 0.10f, 0, 0.18f, 0.06f};
-    pilot[1].eye_cues[4] = {2667, EmotionId::kHappy,   1, 0.00f, 0.16f, 0, 0.14f, 0.00f};
-    pilot[1].eye_cues[5] = {3600, EmotionId::kNeutral, 0, 0.00f, 0.00f, 1, 0.00f, 0.00f};
+    // 2. Morning Coffee (approved — s01_morning_coffee)
+    catalog[1].id = V2SceneId::kCoffee;
+    catalog[1].duration_ms = 4200;
+    catalog[1].l2 = {"cof_l2.nga", "cof_l2.bin", 233, 318, 467, 800, 3467, 3867, 533, 0, 14, 0, 0, true};
+    catalog[1].l3 = {"cof_l3.nga", "cof_l3.bin", 233, 318, 600, 933, 3267, 3667, 533, 0, 10, 0, 0, true};
+    catalog[1].eye_cue_count = 6;
+    catalog[1].eye_cues[0] = {0,    EmotionId::kNeutral, 0, 0.00f, 0.00f, 0, 0.00f, 0.00f};
+    catalog[1].eye_cues[1] = {333,  EmotionId::kNeutral, 0, 0.04f, 0.32f, 0, 0.00f, 0.00f};
+    catalog[1].eye_cues[2] = {933,  EmotionId::kHappy,   0, 0.02f, 0.22f, 0, 0.10f, 0.00f};
+    catalog[1].eye_cues[3] = {1800, EmotionId::kHappy,   2, 0.00f, 0.10f, 0, 0.18f, 0.06f};
+    catalog[1].eye_cues[4] = {2667, EmotionId::kHappy,   1, 0.00f, 0.16f, 0, 0.14f, 0.00f};
+    catalog[1].eye_cues[5] = {3600, EmotionId::kNeutral, 0, 0.00f, 0.00f, 1, 0.00f, 0.00f};
+    catalog[1].servo_cue_count = 3;
+    catalog[1].servo_cues[0] = {420, 0.04f, -0.22f, 450};
+    catalog[1].servo_cues[1] = {2400, 0.00f, -0.10f, 420};
+    catalog[1].servo_cues[2] = {3550, 0.00f, 0.00f, 460};
+    catalog[1].audio_cue_count = 3;
+    catalog[1].audio_cues[0] = {0, 4100, V2AudioBus::kAmbience, 35, true, "relax/amb_morning_room.ogg"};
+    catalog[1].audio_cues[1] = {500, 0, V2AudioBus::kFoley, 72, false, "sfx/fx_ceramic_lift.ogg"};
+    catalog[1].audio_cues[2] = {1760, 0, V2AudioBus::kFoley, 74, false, "sfx/fx_sip.ogg"};
 
-    // Scene 03 — Mini Workout
-    pilot[2].id = V2SceneId::kWorkout;
-    pilot[2].duration_ms = 4600;
-    pilot[2].l2 = {"wrk_l2.nga", "wrk_l2.bin", 233, 336, 400, 733, 3800, 4333, 533, 0, 18, 0, 0, true};
-    pilot[2].l3.present = false;
-    pilot[2].eye_cue_count = 7;
-    pilot[2].eye_cues[0] = {0,    EmotionId::kNeutral,  0, 0.00f, 0.00f, 0, 0.00f, 0.00f};
-    pilot[2].eye_cues[1] = {333,  EmotionId::kThinking, 0, 0.00f, 0.28f, 0, 0.04f, 0.04f};
-    pilot[2].eye_cues[2] = {1133, EmotionId::kThinking, 1, 0.00f, 0.22f, 0, 0.14f, 0.10f};
-    pilot[2].eye_cues[3] = {1867, EmotionId::kThinking, 1, 0.00f, 0.04f, 0, 0.24f, 0.16f};
-    pilot[2].eye_cues[4] = {2933, EmotionId::kThinking, 0, 0.00f, 0.18f, 0, 0.08f, 0.04f};
-    pilot[2].eye_cues[5] = {3600, EmotionId::kHappy,    1, 0.00f, 0.00f, 0, 0.12f, 0.00f};
-    pilot[2].eye_cues[6] = {4067, EmotionId::kNeutral,  0, 0.00f, 0.00f, 1, 0.00f, 0.00f};
+    // 3. Mini Workout (approved — s17_workout, single hand center grip)
+    catalog[2].id = V2SceneId::kWorkout;
+    catalog[2].duration_ms = 4600;
+    catalog[2].l2 = {"wrk_l2.nga", "wrk_l2.bin", 233, 336, 400, 733, 3800, 4333, 533, 0, 18, 0, 0, true};
+    catalog[2].l3.present = false;
+    catalog[2].eye_cue_count = 7;
+    catalog[2].eye_cues[0] = {0,    EmotionId::kNeutral,  0, 0.00f, 0.00f, 0, 0.00f, 0.00f};
+    catalog[2].eye_cues[1] = {333,  EmotionId::kThinking, 0, 0.00f, 0.28f, 0, 0.04f, 0.04f};
+    catalog[2].eye_cues[2] = {1133, EmotionId::kThinking, 1, 0.00f, 0.22f, 0, 0.14f, 0.10f};
+    catalog[2].eye_cues[3] = {1867, EmotionId::kThinking, 1, 0.00f, 0.04f, 0, 0.24f, 0.16f};
+    catalog[2].eye_cues[4] = {2933, EmotionId::kThinking, 0, 0.00f, 0.18f, 0, 0.08f, 0.04f};
+    catalog[2].eye_cues[5] = {3600, EmotionId::kHappy,    1, 0.00f, 0.00f, 0, 0.12f, 0.00f};
+    catalog[2].eye_cues[6] = {4067, EmotionId::kNeutral,  0, 0.00f, 0.00f, 1, 0.00f, 0.00f};
+    catalog[2].servo_cue_count = 3;
+    catalog[2].servo_cues[0] = {1000, 0.00f, 0.30f, 520};
+    catalog[2].servo_cues[1] = {2700, 0.00f, -0.18f, 520};
+    catalog[2].servo_cues[2] = {3900, 0.00f, 0.00f, 450};
+    catalog[2].audio_cue_count = 2;
+    catalog[2].audio_cues[0] = {1100, 0, V2AudioBus::kFoley, 72, false, "sfx/fx_dumbbell_lift.ogg"};
+    catalog[2].audio_cues[1] = {3550, 0, V2AudioBus::kCharacterSfx, 68, false, "sfx/fx_nemo_happy.ogg"};
 
-    SetSceneCatalog(pilot.data(), pilot.size());
+    // 4. Drinking Water (approved — s02_drink_water)
+    catalog[3].id = V2SceneId::kWater;
+    catalog[3].duration_ms = 3600;
+    catalog[3].l2 = {"wat_pair.ngp", "p002.bin", 233, 322, 360, 680, 3020, 3420, 360, 0, 14, 0, 0, true};
+    std::snprintf(catalog[3].pair_nga, sizeof(catalog[3].pair_nga), "%s", "wat_pair.ngp");
+    catalog[3].eye_cue_count = 4;
+    catalog[3].eye_cues[0] = {0,    EmotionId::kNeutral, 0, 0.00f, 0.00f, 0, 0.00f, 0.00f};
+    catalog[3].eye_cues[1] = {360,  EmotionId::kNeutral, 0, 0.02f, 0.30f, 0, 0.00f, 0.00f};
+    catalog[3].eye_cues[2] = {2120, EmotionId::kHappy,   1, 0.00f, 0.08f, 0, 0.14f, 0.00f};
+    catalog[3].eye_cues[3] = {3200, EmotionId::kNeutral, 0, 0.00f, 0.00f, 1, 0.00f, 0.00f};
+    catalog[3].servo_cue_count = 2;
+    catalog[3].servo_cues[0] = {900, 0.00f, 0.18f, 450};
+    catalog[3].servo_cues[1] = {3000, 0.00f, 0.00f, 450};
+    catalog[3].audio_cue_count = 3;
+    catalog[3].audio_cues[0] = {360, 0, V2AudioBus::kFoley, 70, false, "sfx/fx_glass_lift.ogg"};
+    catalog[3].audio_cues[1] = {1440, 0, V2AudioBus::kFoley, 74, false, "sfx/fx_gulp.ogg"};
+    catalog[3].audio_cues[2] = {3020, 0, V2AudioBus::kFoley, 70, false, "sfx/fx_glass_set.ogg"};
+
+    // 5. Coding (approved — s03_coding)
+    catalog[4].id = V2SceneId::kCoding;
+    catalog[4].duration_ms = 6000;
+    catalog[4].l2 = {"cod_pair.ngp", "p011.bin", 233, 326, 400, 750, 5300, 5750, 400, 0, 12, 0, 0, true};
+    catalog[4].l3 = {"cod_pair.ngp", "p015.bin", 250, 290, 1800, 2050, 4500, 4750, 1800, 6, -4, 0, 0, true};
+    std::snprintf(catalog[4].pair_nga, sizeof(catalog[4].pair_nga), "%s", "cod_pair.ngp");
+    catalog[4].eye_cue_count = 4;
+    catalog[4].eye_cues[0] = {0,    EmotionId::kNeutral,   0, 0.00f, 0.00f, 0, 0.00f, 0.00f};
+    catalog[4].eye_cues[1] = {400,  EmotionId::kThinking,  0, 0.00f, 0.28f, 0, 0.06f, 0.04f};
+    catalog[4].eye_cues[2] = {2200, EmotionId::kSurprised, 0, 0.14f, 0.22f, 0, 0.00f, 0.00f};
+    catalog[4].eye_cues[3] = {4700, EmotionId::kHappy,     1, 0.00f, 0.10f, 1, 0.12f, 0.00f};
+    catalog[4].servo_cue_count = 3;
+    catalog[4].servo_cues[0] = {450, 0.00f, -0.25f, 450};
+    catalog[4].servo_cues[1] = {2250, 0.12f, -0.15f, 380};
+    catalog[4].servo_cues[2] = {5200, 0.00f, 0.00f, 460};
+    catalog[4].audio_cue_count = 2;
+    catalog[4].audio_cues[0] = {650, 0, V2AudioBus::kFoley, 68, false, "sfx/fx_key_tap.ogg"};
+    catalog[4].audio_cues[1] = {4650, 0, V2AudioBus::kCharacterSfx, 70, false, "sfx/fx_chime_ok.ogg"};
+
+    // 6. Bedtime (approved — s08_bedtime; strictly NO bed/pillow/blanket props, Zzz p080 only)
+    catalog[5].id = V2SceneId::kBedtime;
+    catalog[5].duration_ms = 5500;
+    catalog[5].l2 = {"bed_pair.ngp", "p080.bin", 310, 150, 2600, 3000, 4900, 5300, 2600, 4, -8, 0, 0, true};
+    std::snprintf(catalog[5].pair_nga, sizeof(catalog[5].pair_nga), "%s", "bed_pair.ngp");
+    catalog[5].eye_cue_count = 3;
+    catalog[5].eye_cues[0] = {0,    EmotionId::kNeutral, 0, 0.00f, 0.00f, 0, 0.00f, 0.00f};
+    catalog[5].eye_cues[1] = {1100, EmotionId::kSleepy,  0, 0.00f, 0.08f, 2, 0.20f, 0.20f};
+    catalog[5].eye_cues[2] = {2800, EmotionId::kSleepy,  1, 0.00f, 0.14f, 2, 0.30f, 0.30f};
+    catalog[5].servo_cue_count = 2;
+    catalog[5].servo_cues[0] = {1300, 0.00f, -0.30f, 800};
+    catalog[5].servo_cues[1] = {4900, 0.00f, 0.00f, 700};
+    catalog[5].audio_cue_count = 1;
+    catalog[5].audio_cues[0] = {1200, 0, V2AudioBus::kCharacterSfx, 62, false, "sfx/fx_yawn.ogg"};
+
+    SetSceneCatalog(catalog.data(), catalog.size());
     return true;
 }
 
@@ -144,7 +226,7 @@ bool GraphicsV2Director::EnqueueEvent(V2EventType type, V2SceneId scene, uint32_
     if (IsPreemptingEvent(type)) {
         if (IsActive() || state_ == V2DirectorState::kFallback) {
             status_.preemptions++;
-            CancelActive(now_ms, V2DirectorState::kInterrupted, EventReason(type), true);
+            CancelActive(now_ms, V2DirectorState::kInterrupted, EventReason(type), true, IsVoiceEvent(type));
         }
         SyncStatus();
         return true;
@@ -217,6 +299,8 @@ void GraphicsV2Director::EnterScene(V2SceneId scene, uint32_t now_ms, bool loop,
     scene_start_ms_ = now_ms;
     exit_start_ms_ = 0;
     next_cue_idx_ = 0;
+    next_servo_cue_idx_ = 0;
+    next_audio_cue_idx_ = 0;
     waiting_prop_recovery_ = false;
     status_.last_error[0] = '\0';
 
@@ -242,14 +326,19 @@ void GraphicsV2Director::EnterScene(V2SceneId scene, uint32_t now_ms, bool loop,
     status_.source_mode = mode;
     state_ = V2DirectorState::kEntering;
     ApplyDueEyeCues(0U);
+    ApplyDueServoAndAudioCues(0U);
     SyncStatus();
 }
 
-void GraphicsV2Director::CancelActive(uint32_t /*now_ms*/, V2DirectorState target_state, const char* reason, bool hard_hide) {
+void GraphicsV2Director::CancelActive(uint32_t /*now_ms*/, V2DirectorState target_state, const char* reason, bool hard_hide, bool voice_preempt) {
     const uint32_t cancelled_gen = generation_;
     generation_++; // Invalidate any in-flight async callbacks immediately.
     if (prop_) {
         prop_->CancelScene(cancelled_gen, hard_hide);
+    }
+    if (cue_sink_) {
+        cue_sink_->OnAudioCancel(cancelled_gen, voice_preempt);
+        cue_sink_->OnServoCancel(cancelled_gen, voice_preempt);
     }
     if (eyes_) {
         eyes_->ClearPoseOverlayV2(hard_hide ? 140U : 200U);
@@ -260,6 +349,8 @@ void GraphicsV2Director::CancelActive(uint32_t /*now_ms*/, V2DirectorState targe
     steady_mode_ = false;
     last_cue_wrap_ = 0U;
     next_cue_idx_ = 0;
+    next_servo_cue_idx_ = 0;
+    next_audio_cue_idx_ = 0;
     waiting_prop_recovery_ = false;
     state_ = target_state;
     if (reason && reason[0] != '\0') {
@@ -307,6 +398,17 @@ void GraphicsV2Director::ApplyDueEyeCues(uint32_t elapsed_ms) {
     }
 }
 
+void GraphicsV2Director::ApplyDueServoAndAudioCues(uint32_t elapsed_ms) {
+    if (!cue_sink_ || active_scene_idx_ < 0) return;
+    const auto& sc = scenes_[active_scene_idx_];
+    while (next_servo_cue_idx_ < sc.servo_cue_count && sc.servo_cues[next_servo_cue_idx_].t_ms <= elapsed_ms) {
+        cue_sink_->OnServoCue(generation_, sc.servo_cues[next_servo_cue_idx_++]);
+    }
+    while (next_audio_cue_idx_ < sc.audio_cue_count && sc.audio_cues[next_audio_cue_idx_].t_ms <= elapsed_ms) {
+        cue_sink_->OnAudioCue(generation_, sc.audio_cues[next_audio_cue_idx_++]);
+    }
+}
+
 void GraphicsV2Director::ProcessEvent(const QueuedEvent& ev) {
     if (ev.type == V2EventType::kPlayExplicit || ev.type == V2EventType::kIdleDecorTrigger) {
         if (ev.type == V2EventType::kIdleDecorTrigger && IsActive()) return;
@@ -347,10 +449,14 @@ void GraphicsV2Director::Tick(uint32_t now_ms) {
         if (wrap != last_cue_wrap_) {
             last_cue_wrap_ = wrap;
             next_cue_idx_ = 0;
+            next_servo_cue_idx_ = 0;
+            next_audio_cue_idx_ = 0;
         }
         ApplyDueEyeCues(elapsed_ms % sc.duration_ms);
+        ApplyDueServoAndAudioCues(elapsed_ms % sc.duration_ms);
     } else {
         ApplyDueEyeCues(elapsed_ms);
+        ApplyDueServoAndAudioCues(elapsed_ms);
     }
 
     if (prop_) {
@@ -363,7 +469,10 @@ void GraphicsV2Director::Tick(uint32_t now_ms) {
         if (active_loop_) {
             scene_start_ms_ = now_ms;
             next_cue_idx_ = 0;
+            next_servo_cue_idx_ = 0;
+            next_audio_cue_idx_ = 0;
             ApplyDueEyeCues(0U);
+            ApplyDueServoAndAudioCues(0U);
             if (prop_) {
                 prop_->RewindScene(generation_);
             }

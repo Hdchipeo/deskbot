@@ -163,10 +163,11 @@ private:
 
 // Loads minimal validated scene catalog & revision metadata from `manifest.json` in pilot SD bundle.
 struct NgaPackManifest {
+    static constexpr size_t kMaxScenes = 6U;
     uint32_t        schema_version = 0;
     uint32_t        min_firmware_build = 0;
     char            pack_revision[32]{};
-    V2SceneTimeline scenes[3]{};
+    V2SceneTimeline scenes[kMaxScenes]{};
     uint8_t         scene_count = 0;
     bool LoadFromFile(const char* manifest_abs_path, char* err, size_t err_sz);
 };

@@ -705,7 +705,7 @@ bool NgaPackManifest::LoadFromFile(const char* manifest_abs_path, char* err, siz
     }
 
     size_t scan = arr_start + 1;
-    while (scan < text.size() && scene_count < 3U) {
+    while (scan < text.size() && scene_count < kMaxScenes) {
         const size_t ob = text.find('{', scan);
         const size_t ab_end = text.find(']', scan);
         if (ob == std::string::npos || (ab_end != std::string::npos && ab_end < ob)) break;

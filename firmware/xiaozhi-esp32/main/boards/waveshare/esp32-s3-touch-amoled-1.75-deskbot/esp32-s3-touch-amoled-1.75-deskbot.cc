@@ -198,6 +198,74 @@ private:
     deskbot_fw::DeskbotRtcScheduler rtc_scheduler_{};
     deskbot_fw::DeskbotCloudBridge cloud_bridge_{};
     deskbot_fw::DeskbotV2PilotPuller v2_pilot_puller_{};
+    std::atomic<bool> v2_owns_bgm_{false};
+    uint8_t v2_bgm_base_vol_ = 35U;
+
+    class BoardV2CueSink final : public deskbot::IV2CueSink {
+    public:
+        explicit BoardV2CueSink(WaveshareAmoled175Deskbot* b) : board_(b) {}
+        void OnServoCue(uint32_t /*generation*/, const deskbot::V2ServoCue& cue) override {
+            if (!board_ || !board_->servo_confirmed_ || board_->manual_detached_) return;
+            if (board_->motion_mutex_ && xSemaphoreTake(board_->motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                const auto& cal = board_->motion_.GetCalibration();
+                const auto& tel = board_->motion_.GetTelemetry();
+                const auto mapped = deskbot::MapNormalizedServoCue(
+                    cue,
+                    tel.pan_deg,
+                    tel.tilt_deg,
+                    static_cast<float>(cal.pan_min_decideg) * 0.1f,
+                    static_cast<float>(cal.pan_max_decideg) * 0.1f,
+                    static_cast<float>(cal.tilt_min_decideg) * 0.1f,
+                    static_cast<float>(cal.tilt_max_decideg) * 0.1f,
+                    90.0f,
+                    240.0f);
+                board_->motion_.SetTargetPose(mapped.pan_deg, mapped.tilt_deg,
+                                              static_cast<float>(mapped.duration_ms),
+                                              deskbot::EaseType::kMinJerk);
+                xSemaphoreGive(board_->motion_mutex_);
+            }
+        }
+        void OnServoCancel(uint32_t /*generation*/, bool /*voice_preempt*/) override {
+            if (!board_ || !board_->servo_confirmed_ || board_->manual_detached_) return;
+            if (board_->motion_mutex_ && xSemaphoreTake(board_->motion_mutex_, pdMS_TO_TICKS(10)) == pdTRUE) {
+                board_->motion_.SetTargetPose(0.0f, 0.0f, 320.0f, deskbot::EaseType::kMinJerk);
+                xSemaphoreGive(board_->motion_mutex_);
+            }
+        }
+        void OnAudioCue(uint32_t /*generation*/, const deskbot::V2AudioCue& cue) override {
+            if (!board_ || cue.asset_path[0] == '\0') return;
+            // Voice always preempts V2 scene Foley/ambience.
+            if (Application::GetInstance().GetDeviceState() != kDeviceStateIdle) return;
+            if (board_->audio_codec_ && board_->audio_codec_->HasRecentTts(250000LL)) return;
+            if (cue.bus == deskbot::V2AudioBus::kAmbience) {
+                if (board_->jukebox_.IsPlaying() || board_->audio_mgr_.IsBgmPlaying()) return;
+                board_->v2_bgm_base_vol_ = cue.volume_pct;
+                if (board_->audio_mgr_.StartBgm(cue.asset_path, cue.volume_pct, cue.loop, cue.stop_ms)) {
+                    board_->v2_owns_bgm_.store(true, std::memory_order_release);
+                }
+            } else {
+                const uint8_t prio = (cue.bus == deskbot::V2AudioBus::kFoley) ? 20U : 16U;
+                (void)board_->audio_mgr_.PlaySdFile(cue.asset_path, cue.volume_pct, true, prio);
+            }
+        }
+        void OnAudioDuck(uint32_t /*generation*/, float scale) override {
+            if (!board_ || !board_->v2_owns_bgm_.load(std::memory_order_acquire)) return;
+            const float s = std::clamp(scale, 0.0f, 1.0f);
+            board_->audio_mgr_.SetBgmVolume(static_cast<uint8_t>(board_->v2_bgm_base_vol_ * s));
+        }
+        void OnAudioCancel(uint32_t /*generation*/, bool voice_preempt) override {
+            if (!board_) return;
+            if (board_->v2_owns_bgm_.exchange(false, std::memory_order_acq_rel)) {
+                board_->audio_mgr_.StopBgm();
+            }
+            if (voice_preempt) {
+                board_->audio_mgr_.StopAll();
+            }
+        }
+    private:
+        WaveshareAmoled175Deskbot* board_;
+    };
+    BoardV2CueSink v2_cue_sink_{this};
     bool music_search_ = false;
     uint32_t lookup_generation_ = 0;
     unsigned requested_assets_ = 0;
@@ -3059,22 +3127,32 @@ private:
             return true;
         }
         if (action == "pull_pilot_pair") {
-            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err, false, true)) {
+            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err, false, true, false)) {
                 out_data = v2_pilot_puller_.StatusJson();
                 return false;
             }
             out_data = v2_pilot_puller_.StatusJson();
             return true;
         }
-        if (action == "pack_raw" || action == "pack_lz4" || action == "pack_pair") {
+        if (action == "pull_approved6") {
+            if (!v2_pilot_puller_.StartPull(url.c_str(), out_err, false, false, true)) {
+                out_data = v2_pilot_puller_.StatusJson();
+                return false;
+            }
+            out_data = v2_pilot_puller_.StatusJson();
+            return true;
+        }
+        if (action == "pack_raw" || action == "pack_lz4" || action == "pack_pair" || action == "pack_approved6") {
             if (v2_pilot_puller_.IsRunning()) {
                 out_err = "pull_in_progress";
                 out_data = v2_pilot_puller_.StatusJson();
                 return false;
             }
-            const char* root = (action == "pack_pair")
-                                   ? "/sdcard/media/v2_pilot_pair"
-                                   : (action == "pack_lz4" ? "/sdcard/media/v2_pilot_lz4" : "/sdcard/media/v2_pilot");
+            const char* root = (action == "pack_approved6")
+                                   ? "/sdcard/media/v2_approved6"
+                                   : (action == "pack_pair"
+                                          ? "/sdcard/media/v2_pilot_pair"
+                                          : (action == "pack_lz4" ? "/sdcard/media/v2_pilot_lz4" : "/sdcard/media/v2_pilot"));
             display_->SetGraphicsV2PackRoot(root);
             out_data = display_->GraphicsV2StatusJson(music_mgr_.GetRingDropCount(), deskbot_fw::GetNemoOtaDeferCount());
             return true;
@@ -3320,6 +3398,9 @@ private:
     }
 
     __attribute__((noinline)) void InitializeCloudBridge() {
+        if (display_ != nullptr) {
+            display_->SetGraphicsV2CueSink(&v2_cue_sink_);
+        }
         v2_pilot_puller_.Init(
             &sd_storage_,
             [this](std::string& reason) -> bool {

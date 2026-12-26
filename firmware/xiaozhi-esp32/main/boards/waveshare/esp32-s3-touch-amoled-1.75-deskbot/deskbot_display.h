@@ -173,6 +173,7 @@ public:
     void StopGraphicsV2Scene(const char* reason = "stop");
     void ReloadGraphicsV2Pack();
     void SetGraphicsV2PackRoot(const char* abs_root);
+    void SetGraphicsV2CueSink(deskbot::IV2CueSink* sink);
     std::string GraphicsV2StatusJson(uint32_t music_drops = 0U, uint32_t ota_defers = 0U);
     // Async R12-A microbenchmark (dedicated Core-0 worker + 100ms supervisor; only while V2 is OFF).
     std::string StartR12TileDmaMicrobench();

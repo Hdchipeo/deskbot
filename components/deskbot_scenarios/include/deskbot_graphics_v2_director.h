@@ -15,6 +15,7 @@ public:
     GraphicsV2Director() = default;
 
     void Init(DeskbotEyes* eyes, IPropLayerAdapter* prop_adapter);
+    void SetCueSink(IV2CueSink* sink) { cue_sink_ = sink; }
 
     void SetEnabled(bool enabled, uint32_t now_ms);
     bool IsEnabled() const { return enabled_; }
@@ -51,17 +52,19 @@ private:
     };
 
     static constexpr size_t kQueueCap = 8;
-    static constexpr size_t kMaxScenes = 4;
+    static constexpr size_t kMaxScenes = 6;
 
     void ProcessEvent(const QueuedEvent& ev);
     void EnterScene(V2SceneId scene, uint32_t now_ms, bool loop, bool steady_mode = false);
-    void CancelActive(uint32_t now_ms, V2DirectorState target_state, const char* reason, bool hard_hide);
+    void CancelActive(uint32_t now_ms, V2DirectorState target_state, const char* reason, bool hard_hide, bool voice_preempt = false);
     void ApplyDueEyeCues(uint32_t elapsed_ms);
+    void ApplyDueServoAndAudioCues(uint32_t elapsed_ms);
     void SyncStatus();
     int FindSceneIndex(V2SceneId id) const;
 
     DeskbotEyes*       eyes_ = nullptr;
     IPropLayerAdapter* prop_ = nullptr;
+    IV2CueSink*        cue_sink_ = nullptr;
 
     std::array<V2SceneTimeline, kMaxScenes> scenes_{};
     size_t scene_count_ = 0;
@@ -80,6 +83,8 @@ private:
     uint32_t        scene_start_ms_ = 0;
     uint32_t        exit_start_ms_ = 0;
     uint8_t         next_cue_idx_ = 0;
+    uint8_t         next_servo_cue_idx_ = 0;
+    uint8_t         next_audio_cue_idx_ = 0;
     bool            waiting_prop_recovery_ = false;
 
     GraphicsV2Status status_{};

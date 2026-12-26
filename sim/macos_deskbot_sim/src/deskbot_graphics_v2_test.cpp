@@ -3273,6 +3273,115 @@ bool TestR122Ring2Vs3AdmissionAndPacingTrace(const std::filesystem::path& pair_d
 
 } // namespace
 
+bool TestU2Approved6AndCueSink() {
+    auto check = [](bool cond, const char* msg) -> bool {
+        if (!cond) {
+            std::fprintf(stderr, "[FAIL] U2: %s\n", msg);
+            return false;
+        }
+        return true;
+    };
+
+    // 1. All 6 approved scenes resolve; review_required scenes return kNone
+    if (!check(deskbot::V2SceneFromName("coffee") == deskbot::V2SceneId::kCoffee &&
+               deskbot::V2SceneFromName("s01_morning_coffee") == deskbot::V2SceneId::kCoffee, "coffee alias")) return false;
+    if (!check(deskbot::V2SceneFromName("water") == deskbot::V2SceneId::kWater &&
+               deskbot::V2SceneFromName("s02_drink_water") == deskbot::V2SceneId::kWater, "water alias")) return false;
+    if (!check(deskbot::V2SceneFromName("coding") == deskbot::V2SceneId::kCoding &&
+               deskbot::V2SceneFromName("s03_coding") == deskbot::V2SceneId::kCoding, "coding alias")) return false;
+    if (!check(deskbot::V2SceneFromName("art_studio") == deskbot::V2SceneId::kArtStudio &&
+               deskbot::V2SceneFromName("s06_sketch") == deskbot::V2SceneId::kArtStudio, "art_studio alias")) return false;
+    if (!check(deskbot::V2SceneFromName("bedtime") == deskbot::V2SceneId::kBedtime &&
+               deskbot::V2SceneFromName("s08_bedtime") == deskbot::V2SceneId::kBedtime, "bedtime alias")) return false;
+    if (!check(deskbot::V2SceneFromName("workout") == deskbot::V2SceneId::kWorkout &&
+               deskbot::V2SceneFromName("s17_workout") == deskbot::V2SceneId::kWorkout, "workout alias")) return false;
+    for (const char* blocked : {"s05_read_book", "s13_plant_care", "s15_cat_friend", "m11_low_battery", "e11_listening", "unknown"}) {
+        if (!check(deskbot::V2SceneFromName(blocked) == deskbot::V2SceneId::kNone, "review_required rejected")) return false;
+    }
+
+    // 2. Normalized servo mapping clamps soft-limits, enforces velocity floor, and never fakes feedback
+    deskbot::V2ServoCue wild{0, 2.5f, -3.0f, 50U};
+    const auto m = deskbot::MapNormalizedServoCue(wild, 0.0f, 0.0f, -65.0f, 65.0f, -20.0f, 30.0f, 90.0f, 240.0f);
+    if (!check(m.clamped && m.pan_deg == 65.0f && m.tilt_deg == -20.0f, "servo soft-limit clamp")) return false;
+    if (!check(m.duration_ms >= 722U && !m.hardware_feedback_available, "servo speed floor & no fake feedback")) return false;
+
+    // 3. IV2CueSink dispatch + immediate voice preemption across all 6 scenes
+    struct RecordingSink final : deskbot::IV2CueSink {
+        int servo_cues = 0, audio_cues = 0, servo_cancels = 0, audio_cancels = 0;
+        bool last_audio_voice = false, last_servo_voice = false;
+        void OnServoCue(uint32_t, const deskbot::V2ServoCue&) override { ++servo_cues; }
+        void OnServoCancel(uint32_t, bool vp) override { ++servo_cancels; last_servo_voice = vp; }
+        void OnAudioCue(uint32_t, const deskbot::V2AudioCue&) override { ++audio_cues; }
+        void OnAudioDuck(uint32_t, float) override {}
+        void OnAudioCancel(uint32_t, bool vp) override { ++audio_cancels; last_audio_voice = vp; }
+    } sink;
+
+    deskbot::GraphicsV2Director dir;
+    dir.Init(nullptr, nullptr);
+    dir.SetCueSink(&sink);
+    dir.RegisterBuiltinPilotTimelines();
+    if (!check(!dir.IsEnabled(), "director defaults OFF")) return false;
+    dir.SetEnabled(true, 0);
+    for (const auto sid : {deskbot::V2SceneId::kCoffee, deskbot::V2SceneId::kWater,
+                           deskbot::V2SceneId::kCoding, deskbot::V2SceneId::kArtStudio,
+                           deskbot::V2SceneId::kBedtime, deskbot::V2SceneId::kWorkout}) {
+        if (!check(dir.RequestPlay(sid, 100, false, false, false), "6-scene play")) return false;
+        dir.Tick(1000);
+        dir.Tick(2600);
+        dir.RequestStop(3000, "switch");
+    }
+    if (!check(sink.servo_cues >= 6 && sink.audio_cues >= 6, "servo/Foley cues dispatched")) return false;
+    dir.RequestPlay(deskbot::V2SceneId::kCoffee, 5000, false, false, false);
+    dir.EnqueueEvent(deskbot::V2EventType::kBargeIn, deskbot::V2SceneId::kNone, 5200, false);
+    if (!check(sink.last_audio_voice && sink.last_servo_voice, "barge-in voice preemption")) return false;
+
+    // 4. Verify approved6 SHA256SUMS negative tests (tampered hash / unexpected file / incomplete)
+    std::string good_sums;
+    for (size_t i = 0; i < deskbot::kV2Approved6FileCount; ++i) {
+        good_sums += deskbot::kV2Approved6TrustedFiles[i].trusted_sha256;
+        good_sums += "  ";
+        good_sums += deskbot::kV2Approved6TrustedFiles[i].name;
+        good_sums += "\n";
+    }
+    deskbot::PilotFileHash parsed[deskbot::kV2Approved6FileCount]{};
+    char err[64]{};
+    if (!check(deskbot::ParseAndVerifyPilotSha256SumsN(
+                   good_sums.c_str(), good_sums.size(),
+                   deskbot::kV2Approved6Allowlist, deskbot::kV2Approved6FileCount,
+                   deskbot::kV2Approved6TrustedFiles, parsed, err, sizeof(err)),
+               "approved6 21/21 SHA256SUMS valid")) return false;
+    std::string bad_hash = good_sums;
+    bad_hash[0] = (bad_hash[0] == '0') ? '1' : '0';
+    if (!check(!deskbot::ParseAndVerifyPilotSha256SumsN(
+                   bad_hash.c_str(), bad_hash.size(),
+                   deskbot::kV2Approved6Allowlist, deskbot::kV2Approved6FileCount,
+                   deskbot::kV2Approved6TrustedFiles, parsed, err, sizeof(err)),
+               "approved6 rejects tampered hash")) return false;
+    std::string extra = good_sums + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  p003.bin\n";
+    if (!check(!deskbot::ParseAndVerifyPilotSha256SumsN(
+                   extra.c_str(), extra.size(),
+                   deskbot::kV2Approved6Allowlist, deskbot::kV2Approved6FileCount,
+                   deskbot::kV2Approved6TrustedFiles, parsed, err, sizeof(err)),
+               "approved6 rejects unapproved extra file")) return false;
+    std::string short_sums = good_sums.substr(0, good_sums.find('\n') + 1);
+    if (!check(!deskbot::ParseAndVerifyPilotSha256SumsN(
+                   short_sums.c_str(), short_sums.size(),
+                   deskbot::kV2Approved6Allowlist, deskbot::kV2Approved6FileCount,
+                   deskbot::kV2Approved6TrustedFiles, parsed, err, sizeof(err)),
+               "approved6 rejects incomplete sums")) return false;
+
+    // 5. Real approved6 manifest loads all 6 scenes if present in workspace
+    const std::filesystem::path mf_path = std::filesystem::path("scenarios/dist/nemo_p7_staging_approved6/manifest.json");
+    if (std::filesystem::exists(mf_path)) {
+        deskbot::NgaPackManifest mf{};
+        if (!check(mf.LoadFromFile(mf_path.c_str(), err, sizeof(err)) && mf.scene_count == 6U,
+                   "approved6 manifest.json loads 6 scenes")) return false;
+    }
+
+    std::puts("[PASS] U2/P7b: 6 approved scenes, review_required blocked, servo soft-limit/no-fake-feedback, IV2CueSink voice preemption & 21/21 SHA256SUMS");
+    return true;
+}
+
 int main(int argc, char** argv) {
     lv_init();
     TestFb fb{kW, kH, std::vector<uint16_t>(static_cast<size_t>(kW) * kH, 0)};
@@ -3300,6 +3409,7 @@ int main(int argc, char** argv) {
     if (!TestOtaDeferController()) return 11;
     if (!TestR12BenchAsyncSupervisorAndFaults()) return 12;
     if (!TestR12BSdfParityAndDirtyTileBands()) return 13;
+    if (!TestU2Approved6AndCueSink()) return 17;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);

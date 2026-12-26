@@ -33,8 +33,8 @@ public:
               IdleGuardFn idle_guard,
               OnActivatedFn on_activated,
               OnRunningChangeFn on_running_change = {});
-    enum class PackMode : uint8_t { kRaw = 0, kLz4 = 1, kPair = 2 };
-    bool StartPull(const char* base_url, std::string& out_err, bool lz4_pack = false, bool pair_pack = false);
+    enum class PackMode : uint8_t { kRaw = 0, kLz4 = 1, kPair = 2, kApproved6 = 3 };
+    bool StartPull(const char* base_url, std::string& out_err, bool lz4_pack = false, bool pair_pack = false, bool approved6_pack = false);
     void RequestCancel();
     bool IsRunning() const { return running_.load(std::memory_order_acquire); }
     std::string StatusJson() const;
@@ -62,6 +62,7 @@ private:
     std::atomic<bool> stack_in_psram_{false};
     bool target_lz4_ = false;
     bool target_pair_ = false;
+    bool target_approved6_ = false;
     mutable std::mutex status_mu_{};
     char base_url_[196]{};
     char state_[24] = "idle";

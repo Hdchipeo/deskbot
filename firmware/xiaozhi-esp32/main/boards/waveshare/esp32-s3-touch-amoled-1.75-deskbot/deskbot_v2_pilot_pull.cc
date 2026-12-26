@@ -31,6 +31,9 @@ constexpr const char* kStageLz4Rel = "media/v2_pilot_lz4_stage";
 constexpr const char* kLiveLz4Rel = "media/v2_pilot_lz4";
 constexpr const char* kStagePairRel = "media/v2_pilot_pair_stage";
 constexpr const char* kLivePairRel = "media/v2_pilot_pair";
+constexpr const char* kStageApproved6Rel = "media/v2_approved6_stage";
+constexpr const char* kLiveApproved6Rel = "media/v2_approved6";
+constexpr const char* kPrevApproved6Rel = "media/v2_approved6_prev";
 
 struct ScopedSdLock {
     SemaphoreHandle_t mtx = nullptr;
@@ -112,7 +115,7 @@ void DeskbotV2PilotPuller::RequestCancel() {
     cancel_requested_.store(true, std::memory_order_release);
 }
 
-bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err, bool lz4_pack, bool pair_pack) {
+bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err, bool lz4_pack, bool pair_pack, bool approved6_pack) {
     if (running_.load(std::memory_order_acquire)) {
         out_err = "pull_already_running";
         return false;
@@ -161,10 +164,13 @@ bool DeskbotV2PilotPuller::StartPull(const char* base_url, std::string& out_err,
     {
         std::lock_guard<std::mutex> lock(status_mu_);
         std::snprintf(base_url_, sizeof(base_url_), "%s", clean_url);
-        target_pair_ = pair_pack;
-        target_lz4_ = (!pair_pack && lz4_pack);
+        target_approved6_ = approved6_pack;
+        target_pair_ = (!approved6_pack && pair_pack);
+        target_lz4_ = (!approved6_pack && !pair_pack && lz4_pack);
         files_done_ = 0U;
-        files_total_ = static_cast<uint32_t>(pair_pack ? deskbot::kV2PilotPairFileCount : deskbot::kV2PilotFileCount);
+        files_total_ = static_cast<uint32_t>(
+            approved6_pack ? deskbot::kV2Approved6FileCount
+                           : (pair_pack ? deskbot::kV2PilotPairFileCount : deskbot::kV2PilotFileCount));
         bytes_done_ = 0U;
         std::snprintf(state_, sizeof(state_), "%s", "starting");
         current_file_[0] = '\0';
@@ -467,7 +473,7 @@ void DeskbotV2PilotPuller::RunWorker() {
         char mf_err[96]{};
         char abs_sums[180]{};
         char abs_stage[160]{};
-        deskbot::PilotFileHash hashes[deskbot::kV2PilotFileCount]{};
+        deskbot::PilotFileHash hashes[deskbot::kV2Approved6FileCount]{};
         deskbot::NgaPackManifest mf{};
         uint8_t buf[kStreamBufBytes + 1U]{};
     };
@@ -486,20 +492,28 @@ void DeskbotV2PilotPuller::RunWorker() {
 
     bool is_lz4 = false;
     bool is_pair = false;
+    bool is_approved6 = false;
     {
         std::lock_guard<std::mutex> lock(status_mu_);
         std::snprintf(ws->base, sizeof(ws->base), "%s", base_url_);
+        is_approved6 = target_approved6_;
         is_pair = target_pair_;
         is_lz4 = target_lz4_;
     }
-    const char* stage_rel = is_pair ? kStagePairRel : (is_lz4 ? kStageLz4Rel : kStageRel);
-    const char* live_rel = is_pair ? kLivePairRel : (is_lz4 ? kLiveLz4Rel : kLiveRel);
-    const char* const* allowlist = is_pair ? deskbot::kV2PilotPairAllowlist : deskbot::kV2PilotAllowlist;
-    const size_t file_count = is_pair ? deskbot::kV2PilotPairFileCount : deskbot::kV2PilotFileCount;
+    const char* stage_rel = is_approved6 ? kStageApproved6Rel
+                                         : (is_pair ? kStagePairRel : (is_lz4 ? kStageLz4Rel : kStageRel));
+    const char* live_rel = is_approved6 ? kLiveApproved6Rel
+                                        : (is_pair ? kLivePairRel : (is_lz4 ? kLiveLz4Rel : kLiveRel));
+    const char* const* allowlist = is_approved6 ? deskbot::kV2Approved6Allowlist
+                                                : (is_pair ? deskbot::kV2PilotPairAllowlist : deskbot::kV2PilotAllowlist);
+    const size_t file_count = is_approved6 ? deskbot::kV2Approved6FileCount
+                                           : (is_pair ? deskbot::kV2PilotPairFileCount : deskbot::kV2PilotFileCount);
     const deskbot::PilotTrustedEntry* trusted_tbl =
-        is_pair ? deskbot::kV2PilotPairTrustedFiles
-                : (is_lz4 ? deskbot::kV2PilotLz4TrustedFiles : deskbot::kV2PilotTrustedFiles);
-    const char* pack_label = is_pair ? "pair" : (is_lz4 ? "lz4" : "raw");
+        is_approved6 ? deskbot::kV2Approved6TrustedFiles
+                     : (is_pair ? deskbot::kV2PilotPairTrustedFiles
+                                : (is_lz4 ? deskbot::kV2PilotLz4TrustedFiles : deskbot::kV2PilotTrustedFiles));
+    const char* pack_label = is_approved6 ? "approved6" : (is_pair ? "pair" : (is_lz4 ? "lz4" : "raw"));
+    const uint32_t expected_scenes = is_approved6 ? 6U : 3U;
 
     SetState("fetching_sums", "", "SHA256SUMS");
     std::snprintf(ws->url, sizeof(ws->url), "%s/SHA256SUMS", ws->base);
@@ -584,6 +598,11 @@ void DeskbotV2PilotPuller::RunWorker() {
         }
 
         total_ok_bytes += static_cast<uint64_t>(got);
+        if (is_approved6 && total_ok_bytes > deskbot::kV2Approved6MaxTotalBytes) {
+            CleanupStagingDir(stage_rel, allowlist, file_count);
+            SetState("failed", "approved6_size_cap_exceeded", ws->hashes[i].name);
+            return;
+        }
         {
             std::lock_guard<std::mutex> lock(status_mu_);
             files_done_ = static_cast<uint32_t>(i + 1U);
@@ -625,51 +644,89 @@ void DeskbotV2PilotPuller::RunWorker() {
         const bool ok_mf = lk.locked &&
                            DeskbotSdStorage::BuildSafePath(ws->dst_rel, ws->abs_mf, sizeof(ws->abs_mf)) &&
                            ws->mf.LoadFromFile(ws->abs_mf, ws->mf_err, sizeof(ws->mf_err)) &&
-                           (ws->mf.scene_count == 3U);
+                           (ws->mf.scene_count == expected_scenes);
         if (!ok_mf) {
-            ESP_LOGW(kTag, "Staged manifest validation failed: %s", ws->mf_err);
+            ESP_LOGW(kTag, "Staged manifest validation failed (expected=%u got=%u): %s",
+                     static_cast<unsigned>(expected_scenes),
+                     static_cast<unsigned>(ws->mf.scene_count),
+                     ws->mf_err);
             CleanupStagingDir(stage_rel, allowlist, file_count);
             SetState("failed", ws->mf_err[0] ? ws->mf_err : "manifest_invalid", "manifest.json");
             return;
         }
     }
 
-    // Move all verified files + SHA256SUMS from staging into live target dir (RAW, LZ4, or PAIR isolated).
+    // Move all verified files + SHA256SUMS from staging into live target dir (RAW, LZ4, PAIR, or APPROVED6 isolated).
     SetState("activating", "");
     {
         ScopedSdLock lk(sd_->GetIoMutex(), pdMS_TO_TICKS(3000));
-        if (!lk.locked || !EnsureRelDir(live_rel)) {
+        if (!lk.locked) {
             CleanupStagingDir(stage_rel, allowlist, file_count);
-            SetState("failed", "mkdir_live_failed");
+            SetState("failed", "sd_mutex_timeout");
             return;
         }
-        auto move_one = [&](const char* fname) -> bool {
-            std::snprintf(ws->part_rel, sizeof(ws->part_rel), "%s/%s", stage_rel, fname);
-            std::snprintf(ws->dst_rel, sizeof(ws->dst_rel), "%s/%s", live_rel, fname);
-            if (!DeskbotSdStorage::BuildSafePath(ws->part_rel, ws->abs_part, sizeof(ws->abs_part)) ||
-                !DeskbotSdStorage::BuildSafePath(ws->dst_rel, ws->abs_dst, sizeof(ws->abs_dst))) {
-                return false;
-            }
-            std::remove(ws->abs_dst);
-            return std::rename(ws->abs_part, ws->abs_dst) == 0;
-        };
-        for (size_t i = 0; i < file_count; ++i) {
-            if (!move_one(allowlist[i])) {
-                SetState("failed", "activate_rename_failed", allowlist[i]);
+        if (is_approved6) {
+            // Atomic directory swap with automatic rollback to _prev on failure.
+            char abs_live[160]{};
+            char abs_prev[160]{};
+            if (!DeskbotSdStorage::BuildSafePath(stage_rel, ws->abs_stage, sizeof(ws->abs_stage)) ||
+                !DeskbotSdStorage::BuildSafePath(live_rel, abs_live, sizeof(abs_live)) ||
+                !DeskbotSdStorage::BuildSafePath(kPrevApproved6Rel, abs_prev, sizeof(abs_prev))) {
+                CleanupStagingDir(stage_rel, allowlist, file_count);
+                SetState("failed", "bad_activate_path");
                 return;
             }
-        }
-        if (!move_one("SHA256SUMS")) {
-            SetState("failed", "activate_sums_failed", "SHA256SUMS");
-            return;
-        }
-        if (DeskbotSdStorage::BuildSafePath(stage_rel, ws->abs_stage, sizeof(ws->abs_stage))) {
-            rmdir(ws->abs_stage);
+            CleanupStagingDir(kPrevApproved6Rel, allowlist, file_count);
+            struct stat live_st{};
+            const bool had_live = (stat(abs_live, &live_st) == 0);
+            if (had_live && std::rename(abs_live, abs_prev) != 0) {
+                CleanupStagingDir(stage_rel, allowlist, file_count);
+                SetState("failed", "backup_prev_failed");
+                return;
+            }
+            if (std::rename(ws->abs_stage, abs_live) != 0) {
+                if (had_live) {
+                    (void)std::rename(abs_prev, abs_live);
+                }
+                CleanupStagingDir(stage_rel, allowlist, file_count);
+                SetState("failed", "atomic_swap_failed_rolled_back");
+                return;
+            }
+            CleanupStagingDir(kPrevApproved6Rel, allowlist, file_count);
+        } else {
+            if (!EnsureRelDir(live_rel)) {
+                CleanupStagingDir(stage_rel, allowlist, file_count);
+                SetState("failed", "mkdir_live_failed");
+                return;
+            }
+            auto move_one = [&](const char* fname) -> bool {
+                std::snprintf(ws->part_rel, sizeof(ws->part_rel), "%s/%s", stage_rel, fname);
+                std::snprintf(ws->dst_rel, sizeof(ws->dst_rel), "%s/%s", live_rel, fname);
+                if (!DeskbotSdStorage::BuildSafePath(ws->part_rel, ws->abs_part, sizeof(ws->abs_part)) ||
+                    !DeskbotSdStorage::BuildSafePath(ws->dst_rel, ws->abs_dst, sizeof(ws->abs_dst))) {
+                    return false;
+                }
+                std::remove(ws->abs_dst);
+                return std::rename(ws->abs_part, ws->abs_dst) == 0;
+            };
+            for (size_t i = 0; i < file_count; ++i) {
+                if (!move_one(allowlist[i])) {
+                    SetState("failed", "activate_rename_failed", allowlist[i]);
+                    return;
+                }
+            }
+            if (!move_one("SHA256SUMS")) {
+                SetState("failed", "activate_sums_failed", "SHA256SUMS");
+                return;
+            }
+            if (DeskbotSdStorage::BuildSafePath(stage_rel, ws->abs_stage, sizeof(ws->abs_stage))) {
+                rmdir(ws->abs_stage);
+            }
         }
     }
 
-    // Only auto-reload active pack for RAW pulls; LZ4 & PAIR stay staged until explicit switch.
-    if (!is_lz4 && !is_pair && on_activated_) {
+    // Only auto-reload active pack for RAW pulls; LZ4, PAIR & APPROVED6 stay staged until explicit switch.
+    if (!is_lz4 && !is_pair && !is_approved6 && on_activated_) {
         on_activated_();
     }
     SetState("completed", "");

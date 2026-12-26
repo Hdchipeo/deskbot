@@ -259,6 +259,7 @@ public:
     bool IsDirtyRectEnabled() const { return compositor_.IsDirtyRectEnabled(); }
     bool IsCrcSelfTestOk() const { return crc_selftest_ok_; }
     void SetSyncPrimeForTests(bool sync_prime) { compositor_.SetSyncPrimeForTests(sync_prime); }
+    void SetCueSink(IV2CueSink* sink) { director_.SetCueSink(sink); }
 
     bool Play(V2SceneId scene, uint32_t now_ms, bool loop = false, bool is_idle_decor = false);
     bool PlaySteady(V2SceneId scene, uint32_t now_ms);

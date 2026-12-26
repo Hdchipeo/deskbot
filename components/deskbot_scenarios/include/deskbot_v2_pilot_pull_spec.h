@@ -10,9 +10,11 @@ namespace deskbot {
 
 constexpr size_t kV2PilotFileCount = 11U;
 constexpr size_t kV2PilotPairFileCount = 9U;
+constexpr size_t kV2Approved6FileCount = 21U;
 constexpr size_t kV2PilotMaxSingleFileBytes = 12U * 1024U * 1024U; // Largest file is art_l2.nga (~8.38 MB)
-constexpr size_t kV2PilotMaxSumsBytes = 4096U;
-constexpr uint64_t kV2PilotMinFreeSdBytes = 40ULL * 1024ULL * 1024ULL; // 40 MiB headroom for ~25.27 MB pack
+constexpr size_t kV2Approved6MaxTotalBytes = 16U * 1024U * 1024U; // Hard cap for 21-file approved6 (~10.25 MB)
+constexpr size_t kV2PilotMaxSumsBytes = 8192U;
+constexpr uint64_t kV2PilotMinFreeSdBytes = 40ULL * 1024ULL * 1024ULL; // 40 MiB headroom
 
 // Exact allowlist + compile-time trusted SHA-256 digests for `rev5-pilot-v1` (11 extracted files).
 // Zero ZIP extraction on ESP32; zero writes outside /sdcard/media/v2_pilot{,_stage}.
@@ -75,6 +77,57 @@ inline constexpr const char* kV2PilotPairAllowlist[kV2PilotPairFileCount] = {
     "cof_l3.bin",
     "wrk_pair.ngp",
     "wrk_l2.bin",
+};
+
+// Exact allowlist + compile-time trusted SHA-256 digests for U2/P7b `u2-approved6-v1` (21 files, ~10.25 MB).
+// Strictly ONLY the 6 approved signature scenes & 14 approved props (zero review_required assets).
+// Staged separately into /sdcard/media/v2_approved6{,_stage,_prev}; NEVER overwrites Library50 or pilot packs.
+inline constexpr PilotTrustedEntry kV2Approved6TrustedFiles[kV2Approved6FileCount] = {
+    {"manifest.json", "60732ab3c2c90c2fb3033b6916cd94965cba2763aebf81cb8207020afc34fe01"},
+    {"art_pair.ngp",  "46ac85f3c121f0af12919da0c042565e22560f13a451112753993c75e0686576"},
+    {"bed_pair.ngp",  "1324219897ab1fcb2a5341394c0936e06cdf56a9d126c17359f5990f477c6223"},
+    {"cod_pair.ngp",  "7bdd210e6e06f3258a42d610482dec751656b06c1df25cc2e6ee76735cbfda38"},
+    {"cof_pair.ngp",  "3d3ca091291dbbe9a6a31a731a2c5c25451a2a21f866b8b17e6edb7c8f21b0c1"},
+    {"wat_pair.ngp",  "a5161e93d87ec42d1af5343b55fbae914de02f79b6b0ab9d0d10d6a2029acd3a"},
+    {"wrk_pair.ngp",  "45429697c760d2abab558238907b13dc1c14612c8780af6f061ea3c54629f161"},
+    {"p001.bin",      "137831813363e54309e3994c3142cd1290ea08eb031906f75611f198aad49d1b"},
+    {"p002.bin",      "cc65c2d47c3f1f97ff6948019a820e6f7f2493c07e119b97cfba612ca60469fd"},
+    {"p011.bin",      "86d26e632a9618d7d0f11e6212cb7b897a0c1aa5a46cdf45643a8d780e7dbf19"},
+    {"p012.bin",      "e83492da76efa594bbb6c2122034a7e686b78f71266a7de32284ae5fa623d4a9"},
+    {"p014.bin",      "a8060364bbcef84a92fa640305031c7e394df8b12bac0347568a596a0f7984c2"},
+    {"p015.bin",      "b8af6e03a3e681e1c6e72bc5294d06cd2db136b37c63a3ad848cf9bfa315e799"},
+    {"p021.bin",      "33ab370211a5a91d048cb310910924df00fea56e4df05eeb9ab6fc76b431e4c9"},
+    {"p035.bin",      "21d2ba5589ae8e955db8e4de720bed8b9cafa7ddb6c0301d6c61b90bae588618"},
+    {"p042.bin",      "dec5bcac94828859046c53a2597c15591599f0c16ae08d5bdf27bbbb21e9365f"},
+    {"p044.bin",      "ac8096215d3153b315f6034773de9078872d02095da1886d08c1f1524325bf64"},
+    {"p045.bin",      "cd24fe84da1d1320ec3a61da213fc68d56f54bae11e3dfd21864fdc101a87f0f"},
+    {"p062.bin",      "55c0de9f254452ea5a62e82cd2fdd802a178e1d0cafbdac99346f335a189b691"},
+    {"p080.bin",      "2bf84964738a7794fc8df4973eca4669e04d43c49e81a86a7c44e041eb23e4ca"},
+    {"p089.bin",      "d341a7ce1ead4ccc4f4e85d4ff404d2fc2844a1151d7e4681acd17525fc6c387"},
+};
+
+inline constexpr const char* kV2Approved6Allowlist[kV2Approved6FileCount] = {
+    "manifest.json",
+    "art_pair.ngp",
+    "bed_pair.ngp",
+    "cod_pair.ngp",
+    "cof_pair.ngp",
+    "wat_pair.ngp",
+    "wrk_pair.ngp",
+    "p001.bin",
+    "p002.bin",
+    "p011.bin",
+    "p012.bin",
+    "p014.bin",
+    "p015.bin",
+    "p021.bin",
+    "p035.bin",
+    "p042.bin",
+    "p044.bin",
+    "p045.bin",
+    "p062.bin",
+    "p080.bin",
+    "p089.bin",
 };
 
 inline constexpr const char* kV2PilotAllowlist[kV2PilotFileCount] = {
