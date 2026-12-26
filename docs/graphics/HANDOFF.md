@@ -1,16 +1,16 @@
-# Nemo Graphics V2 — Official U3 DB-001 Attempt 1 Rollback & U2.2 Fix HANDOFF
+# Nemo Graphics V2 — Official U3 Attempt 2 DB-001 Results → U2.3 Fix HANDOFF
 
 - **Active Review Branch:** `integration/nemo-voice-graphics-v2`
-- **U3 Report:** `docs/graphics/Nemo_Unified_U3_Bench_Report.md`
-- **DB-001 Current Healthy State:** **`ota_0`** (`OTA0_RECOVERED` via official `otatool.py switch_ota_partition --slot 0`, `uptime_s=15`, `psram=796,532 B`, `dma_free=28,415 B`, `scenarios=50`, `sd_mounted=true`, `Library50` intact)
-- **Attempt 1 Failure (ROLLED BACK):** U2.1 (`1593d9cc…`) passed `ota_1` flash + read-back SHA, **failed cold boot** with Core 0 IWDT panic inside `SetupUI():632` (`ESP_LOGI` → spinlock `0x3fcb5428`) caused by **`8,304 B` stack array** in `RegisterBuiltinPilotTimelines()` overflowing **`8,192 B` `main_task` stack** (plus `2,128 B` in `NgaPackManifest::LoadFromFile()`).
-- **U2.2 Candidate Ready (NOT FLASHED — awaiting Bro SHA approval):**
-  - Fix Commit: **`6b236a18700c39dbce65d6ae56e7028bd1d4ee0d`** (`director.cpp`: `8,304 B → <= 512 B`; `nga1_reader.cpp`: `2,128 B → 768 B`)
-  - Binary: `scenarios/dist/nemo_u2_2_candidate/xiaozhi_u2_2_2ad9781b.bin` (`4,673,440 B`, **`-960 B` vs U2.1**, `18.96%` / `19%` OTA free, DIRAM `175,871 B / 51.46%` `+0 B`)
-  - **NEW SHA-256:** **`2ad9781b9bb8e6533af3f8a021b4440affb9287c2c888e3c166384dec34dce35`** (`SHA256SUMS` digest `6b9c4c64d78689097feae08edc886e3b17e92b17539c72caaf22d5248715fb0e`)
-- **Approved-6 Pack (`u2-approved6-v1`):** `21` files, `10,254,507 B`, digest `3667f0442dd9e18027d32e666e6f1dcb83be84cda9d3f2dd43483b598d113ee4`, `21/21 EXACT_MATCH` vs firmware allowlist
-- **Backup Rev.12.1:** `cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d` (OK)
-- **Decision:** **U2.2 Offline / Stack / Sanitizer / `Library50` / ESP-IDF Build = `PASS`** · **DB-001 Re-Flash U2.2 & U3 Phase-2 Bench = `HOLD` (chờ Bro duyệt SHA `2ad9781b…`)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
+- **U3 Attempt 2 Report:** `docs/graphics/Nemo_Unified_U3_Attempt2_Report.md` (evidence: `scenarios/dist/nemo_u3_bench/u3_{a2_cold_boot.log,a2_idle_v2off.json,a2_pull_approved6.json,bench_results.json}`)
+- **DB-001 Current State:** `ota_1` running **U2.2 (`6b236a1`, SHA `2ad9781b9bb8e6533af3f8a021b4440affb9287c2c888e3c166384dec34dce35`)**, **`V2 = OFF`**, `jukebox=stopped`, `scenarios=50`, `uptime_s=1,248 s` (zero panics/IWDT/I2C errors), **`dma_min=5,123 B`**, **`dma_largest=9,216 B`**, `music_drops_delta=0`. `ota_0` untouched. Backup Rev.12.1 (`cb0640ca…`) intact.
+- **Verified PASS on DB-001 (Attempt 2):**
+  - Read-back SHA `EXACT_MATCH`, cold boot (`PANIC_PRESENT=False`, `crc_selftest_ok=true`, `sfx_stack_hwm=15,692 B`, `MusicStackFree=3,320 B`), `150 s` `V2=OFF` idle soak (`dma_min=8,127 B`, `drops=0`).
+  - LAN `pull_approved6`: **`21/21` files**, `10,254,507 B`, `298.79 s`, `pack_revision="u2-approved6-v1"`, `PORT_8765_CLOSED`, pack rollback `approved6 ↔ raw ↔ pair` OK.
+  - `review_required` reject `4/4`, rapid switch monotonic gens `[13,15,17,19,20,22]`, **`Jukebox + V2 Coffee + stop` (`survived=True`, `vol=15`)**, **`Library50` preemption (`pre=0→1`, `scenarios=50`)**.
+- **2 Root Causes Caught (Blockers for 12 FPS & 10m Soak):**
+  1. **`p5b_canary.py` NGP1 wire-format bug:** omitted `timebase_ms=1000` in `Ngp1Header` (and shifted `Ngp1Entry`), so **all 6 `.ngp` files in `u2-approved6-v1` fail `Ngp1Reader::Open` with `ngp1_bad_raw_cap`**, causing `source="sd_static_fallback"` (`0.00 FPS`).
+  2. **`OpenLayer` PSRAM leak on fallback (`deskbot_graphics_v2_compositor.cpp:609`):** failed `OpenClip` never calls `slot.streamer.FreePool()`, trapping `225–437 KiB` PSRAM → `art_studio` `psram_admission_denied` & 10m soak abort at `18.3 s` (`psram_largest=77,824 B`).
+- **Decision:** **U2.2 Firmware Stability & U2.1 Preemption = `PASS`** · **6-Scene NGP1 / 12 FPS Gate / 10m Soak = `FAIL` (fix in U2.3)** · **30m Soak & Physical Visual/Audio/Servo = `NOT_RUN`** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
 
 ---
 
