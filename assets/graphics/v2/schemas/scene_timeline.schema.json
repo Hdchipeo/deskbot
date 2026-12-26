@@ -47,7 +47,7 @@
       "required": ["director_scene_id", "prop_runtime", "audio_runtime", "servo_runtime", "gaps"],
       "properties": {
         "director_scene_id": { "type": ["string", "null"] },
-        "prop_runtime": { "type": "string", "enum": ["implemented_pilot", "planned_p5b", "planned_p5c", "planned_p5d", "planned_p5e"] },
+        "prop_runtime": { "type": "string", "enum": ["implemented_pilot", "planned_p5b", "planned_p5c", "planned_p5d", "planned_p5e", "eye_only"] },
         "audio_runtime": { "type": "string", "enum": ["offline_multibus_plus_2ch_sd_target", "dsp_only", "silence"] },
         "servo_runtime": { "type": "string", "enum": ["normalized_cue_not_wired_to_director", "eye_only_fallback"] },
         "gaps": { "type": "array", "items": { "type": "string" } }
@@ -78,7 +78,7 @@
         },
         "prop": {
           "type": "array",
-          "minItems": 1,
+          "minItems": 0,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -103,7 +103,7 @@
         },
         "motion": {
           "type": "array",
-          "minItems": 1,
+          "minItems": 0,
           "items": {
             "type": "object",
             "additionalProperties": false,

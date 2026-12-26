@@ -21,7 +21,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "SDF scale/gaze nhẹ",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e02_saccade",
@@ -31,7 +31,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Nhanh rồi settle",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e03_blink_soft",
@@ -41,7 +41,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Mí nhanh đóng, mở chậm",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e04_double_blink",
@@ -51,7 +51,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Hai blink",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e05_wink",
@@ -61,7 +61,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Độc lập hai mắt",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e06_curious",
@@ -71,7 +71,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Một mắt nhỏ, đầu nghiêng",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e07_happy",
@@ -81,7 +81,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Squash, bật, settle",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e08_surprise",
@@ -91,7 +91,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Anticipation, overshoot",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e09_sleepy",
@@ -101,7 +101,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Mí rũ, ngáp",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e10_thinking",
@@ -111,7 +111,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Liếc lên, pause",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e11_listening",
@@ -121,7 +121,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Entry → hold",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "e12_speaking",
@@ -131,7 +131,7 @@
       "target_fps": 30,
       "icon_refs": [],
       "action_vi": "Lip/RMS theo audio thật",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m01_wake_ack",
@@ -143,7 +143,7 @@
         "p063"
       ],
       "action_vi": "Sparkle pop + gật",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m02_pet_happy",
@@ -168,7 +168,7 @@
         "p063"
       ],
       "action_vi": "Wink + sparkle",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m04_confused",
@@ -192,7 +192,7 @@
         "p068"
       ],
       "action_vi": "Mắt nở + dấu !",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m06_sad_tear",
@@ -242,7 +242,7 @@
         "p062"
       ],
       "action_vi": "Check + sao",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m10_notify",
@@ -254,7 +254,7 @@
         "p032"
       ],
       "action_vi": "Chuông rung, mắt nhìn lên",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "m11_low_battery",
@@ -391,7 +391,7 @@
         "p022"
       ],
       "action_vi": "Mưa, mắt nhìn lên",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s08_bedtime",
@@ -416,7 +416,7 @@
         "p021"
       ],
       "action_vi": "Chuông rung, mở mắt, vươn vai",
-      "review_status": "planned"
+      "review_status": "review_required"
     },
     {
       "id": "s10_game_dice",

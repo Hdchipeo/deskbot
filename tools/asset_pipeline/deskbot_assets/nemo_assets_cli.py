@@ -16,6 +16,7 @@ from .motion_compiler import compute_clip_input_hash, evaluate_motion_clip
 from .p5_studio import export_p5_inventory, render_p5a_preview_sheets, validate_p5_studio
 from .p5b_canary import DEFAULT_P5B_OUT, run_p5b_build
 from .p5b1_refinement import DEFAULT_P5B1_OUT, run_p5b1_build
+from .p5c_daily_companion import DEFAULT_P5C_OUT, run_p5c_build
 from .qa_graphics import check_icon_qa, render_ab_legacy_sheet, render_multisize_contact_sheet, render_silent_preview_mp4
 from .vector_renderer import rasterize_svg, roundtrip_rgb565a8_image
 
@@ -323,6 +324,20 @@ def _cmd_p5b1_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_p5c_build(args: argparse.Namespace) -> int:
+    summary = run_p5c_build(args.out.resolve())
+    print(json.dumps({
+        "ok": summary["ok"],
+        "props_count": summary["props_count"],
+        "foley_clips_authored": summary["foley_clips_authored"],
+        "timelines_authored": summary["timelines_authored"],
+        "scenes": [s["scene_id"] for s in summary["scenes"]],
+        "eye_animations": [e["scene_id"] for e in summary["eye_animations"]],
+        "metrics_file": str(args.out.resolve() / "p5c_report_metrics.json"),
+    }, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nemo-assets", description="Nemo Graphics V2 Asset Factory CLI")
     parser.add_argument("--graphics-root", type=Path, default=DEFAULT_GRAPHICS_ROOT)
@@ -376,6 +391,9 @@ def main(argv: list[str] | None = None) -> int:
     p_p5b1 = sub.add_parser("p5b1-build", help="Run P5-B.1 Spatial & Acting Refinement build + A/B comparison sheets")
     p_p5b1.add_argument("--out", type=Path, default=DEFAULT_P5B1_OUT)
 
+    p_p5c = sub.add_parser("p5c-build", help="Run P5-C Daily Companion build (30 props, 57 Foley, 19 anims @ 30/12fps)")
+    p_p5c.add_argument("--out", type=Path, default=DEFAULT_P5C_OUT)
+
     args = parser.parse_args(argv)
     dispatch = {
         "plan": _cmd_plan,
@@ -389,6 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         "p5-preview": _cmd_p5_preview,
         "p5b-build": _cmd_p5b_build,
         "p5b1-build": _cmd_p5b1_build,
+        "p5c-build": _cmd_p5c_build,
     }
     return dispatch[args.cmd](args)
 

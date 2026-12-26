@@ -26,18 +26,26 @@ class P5StudioTests(unittest.TestCase):
         self.assertEqual(res["counts"]["props_total"], 100)
         self.assertEqual(res["counts"]["animations_active"], 40)
         self.assertEqual(res["counts"]["animations_reserved"], 1)
-        self.assertEqual(res["counts"]["signature_timelines"], 6)
+        self.assertEqual(res["counts"]["signature_timelines"], 8)
         self.assertEqual(res["batch_counts"], {"P5-B": 20, "P5-C": 30, "P5-D": 30, "P5-E": 20})
         self.assertEqual(len(BATCH_MAP), 100)
 
-        # Verify finalized P5-B.1 review state split: 20 approved, 80 planned
+        # Verify P5-C review state split: 20 approved (P5-B/B.1), 30 review_required (P5-C), 50 planned (P5-D/E)
         states: dict[str, int] = {}
         for i in range(1, 101):
             c = json.loads((GRAPHICS_ROOT / "props" / f"p{i:03d}" / "card.json").read_text(encoding="utf-8"))
             st = c["review_state"]
             states[st] = states.get(st, 0) + 1
         self.assertEqual(states.get("approved"), 20)
-        self.assertEqual(states.get("planned"), 80)
+        self.assertEqual(states.get("review_required"), 30)
+        self.assertEqual(states.get("planned"), 50)
+        self.assertEqual(res["counts"]["props_approved"], 20)
+        self.assertEqual(res["counts"]["props_review_required"], 30)
+        self.assertEqual(res["counts"]["props_planned"], 50)
+        self.assertEqual(res["counts"]["timelines_total"], 25)
+        self.assertEqual(res["counts"]["timelines_mini_scene"], 8)
+        self.assertEqual(res["counts"]["timelines_micro"], 5)
+        self.assertEqual(res["counts"]["timelines_eye"], 12)
 
     def test_p5a_negative_cases_rejected(self) -> None:
         with tempfile.TemporaryDirectory(prefix="nemo_p5a_neg_") as tmp_str:
@@ -173,6 +181,56 @@ class P5BCanaryTests(unittest.TestCase):
         self.assertEqual(tl_bed["prop_refs"], ["p080"])
         chk_svg = (GRAPHICS_ROOT / "props" / "p035" / "source.svg").read_text(encoding="utf-8")
         self.assertNotIn("<circle", chk_svg.lower())
+
+
+class P5CDailyCompanionTests(unittest.TestCase):
+    def test_p5c_ten_svgs_sanitize_cleanly(self) -> None:
+        from deskbot_assets.vector_renderer import sanitize_svg
+
+        for pid in ("p016", "p022", "p023", "p024", "p025", "p026", "p027", "p028", "p029", "p030"):
+            svg_p = GRAPHICS_ROOT / "props" / pid / "source.svg"
+            self.assertTrue(svg_p.is_file(), f"Missing SVG {svg_p}")
+            txt = svg_p.read_text(encoding="utf-8")
+            sanitize_svg(txt, source_name=f"{pid}.svg")
+            self.assertNotIn("<text", txt.lower())
+            self.assertNotIn("<script", txt.lower())
+
+    def test_p5c_thirty_prop_cards_real_sources_and_even_dims(self) -> None:
+        from deskbot_assets.p5_studio import BATCH_P5_C
+
+        self.assertEqual(len(BATCH_P5_C), 30)
+        for pid in BATCH_P5_C:
+            card = json.loads((GRAPHICS_ROOT / "props" / pid / "card.json").read_text(encoding="utf-8"))
+            self.assertEqual(card["review_state"], "review_required")
+            self.assertFalse(card["source"]["path"].startswith("planned:"))
+            self.assertTrue((REPO_ROOT / card["source"]["path"]).is_file(), card["source"]["path"])
+            self.assertEqual(card["dimensions"]["native_w_px"] % 2, 0)
+            self.assertEqual(card["dimensions"]["native_h_px"] % 2, 0)
+
+    def test_p5c_foley_57_clips_quality_and_silence_rules(self) -> None:
+        import wave
+        from deskbot_assets.p5c_foley import build_p5c_foley_library
+
+        with tempfile.TemporaryDirectory(prefix="nemo_p5c_foley_") as tmp_str:
+            lib = build_p5c_foley_library(Path(tmp_str), graphics_root=None)
+            self.assertEqual(len(lib), 57)
+            for cid, info in lib.items():
+                v1 = info["variations"][0]
+                with wave.open(v1["master_wav"], "rb") as wf:
+                    self.assertEqual(wf.getframerate(), 48000, cid)
+                    self.assertEqual(wf.getsampwidth(), 3, cid)
+                    self.assertEqual(wf.getnchannels(), 1, cid)
+                self.assertLessEqual(v1["peak_dbfs"], -1.0, cid)
+                self.assertLess(v1["dc_offset"], 1e-4, cid)
+                self.assertIn(info["runtime_sr"], (24000, 48000), cid)
+                self.assertEqual(info["runtime_codec"], "opus", cid)
+
+        # Listening and speaking eye animations must stay strictly silent
+        for silent_id in ("e01_idle_breathe", "e10_thinking", "e11_listening", "e12_speaking"):
+            tl = json.loads((GRAPHICS_ROOT / "scenes" / silent_id / "timeline.json").read_text(encoding="utf-8"))
+            self.assertEqual(tl["tracks"]["foley"], [], silent_id)
+            self.assertEqual(tl["tracks"]["character_sfx"], [], silent_id)
+            self.assertEqual(tl["tracks"]["prop"], [], silent_id)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "scene_id": "m09_task_success",
+  "title_vi": "Hoàn thành việc",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 1800,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p035",
+    "p062"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5c",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction asset staged offline"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Neutral"
+      },
+      {
+        "at_ms": 220,
+        "emotion": "happy",
+        "variant": 2,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Big proud smile"
+      },
+      {
+        "at_ms": 1360,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 180,
+        "end_ms": 1580,
+        "layer": "L2",
+        "ref": "p035",
+        "action": "matte_check_pop",
+        "anchor_xy_px": [
+          340,
+          296
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Matte checkmark without circle badge"
+      },
+      {
+        "at_ms": 340,
+        "end_ms": 1520,
+        "layer": "L3",
+        "ref": "p062",
+        "action": "star_twinkle_upper_left",
+        "anchor_xy_px": [
+          132,
+          134
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Crisp 5-pt star upper-left clear zone"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 220,
+        "verb": "proud_nod",
+        "pan_norm": 0.0,
+        "tilt_norm": -0.1,
+        "easing": "ease_in_out",
+        "note": "Satisfied nod"
+      },
+      {
+        "at_ms": 1320,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [
+      {
+        "at_ms": 200,
+        "event_id": "success_chime",
+        "clip": "fx_nemo_success",
+        "bus": "character_sfx",
+        "gain_db": -9,
+        "loop": false
+      },
+      {
+        "at_ms": 420,
+        "event_id": "star_sparkle",
+        "clip": "fx_nemo_sparkle",
+        "bus": "character_sfx",
+        "gain_db": -14,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 120,
+        "beat": "1_ready",
+        "kind": "anticipation",
+        "note": "Cue start"
+      },
+      {
+        "at_ms": 300,
+        "beat": "2_check_pop",
+        "kind": "action",
+        "note": "Check pops low-right"
+      },
+      {
+        "at_ms": 760,
+        "beat": "3_star_payoff",
+        "kind": "payoff",
+        "note": "5-pt star twinkle + proud smile"
+      },
+      {
+        "at_ms": 1450,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Blink idle"
+      }
+    ]
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scene_id": "m01_wake_ack",
+  "title_vi": "Chào khi được gọi",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 1300,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p063"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5c",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction asset staged offline; wire to wake ack slot in P6"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 180,
+        "emotion": "happy",
+        "variant": 0,
+        "gaze_x": 0.06,
+        "gaze_y": -0.06,
+        "blink": 0,
+        "note": "Bright wake ack"
+      },
+      {
+        "at_ms": 960,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 140,
+        "end_ms": 1120,
+        "layer": "L2",
+        "ref": "p063",
+        "action": "sparkle_pop_upper_right",
+        "anchor_xy_px": [
+          344,
+          134
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Clear corner sparkle"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 180,
+        "verb": "ack_nod",
+        "pan_norm": 0.04,
+        "tilt_norm": 0.12,
+        "easing": "ease_in_out",
+        "note": "Perk up nod"
+      },
+      {
+        "at_ms": 920,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Neutral"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [
+      {
+        "at_ms": 190,
+        "event_id": "wake_pip",
+        "clip": "fx_nemo_pip",
+        "bus": "character_sfx",
+        "gain_db": -12,
+        "loop": false
+      }
+    ],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 120,
+        "beat": "1_ready",
+        "kind": "anticipation",
+        "note": "Alert start"
+      },
+      {
+        "at_ms": 320,
+        "beat": "2_sparkle",
+        "kind": "action",
+        "note": "Sparkle pop"
+      },
+      {
+        "at_ms": 680,
+        "beat": "3_hold",
+        "kind": "payoff",
+        "note": "Friendly nod"
+      },
+      {
+        "at_ms": 1020,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Blink idle"
+      }
+    ]
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scene_id": "m10_notify",
+  "title_vi": "Thông báo mới",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 1100,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [
+    "p032"
+  ],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "planned_p5c",
+    "audio_runtime": "offline_multibus_plus_2ch_sd_target",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Micro-reaction asset staged offline; trigger only on real notification"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Idle"
+      },
+      {
+        "at_ms": 160,
+        "emotion": "curious",
+        "variant": 0,
+        "gaze_x": 0.24,
+        "gaze_y": -0.26,
+        "blink": 0,
+        "note": "Glance up-right toward bell"
+      },
+      {
+        "at_ms": 840,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 1,
+        "note": "Soft blink settle"
+      }
+    ],
+    "prop": [
+      {
+        "at_ms": 100,
+        "end_ms": 960,
+        "layer": "L2",
+        "ref": "p032",
+        "action": "bell_swing_upper_right",
+        "anchor_xy_px": [
+          350,
+          114
+        ],
+        "opacity": 1.0,
+        "easing": "ease_out",
+        "note": "Compact Blender swinging matte bell + lagging clapper (clear margin above curious eye)"
+      }
+    ],
+    "motion": [
+      {
+        "at_ms": 180,
+        "verb": "peek_bell",
+        "pan_norm": 0.14,
+        "tilt_norm": 0.12,
+        "easing": "ease_in_out",
+        "note": "Turn toward notification bell"
+      },
+      {
+        "at_ms": 820,
+        "verb": "settle",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.0,
+        "easing": "ease_in_out",
+        "note": "Return"
+      }
+    ],
+    "foley": [
+      {
+        "at_ms": 160,
+        "event_id": "bell_ding",
+        "clip": "fx_bell_ring",
+        "bus": "foley",
+        "gain_db": -11,
+        "loop": false
+      }
+    ],
+    "character_sfx": [],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice immediately preempts scene"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 80,
+        "beat": "1_idle",
+        "kind": "anticipation",
+        "note": "Before ring"
+      },
+      {
+        "at_ms": 240,
+        "beat": "2_bell_swing",
+        "kind": "action",
+        "note": "Bell swings & chimes"
+      },
+      {
+        "at_ms": 580,
+        "beat": "3_look_payoff",
+        "kind": "payoff",
+        "note": "Curious look up-right"
+      },
+      {
+        "at_ms": 880,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Blink idle"
+      }
+    ]
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "scene_id": "e01_idle_breathe",
+  "title_vi": "Nhịp thở idle",
+  "status": "review_required",
+  "clock": "scene_monotonic_ms",
+  "duration_ms": 2400,
+  "master_fps": 30,
+  "device_fps": 12,
+  "interrupt_policy": "voice_preempts_scene",
+  "pilot_anchor": null,
+  "prop_refs": [],
+  "rig_refs": [],
+  "runtime_mapping": {
+    "director_scene_id": null,
+    "prop_runtime": "eye_only",
+    "audio_runtime": "silence",
+    "servo_runtime": "normalized_cue_not_wired_to_director",
+    "gaps": [
+      "Procedural eye animation uses existing DeskbotEyes SDF presets unchanged"
+    ]
+  },
+  "tracks": {
+    "eye": [
+      {
+        "at_ms": 0,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Neutral center"
+      },
+      {
+        "at_ms": 800,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.04,
+        "gaze_y": -0.04,
+        "blink": 0,
+        "note": "Subtle drift up-right"
+      },
+      {
+        "at_ms": 1600,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": -0.04,
+        "gaze_y": 0.02,
+        "blink": 1,
+        "note": "Soft idle blink"
+      },
+      {
+        "at_ms": 2300,
+        "emotion": "neutral",
+        "variant": 0,
+        "gaze_x": 0.0,
+        "gaze_y": 0.0,
+        "blink": 0,
+        "note": "Loop seam"
+      }
+    ],
+    "prop": [],
+    "motion": [
+      {
+        "at_ms": 0,
+        "verb": "breathe_in",
+        "pan_norm": 0.0,
+        "tilt_norm": 0.02,
+        "easing": "ease_in_out",
+        "note": "Subtle rise"
+      },
+      {
+        "at_ms": 1200,
+        "verb": "breathe_out",
+        "pan_norm": 0.0,
+        "tilt_norm": -0.02,
+        "easing": "ease_in_out",
+        "note": "Subtle drop"
+      }
+    ],
+    "foley": [],
+    "character_sfx": [],
+    "ambience": [],
+    "voice_state": [
+      {
+        "at_ms": 0,
+        "state": "allow_wake",
+        "preemptible": true,
+        "note": "Voice/listening state always takes priority"
+      }
+    ],
+    "markers": [
+      {
+        "at_ms": 0,
+        "beat": "1_entry",
+        "kind": "anticipation",
+        "note": "Start state"
+      },
+      {
+        "at_ms": 480,
+        "beat": "2_peak",
+        "kind": "action",
+        "note": "Primary eye pose"
+      },
+      {
+        "at_ms": 1320,
+        "beat": "3_hold",
+        "kind": "payoff",
+        "note": "Acting hold"
+      },
+      {
+        "at_ms": 2040,
+        "beat": "4_settle",
+        "kind": "settle",
+        "note": "Return / loop seam"
+      }
+    ]
+  }
+}

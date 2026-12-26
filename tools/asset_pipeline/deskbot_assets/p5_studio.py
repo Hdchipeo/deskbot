@@ -664,6 +664,8 @@ def validate_p5_studio(graphics_root: Path) -> dict[str, Any]:
     prop_ids_seen: set[str] = set()
     batch_counts: dict[str, int] = {"P5-B": 0, "P5-C": 0, "P5-D": 0, "P5-E": 0}
     approved_props: list[str] = []
+    review_required_props: list[str] = []
+    planned_props: list[str] = []
     props_dir = graphics_root / "props"
     for idx in range(1, 101):
         expected_id = f"p{idx:03d}"
@@ -682,8 +684,13 @@ def validate_p5_studio(graphics_root: Path) -> dict[str, Any]:
         b = card.get("batch")
         if b in batch_counts:
             batch_counts[b] += 1
-        if card.get("review_state") == "approved":
+        rstate = card.get("review_state")
+        if rstate == "approved":
             approved_props.append(cid)
+        elif rstate == "review_required":
+            review_required_props.append(cid)
+        else:
+            planned_props.append(cid)
         for rr in card.get("rig_refs", []):
             if rr not in rig_ids:
                 errors.append(f"{cid}: unknown rig_ref '{rr}'")
@@ -696,16 +703,25 @@ def validate_p5_studio(graphics_root: Path) -> dict[str, Any]:
     if batch_counts != {"P5-B": 20, "P5-C": 30, "P5-D": 30, "P5-E": 20}:
         errors.append(f"Unexpected batch split: {batch_counts}")
 
-    # 5. Signature Scene Timelines
+    # 5. Scene / Micro / Eye Timelines
     scenes_dir = graphics_root / "scenes"
     tl_files = sorted(scenes_dir.glob("*/timeline.json")) if scenes_dir.is_dir() else []
     validated_scenes: list[str] = []
+    mini_scenes: list[str] = []
+    micro_scenes: list[str] = []
+    eye_scenes: list[str] = []
     for tl_path in tl_files:
         tl = json.loads(tl_path.read_text(encoding="utf-8"))
         rel = str(tl_path.relative_to(graphics_root))
         errors.extend(validate_against_schema(tl, tl_schema, rel))
         sid = tl.get("scene_id", "")
         validated_scenes.append(sid)
+        if sid.startswith("s"):
+            mini_scenes.append(sid)
+        elif sid.startswith("m"):
+            micro_scenes.append(sid)
+        elif sid.startswith("e"):
+            eye_scenes.append(sid)
         dur = tl.get("duration_ms", 0)
         for pr in tl.get("prop_refs", []):
             if pr not in prop_ids_seen:
@@ -748,16 +764,22 @@ def validate_p5_studio(graphics_root: Path) -> dict[str, Any]:
         "counts": {
             "props_total": len(prop_ids_seen),
             "props_approved": len(approved_props),
-            "props_planned": len(prop_ids_seen) - len(approved_props),
+            "props_review_required": len(review_required_props),
+            "props_planned": len(planned_props),
             "rigs_not_counted": len(rig_ids),
             "animations_active": len(active_ids),
             "animations_reserved": len(reserved_ids),
             "foley_clips": len(foley_ids),
-            "signature_timelines": len(validated_scenes),
+            "signature_timelines": len(mini_scenes),
+            "timelines_total": len(validated_scenes),
+            "timelines_mini_scene": len(mini_scenes),
+            "timelines_micro": len(micro_scenes),
+            "timelines_eye": len(eye_scenes),
         },
         "batch_counts": batch_counts,
         "approved_props": sorted(approved_props),
-        "signature_scenes": validated_scenes,
+        "review_required_props": sorted(review_required_props),
+        "signature_scenes": mini_scenes,
     }
 
 
