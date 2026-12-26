@@ -270,6 +270,24 @@ def _gen_nemo_wink(v: int) -> np.ndarray:
     return _normalize_clip(s, -4.0, fade_in_ms=4, fade_out_ms=16)
 
 
+def _gen_nemo_idea(_v: int) -> np.ndarray:
+    t = _t(0.32)
+    y = np.zeros_like(t)
+    # Bright gentle two-tone chime + harmonic sparkle ("aha!" lightbulb moment)
+    seg1 = (np.sin(2 * np.pi * 880.0 * _t(0.14)) + 0.28 * np.sin(2 * np.pi * 1760.0 * _t(0.14))) * np.exp(-_t(0.14) * 18.0)
+    y[: len(seg1)] += seg1 * 0.65
+    off = int(0.085 * MASTER_SR)
+    d2 = 0.22
+    seg2 = (
+        np.sin(2 * np.pi * 1318.5 * _t(d2)) * 0.72
+        + np.sin(2 * np.pi * 2637.0 * _t(d2)) * 0.22
+        + np.sin(2 * np.pi * 1975.5 * _t(d2)) * 0.14
+    ) * np.exp(-_t(d2) * 12.0)
+    end = min(len(y), off + len(seg2))
+    y[off:end] += seg2[: end - off]
+    return _normalize_clip(_simple_lp(y, 5600), -3.5, fade_in_ms=6, fade_out_ms=24)
+
+
 P5C_NEW_GENERATORS: dict[str, tuple[str, int, Callable[[int], np.ndarray]]] = {
     "amb_breeze_soft": ("ambience", 1, _gen_amb_breeze_soft),
     "amb_rain_soft": ("ambience", 1, _gen_amb_rain_soft),
@@ -294,6 +312,7 @@ P5C_NEW_GENERATORS: dict[str, tuple[str, int, Callable[[int], np.ndarray]]] = {
     "fx_thunder_tiny": ("foley", 1, _gen_thunder_tiny),
     "fx_nemo_blink_tick": ("character_sfx", 2, _gen_nemo_blink_tick),
     "fx_nemo_curious": ("character_sfx", 2, _gen_nemo_curious),
+    "fx_nemo_idea": ("character_sfx", 1, _gen_nemo_idea),
     "fx_nemo_wink": ("character_sfx", 2, _gen_nemo_wink),
 }
 
@@ -304,7 +323,7 @@ P5C_ALL_GENERATORS: dict[str, tuple[str, int, Callable[[int], np.ndarray]]] = {
 
 
 def build_p5c_foley_library(out_dir: Path, graphics_root: Path | None = None) -> dict[str, Any]:
-    """Synthesizes all 57 P5-B+P5-C clips (48 kHz/24-bit WAV masters + 24 kHz mono Opus runtime)."""
+    """Synthesizes all 58 P5-B+P5-C clips (48 kHz/24-bit WAV masters + 24 kHz mono Opus runtime)."""
     masters_dir = out_dir / "foley" / "masters"
     runtime_dir = out_dir / "foley" / "runtime_24k"
     masters_dir.mkdir(parents=True, exist_ok=True)

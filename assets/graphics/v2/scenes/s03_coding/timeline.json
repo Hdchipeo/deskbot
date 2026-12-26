@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "scene_id": "s03_coding",
-  "title_vi": "Lập trình — Bug khó chịu",
-  "status": "approved",
+  "title_vi": "Lập trình — Bug trên bàn phím",
+  "status": "review_required",
   "clock": "scene_monotonic_ms",
   "duration_ms": 6000,
   "master_fps": 30,
@@ -29,7 +29,7 @@
     "audio_runtime": "offline_multibus_plus_2ch_sd_target",
     "servo_runtime": "normalized_cue_not_wired_to_director",
     "gaps": [
-      "New P5-B.1 canary scene: requires V2SceneId expansion and kMaxScenes > 4 in GraphicsV2Director",
+      "Refined P5-B.1 coding scene: laptop rotated 128 deg toward Nemo; 3D bug crawls directly on keyboard deck",
       "Dual-layer coding requires admission profiling against 160 KiB PSRAM reserve"
     ]
   },
@@ -57,46 +57,46 @@
         "at_ms": 840,
         "emotion": "focused",
         "variant": 0,
-        "gaze_x": -0.18,
-        "gaze_y": 0.32,
+        "gaze_x": -0.12,
+        "gaze_y": 0.34,
         "blink": 0,
-        "note": "Read code left on Nemo-facing 3/4 screen"
+        "note": "Read code left on Nemo-facing screen"
       },
       {
         "at_ms": 1450,
         "emotion": "focused",
         "variant": 0,
-        "gaze_x": 0.02,
+        "gaze_x": 0.06,
         "gaze_y": 0.34,
         "blink": 0,
-        "note": "Read code right on Nemo-facing 3/4 screen"
+        "note": "Read code right on Nemo-facing screen"
       },
       {
         "at_ms": 2240,
         "emotion": "surprise",
         "variant": 0,
-        "gaze_x": 0.28,
-        "gaze_y": 0.26,
+        "gaze_x": 0.12,
+        "gaze_y": 0.38,
         "blink": 0,
-        "note": "Spot bug on laptop right rim"
+        "note": "Spot bug crawling onto keyboard keys"
       },
       {
         "at_ms": 2760,
         "emotion": "focused",
         "variant": 1,
-        "gaze_x": 0.28,
-        "gaze_y": 0.28,
+        "gaze_x": 0.16,
+        "gaze_y": 0.38,
         "blink": 0,
-        "note": "Track bug along laptop edge"
+        "note": "Track bug scurrying across keyboard"
       },
       {
         "at_ms": 3200,
         "emotion": "determined",
         "variant": 1,
-        "gaze_x": 0.1,
-        "gaze_y": 0.32,
+        "gaze_x": 0.14,
+        "gaze_y": 0.36,
         "blink": 0,
-        "note": "Squint lock onto Enter"
+        "note": "Squint lock onto Enter key"
       },
       {
         "at_ms": 3880,
@@ -123,42 +123,28 @@
         "end_ms": 5650,
         "layer": "L2",
         "ref": "p011",
-        "action": "laptop_3q_nemo_typing_hands",
+        "action": "laptop_facing_nemo_hands_and_keyboard_bug",
         "anchor_xy_px": [
           233,
-          354
+          346
         ],
         "opacity": 1.0,
         "easing": "cubic_ease_in_out",
-        "note": "3/4 laptop facing Nemo with dual typing robot hands on keys"
-      },
-      {
-        "at_ms": 2200,
-        "end_ms": 3620,
-        "layer": "L3",
-        "ref": "p015",
-        "action": "small_bug_on_laptop_rim",
-        "anchor_xy_px": [
-          326,
-          286
-        ],
-        "opacity": 1.0,
-        "easing": "ease_out",
-        "note": "Small bug on right laptop edge, zero eye overlap"
+        "note": "Laptop rotated 128 deg toward Nemo (lid back/side visible to viewer), dual hands on keys, 3D p015 bug crawls on keyboard deck"
       },
       {
         "at_ms": 3740,
         "end_ms": 5120,
         "layer": "L3",
         "ref": "p035",
-        "action": "matte_check_pop_on_rim",
+        "action": "matte_check_pop",
         "anchor_xy_px": [
-          326,
-          286
+          336,
+          304
         ],
         "opacity": 1.0,
         "easing": "back_out",
-        "note": "Matte checkmark (no circular badge) on right laptop edge"
+        "note": "Matte checkmark (no circular badge) lower-right of laptop, 0% eye overlap"
       }
     ],
     "motion": [
@@ -168,29 +154,29 @@
         "pan_norm": 0.0,
         "tilt_norm": -0.14,
         "easing": "ease_in_out",
-        "note": "Follow eyes down to laptop"
+        "note": "Follow eyes down to Nemo-facing laptop"
       },
       {
         "at_ms": 1350,
         "verb": "focus_nod",
         "pan_norm": 0.04,
-        "tilt_norm": -0.1,
+        "tilt_norm": -0.12,
         "easing": "ease_in_out",
         "note": "Subtle typing rhythm"
       },
       {
         "at_ms": 2280,
         "verb": "bug_recoil",
-        "pan_norm": 0.14,
-        "tilt_norm": 0.06,
+        "pan_norm": 0.1,
+        "tilt_norm": -0.04,
         "easing": "ease_out",
-        "note": "Tiny recoil spotting bug"
+        "note": "Quick recoil spotting bug on keyboard"
       },
       {
         "at_ms": 3240,
         "verb": "enter_nod",
-        "pan_norm": 0.0,
-        "tilt_norm": -0.16,
+        "pan_norm": 0.06,
+        "tilt_norm": -0.18,
         "easing": "cubic_ease_out",
         "note": "Decisive Enter nod"
       },
@@ -309,25 +295,25 @@
         "at_ms": 1350,
         "beat": "2_typing_hands",
         "kind": "action",
-        "note": "Dual robot hands tapping keys"
+        "note": "Laptop faces Nemo; dual hands press keys"
       },
       {
-        "at_ms": 2550,
-        "beat": "3_bug_on_rim",
+        "at_ms": 2700,
+        "beat": "3_bug_on_keys",
         "kind": "payoff",
-        "note": "Small bug on right laptop edge (0% eye overlap)"
+        "note": "Compact 3D bug crawls on keyboard deck (0% eye overlap)"
       },
       {
         "at_ms": 3210,
         "beat": "4_enter_hit",
         "kind": "contact",
-        "note": "Right hand strikes Enter key"
+        "note": "Right hand strikes Enter; bug leaps off"
       },
       {
         "at_ms": 4150,
         "beat": "5_check_pop",
         "kind": "payoff",
-        "note": "Matte checkmark on rim (no circle badge)"
+        "note": "Matte checkmark pops lower-right"
       },
       {
         "at_ms": 5320,

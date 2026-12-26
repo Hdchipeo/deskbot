@@ -732,21 +732,31 @@ def render_s03_coding(out_dir: Path, samples: int) -> None:
     l2_dir.mkdir(parents=True, exist_ok=True)
     l3_dir.mkdir(parents=True, exist_ok=True)
 
-    sc, mats, _ = _fresh_scene(300, samples, ortho_scale=3.10)
+    sc, mats, _ = _fresh_scene(300, samples, ortho_scale=3.25)
     root, hinge, keys, code_bars = _build_laptop_3q(mats, sc.collection, lid_open_rad=0.0)
-    root.location = Vector((-0.10, 0.0, -0.22))
-    # Rotate 3/4 so screen clearly faces Nemo (+X/+Y back-right) while viewer sees oblique 3/4 lid & full keyboard!
-    root.rotation_euler = Euler((math.radians(10.0), 0.0, math.radians(108.0)))
+    root.location = Vector((-0.06, 0.0, -0.26))
+    # Rotate strongly toward Nemo (128 deg): viewer mainly sees matte lid back + logo + right side edge,
+    # while screen + keyboard clearly face Nemo and BOTH typing hands + keyboard bug read distinctly!
+    root.rotation_euler = Euler((math.radians(8.0), 0.0, math.radians(128.0)))
 
-    # Dual shared robot hands approaching from Nemo's palm-rest side (-Y_local) directly onto keycaps (z_top ~ -0.095)!
-    hand_l = build_nemo_robot_hand("TypeL", mats, sc.collection, grip_axis="X", grip_radius=0.05, scale_fac=0.54)
-    hand_r = build_nemo_robot_hand("TypeR", mats, sc.collection, grip_axis="X", grip_radius=0.05, scale_fac=0.54)
-    _parent_keep(hand_l, root)
-    _parent_keep(hand_r, root)
-    hl_base = Vector((-0.34, -0.20, -0.045))
-    hr_base = Vector((0.34, -0.20, -0.045))
-    hand_l.rotation_euler = Euler((math.radians(-78.0), math.pi / 2.0, math.radians(180.0)))
-    hand_r.rotation_euler = Euler((math.radians(-78.0), math.pi / 2.0, math.radians(0.0)))
+    # Dual shared robot hands parented with IDENTITY parent_inverse so local coords match laptop deck strictly!
+    # rx=+90, rz=-90 puts cuffs at -Y_local (Nemo's palm-rest side) and 3 fingers pointing DOWN (-Z) onto keycaps!
+    hand_l = build_nemo_robot_hand("TypeL", mats, sc.collection, grip_axis="Z", grip_radius=0.05, scale_fac=0.54)
+    hand_r = build_nemo_robot_hand("TypeR", mats, sc.collection, grip_axis="Z", grip_radius=0.05, scale_fac=0.54)
+    hand_l.parent = root
+    hand_l.matrix_parent_inverse.identity()
+    hand_r.parent = root
+    hand_r.matrix_parent_inverse.identity()
+    hl_base = Vector((-0.28, -0.18, -0.042))
+    hr_base = Vector((0.28, -0.18, -0.042))
+    hand_l.rotation_euler = Euler((math.radians(90.0), 0.0, math.radians(-90.0)))
+    hand_r.rotation_euler = Euler((math.radians(90.0), 0.0, math.radians(-90.0)))
+
+    # 3D Bug (p015) parented with IDENTITY parent_inverse so it sits directly ON keycap tops (z_top ~ -0.095)!
+    bug, legs = _build_bug(mats, sc.collection)
+    bug.parent = root
+    bug.matrix_parent_inverse.identity()
+    bug.scale = (0.46, 0.46, 0.46)
 
     key_rest_z = {k: k.location.z for k, _, _, _ in keys}
     n_l2 = 108
@@ -758,10 +768,11 @@ def render_s03_coding(out_dir: Path, samples: int) -> None:
             open_u = 1.0 - _smoothstep((t_ms - 5040.0) / 560.0)
         else:
             open_u = 1.0
-        hinge.rotation_euler = Euler((-open_u * math.radians(112.0), 0.0, 0.0))
+        hinge.rotation_euler = Euler((-open_u * math.radians(108.0), 0.0, 0.0))
 
-        # Animate hands pressing directly down onto keycaps (no floating gap!)
+        # Animate hands pressing directly down onto keycaps; pull back in surprise when bug crawls out!
         typing_on = 840.0 <= t_ms <= 2160.0
+        bug_watch = 2160.0 < t_ms < 3140.0
         enter_hit = 3140.0 <= t_ms <= 3440.0
         hands_show = 760.0 <= t_ms <= 3680.0
         for h_obj in (hand_l, hand_r):
@@ -771,18 +782,51 @@ def render_s03_coding(out_dir: Path, samples: int) -> None:
 
         if typing_on:
             ph = (t_ms - 840.0) * 0.022
-            tap_l = max(0.0, math.sin(ph)) * 0.048
-            tap_r = max(0.0, -math.sin(ph)) * 0.048
-            hand_l.location = hl_base + Vector((0.08 * math.sin(ph * 0.35), 0.07 * math.cos(ph * 0.5), -tap_l))
-            hand_r.location = hr_base + Vector((-0.08 * math.cos(ph * 0.35), 0.07 * math.sin(ph * 0.5), -tap_r))
+            tap_l = max(0.0, math.sin(ph)) * 0.036
+            tap_r = max(0.0, -math.sin(ph)) * 0.036
+            hand_l.location = hl_base + Vector((0.06 * math.sin(ph * 0.35), 0.06 * math.cos(ph * 0.5), -tap_l))
+            hand_r.location = hr_base + Vector((-0.06 * math.cos(ph * 0.35), 0.06 * math.sin(ph * 0.5), -tap_r))
+        elif bug_watch:
+            hand_l.location = hl_base + Vector((-0.08, -0.18, 0.06))
+            hand_r.location = hr_base + Vector((0.12, -0.18, 0.06))
         elif enter_hit:
             u = math.sin((t_ms - 3140.0) / 300.0 * math.pi)
-            hand_l.location = hl_base + Vector((-0.04, -0.02, 0.03))
-            # Right hand reaches directly to amber Enter key (kx ~ +0.54, ky ~ +0.02, z_top ~ -0.095)
-            hand_r.location = Vector((0.54, -0.02, -0.035 - 0.062 * u))
+            hand_l.location = hl_base + Vector((-0.08, -0.18, 0.06))
+            # Right hand reaches directly to amber Enter key (kx ~ +0.54, ky ~ +0.02)
+            hand_r.location = Vector((0.54, 0.02, -0.040 - 0.040 * u))
         else:
-            hand_l.location = hl_base + Vector((0.0, -0.04, 0.04))
-            hand_r.location = hr_base + Vector((0.0, -0.04, 0.04))
+            hand_l.location = hl_base + Vector((0.0, -0.08, 0.04))
+            hand_r.location = hr_base + Vector((0.0, -0.08, 0.04))
+
+        # Animate bug crawling clearly directly ON the keycaps (feet touch z=-0.095 -> body z=-0.015)!
+        show_bug = 2200.0 <= t_ms <= 3620.0
+        bug.hide_render = not show_bug
+        for c in bug.children:
+            c.hide_render = not show_bug
+        if show_bug:
+            if t_ms < 2700.0:
+                u = _smoothstep((t_ms - 2200.0) / 500.0)
+                bx = -0.30 + 0.32 * u
+                by = 0.22 - 0.16 * u
+                bz = -0.015
+                yaw = math.radians(-115.0)
+            elif t_ms < 3210.0:
+                u = (t_ms - 2700.0) / 510.0
+                bx = 0.02 + 0.08 * math.sin(u * math.pi * 2.0)
+                by = 0.06 + 0.06 * math.cos(u * math.pi * 2.0)
+                bz = -0.015
+                yaw = math.radians(-90.0 + 30.0 * math.sin(u * math.pi * 4.0))
+            else:
+                u = _smoothstep((t_ms - 3210.0) / 410.0)
+                bx = 0.02 - 0.85 * u
+                by = 0.06 - 0.36 * u
+                bz = -0.015 + 0.16 * math.sin(math.pi * u)
+                yaw = math.radians(120.0)
+            bug.location = Vector((bx, by, bz))
+            bug.rotation_euler = Euler((0.0, 0.0, yaw))
+            wig = math.sin(t_ms * 0.055) * 0.18
+            for lg, side, _ in legs:
+                lg.rotation_euler = Euler((wig * side, side * math.radians(65.0), 0.0))
 
         for idx, (k, is_enter, kx, ky) in enumerate(keys):
             dz = 0.0
@@ -799,62 +843,39 @@ def render_s03_coding(out_dir: Path, samples: int) -> None:
 
         sc.render.filepath = str(l2_dir / f"frame_{i:04d}.png")
         bpy.ops.render.render(write_still=True)
-    print(f"[SCENE_OK] s03_coding L2 ({n_l2} frames)", flush=True)
+    print(f"[SCENE_OK] s03_coding L2 ({n_l2} frames, bug on keyboard)", flush=True)
 
-    # Compact L3: small bug (0..28) -> matte checkmark NO circular badge (31..58)
+    # Compact L3: matte checkmark ONLY (NO circle badge, 3740..5090 ms, 28 frames)
+    for old_f in l3_dir.glob("frame_*.png"):
+        old_f.unlink()
     sc, mats, _ = _fresh_scene(150, samples, ortho_scale=2.45)
-    bug, legs = _build_bug(mats, sc.collection)
     chk = _build_matte_check_no_badge(mats, sc.collection)
-    n_l3 = 59
+    n_l3 = 28
     for i in range(n_l3):
-        t_ms = 2200.0 + i * 50.0
-        show_bug = t_ms <= 3620.0
-        show_chk = t_ms >= 3740.0
-        bug.hide_render = not show_bug
-        for c in bug.children:
-            c.hide_render = not show_bug
-        chk.hide_render = not show_chk
-        for c in chk.children:
-            c.hide_render = not show_chk
-        if show_bug:
-            if t_ms < 2700.0:
-                u = _smoothstep((t_ms - 2200.0) / 500.0)
-                bx, bz = -0.55 + 0.55 * u, -0.25 + 0.28 * u
-                yaw = math.radians(-16 + 24 * u)
-            elif t_ms < 3210.0:
-                u = (t_ms - 2700.0) / 510.0
-                bx, bz = 0.07 * math.sin(u * math.pi * 2.0), 0.03 + 0.04 * math.sin(u * math.pi * 4.0)
-                yaw = math.radians(10 + 12 * math.sin(u * math.pi * 2.0))
-            else:
-                u = _smoothstep((t_ms - 3210.0) / 400.0)
-                bx, bz = 0.85 * u, 0.03 + 0.45 * u
-                yaw = math.radians(48.0)
-            bug.location = Vector((bx, 0.0, bz))
-            bug.scale = (0.85, 0.85, 0.85)
-            bug.rotation_euler = Euler((math.radians(22.0), 0.0, yaw))
-            wig = math.sin(t_ms * 0.045) * 0.14
-            for lg, side, _ in legs:
-                lg.rotation_euler = Euler((wig * side, side * math.radians(65.0), 0.0))
-        if show_chk:
-            u = _back_out((t_ms - 3740.0) / 360.0)
-            s = max(0.08, u * 0.72)
-            chk.scale = (s, s, s)
-            chk.location = Vector((0.0, 0.0, 0.04))
+        t_ms = 3740.0 + i * 50.0
+        u = _back_out((t_ms - 3740.0) / 360.0)
+        s = max(0.08, u * 0.72)
+        chk.scale = (s, s, s)
+        chk.location = Vector((0.0, 0.0, 0.04))
         sc.render.filepath = str(l3_dir / f"frame_{i:04d}.png")
         bpy.ops.render.render(write_still=True)
-    print(f"[SCENE_OK] s03_coding L3 ({n_l3} frames)", flush=True)
+    print(f"[SCENE_OK] s03_coding L3 checkmark-only ({n_l3} frames)", flush=True)
 
 
 # ==============================================================================
-# Target 3: s06_sketch (Easel faces Nemo, TRUE 0.000 brush contact, shared 300x300 holdout, 180° reveal!)
+# Target 3: s06_sketch (Canvas faces Nemo RESTORED + 10s 5-Act story + multi-stroke reveal!)
 # ==============================================================================
 def render_s06_sketch(out_dir: Path, samples: int) -> None:
     l2_dir = out_dir / "s06_sketch" / "l2_frames"
     l3_dir = out_dir / "s06_sketch" / "l3_frames"
     l2_dir.mkdir(parents=True, exist_ok=True)
     l3_dir.mkdir(parents=True, exist_ok=True)
+    for old_f in l2_dir.glob("frame_*.png"):
+        old_f.unlink()
+    for old_f in l3_dir.glob("frame_*.png"):
+        old_f.unlink()
 
-    sc, mats, cam = _fresh_scene(300, samples, ortho_scale=3.15)
+    sc, mats, cam = _fresh_scene(300, samples, ortho_scale=3.18)
     l2_col = bpy.data.collections.new("L2_Easel")
     l3_col = bpy.data.collections.new("L3_Brush")
     sc.collection.children.link(l2_col)
@@ -864,13 +885,14 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
     canvas_front_y = 0.095
     easel = bpy.data.objects.new("EaselRoot", None)
     easel.location = Vector((0.0, 0.0, -0.06))
-    # Clear 3/4 view during painting: cream canvas (+Y_local) angles toward Nemo AND is visible to camera;
-    # reveal rotates cleanly outward (-168 deg) to showcase the finished artwork straight to the viewer!
-    paint_euler = Euler((math.radians(6.0), 0.0, math.radians(-114.0)))
-    reveal_euler = Euler((math.radians(8.0), 0.0, math.radians(-168.0)))
+    # Restore original Nemo-facing canvas orientation (+Y_local toward Nemo, back of easel toward viewer),
+    # then swivel smoothly 180 deg in Act 5 (8000..8750 ms) to showcase the completed painting!
+    paint_euler = Euler((math.radians(-6.0), math.radians(-2.0), math.radians(24.0)))
+    reveal_euler = Euler((math.radians(8.0), math.radians(2.0), math.radians(-156.0)))
     l2_col.objects.link(easel)
 
-    art_sun = _add_cyl("ArtSun", (0.34, 0.102, 0.19), 0.13, 0.014, mats["sun_gold"], l2_col, rot=(math.pi / 2.0, 0, 0), bevel=0.005)
+    art_sky = _add_box("ArtSky", (0, 0.095, 0.02), (bw - 0.28, 0.010, bh - 0.22), mats["canvas_sky"], l2_col, bevel=0.004)
+    art_sun = _add_cyl("ArtSun", (0.40, 0.102, 0.13), 0.13, 0.014, mats["sun_gold"], l2_col, rot=(math.pi / 2.0, 0, 0), bevel=0.005)
     art_wave = _add_box("ArtWave", (0, 0.103, -0.25), (bw - 0.28, 0.012, 0.19), mats["wave_teal"], l2_col, bevel=0.010)
     parts_l2 = [
         _add_box("FTop", (0, 0, bh * 0.5 - 0.055), (bw, bd, 0.11), mats["slate_teal_main"], l2_col, bevel=0.028),
@@ -886,7 +908,7 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
         _add_cyl("PotCoral", (0.44, -0.11, -bh * 0.5 + 0.105), 0.09, 0.14, mats["coral"], l2_col, bevel=0.018),
         _add_cyl("PotAmber", (0.22, -0.11, -bh * 0.5 + 0.098), 0.082, 0.13, mats["amber"], l2_col, bevel=0.018),
         _add_box("CanvasSheet", (0, 0.078, 0.02), (bw - 0.14, 0.036, bh - 0.08), mats["cream"], l2_col, bevel=0.010),
-        _add_box("ArtSky", (0, 0.095, 0.02), (bw - 0.28, 0.010, bh - 0.22), mats["canvas_sky"], l2_col, bevel=0.004),
+        art_sky,
         art_sun,
         art_wave,
         _add_box("ArtTrim", (0, 0.110, -0.365), (bw - 0.28, 0.022, 0.065), mats["cream"], l2_col, bevel=0.004),
@@ -894,11 +916,16 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
     art_h = _build_seamless_heart(mats, l2_col)
     art_h.scale = (0.22, 0.06, 0.22)
     art_h.location = Vector((-0.34, 0.112, 0.14))
-    parts_l2.append(art_h)
+    art_star = _build_crisp_5pt_star(mats, l2_col)
+    art_star.scale = (0.12, 0.05, 0.12)
+    art_star.location = Vector((0.02, 0.114, 0.22))
+    art_star.data.materials.clear()
+    art_star.data.materials.append(mats["amber"])
+    parts_l2.extend([art_h, art_star])
     for o in parts_l2:
         _parent_keep(o, easel)
 
-    # Brush + hand: tip_local = (0,0,0.88) stays strictly on canvas interior y=0.095, z in [-0.16, +0.22]!
+    # Brush + hand: tip_local = (0,0,0.88) stays strictly on canvas interior y=0.095, z in [-0.14, +0.28]!
     grip = bpy.data.objects.new("BrushGrip", None)
     l3_col.objects.link(grip)
     tip_local = Vector((0.0, 0.0, 0.88))
@@ -915,72 +942,121 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
     for o in (handle, ferrule, bristles, cap, hand):
         _parent_keep(o, grip)
 
-    # Paint transform matrix & outward canvas normal so handle always stays cleanly in FRONT of +Y_local!
     paint_mat = Matrix.Translation(Vector((0.0, 0.0, -0.06))) @ paint_euler.to_matrix().to_4x4()
     canvas_n_world = (paint_euler.to_matrix() @ Vector((0.0, 1.0, 0.0))).normalized()
-    l2_frames, l3_frames = 92, 46
+    # L2 spans 1300..9950 ms (174 frames @ 20 FPS); L3 spans 1800..7850 ms (122 frames @ 20 FPS)
+    l2_frames, l3_frames = 174, 122
     contact_errs = []
 
     for i in range(l2_frames):
         f = i + 1
-        t = 0.0 if f <= 48 else (_smoothstep((f - 48) / 18.0) if f <= 66 else 1.0)
-        easel.location = Vector((0.0, 0.0, -0.06 + 0.04 * t))
+        t_ms = 1300.0 + i * 50.0
+        # Act 5 swivel (8000..8750 ms)
+        if t_ms <= 8000.0:
+            t_rev = 0.0
+        elif t_ms >= 8750.0:
+            t_rev = 1.0
+        else:
+            t_rev = _smoothstep((t_ms - 8000.0) / 750.0)
+        easel.location = Vector((0.0, 0.0, -0.06 + 0.04 * t_rev))
         easel.rotation_euler = Euler((
-            paint_euler.x + (reveal_euler.x - paint_euler.x) * t,
-            paint_euler.y + (reveal_euler.y - paint_euler.y) * t,
-            paint_euler.z + (reveal_euler.z - paint_euler.z) * t,
+            paint_euler.x + (reveal_euler.x - paint_euler.x) * t_rev,
+            paint_euler.y + (reveal_euler.y - paint_euler.y) * t_rev,
+            paint_euler.z + (reveal_euler.z - paint_euler.z) * t_rev,
         ))
         easel.keyframe_insert("location", frame=f)
         easel.keyframe_insert("rotation_euler", frame=f)
 
-        # Progressively reveal artwork synced exactly to brush Stroke 1 (f=7..20) & Stroke 2 (f=26..37)!
-        s1 = _smoothstep((f - 7) / 13.0)
-        s2 = _smoothstep((f - 26) / 11.0)
-        art_wave.scale = (max(0.02, s1), 1.0, 1.0)
-        art_sun.scale = (max(0.02, s1), max(0.02, s1), max(0.02, s1))
-        art_h.scale = (0.22 * max(0.05, s2), 0.06 * max(0.05, s2), 0.22 * max(0.05, s2))
-        art_wave.keyframe_insert("scale", frame=f)
-        art_sun.keyframe_insert("scale", frame=f)
-        art_h.keyframe_insert("scale", frame=f)
+        # Progressive multi-layer reveal locked exactly to brush strokes!
+        s_sky = _smoothstep((t_ms - 3000.0) / 650.0)
+        s_wave = _smoothstep((t_ms - 3900.0) / 600.0)
+        s_sun = _smoothstep((t_ms - 4750.0) / 500.0)
+        s_heart = _smoothstep((t_ms - 5450.0) / 550.0)
+        s_star = _back_out((t_ms - 6800.0) / 450.0) if t_ms >= 6800.0 else 0.0
+
+        art_sky.scale = (max(0.001, s_sky), 1.0 if s_sky > 0.01 else 0.001, 1.0 if s_sky > 0.01 else 0.001)
+        art_wave.scale = (max(0.001, s_wave), 1.0 if s_wave > 0.01 else 0.001, 1.0 if s_wave > 0.01 else 0.001)
+        art_sun.scale = (max(0.001, s_sun), max(0.001, s_sun), max(0.001, s_sun))
+        art_h.scale = (0.22 * max(0.001, s_heart), 0.06 * max(0.001, s_heart), 0.22 * max(0.001, s_heart))
+        art_star.scale = (0.12 * max(0.001, s_star), 0.05 * max(0.001, s_star), 0.12 * max(0.001, s_star))
+        for ao in (art_sky, art_wave, art_sun, art_h, art_star):
+            ao.keyframe_insert("scale", frame=f)
 
     for i in range(l3_frames):
         f = i + 1
-        if f <= 6:
-            # Approach & dab (550..800 ms)
-            u = _smoothstep((f - 1) / 5.0)
-            tip_e = _lerp_vec(Vector((-0.52, canvas_front_y + 0.20, -0.08)), Vector((-0.40, canvas_front_y, -0.14)), u)
-            ang_bias = -0.18
-            on_s = f == 6
-        elif f <= 20:
-            # Stroke 1 continuous contact INSIDE canvas interior: (-0.40,-0.14) -> (+0.36,-0.04)
-            u = _smoothstep((f - 7) / 13.0)
-            tip_e = _lerp_vec(Vector((-0.40, canvas_front_y, -0.14)), Vector((0.36, canvas_front_y, -0.04)), u)
+        t_ms = 1800.0 + i * 50.0
+        on_s = False
+        ang_bias = 0.0
+        if t_ms <= 2950.0:
+            # Act 2: Thinking & brush pause hovering poised above canvas
+            u = _smoothstep((t_ms - 1800.0) / 550.0)
+            bob = 0.025 * math.sin((t_ms - 1800.0) * 0.006)
+            tip_e = _lerp_vec(Vector((0.66, canvas_front_y + 0.28, 0.44)), Vector((0.52, canvas_front_y + 0.16, 0.34 + bob)), u)
+            ang_bias = -0.10
+        elif t_ms <= 3650.0:
+            # Act 3 Stroke 1: Sky wash
+            u = _smoothstep((t_ms - 3000.0) / 650.0)
+            tip_e = _lerp_vec(Vector((-0.46, canvas_front_y, 0.24)), Vector((0.44, canvas_front_y, 0.20)), u)
+            ang_bias = -0.10 + 0.20 * u
+            on_s = True
+        elif t_ms < 3900.0:
+            u = _smoothstep((t_ms - 3650.0) / 250.0)
+            tip_e = _lerp_vec(Vector((0.44, canvas_front_y, 0.20)), Vector((-0.44, canvas_front_y, -0.10)), u)
+            tip_e.y += 0.10 * math.sin(math.pi * u)
+            ang_bias = 0.10 - 0.20 * u
+        elif t_ms <= 4500.0:
+            # Act 3 Stroke 2: Teal wave curve
+            u = _smoothstep((t_ms - 3900.0) / 600.0)
+            tip_e = _lerp_vec(Vector((-0.44, canvas_front_y, -0.10)), Vector((0.44, canvas_front_y, -0.10)), u)
+            tip_e.z += 0.05 * math.sin(2.0 * math.pi * u)
             ang_bias = -0.12 + 0.24 * u
             on_s = True
-        elif f <= 25:
-            # Brief lift & travel to upper-left canvas
-            u = _smoothstep((f - 20) / 5.0)
-            arc = math.sin(math.pi * u) * 0.12
-            tip_e = _lerp_vec(Vector((0.36, canvas_front_y, -0.04)), Vector((-0.34, canvas_front_y, 0.18)), u)
-            tip_e.y += arc
-            tip_e.z += arc * 0.25
-            ang_bias = 0.12 - 0.28 * u
-            on_s = False
-        elif f <= 37:
-            # Stroke 2 continuous contact INSIDE canvas interior: (-0.34,+0.18) -> (+0.28,+0.12)
-            u = _smoothstep((f - 26) / 11.0)
-            tip_e = _lerp_vec(Vector((-0.34, canvas_front_y, 0.18)), Vector((0.28, canvas_front_y, 0.12)), u)
-            ang_bias = -0.10 + 0.22 * u
+        elif t_ms < 4750.0:
+            u = _smoothstep((t_ms - 4500.0) / 250.0)
+            tip_e = _lerp_vec(Vector((0.44, canvas_front_y, -0.10)), Vector((0.45, canvas_front_y, 0.19)), u)
+            tip_e.y += 0.10 * math.sin(math.pi * u)
+            ang_bias = 0.08
+        elif t_ms <= 5250.0:
+            # Act 3 Stroke 3: Golden sun circle
+            u = _smoothstep((t_ms - 4750.0) / 500.0)
+            ang = u * 2.0 * math.pi
+            tip_e = Vector((0.40 + 0.11 * math.cos(ang), canvas_front_y, 0.13 + 0.11 * math.sin(ang)))
+            ang_bias = 0.06 * math.cos(ang)
             on_s = True
+        elif t_ms < 5450.0:
+            u = _smoothstep((t_ms - 5250.0) / 200.0)
+            tip_e = _lerp_vec(Vector((0.45, canvas_front_y, 0.19)), Vector((-0.34, canvas_front_y, 0.20)), u)
+            tip_e.y += 0.11 * math.sin(math.pi * u)
+            ang_bias = -0.06
+        elif t_ms <= 6000.0:
+            # Act 3 Stroke 4: Coral heart stroke
+            u = _smoothstep((t_ms - 5450.0) / 550.0)
+            ang = u * 2.0 * math.pi
+            hx = 0.008 * 16.0 * (math.sin(ang) ** 3)
+            hz = 0.008 * (13.0 * math.cos(ang) - 5.0 * math.cos(2 * ang))
+            tip_e = Vector((-0.34 + hx, canvas_front_y, 0.14 + hz))
+            ang_bias = -0.08 + 0.16 * u
+            on_s = True
+        elif t_ms <= 6700.0:
+            # Act 4a: Pull back & inspect painting
+            u = _smoothstep((t_ms - 6000.0) / 350.0)
+            tip_e = _lerp_vec(Vector((-0.34, canvas_front_y, 0.14)), Vector((0.58, canvas_front_y + 0.24, 0.38)), u)
+            ang_bias = 0.12
+        elif t_ms <= 7250.0:
+            # Act 4b: Precision finishing touch-up star in open center sky (0.02, 0.095, 0.22)
+            u = _smoothstep((t_ms - 6700.0) / 180.0) if t_ms < 6880.0 else 1.0
+            bob_s = 0.025 * math.sin((t_ms - 6880.0) * 0.025) if t_ms >= 6880.0 else 0.0
+            tip_e = _lerp_vec(Vector((0.58, canvas_front_y + 0.24, 0.38)), Vector((0.02 + bob_s, canvas_front_y, 0.22)), u)
+            ang_bias = 0.04
+            on_s = t_ms >= 6880.0
         else:
-            # Clean pull-back & exit off-canvas
-            u = _smoothstep((f - 37) / 9.0)
-            tip_e = _lerp_vec(Vector((0.28, canvas_front_y, 0.12)), Vector((0.52, canvas_front_y + 0.24, 0.26)), u)
+            # Act 4c: Smooth lift & exit up-right before easel swivel
+            u = _smoothstep((t_ms - 7250.0) / 600.0)
+            tip_e = _lerp_vec(Vector((0.02, canvas_front_y, 0.22)), Vector((0.82, canvas_front_y + 0.34, 0.62)), u)
             ang_bias = 0.16
-            on_s = False
 
-        # Orient brush +Z (handle->tip) strictly into canvas front along -dir_handle
-        dir_handle = (canvas_n_world * 0.85 + Vector((0.38 + ang_bias * 0.4, -0.10, 0.42))).normalized()
+        # Brush shaft tilts gracefully over top-right edge while bristle tip contacts canvas front (+Y_local)
+        dir_handle = (canvas_n_world * 0.45 + Vector((0.46 + ang_bias, -0.18, 0.76))).normalized()
         quat_b = Vector((0.0, 0.0, 1.0)).rotation_difference(-dir_handle)
         rot_mat_b = quat_b.to_matrix()
         grip.location = (paint_mat @ tip_e) - (rot_mat_b @ tip_local)
@@ -1008,7 +1084,7 @@ def render_s06_sketch(out_dir: Path, samples: int) -> None:
         sc.frame_set(f)
         sc.render.filepath = str(l3_dir / f"frame_{f - 1:04d}.png")
         bpy.ops.render.render(write_still=True)
-    print(f"[SCENE_OK] s06_sketch L2={l2_frames} L3={l3_frames} max_contact_err={max(contact_errs):.5f}", flush=True)
+    print(f"[SCENE_OK] s06_sketch 10s L2={l2_frames} L3={l3_frames} max_contact_err={max(contact_errs):.5f}", flush=True)
 
 
 # ==============================================================================

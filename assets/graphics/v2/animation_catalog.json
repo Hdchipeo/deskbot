@@ -330,8 +330,8 @@
       "legacy_aliases": [
         "coding_pc"
       ],
-      "action_vi": "Mở laptop, gõ code, bug chạy ra, xử lý Enter, tick hoàn thành",
-      "review_status": "approved"
+      "action_vi": "Laptop quay về Nemo (128°), hai tay gõ phím, bug 3D bò trên bàn phím, nhấn Enter, tick hoàn thành",
+      "review_status": "review_required"
     },
     {
       "id": "s04_debug_bug",
@@ -363,7 +363,7 @@
     {
       "id": "s06_sketch",
       "title_vi": "Vẽ tranh",
-      "duration_ms": 4800,
+      "duration_ms": 10000,
       "kind": "mini_scene",
       "target_fps": 20,
       "icon_refs": [
@@ -377,8 +377,8 @@
         "stage_s03_art_studio"
       ],
       "pilot_anchor": "stage_25d_rev4/art_studio_rev4.json",
-      "action_vi": "Chuẩn bị easel, cọ vẽ tiếp xúc thật, ngắm và xoay khoe tác phẩm",
-      "review_status": "approved"
+      "action_vi": "10s 5 hồi: ý tưởng → suy nghĩ → vẽ 4 nét thật (canvas quay vào Nemo) → nheo mắt sửa chi tiết → xoay 180° khoe tranh & fade out",
+      "review_status": "review_required"
     },
     {
       "id": "s07_weather_rain",

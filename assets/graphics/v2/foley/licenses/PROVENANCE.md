@@ -4,7 +4,7 @@
 - All Foley effects, character synth accents, and ambience beds are **original Nemo procedural creations** (`original_nemo_synth` / `original_nemo_foley`, deterministic NumPy DSP seeds in `p5b_foley.py` + `p5c_foley.py`).
 - **Zero ripped audio:** No samples, voice lines, chimes, or effects from LivingAI EMO, commercial robots, games, films, or copyrighted music tracks.
 - **Master vs Runtime:** Lossless WAV PCM `48 kHz / 24-bit` (`5–30 ms` edge fades, DC `< 1e-4`, peak `≤ -1.0 dBFS`). Runtime exports: `24 kHz mono` `.ogg` Opus for `DeskbotSdAudioStreamer`.
-- **P5-C Status:** `57` clips synthesized (`status: "authored"`); remaining catalog clips stay `planned` for P5-D/E.
+- **P5-C Status:** `58` clips synthesized (`status: "authored"`); remaining catalog clips stay `planned` for P5-D/E.
 
 ## Authored Master Checksums (Variation 01)
 | Clip ID | Bus | Vars | Duration (ms) | Peak (dBFS) | Master SHA256 |
@@ -43,6 +43,7 @@
 | `fx_nemo_effort` | `character_sfx` | `2` | `320.0` | `-3.5` | `90fa49e9c052b7d10b59dc5ca80c8efabe2cd3ea10ebf78ddf07e3a883f4890d` |
 | `fx_nemo_happy` | `character_sfx` | `3` | `340.0` | `-3.5` | `8381ade28bbe16aa8270bf12164d49bbea9fd4f85310a18ac72a470a6808900d` |
 | `fx_nemo_heartbeat` | `character_sfx` | `1` | `480.0` | `-4.0` | `4d733c2888b8557b723b98e66e6c4b8c634520bf39faed9626565c1a774fc1d2` |
+| `fx_nemo_idea` | `character_sfx` | `1` | `320.0` | `-3.5` | `2fdefa3d196eed197b23d1124505817362b5fc6b592bbaeb1961c98c8d1adb91` |
 | `fx_nemo_orbit` | `character_sfx` | `1` | `520.0` | `-5.0` | `7f0b9db2f8f4062ec0562ae8187db481925a9da807d8aa001494334c54e3b7d5` |
 | `fx_nemo_pip` | `character_sfx` | `3` | `120.0` | `-4.0` | `3851ef2e7512426b497478c8fcf80963bcdc511b7451d859134ba64d12a99b96` |
 | `fx_nemo_sparkle` | `character_sfx` | `3` | `260.0` | `-4.5` | `09549ffb6c6af5820f7476d46d43e894aaeffcbbb7816b28ccaf4340a453a712` |

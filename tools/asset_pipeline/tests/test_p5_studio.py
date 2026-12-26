@@ -207,13 +207,14 @@ class P5CDailyCompanionTests(unittest.TestCase):
             self.assertEqual(card["dimensions"]["native_w_px"] % 2, 0)
             self.assertEqual(card["dimensions"]["native_h_px"] % 2, 0)
 
-    def test_p5c_foley_57_clips_quality_and_silence_rules(self) -> None:
+    def test_p5c_foley_58_clips_quality_and_silence_rules(self) -> None:
         import wave
         from deskbot_assets.p5c_foley import build_p5c_foley_library
 
         with tempfile.TemporaryDirectory(prefix="nemo_p5c_foley_") as tmp_str:
             lib = build_p5c_foley_library(Path(tmp_str), graphics_root=None)
-            self.assertEqual(len(lib), 57)
+            self.assertEqual(len(lib), 58)
+            self.assertIn("fx_nemo_idea", lib)
             for cid, info in lib.items():
                 v1 = info["variations"][0]
                 with wave.open(v1["master_wav"], "rb") as wf:
@@ -231,6 +232,18 @@ class P5CDailyCompanionTests(unittest.TestCase):
             self.assertEqual(tl["tracks"]["foley"], [], silent_id)
             self.assertEqual(tl["tracks"]["character_sfx"], [], silent_id)
             self.assertEqual(tl["tracks"]["prop"], [], silent_id)
+
+    def test_coding_bug_in_l2_and_sketch_10s_five_acts(self) -> None:
+        tl_cod = json.loads((GRAPHICS_ROOT / "scenes" / "s03_coding" / "timeline.json").read_text(encoding="utf-8"))
+        l3_refs = [p["ref"] for p in tl_cod["tracks"]["prop"] if p["layer"] == "L3"]
+        self.assertEqual(l3_refs, ["p035"])
+        tl_sk = json.loads((GRAPHICS_ROOT / "scenes" / "s06_sketch" / "timeline.json").read_text(encoding="utf-8"))
+        self.assertEqual(tl_sk["duration_ms"], 10000)
+        brush_strokes = [f for f in tl_sk["tracks"]["foley"] if f["clip"] == "fx_brush_stroke"]
+        self.assertEqual(len(brush_strokes), 5)
+        char_clips = {c["clip"] for c in tl_sk["tracks"]["character_sfx"]}
+        self.assertIn("fx_nemo_idea", char_clips)
+        self.assertIn("fx_nemo_curious", char_clips)
 
 
 if __name__ == "__main__":

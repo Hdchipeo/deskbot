@@ -36,7 +36,8 @@ from .p5b_canary import (
     _render_single_eye_tile,
     _sha256_file,
 )
-from .p5b_foley import build_p5b_foley_library, mix_scene_stems
+from .p5b_foley import mix_scene_stems
+from .p5c_foley import build_p5c_foley_library
 from .qa_graphics import check_icon_qa
 from .rework_expressive_2d import _ensure_runner, _run_alpha_fixture
 from .stage_25d_pilot import _check_straight_alpha_fringe
@@ -178,8 +179,9 @@ def _process_props_p5b1(out_dir: Path, blender_dir: Path, eye_bg_466: Image.Imag
         qa = check_icon_qa(hero, icon_id=pid, native_size_px=max(nw, nh))
         fringe = _check_straight_alpha_fringe(hero)
 
-        # Update ONLY the 20 P5-B cards (leave 80 P5-C/D/E planned & catalog.json untouched!)
-        card["review_state"] = "review_required"
+        # Preserve existing approved state on finalized P5-B/B.1 prop cards (never downgrade approved props)
+        if card.get("review_state") != "approved":
+            card["review_state"] = "review_required"
         card["source"]["path"] = src_rel
         card["dimensions"]["native_w_px"] = nw
         card["dimensions"]["native_h_px"] = nh
@@ -202,7 +204,7 @@ def _process_props_p5b1(out_dir: Path, blender_dir: Path, eye_bg_466: Image.Imag
         card_p.write_text(json.dumps(card, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
         results.append({
-            "id": pid, "slug": card["slug"], "review_state": "review_required",
+            "id": pid, "slug": card["slug"], "review_state": card["review_state"],
             "source_type": card["source"]["type"], "w": nw, "h": nh,
             "bin_bytes": len(bin_bytes), "bin_sha256": _sha256_file(bin_p),
             "anchor_xy": anchor_xy, "eye_occ_pct": eye_occ_pct,
@@ -289,8 +291,8 @@ def _build_ab_sheets(out_dir: Path) -> None:
 
     # 2. 6 Scenes A/B: Hero acting frame extracted directly from P5-B vs P5-B.1 30fps MP4!
     hero_ms = {
-        "s03_coding": 2500,
-        "s06_sketch": 1300,
+        "s03_coding": 2700,
+        "s06_sketch": 4200,
         "s08_bedtime": 4750,
         "s02_drink_water": 1380,
         "s01_morning_coffee": 1900,
@@ -317,7 +319,8 @@ def _build_ab_sheets(out_dir: Path) -> None:
         oy = 80 + r * (tile + 42 + pad)
         ms = hero_ms[sid]
         ds.text((ox, oy), f"{sid} @ {ms} ms  (LEFT: P5-B | RIGHT: P5-B.1)", fill=(242, 236, 224), font=f_sm)
-        old_f = grab_frame(P5B_OUT / "videos" / f"{sid}_30fps.mp4", ms)
+        old_ms = 1300 if sid == "s06_sketch" else (2500 if sid == "s03_coding" else ms)
+        old_f = grab_frame(P5B_OUT / "videos" / f"{sid}_30fps.mp4", old_ms)
         new_f = grab_frame(out_dir / "videos" / f"{sid}_30fps.mp4", ms)
         shs.paste(old_f, (ox, oy + 20))
         shs.paste(new_f, (ox + tile + 12, oy + 20))
@@ -340,8 +343,8 @@ def run_p5b1_build(out_dir: Path = DEFAULT_P5B1_OUT) -> dict[str, Any]:
     _ensure_runner()
     alpha_log = _run_alpha_fixture()
 
-    # Build 33 original procedural Foley clips (adds fx_glass_lift & fx_glass_set!)
-    foley_lib = build_p5b_foley_library(out_dir, graphics_root=GRAPHICS_ROOT)
+    # Build 58 original procedural Foley clips (adds fx_nemo_idea & fx_nemo_curious for s06_sketch!)
+    foley_lib = build_p5c_foley_library(out_dir, graphics_root=GRAPHICS_ROOT)
 
     # Compact p080 Zzz sequence (small, upper-right clear zone)
     zzz_dir = raw_dir / "s08_zzz_l3"
@@ -367,10 +370,10 @@ def run_p5b1_build(out_dir: Path = DEFAULT_P5B1_OUT) -> dict[str, Any]:
         },
         "s06_sketch": {
             "stem": "art",
-            "l2_dir": bl_dir / "s06_sketch" / "l2_frames", "l2_hero": 80,
-            "l2_anchor": (212, 318), "l2_enter": (333, 733), "l2_exit": (4200, 4600), "l2_cs": 550, "l2_slide": (-6, 8),
-            "l3_dir": bl_dir / "s06_sketch" / "l3_frames", "l3_hero": 22,
-            "l3_anchor": (212, 318), "l3_enter": (550, 750), "l3_exit": (2450, 2750), "l3_cs": 550, "l3_slide": (-6, 8),
+            "l2_dir": bl_dir / "s06_sketch" / "l2_frames", "l2_hero": 155,
+            "l2_anchor": (212, 320), "l2_enter": (1300, 1650), "l2_exit": (9500, 9950), "l2_cs": 1300, "l2_slide": (-6, 8),
+            "l3_dir": bl_dir / "s06_sketch" / "l3_frames", "l3_hero": 50,
+            "l3_anchor": (212, 320), "l3_enter": (1800, 2100), "l3_exit": (7550, 7850), "l3_cs": 1800, "l3_slide": (-6, 8),
         },
         "s17_workout": {
             "stem": "wrk",
@@ -381,9 +384,9 @@ def run_p5b1_build(out_dir: Path = DEFAULT_P5B1_OUT) -> dict[str, Any]:
         "s03_coding": {
             "stem": "cod",
             "l2_dir": bl_dir / "s03_coding" / "l2_frames", "l2_hero": 44,
-            "l2_anchor": (233, 336), "l2_enter": (240, 560), "l2_exit": (5250, 5650), "l2_cs": 240, "l2_slide": (0, 10),
-            "l3_dir": bl_dir / "s03_coding" / "l3_frames", "l3_hero": 14,
-            "l3_anchor": (336, 286), "l3_enter": (2200, 2380), "l3_exit": (4880, 5120), "l3_cs": 2200, "l3_slide": (8, -6),
+            "l2_anchor": (233, 346), "l2_enter": (240, 560), "l2_exit": (5250, 5650), "l2_cs": 240, "l2_slide": (0, 10),
+            "l3_dir": bl_dir / "s03_coding" / "l3_frames", "l3_hero": 12,
+            "l3_anchor": (336, 304), "l3_enter": (3740, 3920), "l3_exit": (4880, 5120), "l3_cs": 3740, "l3_slide": (8, -6),
         },
         "s08_bedtime": {
             "stem": "bed",
@@ -405,8 +408,9 @@ def run_p5b1_build(out_dir: Path = DEFAULT_P5B1_OUT) -> dict[str, Any]:
     for sid in SIGNATURE_SCENES:
         tl_p = GRAPHICS_ROOT / "scenes" / sid / "timeline.json"
         tl = json.loads(tl_p.read_text(encoding="utf-8"))
-        tl["status"] = "review_required"
-        tl_p.write_text(json.dumps(tl, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if sid in ("s03_coding", "s06_sketch"):
+            tl["status"] = "review_required"
+            tl_p.write_text(json.dumps(tl, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
         cfg = scene_defs[sid]
         stem = cfg["stem"]
