@@ -1,15 +1,16 @@
-# Nemo Graphics V2 — Official U3 DB-001 Preflight → Hardware Acceptance HANDOFF
+# Nemo Graphics V2 — Official U3 DB-001 Attempt 1 Rollback & U2.2 Fix HANDOFF
 
-- **Active Review Branch:** `integration/nemo-voice-graphics-v2` (base `f5b9797850cf6a08d5bd9e8b0c9cd4214b197693`)
-- **U3 Read-Only Preflight Report:** `docs/graphics/Nemo_Unified_U3_Bench_Report.md` (evidence: `scenarios/dist/nemo_u3_bench/u3_preflight_readonly.json`)
-- **DB-001 Live Status (read-only, untouched):** `online: true` (`uptime_s=56,411`, `/dev/cu.usbmodem21201`, `NO_SERIAL_LOCKS`, `ext_pwr=true`, `batt=0`, `psram_largest=540,672 B`, `dma_min=5,135 B`, `dma_largest=6,400 B`, `sd_free=7,446 MB`, `scenarios=50`, **`V2=OFF`**, `ota_1` still Rev.12.2 `a735cf8a…`, `camera_present=false`)
-- **Candidate Ready for Approval (`nemo-u2-1-rc1`, `2.6.0-nemo.18`, ESP-IDF `v6.0.2`):**
-  - Fix Commit: `50a5965a012fef4633e48a23620e8f1e809d3912` (`V2CueArbiter` + owner/generation-scoped audio & servo cancel)
-  - Binary: `scenarios/dist/nemo_u2_1_candidate/xiaozhi_u2_1_1593d9cc.bin` (`4,674,400 B`, `18.95%` / `19%` OTA free, DIRAM `175,871 B / 51.46%`)
-  - Candidate SHA-256: **`1593d9cc128b2036a076f1f527f712e497d3aa4e88b0fc4440a5fb0282e194c0`** (`V2` default `OFF` verified in `sdkconfig`)
-- **Approved-6 Pack (`u2-approved6-v1`):** `21` files, `10,254,507 B`, digest `3667f0442dd9e18027d32e666e6f1dcb83be84cda9d3f2dd43483b598d113ee4`, **`21/21 EXACT_MATCH`** vs firmware `kV2Approved6TrustedFiles`
-- **Previous Reports:** `docs/graphics/Nemo_Unified_U2_1_Report.md`, `Nemo_Unified_U2_P7b_Report.md`, `Nemo_Unified_U1_Report.md`
-- **Decision:** **U3 Preflight & Independent Verification = `PASS` (`151/151` Cloud, `0` Flutter errors / `42/42` test, `21/21` allowlist parity)** · **DB-001 Flash & Physical Bench = `HOLD (NOT_RUN)` (chờ Bro xác nhận nguồn an toàn, quyền flash SHA `1593d9cc…` và quan sát vật lý)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
+- **Active Review Branch:** `integration/nemo-voice-graphics-v2`
+- **U3 Report:** `docs/graphics/Nemo_Unified_U3_Bench_Report.md`
+- **DB-001 Current Healthy State:** **`ota_0`** (`OTA0_RECOVERED` via official `otatool.py switch_ota_partition --slot 0`, `uptime_s=15`, `psram=796,532 B`, `dma_free=28,415 B`, `scenarios=50`, `sd_mounted=true`, `Library50` intact)
+- **Attempt 1 Failure (ROLLED BACK):** U2.1 (`1593d9cc…`) passed `ota_1` flash + read-back SHA, **failed cold boot** with Core 0 IWDT panic inside `SetupUI():632` (`ESP_LOGI` → spinlock `0x3fcb5428`) caused by **`8,304 B` stack array** in `RegisterBuiltinPilotTimelines()` overflowing **`8,192 B` `main_task` stack** (plus `2,128 B` in `NgaPackManifest::LoadFromFile()`).
+- **U2.2 Candidate Ready (NOT FLASHED — awaiting Bro SHA approval):**
+  - Fix Commit: **`6b236a18700c39dbce65d6ae56e7028bd1d4ee0d`** (`director.cpp`: `8,304 B → <= 512 B`; `nga1_reader.cpp`: `2,128 B → 768 B`)
+  - Binary: `scenarios/dist/nemo_u2_2_candidate/xiaozhi_u2_2_2ad9781b.bin` (`4,673,440 B`, **`-960 B` vs U2.1**, `18.96%` / `19%` OTA free, DIRAM `175,871 B / 51.46%` `+0 B`)
+  - **NEW SHA-256:** **`2ad9781b9bb8e6533af3f8a021b4440affb9287c2c888e3c166384dec34dce35`** (`SHA256SUMS` digest `6b9c4c64d78689097feae08edc886e3b17e92b17539c72caaf22d5248715fb0e`)
+- **Approved-6 Pack (`u2-approved6-v1`):** `21` files, `10,254,507 B`, digest `3667f0442dd9e18027d32e666e6f1dcb83be84cda9d3f2dd43483b598d113ee4`, `21/21 EXACT_MATCH` vs firmware allowlist
+- **Backup Rev.12.1:** `cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d` (OK)
+- **Decision:** **U2.2 Offline / Stack / Sanitizer / `Library50` / ESP-IDF Build = `PASS`** · **DB-001 Re-Flash U2.2 & U3 Phase-2 Bench = `HOLD` (chờ Bro duyệt SHA `2ad9781b…`)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
 
 ---
 

@@ -1,82 +1,72 @@
-# Nemo Unified Integration — U3 DB-001 Preflight & Acceptance Report
+# Nemo Unified Integration — U3 DB-001 Bench Report (Attempt 1 Rollback & U2.2 Fix)
 
-- **Branch:** `integration/nemo-voice-graphics-v2` (base `f5b9797850cf6a08d5bd9e8b0c9cd4214b197693`)
-- **Candidate:** **`nemo-u2-1-rc1`** — `xiaozhi_u2_1_1593d9cc.bin` (`4,674,400 B` / `0x475360`, ESP-IDF `v6.0.2`, `2.6.0-nemo.18`)
-- **Candidate SHA-256:** **`1593d9cc128b2036a076f1f527f712e497d3aa4e88b0fc4440a5fb0282e194c0`**
-- **Approved-6 Pack (`u2-approved6-v1`):** `21` files, `10,254,507 B`, `SHA256SUMS` digest **`3667f0442dd9e18027d32e666e6f1dcb83be84cda9d3f2dd43483b598d113ee4`**, `0` `review_required`
-- **Backup Rev.12.1 (soak-verified fallback):** `~/.nemo_bench_backups/db001_rev12_1_145a023/ota1_rev12_1_cb0640ca.bin` — SHA-256 **`cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d`**
-- **Redacted Preflight Evidence JSON:** `scenarios/dist/nemo_u3_bench/u3_preflight_readonly.json` (gitignored, artifact copy attached)
-- **Safety Posture Enforced:** **NO flash, NO `esptool`/`otatool` reset, NO V2 enable on DB-001, NO merge `main`, NO production deploy, NO OTA fleet.**
-- **Decision:** **U3 Read-Only Preflight & Independent Verification = `PASS`** · **U3 Flash, LAN `pull_approved6`, 6-Scene Preemption, 12 FPS Gate & 10m/30m Soak = `HOLD (NOT_RUN)`** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
+- **Branch:** `integration/nemo-voice-graphics-v2` (**NO merge `main`, NO production deploy, NO OTA fleet**)
+- **Current DB-001 Healthy State:** **`ota_0`** (rolled back cleanly via official `otatool.py switch_ota_partition --slot 0`, **`OTA0_RECOVERED`**, `uptime_s=15`, `psram=796,532 B`, `dma_free=28,415 B`, `scenarios=50`, `sd_mounted=true`, `Library50` intact)
+- **Attempt 1 Candidate (FAILED BOOT → ROLLED BACK):** `nemo-u2-1-rc1` (`xiaozhi_u2_1_1593d9cc.bin`, `4,674,400 B`, SHA-256 `1593d9cc128b2036a076f1f527f712e497d3aa4e88b0fc4440a5fb0282e194c0`)
+- **Fixed Replacement Candidate (READY, AWAITING SHA APPROVAL — NOT FLASHED):**
+  - Candidate ID: **`nemo-u2-2-rc1`** (`2.6.0-nemo.18`, ESP-IDF **`v6.0.2`**, `esp32s3`)
+  - Fix Commit: **`6b236a18700c39dbce65d6ae56e7028bd1d4ee0d`** — `fix(u2.2-fw): eliminate 8.3 KiB main_task stack overflow in V2 timeline init`
+  - Binary: `scenarios/dist/nemo_u2_2_candidate/xiaozhi_u2_2_2ad9781b.bin` (**`4,673,440 B`** / `0x474fa0`, **`-960 B`** vs U2.1)
+  - **NEW Candidate SHA-256:** **`2ad9781b9bb8e6533af3f8a021b4440affb9287c2c888e3c166384dec34dce35`**
+  - Candidate `SHA256SUMS` digest: `6b9c4c64d78689097feae08edc886e3b17e92b17539c72caaf22d5248715fb0e`
+- **Approved-6 Pack (`u2-approved6-v1`, unchanged):** `21` files, `10,254,507 B`, digest **`3667f0442dd9e18027d32e666e6f1dcb83be84cda9d3f2dd43483b598d113ee4`**, `21/21 EXACT_MATCH` vs firmware allowlist
+- **Backup Rev.12.1 (soak-verified fallback):** `cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d` (OK)
+- **Decision:** **U3 Attempt 1 (`U2.1 1593d9cc…`) = `FAIL (boot IWDT) → ROLLBACK PASS`** · **U2.2 Fix (`2ad9781b…`) Offline/Stack/Build = `PASS`** · **DB-001 Re-Flash & U3 Phase-2 Bench = `HOLD` (chờ Bro duyệt SHA mới `2ad9781b…`)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
 
 ---
 
-## 1. Live DB-001 Read-Only Preflight (`2026-12-27T05:33:32+07:00`)
+## 1. U3 Attempt 1 Timeline (`U2.1 1593d9cc…`)
 
-| Hạng mục | Giá trị thực đo (read-only) | Trạng thái |
+| Bước | Kết quả | Bằng chứng thực tế |
 | --- | --- | --- |
-| USB Serial Port | `/dev/cu.usbmodem21201` (`0x303a:0x1001`, `loc 0x02120000`, `USB JTAG_serial debug unit`) | **PASS** |
-| Serial Lock & Conflicting Procs | `NO_SERIAL_LOCKS`, không có `esptool`/`idf.py`/`miniterm`/`screen`/`nemo-voice` giữ cổng | **PASS** |
-| Mac mini LAN IP / Disk / Tools | `192.168.1.7` · `12 GiB` trống (`49%`) · `otatool.py` có sẵn | **PASS** |
-| Camera trên Mac mini | `system_profiler SPCameraDataType` **trống** (không có webcam quan sát vật lý) | **BLOCKER (visual QA)** |
-| DB-001 Cloud RPC Online | **`online: true`** (`reset_reason: "power-on"`, **`uptime_s: 56,411`**, `voice_state: "idle"`) | **PASS** |
-| Power / PMIC Telemetry | `ext_pwr: true`, `batt: 0`, `chg: false`, `discharging: false`, `bench_mode_active: false`, `ps_en: false` (`sleep=900 s`, `shutdown=1800 s`) | **CONSISTENT USB-ONLY (chờ xác nhận vật lý)** |
-| PSRAM / Internal / DMA | `psram_free: 575,688 B` (`largest: 540,672 B`), `internal_free: 10,319 B`, `dma_free: 10,275 B`, **`dma_min: 5,135 B`**, **`dma_largest: 6,400 B`**, `music_drops: 15` | **PASS (`> 4 KiB`, `> 160 KiB`)** |
-| SD / `Library50` / Rig Registry | `sd_mounted: true`, **`sd_free_mb: 7,446 MB`**, **`scenarios: 50`**, `pack: "nemo_cyber_future"`, `theme: "emo_classic"`, `rig_registry_version: 5` | **PASS** |
-| Graphics V2 Runtime State | **`enabled: false`**, `state: "idle"`, `pack_slot: "raw"`, `crc_selftest_ok: true`, `pull_status.files_total: 11` (chưa flash U2.1 nên chưa có `pull_approved6`) | **PASS (Rev.12.2 intact)** |
-| Jukebox / Alarm | `jukebox.track_count: 24` (`playing: false`, `vol: 15%`) · `alarm.ringing: false` (`rtc_present: true`, `time_valid: true`) | **PASS** |
+| Read `otadata` before | **PASS** | `0x14 (20)` / `0x13 (19)` → active `ota_1` |
+| Switch & verify `ota_0` boot | **PASS** | `0x14` / `0x15` → `OTA0_CLOUD_ONLINE` (`uptime_s=13`, `sd_mounted=true`, `scenarios=50`, `dma_free=26,875 B`) |
+| Flash `ota_1 @ 0x5a0000` | **PASS** | `4,674,400 B` (`2,797,884` compressed) @ `460800` baud |
+| Read-back SHA-256 verify | **PASS** | `READ_SHA == EXP_SHA == 1593d9cc128b2036a076f1f527f712e497d3aa4e88b0fc4440a5fb0282e194c0` (`EXACT_MATCH`) |
+| Activate `ota_1` & cold boot | **FAIL** | (1) Warm RTS reset gây kẹt bus `I2C_NUM_0` (`TCA9554/AXP2101/PCF85063/QMI8658` = `ESP_ERR_INVALID_RESPONSE`); (2) sau cold cycle `uhubctl -l 2-1 -p 2 -a cycle -d 5`, U2.1 **crash-loop** với `Core 0 panic'ed (Interrupt wdt timeout on CPU0)` ngay sau `I (3608) DeskbotGfxV2: CRC32 self-test: PASS` |
+| Immediate Safe Rollback to `ota_0` | **PASS** | `otatool.py switch_ota_partition --slot 0` → **`OTA0_RECOVERED`** (`uptime_s=15`, `psram=796,532 B`, `dma_free=28,415 B`, `scenarios=50`, `sd_mounted=true`) |
 
 ---
 
-## 2. Artifact Integrity & Firmware Allowlist Parity (Verified Read-Only)
+## 2. Exact Root Cause (100% Proven by ELF + Compiler)
 
-- **Candidate Binary:** `xiaozhi_u2_1_1593d9cc.bin` = `4,674,400 B` · SHA-256 **`1593d9cc128b2036a076f1f527f712e497d3aa4e88b0fc4440a5fb0282e194c0`** (`shasum -a 256 -c SHA256SUMS`: OK).
-- **`V2` Default OFF:** `CONFIG_DESKBOT_GRAPHICS_V2_DEFAULT_ON` = **`NOT_SET`** trong `firmware/xiaozhi-esp32/sdkconfig` (mặc định compile `false`).
-- **`kV2Approved6TrustedFiles[21]` vs `u2-approved6-v1/SHA256SUMS`:** **`21/21 EXACT_MATCH` (`0` mismatches, `0` extra)**; cả `21` file thực trên đĩa đều khớp SHA-256 từng byte.
-- **Backup Rev.12.1:** `cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d` (OK).
-- **Carried `ota_1` Rev.12.2:** `a735cf8a632d7fe4c5006f00333387d0905f4b4e36b971f77ee6287b00563147` (`V2 = OFF`, giữ nguyên chưa ghi đè).
-
----
-
-## 3. Explicit HOLD Reasons (No Unauthorized Flash or Mocked Hardware PASS)
-
-1. **Chưa có xác nhận quyền flash và cô lập nguồn vật lý:** AXP2101 telemetry (`ext_pwr=true, batt=0, chg=false, discharging=false`) phù hợp với USB-only, nhưng phần mềm **không thể xác minh** việc đã ngắt nguồn servo `5V`/boost hay khoảng hở cơ khí của 2× MG90S. Đồng thời, lệnh U3 yêu cầu *"chỉ flash sau khi có xác nhận nguồn an toàn và quyền flash"*.
-2. **Không có quan sát vật lý (camera / loa / servo):** Mac mini không gắn webcam (`SPCameraDataType` trống) và chưa có người nghiệm thu tại bàn bench. Toàn bộ nghiệm thu loa, mắt AMOLED và chuyển động MG90S giữ **`NOT_RUN (HOLD)`**.
+- **Backtrace decoded (`xtensa-esp32s3-elf-addr2line` on `xiaozhi.elf`):**
+  - Core 0: `DeskbotLcdDisplay::SetupUI()` (`deskbot_display.cc:632`, `ESP_LOGI`) → `esp_log_va` → `vprintf` → `vfprintf` → `__flockfile` → `xQueueTakeMutexRecursive` → `spinlock_acquire(A2=0x3fcb5428)` → **IWDT timeout** (`A3=0xb33fffff`).
+  - Core 1: `prvIdleTask` → `esp_cpu_wait_for_intr` (idle).
+- **Stack analysis (`CONFIG_ESP_MAIN_TASK_STACK_SIZE = 8,192 B`):**
+  - `GraphicsV2Director::RegisterBuiltinPilotTimelines()` (`components/deskbot_scenarios/src/deskbot_graphics_v2_director.cpp:92`) created local `std::array<V2SceneTimeline, 6> catalog{};` = **`8,304 B` on the stack** (`> 8,192 B`!), overflowing `main_task` and corrupting the `stdout` recursive mutex spinlock.
+  - `NgaPackManifest::LoadFromFile()` (`components/deskbot_scenarios/src/deskbot_nga1_reader.cpp:664`) created local `V2SceneTimeline tl{};` = **`2,128 B` on the stack**.
+- **Secondary operational finding:** On this board, warm RTS resets after `esptool`/`otatool` can leave an I2C slave holding SDA low (`ESP_ERR_INVALID_RESPONSE` on all 4 devices). Always perform a clean cold power cycle after flashing/switching OTA slots if I2C probe fails.
 
 ---
 
-## 4. Verification Matrix (Honest `PASS / FAIL / PARTIAL / NOT_RUN`)
+## 3. U2.2 Fix & Verification (`6b236a1`)
 
-| Hạng mục | Trạng thái | Bằng chứng |
-| --- | --- | --- |
-| Live DB-001 Read-Only Preflight (USB, lock, power telemetry, PSRAM/DMA, SD, V2 OFF) | **PASS** | `/dev/cu.usbmodem21201`, `uptime=56,411 s`, `dma_min=5,135 B`, `sd_free=7,446 MB`, `V2=OFF` |
-| Candidate SHA-256 & `V2=OFF` `sdkconfig` Check | **PASS** | `1593d9cc…` (`4,674,400 B`), `NOT_SET (defaults OFF)` |
-| Firmware `kV2Approved6TrustedFiles[21]` vs `u2-approved6-v1` | **PASS** | **`21/21 EXACT_MATCH`**, `0` mismatches, `0` extra |
-| Backup Rev.12.1 SHA-256 Re-verification | **PASS** | `cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d` |
-| Cloud `deskbot-cloud` Full Suite (U3 on `f5b9797`) | **PASS** | **`151/151` pass**, `0` fail, `0` skipped (`31.4 s`) |
-| Flutter `app/nemo_app` (U3 on `f5b9797`) | **PASS** | `analyze`: **`0` errors** (`90` info lints); **`42/42` pass** |
-| U2.1 Host Release + ASan/UBSan + Sim + `Library50` + Gateway (carried `f5b9797`) | **PASS** | `[ALL PASS]` (9 kịch bản U2.1), `18/18` Sim, `50/50` `Library50`, `41` Gateway OK (`9` skipped) |
-| Flash `ota_1` / Verify `ota_0` / Read-back SHA | **NOT_RUN (`HOLD`)** | Chờ Bro xác nhận nguồn an toàn & quyền flash `1593d9cc…` |
-| LAN `pull_approved6` (`192.168.1.7`) + Rollback Test | **NOT_RUN (`HOLD`)** | Chờ sau khi flash U2.1 |
-| 6 Signature Scenes + Preemption (Voice / Jukebox / Alarm / `Library50`) + Foley + Servo | **NOT_RUN (`HOLD`)** | Chờ flash + xác nhận nguồn servo `5V` & người quan sát vật lý |
-| 12 FPS Gate (`≥11.8`, `p95≤95 ms`, `0` underrun) + 10m/30m Soak | **NOT_RUN (`HOLD`)** | Carried Rev.12.2 (`a735cf8a…`) giữ nguyên `FAIL` (`p95=114–122 ms`, `und=30`), soak `PARTIAL` (`166.3 s`) |
-| Merge `main` / Production Deploy / OTA Fleet | **NOT_RUN (`HOLD`)** | Ngoài phạm vi bench |
+- **Minimal surgical fix (`+8/-4` lines):**
+  1. `deskbot_graphics_v2_director.cpp`: replaced stack `std::array<V2SceneTimeline, 6> catalog{};` with in-place `std::memset(scenes_.data(), 0, sizeof(scenes_)); auto& catalog = scenes_;` and `scene_count_ = 6U; SyncStatus(); return true;`.
+  2. `deskbot_nga1_reader.cpp`: replaced local `V2SceneTimeline tl{};` with in-place `V2SceneTimeline& tl = scenes[scene_count]; std::memset(&tl, 0, sizeof(V2SceneTimeline));` (guarded by existing `scene_count < kMaxScenes` at line `708`).
 
----
-
-## 5. Ready-to-Execute U3 Phase-2 Runbook (Sau Khi Bro Duyệt Nguồn & Quyền Flash)
-
-1. **Xác nhận từ Bro:** (a) đã ngắt pin + nguồn servo/boost (**USB-only** để flash an toàn), (b) cho phép flash **`1593d9cc128b2036a076f1f527f712e497d3aa4e88b0fc4440a5fb0282e194c0`** vào **`ota_1 @ 0x5a0000`**, (c) có người/camera nghiệm thu vật lý (hoặc chấp nhận tách riêng servo/audio visual QA).
-2. **Switch & verify `ota_0`:** Dùng `otatool.py` đọc slot hiện tại (không sửa `otadata` mù), chuyển boot sang `ota_0`, xác minh boot & `get_status` OK.
-3. **Flash `ota_1 @ 0x5a0000` & Read-back SHA:** Ghi `xiaozhi_u2_1_1593d9cc.bin`, read-back đúng `4,674,400 B` verify SHA-256 `1593d9cc…`, kích hoạt `ota_1` qua `otatool.py`, xác minh boot **`V2 = OFF`**, `crc_selftest_ok = true`.
-4. **LAN `pull_approved6` & Rollback:** Mở HTTP LAN tạm trên `192.168.1.7` chỉ serve `21` file `u2-approved6-v1`, gọi `graphics_v2(action="pull_approved6", url="http://192.168.1.7:8765")`, verify `21/21` SHA, tắt server LAN ngay sau đó, kiểm tra `pack_approved6` ↔ `pack_raw` fallback.
-5. **Functional & Preemption Bench:** Bật V2 bench, chạy `coffee`, `water`, `coding`, `art_studio`, `bedtime`, `workout`; test `scene→voice`, `scene→scene`, `Jukebox+scene+voice`, `alarm+scene`, `Library50` concurrent, cancel lặp, Foley/servo (chỉ khi xác nhận nguồn 5V & calibration an toàn).
-6. **12 FPS Gate & Soak:** Đo steady-state ≥60s/cảnh (`unique ≥11.8`, `p95 ≤95 ms`, `0` underrun, `dma_min ≥4 KiB`, `psram_reserve ≥160 KiB`), soak `10 phút / ≥100 transitions`, nếu ổn định mới chạy `30 phút`. Dừng và rollback Rev.12.1 (`cb0640ca…`) nếu vi phạm guard.
-7. **Kết thúc:** Khôi phục **`V2 = OFF`** và xuất log/video cập nhật `Nemo_Unified_U3_Bench_Report.md`.
+| Check | Before (U2.1 `1593d9cc…`) | After (U2.2 `2ad9781b…`) | Result |
+| --- | ---: | ---: | --- |
+| `RegisterBuiltinPilotTimelines()` stack (`-Wstack-usage`) | **`8,304 B`** (`> 8,192 B`!) | **`<= 512 B`** (**>16× smaller**) | **PASS** |
+| `NgaPackManifest::LoadFromFile()` stack (`-Wstack-usage`) | `2,128 B` | **`768 B`** | **PASS** |
+| `deskbot_graphics_v2_compositor.cpp` max stack | `1,424 B` | `1,424 B` (`<= 1,536 B`) | **PASS** |
+| `xiaozhi.bin` size / `ota_1` free (`5,767,168 B`) | `4,674,400 B` (`18.95%`) | **`4,673,440 B`** (`18.96%` / `19%` free) | **PASS (`-960 B`)** |
+| DIRAM used | `175,871 B` (`51.46%`) | **`175,871 B` (`51.46%`)** | **PASS (`+0 B`)** |
+| Host Release `deskbot_graphics_v2_test` (incl. U2.1 9 scenarios) | `[ALL PASS]` | **`[ALL PASS]`** | **PASS** |
+| Host ASan+UBSan `deskbot_graphics_v2_test` | `[ALL PASS]` | **`[ALL PASS]` (`0` errors; `build_asan` cleaned, `10Gi` free)** | **PASS** |
+| Native Simulator (`deskbot_sim --smoke-test`) | `18/18` PASS | **`18/18` PASS** | **PASS** |
+| `Library50` (`deskbot_voice_test`, read-only) | `50/50` (`88` voices) | **`50/50` (`88` voices, `10,192,052 B`)** | **PASS** |
+| Cloud `151/151` & Flutter `42/42` (from U3 preflight) | `PASS` | Carried (no Cloud/Flutter edits) | **PASS (carried)** |
+| DB-001 Re-Flash U2.2 / `pull_approved6` / 6-Scene / 12 FPS / Soak | `FAIL (boot IWDT)` | **`NOT_RUN (HOLD)`** | **Awaiting SHA approval** |
+| Physical Speaker / Eye / Servo Visual QA / Loud Alarm | `NOT_RUN` | **`NOT_RUN (HOLD)`** | No camera / 5V rail confirmation |
 
 ---
 
-## 6. GO / HOLD Decision
-- **U3 Read-Only Preflight & Independent Verification:** **`PASS`**
-- **U3 DB-001 Flash & Physical Acceptance Bench:** **`HOLD (NOT_RUN)`** — chờ xác nhận nguồn an toàn, quyền flash SHA **`1593d9cc128b2036a076f1f527f712e497d3aa4e88b0fc4440a5fb0282e194c0`** và phương tiện/người quan sát vật lý.
-- **Release / Merge `main` / Production Deploy / OTA Fleet:** **`HOLD`**
+## 4. Next Step — Ready to Resume U3 Bench Once Bro Approves U2.2 SHA
+
+- **Prepared bench script:** `scenarios/dist/nemo_u3_bench/run_u3_bench.py` (already written, ready to run after U2.2 boot!).
+- **Approval requested from Bro:**
+  1. Duyệt flash **`xiaozhi_u2_2_2ad9781b.bin`** — SHA-256: **`2ad9781b9bb8e6533af3f8a021b4440affb9287c2c888e3c166384dec34dce35`** vào **`ota_1 @ 0x5a0000`** (DB-001 hiện đang chạy sạch trên `ota_0`, giữ nguyên `ota_0`/`NVS`/`Library50`).
+  2. Sau khi flash + read-back SHA + kích hoạt `ota_1`, thực hiện cold power cycle `uhubctl -l 2-1 -p 2 -a cycle -d 5` (để tránh kẹt I2C do warm reset), xác minh boot sạch **`V2 = OFF`**, LAN pull `u2-approved6-v1` (`21/21` SHA), chạy `run_u3_bench.py` (6 scenes, preemption, Jukebox, `Library50`, 12 FPS gate, soak 10m/30m), rồi khôi phục **`V2 = OFF`**.
+- **Release / Merge `main` / Production / OTA Fleet:** **`HOLD`**.
