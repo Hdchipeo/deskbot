@@ -36,7 +36,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   CancelToken? _previewRequest;
   VoiceStudioConfig? _config;
   List<VoiceStudioPreset> _catalog = [];
-  String? _presetId, _override, _notice;
+  String? _presetId, _override, _notice, _readError;
+  ({int version, String? presetId})? _savedAwaitingRead;
   bool _presetEdited = false, _overrideEdited = false;
   bool _visible = false, _foreground = true, _busy = false, _reload = false;
   bool _accessLost = false, _loadingAudio = false;
@@ -105,6 +106,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   }
 
   bool get _dirty => _presetEdited || _overrideEdited;
+  bool get _canEdit => !_busy && _savedAwaitingRead == null;
 
   void _clearAudio() {
     _previewRequest?.cancel();
@@ -154,10 +156,18 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       if (!mounted) return;
       final previous = _config;
       final audition = _audition;
+      final awaiting = _savedAwaitingRead;
+      if (awaiting != null &&
+          previous?.epoch == config.epoch &&
+          config.version < awaiting.version) {
+        return;
+      }
       setState(() {
         _accessLost = false;
+        _readError = null;
         _config = config;
         _catalog = presets;
+        _savedAwaitingRead = null;
         if (previous != null && config.epoch != previous.epoch) {
           _resetDraft(config);
           _clearAudio();
@@ -185,6 +195,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       setState(() {
         if (status == 401 || status == 403 || status == 404) {
           _accessLost = true;
+          _notice = null;
+          _savedAwaitingRead = null;
           _clearAudio();
           _config = null;
           _catalog = [];
@@ -192,12 +204,12 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           _presetEdited = _overrideEdited = false;
           _editVersion = null;
         }
-        _notice = status == 404
+        _readError = status == 404
             ? 'Máy chủ này chưa hỗ trợ Giọng của Nemo.'
             : _error(status);
       });
     } catch (_) {
-      if (mounted) setState(() => _notice = _error(null));
+      if (mounted) setState(() => _readError = _error(null));
     } finally {
       if (!fromSave) _finish();
     }
@@ -213,15 +225,18 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   }
 
   Future<void> _save() async {
-    if (_busy || !_dirty || _config == null || _editVersion == null) return;
+    final editVersion = _editVersion;
+    if (!_canEdit || !_dirty || _config == null || editVersion == null) return;
     final config = _config!;
     final patch = <String, dynamic>{
-      'expected_config_version': _editVersion,
+      'expected_config_version': editVersion,
       if (_presetEdited) 'sound_preset_id': _presetId,
       if (_presetEdited && config.pinnedRevision != null)
         'pinned_revision': null,
       if (_overrideEdited) 'dsp_override': _override,
     };
+    final savedPreset =
+        _presetEdited ? _presetId : config.desired['preset_id'] as String?;
     setState(() {
       _busy = true;
       _notice = null;
@@ -229,8 +244,10 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     try {
       await widget.api.save(widget.deviceId, patch, _scope);
       if (!mounted) return;
-      _presetEdited = _overrideEdited = false;
-      _notice = 'Đã lưu. Nemo nhận cấu hình ở phiên thoại kế tiếp.';
+      setState(() {
+        _presetEdited = _overrideEdited = false;
+        _savedAwaitingRead = (version: editVersion + 1, presetId: savedPreset);
+      });
       await _refresh(fromSave: true);
     } on DioException catch (error) {
       if (!mounted || CancelToken.isCancel(error)) return;
@@ -287,6 +304,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           _foreground &&
           _visible) {
         setState(() => _clips[raw] = sample);
+        await _play(raw ? 0 : 1);
       }
     } on DioException catch (error) {
       if (!mounted || token != _previewRequest || token.isCancelled) return;
@@ -360,9 +378,9 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     final text = preset.description?.trim();
     if (text?.isNotEmpty == true) return text!;
     return switch (preset.voice.toLowerCase()) {
-      'zephyr' => 'Ấm áp, gần gũi cho những cuộc trò chuyện hằng ngày.',
-      'sadachbia' => 'Điềm tĩnh, giữ nguyên màu giọng gốc.',
-      _ => 'Một cách khác để Nemo trò chuyện cùng bạn.',
+      'zephyr' => 'Ấm áp và gần gũi.',
+      'sadachbia' => 'Nhẹ nhàng, điềm tĩnh.',
+      _ => '',
     };
   }
 
@@ -372,395 +390,284 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
         _ => preset.label,
       };
 
-  String _snapshotName(Map<String, dynamic>? snapshot) {
-    final preset = _findPreset(snapshot?['preset_id'], snapshot?['revision']);
-    if (preset != null) return _friendlyName(preset);
-    final voice = snapshot?['voice'];
-    if (voice is String && voice.isNotEmpty) return voice;
-    return switch (snapshot?['preset_id']) {
-      'zephyr-b' => 'Nemo Thân Thiện',
-      'sadachbia-06' || 'sadachbia-bypass' => 'Nemo Điềm Tĩnh',
-      null => 'Giọng mặc định',
-      _ => 'Giọng đã lưu',
+  Color _accentInk(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.light
+          ? NemoTheme.accentDeep
+          : NemoTheme.accentHover;
+
+  Widget _voices(BuildContext context, VoiceStudioConfig config) {
+    final theme = Theme.of(context);
+    final awaiting = _savedAwaitingRead;
+    final ackStatus = config.status(online: true);
+    final pending = awaiting != null || ackStatus == VoiceStudioStatus.pending;
+    final desiredId =
+        awaiting == null ? config.desired['preset_id'] : awaiting.presetId;
+    final desired = _findPreset(
+        desiredId, awaiting == null ? config.desired['revision'] : null);
+    final applied = config.applied;
+    final lastAck = _findPreset(applied?['preset_id'], applied?['revision']);
+    final currentLabel =
+        ackStatus == VoiceStudioStatus.original ? ackStatus.label : 'Đang dùng';
+    final statuses = <String, String>{
+      if (widget.online && desired != null && !pending)
+        desired.id: currentLabel,
+      if (widget.online &&
+          pending &&
+          lastAck != null &&
+          lastAck.id != desiredId &&
+          (applied?['status'] == 'applied' || applied?['status'] == 'degraded'))
+        lastAck.id: 'Đã xác nhận',
+      if (pending && desired != null) desired.id: 'Chờ áp dụng',
     };
-  }
-
-  Widget _hero(BuildContext context, VoiceStudioConfig? config) {
-    final colors = Theme.of(context).colorScheme;
-    final status = config?.status(online: widget.online);
-    final saved = config?.desired;
-    final applied = config?.applied;
-    final confirmed = _findPreset(applied?['preset_id'], applied?['revision']);
-    final desired = _findPreset(saved?['preset_id'], saved?['revision']);
-    final shown = applied == null ? desired : confirmed;
-    final title = _snapshotName(applied ?? saved);
-    final heading = switch (status) {
-      VoiceStudioStatus.pending when applied != null => 'Xác nhận gần nhất',
-      VoiceStudioStatus.pending => 'Giọng đang chờ',
-      null => null,
-      _ => 'Giọng hiện tại',
-    };
-    final supporting = switch (status) {
-      VoiceStudioStatus.applied => 'Nemo đã nhận giọng này.',
-      VoiceStudioStatus.original =>
-        'Nemo đang dùng bản giọng gốc của giọng này.',
-      VoiceStudioStatus.pending =>
-        'Nemo sẽ nhận bản đã lưu ở cuộc trò chuyện mới.',
-      null => 'Chọn giọng phù hợp với cách bạn muốn Nemo trò chuyện.',
-    };
-    final draftPreset = _findPreset(_presetId);
-    final draft = !_presetEdited
-        ? _snapshotName(saved)
-        : _presetId == null
-            ? 'Mặc định của hệ thống'
-            : draftPreset == null
-                ? 'Giọng đã chọn'
-                : _friendlyName(draftPreset);
-    final (statusIcon, statusColor) = switch (status) {
-      VoiceStudioStatus.applied => (
-          Icons.check_circle_rounded,
-          colors.tertiary
-        ),
-      VoiceStudioStatus.original => (
-          Icons.graphic_eq_rounded,
-          colors.onSurfaceVariant
-        ),
-      _ => (
-          Icons.schedule_rounded,
-          Theme.of(context).brightness == Brightness.light
-              ? NemoTheme.accentDeep
-              : colors.primary
-        ),
-    };
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(25),
-        border: Border.all(color: colors.outlineVariant),
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [
-            Color.alphaBlend(
-                colors.primary.withValues(alpha: .10), colors.surface),
-            colors.surface,
-          ],
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const Expanded(
-                child: Text('Giọng của Nemo',
-                    style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-            IconButton(
-              tooltip: 'Tải lại giọng Nemo',
-              onPressed: _busy ? null : () => _refresh(),
-              icon: const Icon(Icons.refresh_rounded, size: 19),
-            ),
-          ]),
-          const SizedBox(height: 10),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox.square(
-              dimension: 65,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(19),
-                child: Image.asset('assets/images/nemo_app_icon_1024.png',
-                    fit: BoxFit.cover,
-                    cacheWidth: 192,
-                    excludeFromSemantics: true),
-              ),
-            ),
-            const SizedBox(width: 15),
-            Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  if (heading != null)
-                    Text(heading,
-                        style: TextStyle(
-                          color: colors.onSurfaceVariant,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        )),
-                  Text(title,
-                      style: const TextStyle(
-                          fontSize: 25,
-                          height: 1.14,
-                          fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  Text(shown == null ? supporting : _description(shown),
-                      style: TextStyle(
-                          fontSize: 14,
-                          height: 1.4,
-                          color: colors.onSurfaceVariant)),
-                ])),
-          ]),
-          if (status != null) ...[
-            const SizedBox(height: 18),
-            Semantics(
-                liveRegion: true,
-                child: Wrap(
-                  spacing: 7,
-                  runSpacing: 3,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Icon(statusIcon, size: 17, color: statusColor),
-                    Text(status.label,
-                        key: const ValueKey('voice-studio-status'),
-                        style: TextStyle(
-                            color: statusColor, fontWeight: FontWeight.w700)),
-                  ],
-                )),
-            const SizedBox(height: 5),
-            Text(supporting,
-                style: TextStyle(
-                    fontSize: 13, height: 1.4, color: colors.onSurfaceVariant)),
-          ],
-          if (status == VoiceStudioStatus.pending && applied != null) ...[
-            const SizedBox(height: 10),
-            Text('Đang chờ: ${_snapshotName(saved)}',
-                key: const ValueKey('voice-studio-pending-voice'),
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-          ],
-          if (_dirty) ...[
-            const SizedBox(height: 8),
-            Text('Chưa lưu: $draft${_override == 'bypass' ? ' · Bản gốc' : ''}',
-                key: const ValueKey('voice-studio-draft-voice'),
-                style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
-          ],
-          if (config == null && _busy && !_accessLost) ...[
-            const SizedBox(height: 12),
-            const LinearProgressIndicator(),
-          ],
-        ]),
-      ),
-    );
-  }
-
-  Widget _voiceCard(BuildContext context, VoiceStudioPreset preset) {
-    final colors = Theme.of(context).colorScheme;
-    final selected = preset.id ==
-        (_presetId ?? (_presetEdited ? null : _config?.desired['preset_id']));
-    final listening = _audition?.id == preset.id;
-    final loading = listening && _loadingAudio;
-    final ready = listening && _clips.containsKey(_raw);
-    final playing = listening && _playing != null;
-    final playLabel = playing
-        ? 'Tạm dừng'
-        : ready
-            ? 'Phát mẫu'
-            : 'Nghe thử';
-    return Material(
-      color: selected
-          ? Color.alphaBlend(
-              colors.primary.withValues(alpha: .07), colors.surface)
-          : colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-            color: selected ? colors.primary : colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: Row(children: [
-          Expanded(
-            child: Semantics(
-                selected: selected,
-                child: InkWell(
-                  key: ValueKey('voice-preset-${preset.id}'),
-                  borderRadius: BorderRadius.circular(13),
-                  onTap: _busy
-                      ? null
-                      : () => setState(() {
-                            _clearAudio();
-                            _presetId = preset.id;
-                            _presetEdited = _presetId != _config?.presetId ||
-                                _config?.pinnedRevision != null;
-                          }),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 9, 4, 9),
-                    child: Row(children: [
-                      Icon(
-                          selected
-                              ? Icons.check_circle_rounded
-                              : Icons.graphic_eq_rounded,
-                          size: 22,
-                          color: selected
-                              ? colors.primary
-                              : colors.onSurfaceVariant),
-                      const SizedBox(width: 10),
-                      Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                            Text(_friendlyName(preset),
-                                style: const TextStyle(
-                                    fontSize: 16, fontWeight: FontWeight.w700)),
-                            const SizedBox(height: 3),
-                            Text(_description(preset),
-                                style: TextStyle(
-                                    color: colors.onSurfaceVariant,
-                                    fontSize: 13,
-                                    height: 1.35)),
-                          ])),
-                    ]),
-                  ),
-                )),
-          ),
-          IconButton(
-            key: ValueKey('voice-listen-${preset.id}'),
-            tooltip: loading
-                ? 'Đang tải mẫu ${_friendlyName(preset)}'
-                : !preset.hasPreview
-                    ? 'Chưa có mẫu ${_friendlyName(preset)}'
-                    : '$playLabel ${_friendlyName(preset)}',
-            constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-            onPressed:
-                preset.hasPreview && !loading ? () => _listen(preset) : null,
-            icon: loading
-                ? const SizedBox.square(
-                    dimension: 17,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : Icon(playing
-                    ? Icons.pause_rounded
-                    : ready
-                        ? Icons.play_arrow_rounded
-                        : Icons.headphones_rounded),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  Widget _compareView(BuildContext context, VoiceStudioPreset preset) {
-    final colors = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: BorderRadius.circular(17),
-          border: Border.all(color: colors.outlineVariant)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          TextButton.icon(
-            onPressed: () => setState(() => _compare = !_compare),
-            icon: Icon(
-                _compare ? Icons.expand_less_rounded : Icons.tune_rounded,
-                size: 18),
-            label: const Text('So sánh hai bản nghe'),
-          ),
-          if (_compare)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(spacing: 8, runSpacing: 4, children: [
-                      ChoiceChip(
-                          label: const Text('Bản gốc'),
-                          selected: _raw,
-                          onSelected: (_) => _changeVariant(true)),
-                      ChoiceChip(
-                          label: const Text('Bản Nemo'),
-                          selected: !_raw,
-                          onSelected: (_) => _changeVariant(false)),
-                    ]),
-                    Text(
-                        'Đang chọn mẫu ${_friendlyName(preset)}. Bấm biểu tượng nghe trên thẻ để tải hoặc phát.',
-                        style: TextStyle(
-                            fontSize: 12, color: colors.onSurfaceVariant)),
-                  ]),
-            ),
-        ]),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final config = _config;
-    final colors = Theme.of(context).colorScheme;
+    final fallback = <String>[
+      if (!widget.online) 'Robot ngoại tuyến',
+      if (desired == null && (pending || widget.online))
+        if (desiredId == null)
+          pending
+              ? 'Chờ áp dụng · Giọng mặc định'
+              : 'Giọng mặc định · $currentLabel'
+        else
+          pending
+              ? 'Chờ áp dụng · Giọng đã lưu'
+              : 'Giọng đã lưu · $currentLabel',
+    ];
     final presets = [
       ..._catalog.where((preset) => preset.voice == 'Zephyr'),
       ..._catalog.where((preset) => preset.voice != 'Zephyr'),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _hero(context, config),
-      if (config != null) ...[
-        const SizedBox(height: 22),
-        if (!widget.online)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 14),
-            child: Text(
-                'Robot đang ngoại tuyến. Bạn vẫn có thể lưu, Nemo sẽ nhận khi kết nối lại.'),
-          ),
-        const Text('Chọn giọng',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 10),
-        if (presets.isEmpty)
-          const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('Chưa có giọng nào để chọn.')),
-        LayoutBuilder(builder: (context, constraints) {
-          final columns = constraints.maxWidth >= 575 &&
-                  MediaQuery.textScalerOf(context).scale(16) < 24
-              ? 2
-              : 1;
-          final width = (constraints.maxWidth - (columns - 1) * 10) / columns;
-          return Wrap(spacing: 10, runSpacing: 9, children: [
-            for (final preset in presets)
-              SizedBox(width: width, child: _voiceCard(context, preset)),
-          ]);
-        }),
-        if (_audition case final preset? when !_usesOriginal(preset)) ...[
-          const SizedBox(height: 10),
-          _compareView(context, preset),
-        ],
-      ],
-      if (_notice != null)
+      if (presets.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: Text('Chưa có giọng nào để chọn.'),
+        )
+      else
+        Semantics(
+          container: true,
+          explicitChildNodes: true,
+          label: 'Chọn giọng',
+          child: Column(children: [
+            for (final (i, preset) in presets.indexed) ...[
+              if (i > 0)
+                Divider(height: 1, thickness: 1, color: theme.dividerColor),
+              _voiceRow(context, preset, statuses[preset.id]),
+            ],
+          ]),
+        ),
+      if (fallback.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.fromLTRB(1, 14, 1, 3),
+          padding: const EdgeInsets.only(top: 6),
           child: Semantics(
-              liveRegion: true,
-              child: Text(_notice!,
-                  key: const ValueKey('voice-studio-notice'),
-                  style: TextStyle(color: colors.onSurfaceVariant))),
-        ),
-      if (config != null) ...[
-        const SizedBox(height: 15),
-        FilledButton(
-          onPressed: _busy || !_dirty ? null : _save,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-          child: const Text('Áp dụng'),
-        ),
-        Align(
-          alignment: Alignment.center,
-          child: TextButton(
-            onPressed: _busy
-                ? null
-                : () => setState(() {
-                      _clearAudio();
-                      _presetId = _override = null;
-                      _presetEdited = config.presetId != null ||
-                          config.pinnedRevision != null;
-                      _overrideEdited = config.override != null;
-                    }),
-            child: const Text('Khôi phục mặc định'),
+            liveRegion: true,
+            child: Text(fallback.join(' · '),
+                key: const ValueKey('voice-studio-status'),
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           ),
         ),
-        ExpansionTile(
-          tilePadding: const EdgeInsets.symmetric(horizontal: 3),
-          title:
-              const Text('Chi tiết nâng cao', style: TextStyle(fontSize: 14)),
+    ]);
+  }
+
+  Widget _voiceRow(
+      BuildContext context, VoiceStudioPreset preset, String? sync) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final selected = _presetEdited && preset.id == _presetId;
+    final inUse =
+        sync == 'Đang dùng' || sync == VoiceStudioStatus.original.label;
+    final listening = _audition?.id == preset.id;
+    final loading = listening && _loadingAudio;
+    final ready = listening && _clips.containsKey(_raw);
+    final playing = listening && _playing != null;
+    final name = _friendlyName(preset);
+    final description = _description(preset);
+    final VoidCallback? select = !_canEdit
+        ? null
+        : () => setState(() {
+              _clearAudio();
+              _presetId = preset.id;
+              _presetEdited = _presetId != _config?.presetId ||
+                  _config?.pinnedRevision != null;
+            });
+    return Material(
+      color: selected
+          ? Color.alphaBlend(
+              NemoTheme.accent.withValues(alpha: .075), colors.surface)
+          : Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      child: Row(children: [
+        Expanded(
+          child: Semantics(
+            button: true,
+            enabled: select != null,
+            selected: selected,
+            label: [
+              name,
+              if (description.isNotEmpty) description,
+              if (selected) 'Đã chọn, chưa lưu',
+              if (sync != null) sync
+            ].join('. '),
+            liveRegion: sync != null,
+            onTap: select,
+            excludeSemantics: true,
+            child: InkWell(
+              key: ValueKey('voice-preset-${preset.id}'),
+              onTap: select,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 56),
+                padding: EdgeInsets.fromLTRB(0, 8, sync == null ? 4 : 12, 8),
+                child: LayoutBuilder(builder: (context, constraints) {
+                  final detail = theme.textTheme.bodySmall
+                      ?.copyWith(color: colors.onSurfaceVariant);
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700)),
+                            Text(description.isEmpty ? '\u200b' : description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: detail),
+                          ],
+                        ),
+                      ),
+                      if (selected) ...[
+                        const SizedBox(width: 9),
+                        Icon(Icons.check_rounded,
+                            key: ValueKey('voice-row-draft-${preset.id}'),
+                            size: 18,
+                            color: _accentInk(context)),
+                      ],
+                      if (sync != null) ...[
+                        const SizedBox(width: 6),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth * .58),
+                          child: DecoratedBox(
+                            key: ValueKey('voice-row-badge-${preset.id}'),
+                            decoration: BoxDecoration(
+                              color: inUse
+                                  ? NemoTheme.accent.withValues(alpha: .10)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: inUse ? 5 : 0),
+                              child: Text(sync,
+                                  key: ValueKey('voice-row-sync-${preset.id}'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: detail?.copyWith(
+                                      color: sync == 'Đã xác nhận'
+                                          ? null
+                                          : _accentInk(context),
+                                      fontWeight: FontWeight.w600)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                }),
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          key: ValueKey('voice-listen-${preset.id}'),
+          tooltip: loading
+              ? 'Đang tải mẫu $name'
+              : !preset.hasPreview
+                  ? 'Chưa có mẫu $name'
+                  : playing
+                      ? 'Tạm dừng $name'
+                      : ready
+                          ? 'Phát mẫu $name'
+                          : 'Nghe thử $name',
+          style: IconButton.styleFrom(
+            foregroundColor: NemoTheme.accent,
+            minimumSize: const Size.square(48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed:
+              preset.hasPreview && !loading ? () => _listen(preset) : null,
+          icon: loading
+              ? const SizedBox.square(
+                  dimension: 17,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : Icon(
+                  playing
+                      ? Icons.pause_circle_outline_rounded
+                      : Icons.play_circle_outline_rounded,
+                  size: 25),
+        ),
+      ]),
+    );
+  }
+
+  Widget _comparison(BuildContext context, VoiceStudioPreset preset) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton.icon(
+            style: TextButton.styleFrom(
+                foregroundColor: _accentInk(context),
+                minimumSize: const Size(48, 48)),
+            onPressed: () => setState(() => _compare = !_compare),
+            icon: Icon(
+                _compare
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+                size: 18),
+            label: const Text('So sánh hai bản nghe'),
+          ),
+          if (_compare)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Semantics(
+                container: true,
+                label: 'So sánh ${_friendlyName(preset)}',
+                child: Wrap(spacing: 8, children: [
+                  ChoiceChip(
+                      label: const Text('Bản gốc'),
+                      selected: _raw,
+                      onSelected: (_) => _changeVariant(true)),
+                  ChoiceChip(
+                      label: const Text('Bản Nemo'),
+                      selected: !_raw,
+                      onSelected: (_) => _changeVariant(false)),
+                ]),
+              ),
+            ),
+        ],
+      );
+
+  Widget _advanced(BuildContext context, VoiceStudioConfig config) =>
+      ExpansionTileTheme(
+        data: NemoTheme.customizeAccordion,
+        child: ExpansionTile(
+          minTileHeight: 48,
+          title: Text('Tùy chọn giọng',
+              style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: _accentInk(context))),
           children: [
             if (config.desired['voice'] case final String voice
                 when voice.isNotEmpty)
               ListTile(
                   title: const Text('Giọng kỹ thuật'), subtitle: Text(voice)),
+            if (config.desired['preset_id'] case final String id)
+              ListTile(title: const Text('Preset ID'), subtitle: Text(id)),
             ListTile(
                 title: const Text('Revision đã lưu'),
                 trailing: Text(_revision(config.desired))),
@@ -776,9 +683,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                   subtitle: Text(profile)),
             SwitchListTile(
               title: const Text('Luôn dùng bản gốc'),
-              subtitle: const Text('Bỏ qua xử lý giọng (bypass).'),
               value: _override == 'bypass',
-              onChanged: _busy
+              onChanged: !_canEdit
                   ? null
                   : (enabled) => setState(() {
                         _clearAudio();
@@ -786,9 +692,106 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                         _overrideEdited = _override != config.override;
                       }),
             ),
+            ListTile(
+              title: Text('Khôi phục mặc định',
+                  style: TextStyle(color: _accentInk(context))),
+              enabled: _canEdit,
+              onTap: () => setState(() {
+                _clearAudio();
+                _presetId = _override = null;
+                _presetEdited =
+                    config.presetId != null || config.pinnedRevision != null;
+                _overrideEdited = config.override != null;
+              }),
+            ),
+            ListTile(
+                title: const Text('Tải lại giọng Nemo'),
+                enabled: !_busy,
+                onTap: _refresh),
           ],
         ),
-      ],
-    ]);
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final config = _config;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final notice = _notice ?? _readError;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Semantics(
+              header: true,
+              child: Text('Giọng của Nemo',
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: colors.onSurface))),
+          const SizedBox(height: 4),
+          if (config != null)
+            _voices(context, config)
+          else if (_busy && !_accessLost)
+            const LinearProgressIndicator(),
+          if (notice != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                  liveRegion: true,
+                  child: Text(notice,
+                      key: const ValueKey('voice-studio-notice'),
+                      style: theme.textTheme.bodySmall
+                          ?.copyWith(color: colors.onSurfaceVariant))),
+            ),
+          if (config != null) ...[
+            AnimatedSize(
+              alignment: Alignment.topCenter,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 160),
+              child: _dirty
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                          if (_overrideEdited ||
+                              (_presetEdited && _presetId == null))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                _presetEdited && _presetId == null
+                                    ? 'Chưa lưu · Giọng mặc định'
+                                    : _override == 'bypass'
+                                        ? 'Chưa lưu · Bản gốc'
+                                        : 'Chưa lưu · Theo preset',
+                                style: theme.textTheme.bodySmall
+                                    ?.copyWith(color: _accentInk(context)),
+                              ),
+                            ),
+                          const SizedBox(height: 8),
+                          FilledButton(
+                            onPressed: _canEdit ? _save : null,
+                            style: FilledButton.styleFrom(
+                                minimumSize: const Size.fromHeight(48)),
+                            child: const Text('Áp dụng'),
+                          ),
+                        ])
+                  : const SizedBox.shrink(),
+            ),
+            if (_audition case final preset? when !_usesOriginal(preset))
+              _comparison(context, preset),
+            _advanced(context, config),
+          ] else if (_readError != null && !_accessLost)
+            Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                    onPressed: _busy ? null : _refresh,
+                    child: const Text('Tải lại giọng Nemo'))),
+        ]),
+      ),
+    );
   }
 }

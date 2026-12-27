@@ -46,6 +46,21 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 ## P4 · Nghiệm thu cô lập
 
 - Nhãn hiển thị Nemo Thân Thiện và Nemo Điềm Tĩnh giữ nguyên ID preset, revision và profile đã duyệt. Hero phân biệt giọng đang dùng hoặc xác nhận gần nhất, bản đã lưu đang chờ ACK, và bản sửa chưa lưu. Cao độ/EQ owner tiếp tục khóa.
-- Bản Android debug của đợt nghiệm thu dùng khóa thử và URL fixture riêng. Dùng endpoint và khóa của staging đã xác minh khi cần cài cho đợt pilot. Bản iOS unsigned không cài được lên iPhone; cần provisioning khớp bundle ID và thiết bị đích.
+- Bản Android debug ký v2, dùng khóa thử và URL fixture loopback. Dùng đúng endpoint staging khi build bản cài pilot. CI iOS unsigned đã xác minh SHA và checksum, cần provisioning khớp bundle ID và thiết bị đích. [Run iOS P4](https://github.com/Hdchipeo/deskbot/actions/runs/51990304759)
+- Web và APK Android trên emulator đã chạy 10 lượt mỗi chiều, đủ 20 ACK revision/hash/epoch từ Gateway cục bộ. D1/R2/DO, auth, robot và provider đều dùng fixture. Điện thoại thật và staging từ xa còn mở.
 - Khi quay lui một preset, giữ migration additive, trở về revision đã publish bằng rollback và đợi Gateway ACK mới. Một ACK từ trước rollback không xác nhận phiên mới. Dùng bypass theo từng thiết bị làm phương án giảm rủi ro.
-- Gate release giữ HOLD cho đến khi staging từ xa được xác minh, có kiểm thử điện thoại thật và nghiệm thu DB-001 tại loa. Đo quota Gemini trên dự án được phép trước bất kỳ lượt live nào. Chỉ dùng log đã che bí mật và dữ liệu fixture trong bàn giao.
+- Gate release giữ HOLD cho đến khi staging từ xa được xác minh, có kiểm thử điện thoại thật và nghiệm thu DB-001 tại loa. Dashboard Gemini cho thấy Tier 1 cho dự án Nemo-Voice-Gateway. Đối chiếu credential của Gateway pilot với đúng dự án và kiểm tra lại quota ngay trước đợt live. Xem [bảng kết quả P4](Nemo_Voice_Studio_P4_Report.md) và log đã che bí mật.
+
+## P4.1 · UI review và release readiness
+
+- UI `e5ffc7d4329f65075c040efd57d0ded9888d3b14` nằm trên nhánh local `codex/nemo-voice-studio-p41-review`. Panel Customize dùng danh sách gọn, play/pause độc lập và một nút áp dụng. Bản đã lưu còn chờ snapshot giữ trạng thái Pending, dòng chờ biến mất khi có ACK phù hợp. Xem [báo cáo P4.1](Nemo_Voice_Studio_P4_1_Report.md) cùng ảnh/video.
+- Flutter 41/41, Cloud API 143/143. Chrome loopback có Pending → ACK đúng → Applied, kiểm `409`, A/B, 390/768/1320 px. Theme tối được kiểm ở component. API, DSP và catalog P4 giữ nguyên.
+- Sau duyệt UI, mở PR vào `integration/nemo-voice-graphics-v2`. Dry-run với U3 `f799fe8` không xung đột. U3 Attempt 2 đã kết thúc với V2 OFF, Jukebox dừng và bench mode tắt. Gate 12 FPS và soak 10 phút FAIL, nghiệm thu vật lý chưa chạy. [Báo cáo U3 Attempt 2](https://github.com/Hdchipeo/deskbot/blob/f799fe8ef29b26bd8004d44974f350d5569527c3/docs/graphics/Nemo_Unified_U3_Attempt2_Report.md)
+- Giữ HOLD cho tới khi có staging riêng, bản ký chạy trên điện thoại, gate U3 cần thiết và nghiệm thu Voice DB-001. Chốt cửa sổ thao tác với U3, kiểm tra lại quota đúng project trước live test. P5 giới hạn 3–5 người sau khi đạt các gate. Rollback preset hoặc bypass theo thiết bị, sau đó xác nhận ACK mới.
+
+## P4.2 · Unified handoff
+
+- Bản duyệt cuối `51256506d02be4ed4e2e6c8f319d52d61a1b89b1` trên `codex/nemo-voice-studio-p42-review` dùng card Customize lề 16 dp, hàng giọng ≥56 dp, nhãn ACK nhỏ và Play cam vùng chạm ≥48 dp. Áp dụng chỉ hiện khi có bản nháp, các hàng vẫn giữ vị trí khi ACK. [Báo cáo P4.2](Nemo_Voice_Studio_P4_2_Report.md) ghi ảnh mobile và video của bản này.
+- Dry-run với `integration/nemo-voice-graphics-v2` tại `4c212aa`: Flutter 43/43, Cloud 151/151. Staging loopback chạy migration 0001–0012, auth riêng, hai owner/hai robot giả lập, 10 lượt mỗi chiều và 20/20 ACK. Rollback preset, R2 cache, 409, đổi chủ và bypass có bằng chứng local.
+- U3 Attempt 3 đang giữ phần cứng trong lúc P4.2 review. Yêu cầu bàn giao đã xếp hàng, chờ SHA đang chạy, teardown V2/bench mode và xác nhận nhả khóa. Sau duyệt mới mở PR vào integration và chạy lại trên HEAD lúc đó.
+- APK arm64 debug từ merge tree `898a1b5` đã xác thực chữ ký Android Debug v2 và trỏ fixture cổng 53742. Release/P5 **HOLD** cho staging từ xa, iOS có ký, nghiệm thu điện thoại, lượt Voice DB-001 sau U3 và rollback thực tế. Kiểm quota Gemini trước Live. Pilot giới hạn 3–5 người sau khi các gate đã đạt.
