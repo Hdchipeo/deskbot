@@ -2,17 +2,36 @@ name: Build Nemo Android APK & AAB
 
 on:
   workflow_dispatch:
+    inputs:
+      nemo_api_url:
+        description: "Override NEMO_API_URL (empty = default prod)"
+        required: false
+        default: ""
+      nemo_ws_url:
+        description: "Override NEMO_WS_URL (empty = default prod)"
+        required: false
+        default: ""
+      signed_release:
+        description: "Run trusted release-android signed job (requires secrets)"
+        type: boolean
+        required: false
+        default: false
   push:
     branches:
       - main
       - "feat/**"
+      - "integration/**"
+      - "release/**"
     paths:
       - "app/nemo_app/**"
       - ".github/workflows/build-nemo-android.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build-android:
-    name: Build Release APK & App Bundle
+    name: Build Unsigned Release APK & AAB (Compile Gate)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -41,28 +60,141 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter test
 
-      - name: Build Android Release APK
+      - name: Build Android Release APK (unsigned)
+        env:
+          NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
+          NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
         run: |
-          flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/NemoApp-release.apk
-          ls -lh build/app/outputs/flutter-apk/NemoApp-release.apk
+          DART_DEFINES=()
+          if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
+          if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
+          flutter build apk --release "${DART_DEFINES[@]}"
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/NemoApp-unsigned.apk
+          ls -lh build/app/outputs/flutter-apk/NemoApp-unsigned.apk
 
-      - name: Build Android Release App Bundle (AAB)
+      - name: Build Android Release App Bundle (AAB, unsigned)
+        env:
+          NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
+          NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
         run: |
-          flutter build appbundle --release
-          cp build/app/outputs/bundle/release/app-release.aab build/app/outputs/bundle/release/NemoApp-release.aab
-          ls -lh build/app/outputs/bundle/release/NemoApp-release.aab
+          DART_DEFINES=()
+          if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
+          if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
+          flutter build appbundle --release "${DART_DEFINES[@]}"
+          cp build/app/outputs/bundle/release/app-release.aab build/app/outputs/bundle/release/NemoApp-unsigned.aab
+          ls -lh build/app/outputs/bundle/release/NemoApp-unsigned.aab
 
-      - name: Upload NemoApp-Android-APK artifact
+      - name: Write build provenance manifest
+        run: |
+          APK_SHA="$(sha256sum build/app/outputs/flutter-apk/NemoApp-unsigned.apk | awk '{print $1}')"
+          AAB_SHA="$(sha256sum build/app/outputs/bundle/release/NemoApp-unsigned.aab | awk '{print $1}')"
+          cat > build/android-build-provenance.json <<EOF
+          {
+            "platform": "android",
+            "signing_state": "unsigned",
+            "git_sha": "${GITHUB_SHA}",
+            "git_ref": "${GITHUB_REF}",
+            "run_id": "${GITHUB_RUN_ID}",
+            "apk_sha256": "${APK_SHA}",
+            "aab_sha256": "${AAB_SHA}"
+          }
+          EOF
+          cat build/android-build-provenance.json
+
+      - name: Upload NemoApp-Android-unsigned artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: NemoApp-Android-APK
-          path: app/nemo_app/build/app/outputs/flutter-apk/NemoApp-release.apk
+          name: NemoApp-Android-unsigned
+          path: |
+            app/nemo_app/build/app/outputs/flutter-apk/NemoApp-unsigned.apk
+            app/nemo_app/build/app/outputs/bundle/release/NemoApp-unsigned.aab
+            app/nemo_app/build/android-build-provenance.json
           retention-days: 30
 
-      - name: Upload NemoApp-Android-AAB artifact
+  build-android-signed:
+    name: Build Signed Release APK & AAB (Trusted Environment)
+    if: github.event_name == 'workflow_dispatch' && inputs.signed_release == true
+    runs-on: ubuntu-latest
+    environment: release-android
+    defaults:
+      run:
+        working-directory: app/nemo_app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+
+      - name: Verify required signing secrets & materialize keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for v in ANDROID_KEYSTORE_B64 ANDROID_KEY_ALIAS ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "ERROR: Missing trusted secret $v in environment release-android (signing HOLD)." >&2
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=${ANDROID_STORE_PASSWORD}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          storeFile=upload-keystore.jks
+          EOF
+
+      - name: Build signed APK & AAB
+        env:
+          NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
+          NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
+        run: |
+          flutter pub get
+          DART_DEFINES=()
+          if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
+          if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
+          flutter build apk --release "${DART_DEFINES[@]}"
+          flutter build appbundle --release "${DART_DEFINES[@]}"
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/NemoApp-signed.apk
+          cp build/app/outputs/bundle/release/app-release.aab build/app/outputs/bundle/release/NemoApp-signed.aab
+          APK_SHA="$(sha256sum build/app/outputs/flutter-apk/NemoApp-signed.apk | awk '{print $1}')"
+          AAB_SHA="$(sha256sum build/app/outputs/bundle/release/NemoApp-signed.aab | awk '{print $1}')"
+          cat > build/android-signed-provenance.json <<EOF
+          {
+            "platform": "android",
+            "signing_state": "signed",
+            "git_sha": "${GITHUB_SHA}",
+            "git_ref": "${GITHUB_REF}",
+            "run_id": "${GITHUB_RUN_ID}",
+            "apk_sha256": "${APK_SHA}",
+            "aab_sha256": "${AAB_SHA}"
+          }
+          EOF
+
+      - name: Wipe signing material
+        if: always()
+        run: rm -f android/key.properties android/app/upload-keystore.jks
+
+      - name: Upload NemoApp-Android-signed artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: NemoApp-Android-AAB
-          path: app/nemo_app/build/app/outputs/bundle/release/NemoApp-release.aab
+          name: NemoApp-Android-signed
+          path: |
+            app/nemo_app/build/app/outputs/flutter-apk/NemoApp-signed.apk
+            app/nemo_app/build/app/outputs/bundle/release/NemoApp-signed.aab
+            app/nemo_app/build/android-signed-provenance.json
           retention-days: 30

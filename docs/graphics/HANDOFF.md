@@ -9,7 +9,7 @@
 - **Invariant Proof (post-M1):** `git diff f88adec -- firmware components sim` = **`0 B`** (`firmware` `630d088e…`, `components` `85fb0778…`); `pools_enabled_ = false`, `enabled_ = false`. Local Voice worktree `8d72` (`2083415`) is docs-only delta vs `09a69b0d`, untouched.
 - **Next Active Lanes:**
   - **M2 — Agent Studio:** Rebase/update [PR #2](https://github.com/Hdchipeo/deskbot/pull/2) (`feat/nemo-studio-device-connection`, `a596a7a6…`) onto latest `integration/nemo-voice-graphics-v2`, rebuild `dashboard_ui.mjs`, run security/WS/UI checks (`V2=OFF`).
-  - **M3 — Agent Cloud/DevOps:** Prepare `chore/staging-and-ci` (`env.staging` dry-run, CI triggers `integration/**`+`release/**`, signing plan, zero prod data) in parallel; coordinate config merges with Studio.
+  - **M3 — Agent Cloud/DevOps:** **`PR #4 OPEN`** (`chore/staging-and-ci` @ `08e3a5d`, [PR #4](https://github.com/Hdchipeo/deskbot/pull/4), `docs/graphics/Nemo_Release_M3_Staging_CI_Report.md`, Runbook `docs/release/M3_Staging_Secrets_And_Signing_Runbook.md`). **Zero overlap with PR #2.** Local checks PASS (Cloud `155/155`, Gateway DSP `41/41`, Flutter `43/43`, YAML `3/3`). **Merge AFTER PR #2**; live provisioning & signing remain **`HOLD`** awaiting Bro approvals.
   - **M4 (`release/nemo-unified-rc1`) / `main` / Production / OTA:** **`HOLD`**.
 - **U3.3 Report (prior):** `docs/graphics/Nemo_Unified_U3_3_Report.md` (prior: `Nemo_Unified_U2_3_2_Report.md`, `Nemo_Unified_U3_2_Report.md`, `Nemo_Unified_U3_1_Report.md`)
 - **U3.3 Evidence:** `scenarios/dist/nemo_u3_bench/{u3_3_ota0_boot.log,u3_3_cold_boot.log,u3_3_idle_v2off.json,u3_3_bench_results.json,u3_3_bench_stdout.log,u3_3_rollback_u2_3_boot.log}` (boot logs redacted, `NO_NET_LEAKS`)

@@ -25,7 +25,10 @@ class AppConfig {
   static bool get _useSameOriginWeb {
     if (!kIsWeb) return false;
     final host = Uri.base.host;
-    return host == 'nemo.chotdiy.store' || host == 'deskbot-api.chotdiy.store';
+    return host == 'nemo.chotdiy.store' ||
+        host == 'deskbot-api.chotdiy.store' ||
+        host == 'staging-nemo.chotdiy.store' ||
+        host == 'staging-api.chotdiy.store';
   }
 
   static String get resolvedApiBaseUrl {

@@ -45,11 +45,17 @@ const ALLOWED_CORS_ORIGINS = new Set([
   "https://nemo.chotdiy.store",
   "https://deskbot-api.chotdiy.store",
 ]);
+const STAGING_CORS_ORIGINS = new Set([
+  "https://staging-deskbot.chotdiy.store",
+  "https://staging-nemo.chotdiy.store",
+  "https://staging-api.chotdiy.store",
+]);
 const ALLOWED_CORS_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-function corsHeaders(request) {
+function corsHeaders(request, env) {
   const origin = request.headers.get("Origin") || "";
-  if (ALLOWED_CORS_ORIGINS.has(origin) || ALLOWED_CORS_ORIGIN_RE.test(origin)) {
+  const stagingAllowed = env?.FLEET_ENV === "staging" && STAGING_CORS_ORIGINS.has(origin);
+  if (ALLOWED_CORS_ORIGINS.has(origin) || stagingAllowed || ALLOWED_CORS_ORIGIN_RE.test(origin)) {
     return {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
@@ -61,9 +67,9 @@ function corsHeaders(request) {
   return {};
 }
 
-function withCors(response, request) {
+function withCors(response, request, env) {
   if (!response) return null;
-  const extra = corsHeaders(request);
+  const extra = corsHeaders(request, env);
   if (Object.keys(extra).length === 0) return response;
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(extra)) {
@@ -255,7 +261,7 @@ export async function handleNemoApiRequest(request, env, deps = {}) {
   }
 
   if (isV1Route && request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: corsHeaders(request) });
+    return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   }
 
   const resp = await handleNemoApiRequestInner(request, env, deps, {
@@ -263,7 +269,7 @@ export async function handleNemoApiRequest(request, env, deps = {}) {
     path,
     isPairingCodeRoute,
   });
-  return isV1Route ? withCors(resp, request) : resp;
+  return isV1Route ? withCors(resp, request, env) : resp;
 }
 
 async function handleNemoApiRequestInner(request, env, deps, { url, path, isPairingCodeRoute }) {
@@ -652,7 +658,7 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
     const [, deviceId, op] = audioCatalogMatch;
     const owned = await requireOwnedDevice(env, auth.userId, deviceId);
     if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
-    const cors = corsHeaders(request);
+    const cors = corsHeaders(request, env);
     return op === "manifest"
       ? handleAudioCatalogManifest(request, env, cors)
       : handleAudioCatalogStage(request, env, owned.device_id, cors);

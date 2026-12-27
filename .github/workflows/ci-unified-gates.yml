@@ -1,0 +1,147 @@
+name: Nemo Unified CI Gates
+
+on:
+  pull_request:
+    branches:
+      - main
+      - "integration/**"
+      - "release/**"
+  push:
+    branches:
+      - main
+      - "integration/**"
+      - "release/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-unified-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cloud-build-test:
+    name: Cloud Build, Drift, Staging Dry-Run & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cloud/deskbot-cloud/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix cloud/deskbot-cloud ci
+
+      - name: Rebuild UI and verify zero generated drift
+        run: |
+          npm --prefix cloud/deskbot-cloud run build
+          git diff --exit-code cloud/deskbot-cloud/src/dashboard_ui.mjs
+
+      - name: Validate isolated staging config, rollback plan & Wrangler bundle (dry-run)
+        run: |
+          node cloud/deskbot-cloud/scripts/validate_staging_config.mjs --dry-run
+          node cloud/deskbot-cloud/scripts/staging_rollback_drill.mjs --dry-run
+          npx --yes wrangler@4.173.1 deploy --dry-run --env staging --config cloud/deskbot-cloud/wrangler.jsonc --outdir /tmp/wrangler_ci_dryrun
+          rm -rf /tmp/wrangler_ci_dryrun
+
+      - name: Run Cloud test suite
+        run: npm --prefix cloud/deskbot-cloud test
+
+  gateway-dsp-unit:
+    name: Voice Gateway Native DSP Build & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install native build dependencies & Opus
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake build-essential libopus-dev
+
+      - name: Build Signalsmith native DSP worker
+        working-directory: services/nemo-voice-gateway
+        run: |
+          cmake -S native -B build/voice-dsp -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/voice-dsp --parallel
+
+      - name: Install Python deps & run Gateway unit tests
+        working-directory: services/nemo-voice-gateway
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt
+          NEMO_DSP_TEST_WORKER="$PWD/build/voice-dsp/nemo-voice-dsp" python3 -m unittest discover -s tests -v
+
+  native-graphics-host:
+    name: Native Graphics Host (Release + ASan/UBSan) & Evaluator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install SDL2 and FFmpeg dev libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake build-essential git \
+            libsdl2-dev libavformat-dev libavcodec-dev libavutil-dev libswresample-dev
+
+      - name: Fetch pinned LVGL v9.5.0
+        run: |
+          mkdir -p sim/macos_deskbot_sim/third_party
+          git clone --depth 1 --branch v9.5.0 https://github.com/lvgl/lvgl.git sim/macos_deskbot_sim/third_party/lvgl
+          test "$(git -C sim/macos_deskbot_sim/third_party/lvgl rev-parse HEAD)" = "85aa60d18b3d5e5588d7b247abf90198f07c8a63"
+
+      - name: Build & run Release native tests
+        run: |
+          cmake -S sim/macos_deskbot_sim -B sim/macos_deskbot_sim/build_rel -DCMAKE_BUILD_TYPE=Release
+          cmake --build sim/macos_deskbot_sim/build_rel --target deskbot_graphics_v2_test deskbot_voice_test --parallel
+          ./sim/macos_deskbot_sim/build_rel/deskbot_graphics_v2_test
+          if [ -d scenarios/dist/library50_voice_v5 ]; then
+            ./sim/macos_deskbot_sim/build_rel/deskbot_voice_test scenarios/dist/library50_voice_v5
+          else
+            echo "SKIPPED: Library50 fixture not present in CI checkout (NOT_RUN)"
+          fi
+
+      - name: Build & run ASan + UBSan graphics test
+        run: |
+          cmake -S sim/macos_deskbot_sim -B sim/macos_deskbot_sim/build_asan \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build sim/macos_deskbot_sim/build_asan --target deskbot_graphics_v2_test --parallel
+          ASAN_OPTIONS=quarantine_size_mb=1:thread_local_quarantine_size_kb=64 ./sim/macos_deskbot_sim/build_asan/deskbot_graphics_v2_test
+
+      - name: Run strict benchmark evaluator unit tests
+        run: python3 -m unittest discover -s tools/asset_pipeline/tests -p 'test_u3_bench_eval.py' -v
+
+  flutter-analyze-test:
+    name: Flutter Analyze & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/nemo_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+
+      - name: Install packages, analyze & test
+        run: |
+          flutter --version
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test

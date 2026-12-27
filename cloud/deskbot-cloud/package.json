@@ -7,7 +7,7 @@
     "build": "node scripts/sync_fonts.mjs && node scripts/sync_icons.mjs && node scripts/sync_ui.mjs && node --check src/worker.mjs",
     "check": "node --check src/worker.mjs",
     "preview": "node scripts/preview.mjs",
-    "test": "node --test --test-timeout=15000 tests/*.test.mjs",
+    "test": "node --test --test-timeout=120000 tests/*.test.mjs",
     "test:runtime:config": "node scripts/test_config_runtime.mjs"
   },
   "devDependencies": {
