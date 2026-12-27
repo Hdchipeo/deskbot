@@ -123,7 +123,7 @@
         {
           "binding": "NEMO_DB",
           "database_name": "deskbot-nemo-db-staging",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "0c1d4a47-5ca0-4292-a070-545e8f63672f",
           "migrations_dir": "migrations"
         }
       ],

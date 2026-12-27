@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "release_candidate": "nemo-unified-rc1",
+  "wave": "wave-1",
+  "created_utc": "2026-12-27T08:37:17Z",
+  "branch": "release/nemo-unified-rc1",
+  "base_integration_sha": "5fcff71bd89cd951749cc23c06ceed6a1905293c",
+  "merged_prs": {
+    "m0_baseline_freeze_pr3": "0f355b6eaecfe3764168888e234b7a98dbe8bc9a",
+    "m1_voice_p42_pr1": "26b586b50c6f1ac9d8ad03075bb52a7c5dd2d192",
+    "m2_studio_connection_pr2": "676b7c665f84e3c9d962175ae38c50931c7c460b",
+    "m3_1_staging_ci_pr4": "0f1f3cb4037b0e1e367d36e3903a54a86c7358ac"
+  },
+  "preserved_backlog_ref": {
+    "branch": "origin/backlog/v2-psram-slab-exp",
+    "sha": "8bce3be8b990b1d7865e4d1aab365b10d145ee20"
+  },
+  "firmware": {
+    "baseline": "U2.3",
+    "source_commit": "f88adecae1433fc81dd2160df35f99ab3e656736",
+    "binary_path": "scenarios/dist/nemo_u2_3_candidate/xiaozhi_u2_3_80f2e3ff.bin",
+    "binary_bytes": 4673968,
+    "binary_sha256": "80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8",
+    "diff_vs_f88adec_bytes": 0,
+    "app_version": "2.6.0-nemo.18",
+    "idf_version": "v6.0.2",
+    "graphics_v2_default": "OFF",
+    "psram_reserve_kib_min": 160,
+    "dma_headroom_bytes_min": 4096,
+    "psram_dma_direct": false,
+    "db001_touched_in_m4": false
+  },
+  "asset_pack": {
+    "pack_revision": "u2-approved6-v2",
+    "file_count": 21,
+    "sha256sums_digest": "b4fc90cc7eddd139ffe219fc2fc78a4d64552d3fa89c6984aa95a93824251d51",
+    "library50_policy": "PRESERVE_UNTOUCHED",
+    "runtime_enabled": false
+  },
+  "staging_cloud": {
+    "worker_name": "deskbot-cloud-staging",
+    "account_id": "8ec63cdcacb29af1b6bac7b67035c268",
+    "urls": {
+      "studio": "https://staging-deskbot.chotdiy.store",
+      "api": "https://staging-api.chotdiy.store",
+      "pwa": "https://staging-nemo.chotdiy.store/app/"
+    },
+    "d1_database_name": "deskbot-nemo-db-staging",
+    "d1_database_id": "0c1d4a47-5ca0-4292-a070-545e8f63672f",
+    "migrations_applied": "0001..0012",
+    "r2_buckets": [
+      "deskbot-sd-staging-stg",
+      "deskbot-voice-previews-stg"
+    ],
+    "durable_object": "DeskbotSessionDO",
+    "cf_access_aud_status": "PENDING_ZERO_TRUST_DASHBOARD_SETUP",
+    "secrets_provisioned_names_only": [
+      "DASHBOARD_ADMIN_KEY",
+      "NEMO_JWT_SECRET",
+      "VOICE_GATEWAY_SHARED_SECRET"
+    ],
+    "synthetic_fixtures": {
+      "owners": ["stg-owner-a@example.test", "stg-owner-b@example.test"],
+      "devices": ["stg-bot-01", "stg-bot-02"],
+      "production_data_copied": false
+    },
+    "worker_versions": {
+      "initial_upload": "3472c229-e56e-42b6-a915-31adfb25aac4",
+      "drill_target": "fb0547df-f039-4b0a-a587-9862ba4e9712",
+      "active_after_rollback": "3c8bb987-0fb0-4922-8334-ace7633014f0"
+    },
+    "d1_backup_pre_drill": {
+      "path": "scenarios/dist/nemo_m4_rc1/staging_d1_backup_pre_drill.sql",
+      "sha256": "1efdefd45159ce720a74978c516702ba6afd3618f153e48a7871e271c557745f"
+    },
+    "flutter_web_pwa": {
+      "index_html_sha256": "6da1fffcf49b49af5c86cc79aa8732b077d31653f3331a97dbf39bb4ba7199bd",
+      "main_dart_js_sha256": "1c6eb5a0bad18f64657f066608a1e85ab2ed4d54d3de87385fcdaa69da928e9b"
+    }
+  },
+  "staging_voice_gateway": {
+    "provider": "mock",
+    "endpoint": "http://127.0.0.1:18080",
+    "device_allowlist": ["stg-bot-01", "stg-bot-02"],
+    "dsp_binary_sha256": "6a67b51eaa491349b99efb7967603c4b7dca46366de47544eca4cad260a8b4bb",
+    "live_gemini_enabled": false
+  },
+  "ci_runs": {
+    "unified_gates": {
+      "id": 52075178447,
+      "head_sha": "5fcff71bd89cd951749cc23c06ceed6a1905293c",
+      "conclusion": "success",
+      "url": "https://github.com/Hdchipeo/deskbot/actions/runs/52075178447"
+    },
+    "android_unsigned": {
+      "id": 52075113018,
+      "head_sha": "0f1f3cb4037b0e1e367d36e3903a54a86c7358ac",
+      "conclusion": "success",
+      "signing_state": "unsigned",
+      "url": "https://github.com/Hdchipeo/deskbot/actions/runs/52075113018"
+    },
+    "ios_unsigned": {
+      "id": 52075113034,
+      "head_sha": "0f1f3cb4037b0e1e367d36e3903a54a86c7358ac",
+      "conclusion": "success",
+      "signing_state": "unsigned",
+      "url": "https://github.com/Hdchipeo/deskbot/actions/runs/52075113034"
+    }
+  },
+  "dwell_48h": {
+    "status": "IN_PROGRESS",
+    "start_utc": "2026-12-27T08:37:09Z",
+    "target_end_utc": "2026-12-29T08:37:17Z",
+    "interval_sec": 300,
+    "max_cycles": 576,
+    "log_path": "scenarios/dist/nemo_m4_rc1/dwell_48h_log.jsonl"
+  },
+  "gates": {
+    "G1_security_ownership": "PASS_PARTIAL_CF_ACCESS_DASHBOARD",
+    "G2_web_studio_ws_voice_sync": "PASS",
+    "G3_voice_mic_speaker_xiaozhi_fallback": "HOLD_M5",
+    "G4_library50_regression": "PASS_HOST",
+    "G5_native_signed_real_phone": "HOLD_NO_KEYSTORE_NO_ADP",
+    "G6_staging_backup_and_rollback": "PASS",
+    "G7_pilot_3_to_5_users": "NOT_RUN",
+    "G8_graphics_v2_allowlist": "HOLD_V2_OFF"
+  }
+}
