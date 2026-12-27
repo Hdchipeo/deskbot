@@ -1,12 +1,16 @@
-# Nemo Graphics V2 — M0 Freeze PR #3 Ready (`U2.3`, `V2=OFF`) · Backlog Preserved
+# Nemo Unified Release — M0 (PR #3) & M1 (PR #1) Merged (`U2.3`, `V2=OFF`) · M2/M3 Ready
 
-- **Active M0 PR Branch:** `chore/freeze-u23-baseline` (code commit `c094906597a44fc77eb7b84acd7024d33225d84e`, [PR #3](https://github.com/Hdchipeo/deskbot/pull/3) → `integration/nemo-voice-graphics-v2`, **`OPEN`**)
-- **M0 Report:** `docs/graphics/Nemo_Release_M0_Baseline_Freeze_Report.md`
+- **Active Branch:** `integration/nemo-voice-graphics-v2`
+- **PR #3 (M0 Baseline Freeze):** **`MERGED`** → `0f355b6eaecfe3764168888e234b7a98dbe8bc9a` (`docs/graphics/Nemo_Release_M0_Baseline_Freeze_Report.md`)
+- **PR #1 (M1 Voice Studio P4.2):** **`MERGED`** → `26b586b50c6f1ac9d8ad03075bb52a7c5dd2d192` (`docs/graphics/Nemo_Release_M1_Voice_Merge_Report.md`, exact tested tree `5a5c27a0449fc7930ae9a6fc718321865c46772d`: Flutter `43/43` + `90 info / 0 warn / 0 err`, Cloud `151/151`)
 - **Release Readiness Plan v1.0:** `docs/graphics/Nemo_Unified_Production_Release_Plan_v1_0.md`
 - **Preserved Backlog Branch:** `origin/backlog/v2-psram-slab-exp` (`8bce3be8b990b1d7865e4d1aab365b10d145ee20`) — contains experimental U2.3.1 (`d7b3841`), U2.3.2 (`ab90897`), traces, `u3_bench_eval.py`, tests & reports (no force-push)
 - **Frozen Wave-1 Firmware Baseline:** **U2.3** (`f88adecae1433fc81dd2160df35f99ab3e656736`, SHA-256 `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`, `4,673,968 B`, `V2=OFF`)
-- **M0 Verification Proof:** `git diff f88adec -- firmware components sim` = **`0 B`** (`firmware` `630d088e…`, `components` `85fb0778…`); Release `deskbot_graphics_v2_test` `[ALL PASS]`, `Library50` `50/50` (`88` voices, `10,192,052 B`), ASan+UBSan `[ALL PASS]`, evaluator `9/9 OK`, `u2-approved6-v2` `21/21 OK`, ESP-IDF v6.0.2 `xiaozhi.bin` == `xiaozhi_u2_3_80f2e3ff.bin` (`0` differing bytes, incremental build reusing `esp_app_desc.c.obj` `04:31:33 Dec 27 2026`).
-- **PR Merge Order:** **PR #3 (M0)** Baseline Freeze (`OPEN`) → **PR #1 (M1)** Voice Studio P4.2 (`codex/nemo-voice-studio-p42-review` @ `09a69b0d`; reconcile local `8d72` @ `2083415` first) → **PR #2 (M2)** Studio Device Connection (`feat/nemo-studio-device-connection`, `OPEN`) → **M3** `env.staging` + CI/Signing → **M4** `release/nemo-unified-rc1`.
+- **Invariant Proof (post-M1):** `git diff f88adec -- firmware components sim` = **`0 B`** (`firmware` `630d088e…`, `components` `85fb0778…`); `pools_enabled_ = false`, `enabled_ = false`. Local Voice worktree `8d72` (`2083415`) is docs-only delta vs `09a69b0d`, untouched.
+- **Next Active Lanes:**
+  - **M2 — Agent Studio:** Rebase/update [PR #2](https://github.com/Hdchipeo/deskbot/pull/2) (`feat/nemo-studio-device-connection`, `a596a7a6…`) onto latest `integration/nemo-voice-graphics-v2`, rebuild `dashboard_ui.mjs`, run security/WS/UI checks (`V2=OFF`).
+  - **M3 — Agent Cloud/DevOps:** Prepare `chore/staging-and-ci` (`env.staging` dry-run, CI triggers `integration/**`+`release/**`, signing plan, zero prod data) in parallel; coordinate config merges with Studio.
+  - **M4 (`release/nemo-unified-rc1`) / `main` / Production / OTA:** **`HOLD`**.
 - **U3.3 Report (prior):** `docs/graphics/Nemo_Unified_U3_3_Report.md` (prior: `Nemo_Unified_U2_3_2_Report.md`, `Nemo_Unified_U3_2_Report.md`, `Nemo_Unified_U3_1_Report.md`)
 - **U3.3 Evidence:** `scenarios/dist/nemo_u3_bench/{u3_3_ota0_boot.log,u3_3_cold_boot.log,u3_3_idle_v2off.json,u3_3_bench_results.json,u3_3_bench_stdout.log,u3_3_rollback_u2_3_boot.log}` (boot logs redacted, `NO_NET_LEAKS`)
 - **U2.3.2 (`ab90897`, SHA `90f929f5…`) Silicon Verdict (Archived in Backlog):**
