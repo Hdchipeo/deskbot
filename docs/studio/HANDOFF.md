@@ -1,0 +1,6 @@
+# Handoff Deskbot Studio Device Connection
+
+- [Draft PR #2](https://github.com/Hdchipeo/deskbot/pull/2) từ `feat/nemo-studio-device-connection`. Code kiểm thử `8c256d9`, base `4aeca48`. [Báo cáo kết nối và kiểm thử](../graphics/Nemo_Studio_Connection_Report.md)
+- Dashboard admin dùng `/api/studio/devices`, `/api/studio/devices/:id/status` và `/ws/client?scope=studio&device=:id`. JWT owner sử dụng API mới với quyền từng robot và giữ API cũ. Danh sách ghép credential đang active và tên đăng ký nếu có. Dữ liệu khởi tạo đọc từ Durable Object, online cần heartbeat. Các nhánh WS hiện hành của app/firmware vẫn tương thích.
+- Nguồn UI tại `cloud/deskbot-cloud/public/`. Khi có conflict dashboard, hợp nhất source trước rồi chạy `npm --prefix cloud/deskbot-cloud run build`. Các lệnh kiểm tra là `npm --prefix cloud/deskbot-cloud test` và `npm --prefix cloud/deskbot-cloud run test:runtime:config`.
+- Preview cục bộ, test Worker/DO và Flutter đã PASS trong phạm vi fixture. Root cause production, staging từ xa, thiết bị thật và rollback triển khai vẫn HOLD. Phối hợp trình tự merge với [Voice PR #1](https://github.com/Hdchipeo/deskbot/pull/1). Xác nhận lại staging và bàn giao Graphics trước khi dùng DB-001.

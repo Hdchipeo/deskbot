@@ -16,7 +16,7 @@ const {DeskbotSessionDO}=await import('data:text/javascript;base64,'+Buffer.from
 function session(seen,sockets){
   const sent=[],alarms=[];const d=Object.create(DeskbotSessionDO.prototype);
   d.env={};
-  d.ctx={getWebSockets:tag=>tag==='device'?sockets:[],getTags:()=>['client'],storage:{getAlarm:async()=>null,setAlarm:async v=>alarms.push(v),sql:{exec:()=>({toArray:()=>[]})}}};
+  d.ctx={waitUntil:()=>{},getWebSockets:tag=>tag==='device'?sockets:[],getTags:()=>['client'],storage:{getAlarm:async()=>null,setAlarm:async v=>alarms.push(v),sql:{exec:()=>({toArray:()=>[]})}}};
   d._getMeta=(key,fallback)=>key==='last_seen'?seen:fallback;d._broadcastClients=m=>sent.push(m);
   return {d,sent,alarms};
 }
@@ -56,7 +56,7 @@ test('music lookup returns to its originating authenticated board only and drops
   async function play(id,title) {
     const {d}=session(new Date().toISOString(),[]);
     const meta={session:id,device_id:id};
-    const ws={readyState:1,send:msg=>sent.push([id,JSON.parse(msg)])};
+    const ws={readyState:1,deserializeAttachment:()=>({version:1}),send:msg=>sent.push([id,JSON.parse(msg)])};
     d._setMeta=(k,v)=>{meta[k]=v};
     d._getMeta=k=>meta[k];
     d._authorizedSocket=async sock=>sock===ws;
@@ -88,7 +88,7 @@ test('Nemo presence reflects authorized owner sockets only and firmware capabili
   d._setMeta=(k,v)=>{metadata[k]=v};
   d.ctx.getTags=()=>['device'];
   const messages=[];
-  const board={readyState:1,send:m=>messages.push(JSON.parse(m))};
+  const board={readyState:1,deserializeAttachment:()=>({version:1}),send:m=>messages.push(JSON.parse(m))};
   const dashboard={readyState:1,deserializeAttachment:()=>({user:null}),send(){}};
   const nemo={readyState:1,deserializeAttachment:()=>({user:'owner'}),send(){}};
   d._authorizedSocket=async ws=>ws===board;

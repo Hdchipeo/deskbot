@@ -125,7 +125,7 @@ export function extractBearerToken(request) {
   return "";
 }
 
-async function authenticateUser(request, env) {
+export async function authenticateUser(request, env) {
   const token = extractBearerToken(request);
   if (!token) {
     return { ok: false, status: 401, error: "Missing Bearer token" };
