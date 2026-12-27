@@ -2,17 +2,36 @@ name: Build Nemo iOS IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      nemo_api_url:
+        description: "Override NEMO_API_URL (empty = default prod)"
+        required: false
+        default: ""
+      nemo_ws_url:
+        description: "Override NEMO_WS_URL (empty = default prod)"
+        required: false
+        default: ""
+      signed_release:
+        description: "Run trusted release-ios signed job (requires Apple signing secrets)"
+        type: boolean
+        required: false
+        default: false
   push:
     branches:
       - main
       - "feat/**"
+      - "integration/**"
+      - "release/**"
     paths:
       - "app/nemo_app/**"
       - ".github/workflows/build-nemo-ios.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build-ios:
-    name: Build Unsigned iOS IPA
+    name: Build Unsigned iOS IPA (Compile Gate)
     runs-on: macos-15-intel
     defaults:
       run:
@@ -41,20 +60,127 @@ jobs:
           flutter test
 
       - name: Build iOS Runner (no codesign)
-        run: flutter build ios --release --no-codesign
+        env:
+          NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
+          NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
+        run: |
+          DART_DEFINES=()
+          if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
+          if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
+          flutter build ios --release --no-codesign "${DART_DEFINES[@]}"
 
-      - name: Package unsigned IPA
+      - name: Package unsigned IPA & provenance manifest
         run: |
           rm -rf build/ios/ipa Payload
           mkdir -p build/ios/ipa Payload
           cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
           zip -qry build/ios/ipa/NemoApp-unsigned.ipa Payload
           rm -rf Payload
+          IPA_SHA="$(shasum -a 256 build/ios/ipa/NemoApp-unsigned.ipa | awk '{print $1}')"
+          cat > build/ios/ipa/ios-build-provenance.json <<EOF
+          {
+            "platform": "ios",
+            "signing_state": "unsigned",
+            "git_sha": "${GITHUB_SHA}",
+            "git_ref": "${GITHUB_REF}",
+            "run_id": "${GITHUB_RUN_ID}",
+            "ipa_sha256": "${IPA_SHA}"
+          }
+          EOF
           ls -lh build/ios/ipa/NemoApp-unsigned.ipa
+          cat build/ios/ipa/ios-build-provenance.json
 
       - name: Upload NemoApp-iOS-unsigned-ipa artifact
         uses: actions/upload-artifact@v4
         with:
           name: NemoApp-iOS-unsigned-ipa
-          path: app/nemo_app/build/ios/ipa/NemoApp-unsigned.ipa
+          path: |
+            app/nemo_app/build/ios/ipa/NemoApp-unsigned.ipa
+            app/nemo_app/build/ios/ipa/ios-build-provenance.json
+          retention-days: 30
+
+  build-ios-signed:
+    name: Build Signed iOS IPA (Trusted Environment)
+    if: github.event_name == 'workflow_dispatch' && inputs.signed_release == true
+    runs-on: macos-15-intel
+    environment: release-ios
+    defaults:
+      run:
+        working-directory: app/nemo_app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Verify Apple signing secrets & prepare ephemeral keychain
+        env:
+          IOS_CERT_P12_B64: ${{ secrets.IOS_CERT_P12_B64 }}
+          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_B64 }}
+          IOS_EXPORT_OPTIONS_PLIST_B64: ${{ secrets.IOS_EXPORT_OPTIONS_PLIST_B64 }}
+        run: |
+          for v in IOS_CERT_P12_B64 IOS_CERT_PASSWORD IOS_PROVISIONING_PROFILE_B64 IOS_EXPORT_OPTIONS_PLIST_B64; do
+            if [ -z "${!v}" ]; then
+              echo "ERROR: Missing trusted secret $v in environment release-ios (G5 iOS signing HOLD)." >&2
+              exit 1
+            fi
+          done
+          umask 077
+          KEYCHAIN_PATH="$RUNNER_TEMP/nemo-signing.keychain-db"
+          KEYCHAIN_PW="$(uuidgen)"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
+          printf '%s' "$IOS_CERT_P12_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$IOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          printf '%s' "$IOS_PROVISIONING_PROFILE_B64" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/nemo_release.mobileprovision"
+          printf '%s' "$IOS_EXPORT_OPTIONS_PLIST_B64" | base64 --decode > "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Build & export signed IPA
+        env:
+          NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
+          NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
+        run: |
+          flutter pub get
+          DART_DEFINES=()
+          if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
+          if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
+          flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" "${DART_DEFINES[@]}"
+          IPA_FILE="$(find build/ios/ipa -maxdepth 1 -name '*.ipa' | head -n 1)"
+          test -n "$IPA_FILE"
+          IPA_SHA="$(shasum -a 256 "$IPA_FILE" | awk '{print $1}')"
+          cat > build/ios/ipa/ios-signed-provenance.json <<EOF
+          {
+            "platform": "ios",
+            "signing_state": "signed",
+            "git_sha": "${GITHUB_SHA}",
+            "git_ref": "${GITHUB_REF}",
+            "run_id": "${GITHUB_RUN_ID}",
+            "ipa_file": "$(basename "$IPA_FILE")",
+            "ipa_sha256": "${IPA_SHA}"
+          }
+          EOF
+
+      - name: Cleanup ephemeral keychain & signing files
+        if: always()
+        run: |
+          if [ -n "${KEYCHAIN_PATH:-}" ]; then security delete-keychain "$KEYCHAIN_PATH" || true; fi
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/ExportOptions.plist" "$HOME/Library/MobileDevice/Provisioning Profiles/nemo_release.mobileprovision"
+
+      - name: Upload NemoApp-iOS-signed-ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NemoApp-iOS-signed-ipa
+          path: |
+            app/nemo_app/build/ios/ipa/*.ipa
+            app/nemo_app/build/ios/ipa/ios-signed-provenance.json
           retention-days: 30

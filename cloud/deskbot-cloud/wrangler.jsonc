@@ -66,5 +66,70 @@
   ],
   "ai": {
     "binding": "AI"
+  },
+  "env": {
+    "staging": {
+      "name": "deskbot-cloud-staging",
+      "observability": {
+        "enabled": true,
+        "logs": {
+          "enabled": true,
+          "invocation_logs": true
+        },
+        "traces": {
+          "enabled": true
+        }
+      },
+      "routes": [
+        {
+          "pattern": "staging-deskbot.chotdiy.store",
+          "custom_domain": true
+        },
+        {
+          "pattern": "staging-api.chotdiy.store",
+          "custom_domain": true
+        },
+        {
+          "pattern": "staging-nemo.chotdiy.store",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "FLEET_ENV": "staging",
+        "CF_ACCESS_AUD": "STAGING_CF_ACCESS_AUD_PENDING_APPROVAL",
+        "CF_ACCESS_TEAM_DOMAIN": "cold-hall-c217.cloudflareaccess.com",
+        "VOICE_STUDIO_PREVIEW_URL": "https://staging-voice.chotdiy.store",
+        "MCP_HUB_BASE_URL": "https://staging-mcp.chotdiy.store"
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "DESKBOT_DO",
+            "class_name": "DeskbotSessionDO"
+          }
+        ]
+      },
+      "r2_buckets": [
+        {
+          "binding": "SD_STAGING",
+          "bucket_name": "deskbot-sd-staging-stg"
+        },
+        {
+          "binding": "VOICE_STUDIO_PREVIEWS",
+          "bucket_name": "deskbot-voice-previews-stg"
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "NEMO_DB",
+          "database_name": "deskbot-nemo-db-staging",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "ai": {
+        "binding": "AI"
+      }
+    }
   }
 }
