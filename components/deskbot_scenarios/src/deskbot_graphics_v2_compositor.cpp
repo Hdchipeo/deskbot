@@ -409,29 +409,11 @@ const char* GraphicsV2Compositor::PackSlotName() const {
     return "raw";
 }
 
-bool GraphicsV2Compositor::ManifestHasPairedScene() const {
-    if (!pack_loaded_) return false;
-    for (size_t i = 0U; i < manifest_.scene_count; ++i) {
-        if (manifest_.scenes[i].pair_nga[0] != '\0') {
-            return true;
-        }
-    }
-    return false;
-}
-
 void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
     if (pools_enabled_ == enabled) return;
     pools_enabled_ = enabled;
     if (enabled) {
         EnsurePackLoaded();
-        // U2.3.2: prewarm the single persistent NGP1 worker stack strictly while clip is closed
-        // (before Jukebox, reader metadata, or any slab allocation) so it lands at the PSRAM edge.
-        if (!sync_prime_ && ManifestHasPairedScene()) {
-            if (!paired_streamer_.EnsureWorkerStarted()) {
-                std::snprintf(last_err_, sizeof(last_err_), "%s",
-                              paired_streamer_.LastError()[0] ? paired_streamer_.LastError() : "ngp1_worker_prewarm_fail");
-            }
-        }
         if (v2_canvas_) {
             // Keep v2_canvas_ visible (transparent) for the whole V2-enabled session so
             // per-scene close never triggers a full 466x466 LVGL invalidation.
@@ -446,12 +428,6 @@ void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
         l2_.streamer.FreePool();
         l3_.streamer.FreePool();
         paired_streamer_.FreePool();
-        FreeFallbackBuf(l2_.fallback_buf);
-        FreeFallbackBuf(l3_.fallback_buf);
-        l2_.fallback_buf = nullptr;
-        l3_.fallback_buf = nullptr;
-        l2_.fallback_cap = 0U;
-        l3_.fallback_cap = 0U;
     }
 }
 
@@ -1329,11 +1305,6 @@ void GraphicsV2Compositor::CancelScene(uint32_t generation, bool hard_hide) {
     paired_streamer_.CloseClip(generation);
     CloseLayer(l2_, generation, hard_hide);
     CloseLayer(l3_, generation, hard_hide);
-    // U2.3.1: reclaim bulk PSRAM slot slabs immediately on stop/idle while keeping persistent
-    // worker tasks alive (worker_starts stays 1 across consecutive scenes).
-    paired_streamer_.FreeSlotBuffers();
-    l2_.streamer.FreeSlotBuffers();
-    l3_.streamer.FreeSlotBuffers();
 }
 
 // ==============================================================================
@@ -1433,7 +1404,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
     // Reuse one small buffer so task stack frame stays well under -Werror=frame-larger-than=1536.
     char buf[720]{};
     std::string out;
-    out.reserve(3200);
+    out.reserve(2816);
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
                   "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"paired_mode\":%s,\"fps_cap\":%lu,\"worker_prio\":%lu,\"ring_slots\":%lu,\"ring_slots_cfg\":%lu,"
@@ -1576,7 +1547,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   "\"l3_seek_avg_us\":%lu,\"l3_seek_max_us\":%lu,\"l3_read_avg_us\":%lu,\"l3_read_max_us\":%lu,"
                   "\"l3_dec_avg_us\":%lu,\"l3_dec_max_us\":%lu,"
                   "\"l3_crc_avg_us\":%lu,\"l3_crc_max_us\":%lu,\"l3_mtx_wait_avg_us\":%lu,\"l3_mtx_wait_max_us\":%lu,"
-                  "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"l3_q_wait_avg_us\":%lu,\"l3_q_wait_max_us\":%lu,\"l3_worker_starts\":%lu,",
+                  "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"l3_q_wait_avg_us\":%lu,\"l3_q_wait_max_us\":%lu,\"l3_worker_starts\":%lu,\"last_error\":\"%s\"}",
                   static_cast<unsigned long>(s3.frames_decoded),
                   static_cast<unsigned long>(s3.frames_displayed),
                   static_cast<unsigned long>(s3.frames_skipped),
@@ -1600,31 +1571,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   static_cast<unsigned long>(s3.mtx_hold_max_us),
                   static_cast<unsigned long>(s3.q_wait_avg_us),
                   static_cast<unsigned long>(s3.q_wait_max_us),
-                  static_cast<unsigned long>(s3.worker_starts));
-    out += buf;
-    const auto at = compositor_.GetPairedAllocTrace();
-    std::snprintf(buf, sizeof(buf),
-                  "\"u232_slab_b\":%lu,\"u232_wrk_psram\":%s,\"u232_wrk_before_slab\":%s,\"u232_wrk_idle_free\":%s,"
-                  "\"u232_wrk_pre_free\":%lu,\"u232_wrk_pre_lg\":%lu,\"u232_wrk_post_free\":%lu,\"u232_wrk_post_lg\":%lu,"
-                  "\"u232_slab_pre_free\":%lu,\"u232_slab_pre_lg\":%lu,\"u232_slab_post_free\":%lu,\"u232_slab_post_lg\":%lu,"
-                  "\"u232_rdr_post_free\":%lu,\"u232_rdr_post_lg\":%lu,\"u232_stop_post_free\":%lu,\"u232_stop_post_lg\":%lu,"
-                  "\"last_error\":\"%s\"}",
-                  static_cast<unsigned long>(at.slab_bytes),
-                  at.worker_stack_in_psram ? "true" : "false",
-                  at.worker_created_before_slab ? "true" : "false",
-                  at.worker_idle_before_free ? "true" : "false",
-                  static_cast<unsigned long>(at.worker_pre_free),
-                  static_cast<unsigned long>(at.worker_pre_largest),
-                  static_cast<unsigned long>(at.worker_post_free),
-                  static_cast<unsigned long>(at.worker_post_largest),
-                  static_cast<unsigned long>(at.slab_pre_free),
-                  static_cast<unsigned long>(at.slab_pre_largest),
-                  static_cast<unsigned long>(at.slab_post_free),
-                  static_cast<unsigned long>(at.slab_post_largest),
-                  static_cast<unsigned long>(at.reader_post_free),
-                  static_cast<unsigned long>(at.reader_post_largest),
-                  static_cast<unsigned long>(at.stop_post_free),
-                  static_cast<unsigned long>(at.stop_post_largest),
+                  static_cast<unsigned long>(s3.worker_starts),
                   st.last_error);
     out += buf;
     return out;

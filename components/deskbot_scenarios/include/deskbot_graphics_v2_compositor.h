@@ -68,12 +68,8 @@ public:
 
     const NgaPackManifest& Manifest() const { return manifest_; }
     bool IsPackLoaded() const { return pack_loaded_; }
-    bool ManifestHasPairedScene() const;
     StreamerPerfStats GetL2Stats() const { return paired_mode_ ? paired_streamer_.GetStats() : l2_.streamer.GetStats(); }
     StreamerPerfStats GetL3Stats() const { return paired_mode_ ? StreamerPerfStats{} : l3_.streamer.GetStats(); }
-    StreamerPerfStats GetPairedStats() const { return paired_streamer_.GetStats(); }
-    NgaPairedStreamer::AllocTrace GetPairedAllocTrace() const { return paired_streamer_.GetAllocTrace(); }
-    NgaPairedStreamer& PairedStreamerForTests() { return paired_streamer_; }
     bool IsL2PoolAllocated() const { return l2_.streamer.IsPoolAllocated(); }
     bool IsL3PoolAllocated() const { return l3_.streamer.IsPoolAllocated(); }
     bool IsPairedPoolAllocated() const { return paired_streamer_.IsPoolAllocated(); }
