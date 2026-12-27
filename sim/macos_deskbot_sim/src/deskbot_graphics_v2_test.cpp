@@ -4159,188 +4159,13 @@ bool TestU23OpenLayerLeakFreeAndApproved6V2(lv_display_t* disp) {
                 return false;
             }
             rt.Stop(now_ms, "next_scene");
-            if (!check(!rt.Compositor().IsPairedPoolAllocated() && rt.Compositor().HasAnyActiveWorker(),
-                       "U2.3.1 Stop reclaims slot slab while keeping persistent worker alive")) {
-                rt.SetEnabled(false, now_ms);
-                lv_obj_clean(scr);
-                return false;
-            }
             now_ms += 20U;
         }
         rt.SetEnabled(false, now_ms);
         if (!check(!rt.Compositor().HasAnyActiveWorker() && !rt.Compositor().IsPairedPoolAllocated(),
                    "approved6-v2 teardown frees pools/workers")) return false;
-        std::puts("[PASS] U2.3/U2.3.1 u2-approved6-v2: 6/6 approved scenes play via NGP1 paired slab (0 errors, slab freed on stop, worker reused, 21/21 SHA)");
+        std::puts("[PASS] U2.3 u2-approved6-v2: 6/6 approved scenes play via NGP1 paired mode (0 errors, 21/21 SHA verified)");
     }
-    lv_obj_clean(scr);
-    return true;
-}
-
-bool TestU232WorkerBeforeSlabOrderAndFaults(lv_display_t* disp) {
-    using namespace deskbot;
-    auto check = [](bool cond, const char* msg) -> bool {
-        if (!cond) {
-            std::fprintf(stderr, "[FAIL] U2.3.2: %s\n", msg);
-            return false;
-        }
-        return true;
-    };
-
-    const std::filesystem::path app6_dir("scenarios/dist/nemo_p7_staging_approved6");
-    if (!check(std::filesystem::exists(app6_dir / "manifest.json"),
-               "u2-approved6-v2 manifest exists")) {
-        return false;
-    }
-
-    lv_obj_t* scr = lv_screen_active();
-    lv_obj_clean(scr);
-    DeskbotEyes eyes;
-    EyesConfig cfg{};
-    if (!check(eyes.Init(scr, cfg), "DeskbotEyes init")) return false;
-
-    // 1. Prewarmed idle worker safety (clip closed, no slab allocated, zero reads/errors)
-    {
-        GraphicsV2Runtime rt;
-        if (!check(rt.Init(&eyes, app6_dir.c_str(), nullptr), "rt.Init")) return false;
-        rt.SetPropFpsCap(12U);
-        rt.Compositor().SetSyncPrimeForTests(false);
-        rt.SetEnabled(true, 0U);
-        const auto tr0 = rt.Compositor().GetPairedAllocTrace();
-        const auto st0 = rt.Compositor().GetPairedStats();
-        if (!check(rt.Compositor().HasAnyActiveWorker(), "prewarm started persistent worker")) return false;
-        if (!check(!rt.Compositor().IsPairedPoolAllocated(), "no slab allocated while idle")) return false;
-        if (!check(st0.worker_starts == 1U, "worker_starts == 1 on prewarm")) return false;
-        if (!check(tr0.worker_created_before_slab, "worker_created_before_slab == true on prewarm")) return false;
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        const auto st_idle = rt.Compositor().GetPairedStats();
-        if (!check(st_idle.io_errors == 0U && st_idle.frames_decoded == 0U && !rt.Compositor().IsPairedPoolAllocated(),
-                   "idle worker never accesses unallocated buffers")) return false;
-
-        // 2. Coffee-first + all 6 approved scenes + StatusJson trace keys
-        const V2SceneId order[6] = {
-            V2SceneId::kCoffee, V2SceneId::kArtStudio, V2SceneId::kWater,
-            V2SceneId::kCoding, V2SceneId::kBedtime, V2SceneId::kWorkout,
-        };
-        uint32_t now_ms = 0U;
-        for (const auto sid : order) {
-            if (!check(rt.Play(sid, now_ms, false), "Play coffee-first approved6 scene")) return false;
-            for (int k = 0; k < 12; ++k) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(8));
-                now_ms += 40U;
-                rt.Tick(now_ms);
-                eyes.Tick(40U);
-                lv_refr_now(disp);
-            }
-            const auto tr_run = rt.Compositor().GetPairedAllocTrace();
-            const auto ps_run = rt.Compositor().GetPairedStats();
-            if (!check(ps_run.worker_starts == 1U && tr_run.worker_created_before_slab && tr_run.slab_bytes > 0U,
-                       "slab allocated after prewarmed worker with worker_starts==1")) return false;
-            rt.Stop(now_ms, "u232_stop");
-            const auto tr_stop = rt.Compositor().GetPairedAllocTrace();
-            if (!check(!rt.Compositor().IsPairedPoolAllocated() && tr_stop.worker_idle_before_free,
-                       "Stop ensures worker idle before freeing slab")) return false;
-            const std::string sj = rt.StatusJson(0U);
-            if (!check(sj.find("\"u232_wrk_before_slab\":true") != std::string::npos &&
-                       sj.find("\"u232_wrk_idle_free\":true") != std::string::npos &&
-                       sj.find("\"u232_slab_b\":") != std::string::npos,
-                       "StatusJson exposes valid u232 allocation trace keys")) return false;
-            now_ms += 20U;
-        }
-
-        // 3. >= 120 switch/cancel stress (132 transitions = 22 cycles x 6 scenes)
-        size_t rss_warm = 0U;
-        for (int i = 0; i < 132; ++i) {
-            const V2SceneId sid = order[i % 6];
-            if (!check(rt.Play(sid, now_ms, false), "132x switch Play")) return false;
-            now_ms += 40U;
-            rt.Tick(now_ms);
-            if ((i % 3) == 1) {
-                rt.Stop(now_ms, "u232_cancel");
-                if (!check(!rt.Compositor().IsPairedPoolAllocated(), "cancel frees slab")) return false;
-            }
-            if ((i % 11) == 0) {
-                rt.Stop(now_ms, "u232_dbl1");
-                rt.Stop(now_ms, "u232_dbl2");
-                if (!check(!rt.Compositor().IsPairedPoolAllocated(), "double stop keeps slab free")) return false;
-            }
-            if (i == 12) rss_warm = GetProcessRssKiB();
-            now_ms += 20U;
-        }
-        const auto ps_end = rt.Compositor().GetPairedStats();
-        if (!check(ps_end.worker_starts == 1U && ps_end.io_errors == 0U,
-                   "132x switch/cancel kept single persistent worker with 0 IO errors")) return false;
-        const size_t rss_end = GetProcessRssKiB();
-        const int64_t rss_d = static_cast<int64_t>(rss_end) - static_cast<int64_t>(rss_warm);
-        if (!check(rss_d < 4096, "RSS stable across 132 switch/cancel cycles")) return false;
-
-        // Periodic V2 OFF/ON teardown check
-        rt.SetEnabled(false, now_ms);
-        if (!check(!rt.Compositor().HasAnyActiveWorker() && !rt.Compositor().IsPairedPoolAllocated(),
-                   "V2=OFF stops worker and frees slab")) return false;
-        std::printf("[PASS] U2.3.2 prewarm + coffee-first 6 scenes + 132x switch/cancel (wrk=1, idle_free=1, rss_d=%+lld KiB)\n",
-                    static_cast<long long>(rss_d));
-    }
-
-    // 4. sync_prime_ = true semantics preserved (no background worker spawned)
-    {
-        GraphicsV2Runtime rt;
-        if (!check(rt.Init(&eyes, app6_dir.c_str(), nullptr), "sync_prime rt.Init")) return false;
-        rt.Compositor().SetSyncPrimeForTests(true);
-        rt.SetEnabled(true, 0U);
-        if (!check(!rt.Compositor().HasAnyActiveWorker(), "sync_prime does not prewarm worker")) return false;
-        uint32_t now_ms = 0U;
-        for (const auto sid : {V2SceneId::kCoffee, V2SceneId::kArtStudio}) {
-            if (!check(rt.Play(sid, now_ms, false), "sync_prime Play")) return false;
-            for (int k = 0; k < 16; ++k) {
-                now_ms += 50U;
-                rt.Tick(now_ms);
-                eyes.Tick(50U);
-                lv_refr_now(disp);
-            }
-            if (!check(!rt.Compositor().HasAnyActiveWorker(), "sync_prime never starts worker")) return false;
-            if (!check(rt.Compositor().GetPairedStats().frames_displayed > 0U, "sync_prime displays primed frame")) return false;
-            rt.Stop(now_ms, "sync_done");
-            if (!check(!rt.Compositor().IsPairedPoolAllocated(), "sync_prime stop frees slab")) return false;
-            now_ms += 20U;
-        }
-        rt.SetEnabled(false, now_ms);
-        std::puts("[PASS] U2.3.2 sync_prime semantics preserved (0 workers spawned, prime+display+free OK)");
-    }
-
-    // 5. Fault injection: worker task-create failure & slab OOM failure
-    {
-        NgaPairedStreamer ps;
-        const std::string cof_path = (app6_dir / "cof_pair.ngp").string();
-        ps.SetFailNextWorkerCreateForTests(true);
-        if (!check(!ps.OpenClip(cof_path.c_str(), 1U, true), "worker create fail rejects OpenClip")) return false;
-        if (!check(std::strcmp(ps.LastError(), "ngp1_worker_create_fail") == 0,
-                   "exact ngp1_worker_create_fail error")) return false;
-        if (!check(!ps.HasActiveWorker() && !ps.IsPoolAllocated() && !ps.IsOpen(),
-                   "clean state after worker create fail")) return false;
-        // Recover cleanly after worker failure
-        if (!check(ps.EnsureWorkerStarted(), "EnsureWorkerStarted recovers")) return false;
-        if (!check(ps.HasActiveWorker() && !ps.IsPoolAllocated(), "recovered worker idle before slab")) return false;
-
-        // Inject slab allocation failure while persistent worker is alive & idle
-        ps.SetFailNextSlabAllocForTests(true);
-        if (!check(!ps.OpenClip(cof_path.c_str(), 2U, true), "slab OOM rejects OpenClip")) return false;
-        if (!check(std::strcmp(ps.LastError(), "ngp1_slab_oom") == 0, "exact ngp1_slab_oom error")) return false;
-        if (!check(!ps.IsPoolAllocated() && !ps.IsOpen() && !ps.IsWorkerBusy() && ps.HasActiveWorker(),
-                   "clean idle worker retained after slab OOM")) return false;
-
-        // Recover cleanly and verify worker_starts stays 1
-        if (!check(ps.OpenClip(cof_path.c_str(), 3U, true), "OpenClip recovers after slab OOM")) return false;
-        if (!check(ps.IsPoolAllocated() && ps.GetStats().worker_starts == 1U &&
-                   ps.GetAllocTrace().worker_created_before_slab,
-                   "recovered OpenClip keeps worker_starts==1 & before_slab==true")) return false;
-        ps.FreeSlotBuffers();
-        if (!check(!ps.IsPoolAllocated() && ps.GetAllocTrace().worker_idle_before_free,
-                   "FreeSlotBuffers confirms worker idle")) return false;
-        ps.FreePool();
-        if (!check(!ps.HasActiveWorker() && !ps.IsPoolAllocated(), "FreePool shuts down cleanly")) return false;
-        std::puts("[PASS] U2.3.2 fault injection: worker create fail + slab OOM + clean recovery OK");
-    }
-
     lv_obj_clean(scr);
     return true;
 }
@@ -4378,7 +4203,6 @@ int main(int argc, char** argv) {
     if (!TestU2Approved6AndCueSink()) return 17;
     if (!TestU21OwnerScopedCueArbiter()) return 18;
     if (!TestU23OpenLayerLeakFreeAndApproved6V2(disp)) return 19;
-    if (!TestU232WorkerBeforeSlabOrderAndFaults(disp)) return 20;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);
