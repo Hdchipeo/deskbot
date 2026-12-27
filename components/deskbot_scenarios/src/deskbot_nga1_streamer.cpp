@@ -1121,12 +1121,32 @@ bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes, s
     const size_t total_bytes = active_ring_slots_ * per_slot + comp_aligned;
 
     // Single contiguous PSRAM slab eliminates 4-6 separate TLSF headers & inter-block fragmentation.
+    {
+        size_t pre_free = 0U, pre_lg = 0U;
+        Nga1ClipStreamer::QueryPsramHeadroom(pre_free, pre_lg);
+        alloc_trace_.slab_pre_free = static_cast<uint32_t>(pre_free);
+        alloc_trace_.slab_pre_largest = static_cast<uint32_t>(pre_lg);
+    }
+#ifndef ESP_PLATFORM
+    if (fail_next_slab_alloc_) {
+        fail_next_slab_alloc_ = false;
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_slab_oom");
+        return false;
+    }
+#endif
     slot_slab_ = AllocBulk(total_bytes);
     if (!slot_slab_) {
         std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_slab_oom");
         return false;
     }
     slot_slab_cap_ = total_bytes;
+    {
+        size_t post_free = 0U, post_lg = 0U;
+        Nga1ClipStreamer::QueryPsramHeadroom(post_free, post_lg);
+        alloc_trace_.slab_bytes = static_cast<uint32_t>(total_bytes);
+        alloc_trace_.slab_post_free = static_cast<uint32_t>(post_free);
+        alloc_trace_.slab_post_largest = static_cast<uint32_t>(post_lg);
+    }
     size_t off = 0U;
     for (size_t i = 0; i < active_ring_slots_; ++i) {
         Slot& s = slots_[i];
@@ -1165,6 +1185,7 @@ bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes, s
 
 void NgaPairedStreamer::FreeSlotBuffers() {
     CloseClip(0U);
+    alloc_trace_.worker_idle_before_free = !worker_busy_.load(std::memory_order_acquire);
     for (auto& s : slots_) {
         s.l2_buf = nullptr;
         s.l3_buf = nullptr;
@@ -1190,6 +1211,12 @@ void NgaPairedStreamer::FreeSlotBuffers() {
     l2_slot_cap_ = 0U;
     l3_slot_cap_ = 0U;
     pool_allocated_ = false;
+    {
+        size_t stop_free = 0U, stop_lg = 0U;
+        Nga1ClipStreamer::QueryPsramHeadroom(stop_free, stop_lg);
+        alloc_trace_.stop_post_free = static_cast<uint32_t>(stop_free);
+        alloc_trace_.stop_post_largest = static_cast<uint32_t>(stop_lg);
+    }
 }
 
 void NgaPairedStreamer::FreePool() {
@@ -1260,9 +1287,18 @@ void NgaPairedStreamer::WaitWorkerIdle() {
 
 bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool start_worker) {
     CloseClip(generation);
+    // U2.3.2: start the persistent PSRAM worker task BEFORE opening reader metadata or
+    // allocating the contiguous slab so the 4 KiB stack lands at the heap edge instead
+    // of splitting the contiguous PSRAM region after the first scene's slab.
+    if (start_worker && !EnsureWorkerStarted()) {
+        return false;
+    }
 #ifdef ESP_PLATFORM
     if (!lock_) lock_ = xSemaphoreCreateMutex();
-    if (!lock_) return false;
+    if (!lock_) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_lock_oom");
+        return false;
+    }
     bool open_ok = false;
     if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
     open_ok = reader_.Open(abs_path, io_unbuffered_.load(std::memory_order_acquire));
@@ -1305,6 +1341,12 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
             return false;
         }
     }
+    {
+        size_t rdr_free = 0U, rdr_lg = 0U;
+        Nga1ClipStreamer::QueryPsramHeadroom(rdr_free, rdr_lg);
+        alloc_trace_.reader_post_free = static_cast<uint32_t>(rdr_free);
+        alloc_trace_.reader_post_largest = static_cast<uint32_t>(rdr_lg);
+    }
 #ifdef ESP_PLATFORM
     xSemaphoreTake(lock_, portMAX_DELAY);
 #else
@@ -1332,7 +1374,7 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
     xSemaphoreGive(lock_);
 #endif
     if (start_worker) {
-        EnsureWorkerStarted();
+        WakeWorker();
     }
     return true;
 }
@@ -1439,12 +1481,24 @@ bool NgaPairedStreamer::PrimeFirstPair(uint32_t generation) {
     return true;
 }
 
-void NgaPairedStreamer::EnsureWorkerStarted() {
+bool NgaPairedStreamer::EnsureWorkerStarted() {
 #ifdef ESP_PLATFORM
     if (task_ != nullptr) {
-        WakeWorker();
-        return;
+        return true;
     }
+    if (!lock_) {
+        lock_ = xSemaphoreCreateMutex();
+    }
+    if (!lock_) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_lock_oom");
+        return false;
+    }
+    size_t pre_free = 0U, pre_lg = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(pre_free, pre_lg);
+    alloc_trace_.worker_pre_free = static_cast<uint32_t>(pre_free);
+    alloc_trace_.worker_pre_largest = static_cast<uint32_t>(pre_lg);
+    const bool created_before_slab = (!open_.load(std::memory_order_acquire) && !pool_allocated_ && slot_slab_ == nullptr);
+
     shutdown_worker_.store(false, std::memory_order_release);
     worker_exited_.store(false, std::memory_order_release);
     auto entry = [](void* arg) {
@@ -1456,32 +1510,67 @@ void NgaPairedStreamer::EnsureWorkerStarted() {
     BaseType_t rc = pdFAIL;
     const UBaseType_t prio = static_cast<UBaseType_t>(worker_prio_.load(std::memory_order_acquire));
 #if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    // U2.3.2: keep worker stack strictly in PSRAM — never fall back to internal SRAM to dodge guards.
     stack_in_psram_.store(true, std::memory_order_release);
     rc = xTaskCreatePinnedToCoreWithCaps(entry, "ngp1_stream", 4096, this, prio, &task_, 0,
                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (rc != pdPASS || task_ == nullptr) stack_in_psram_.store(false, std::memory_order_release);
-#endif
     if (rc != pdPASS || task_ == nullptr) {
-        stack_in_psram_.store(false, std::memory_order_release);
-        rc = xTaskCreatePinnedToCore(entry, "ngp1_stream", 4096, this, prio, &task_, 0);
-    }
-    if (rc == pdPASS && task_ != nullptr) {
-        worker_starts_.fetch_add(1U, std::memory_order_relaxed);
-    } else {
         task_ = nullptr;
+        stack_in_psram_.store(false, std::memory_order_release);
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_worker_psram_oom");
+        return false;
     }
 #else
-    if (worker_.joinable()) {
-        WakeWorker();
-        return;
+    stack_in_psram_.store(false, std::memory_order_release);
+    rc = xTaskCreatePinnedToCore(entry, "ngp1_stream", 4096, this, prio, &task_, 0);
+    if (rc != pdPASS || task_ == nullptr) {
+        task_ = nullptr;
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_worker_create_fail");
+        return false;
     }
+#endif
+    worker_starts_.fetch_add(1U, std::memory_order_relaxed);
+    size_t post_free = 0U, post_lg = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(post_free, post_lg);
+    alloc_trace_.worker_post_free = static_cast<uint32_t>(post_free);
+    alloc_trace_.worker_post_largest = static_cast<uint32_t>(post_lg);
+    alloc_trace_.worker_stack_in_psram = stack_in_psram_.load(std::memory_order_acquire);
+    alloc_trace_.worker_created_before_slab = created_before_slab;
+    return true;
+#else
+    if (worker_.joinable()) {
+        return true;
+    }
+    if (fail_next_worker_create_) {
+        fail_next_worker_create_ = false;
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_worker_create_fail");
+        return false;
+    }
+    size_t pre_free = 0U, pre_lg = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(pre_free, pre_lg);
+    alloc_trace_.worker_pre_free = static_cast<uint32_t>(pre_free);
+    alloc_trace_.worker_pre_largest = static_cast<uint32_t>(pre_lg);
+    const bool created_before_slab = (!open_.load(std::memory_order_acquire) && !pool_allocated_ && slot_slab_ == nullptr);
+
     shutdown_worker_.store(false, std::memory_order_release);
     worker_exited_.store(false, std::memory_order_release);
-    worker_ = std::thread([this]() {
-        WorkerLoop();
-        worker_exited_.store(true, std::memory_order_release);
-    });
+    try {
+        worker_ = std::thread([this]() {
+            WorkerLoop();
+            worker_exited_.store(true, std::memory_order_release);
+        });
+    } catch (...) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_worker_create_fail");
+        return false;
+    }
     worker_starts_.fetch_add(1U, std::memory_order_relaxed);
+    size_t post_free = 0U, post_lg = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(post_free, post_lg);
+    alloc_trace_.worker_post_free = static_cast<uint32_t>(post_free);
+    alloc_trace_.worker_post_largest = static_cast<uint32_t>(post_lg);
+    alloc_trace_.worker_stack_in_psram = false;
+    alloc_trace_.worker_created_before_slab = created_before_slab;
+    return true;
 #endif
 }
 
@@ -1541,7 +1630,9 @@ void NgaPairedStreamer::WorkerLoop() {
 #else
             std::lock_guard<std::mutex> g(mutex_);
 #endif
-            if (!shutdown_worker_.load(std::memory_order_acquire) && open_.load(std::memory_order_acquire)) {
+            if (!shutdown_worker_.load(std::memory_order_acquire) &&
+                open_.load(std::memory_order_acquire) &&
+                pool_allocated_ && slot_slab_ != nullptr && pair_comp_buf_ != nullptr) {
                 gen = active_gen_.load(std::memory_order_acquire);
                 fcount = reader_.PairCount();
                 fps = std::clamp<uint8_t>(fps_cap_.load(std::memory_order_acquire),
@@ -1580,7 +1671,9 @@ void NgaPairedStreamer::WorkerLoop() {
                         next_read_idx_.store(idx, std::memory_order_release);
                     }
                     for (size_t i = 0; i < active_ring_slots_; ++i) {
-                        if (slots_[i].state == SlotState::kFree) {
+                        if (slots_[i].state == SlotState::kFree &&
+                            slots_[i].l2_buf != nullptr &&
+                            (!reader_.HasL3() || slots_[i].l3_buf != nullptr)) {
                             slots_[i].state = SlotState::kLoading;
                             slot_idx = static_cast<int>(i);
                             worker_busy_.store(true, std::memory_order_release);

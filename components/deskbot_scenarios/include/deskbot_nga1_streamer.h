@@ -278,6 +278,26 @@ public:
     NgaPairedStreamer(const NgaPairedStreamer&) = delete;
     NgaPairedStreamer& operator=(const NgaPairedStreamer&) = delete;
 
+    struct AllocTrace {
+        uint32_t worker_pre_free = 0;
+        uint32_t worker_pre_largest = 0;
+        uint32_t worker_post_free = 0;
+        uint32_t worker_post_largest = 0;
+        uint32_t slab_bytes = 0;
+        uint32_t slab_pre_free = 0;
+        uint32_t slab_pre_largest = 0;
+        uint32_t slab_post_free = 0;
+        uint32_t slab_post_largest = 0;
+        uint32_t reader_post_free = 0;
+        uint32_t reader_post_largest = 0;
+        uint32_t stop_post_free = 0;
+        uint32_t stop_post_largest = 0;
+        bool     worker_stack_in_psram = false;
+        bool     worker_created_before_slab = false;
+        bool     worker_idle_before_free = false;
+    };
+
+    bool EnsureWorkerStarted();
     bool AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes, size_t comp_max_bytes = 0U);
     void FreeSlotBuffers();
     void FreePool();
@@ -303,6 +323,7 @@ public:
     void SetExternalIoMutex(void* mutex_handle) { ext_io_mutex_ = mutex_handle; }
     bool IsOpen() const { return open_.load(std::memory_order_acquire); }
     bool IsPoolAllocated() const { return pool_allocated_; }
+    bool IsWorkerBusy() const { return worker_busy_.load(std::memory_order_acquire); }
     bool HasActiveWorker() const {
 #ifdef ESP_PLATFORM
         return task_ != nullptr;
@@ -312,8 +333,13 @@ public:
     }
     bool HasL3() const { return reader_.HasL3(); }
     const char* LastError() const { return last_err_; }
+    AllocTrace GetAllocTrace() const { return alloc_trace_; }
     StreamerPerfStats GetStats() const;
     void ResetStats();
+#ifndef ESP_PLATFORM
+    void SetFailNextWorkerCreateForTests(bool fail) { fail_next_worker_create_ = fail; }
+    void SetFailNextSlabAllocForTests(bool fail) { fail_next_slab_alloc_ = fail; }
+#endif
 
 private:
     enum class SlotState : uint8_t { kFree = 0, kLoading, kReady, kDisplaying };
@@ -341,7 +367,6 @@ private:
     };
 
     void WorkerLoop();
-    void EnsureWorkerStarted();
     void ShutdownWorker();
     void WakeWorker();
     void WaitWorkerIdle();
@@ -391,7 +416,12 @@ private:
     uint32_t q_wait_count_ = 0;
     uint32_t timing_count_ = 0;
     StreamerPerfStats stats_{};
+    AllocTrace alloc_trace_{};
     char last_err_[96]{};
+#ifndef ESP_PLATFORM
+    bool fail_next_worker_create_ = false;
+    bool fail_next_slab_alloc_ = false;
+#endif
 
 #ifdef ESP_PLATFORM
     mutable SemaphoreHandle_t lock_ = nullptr;
