@@ -11,8 +11,6 @@ on:
       - main
       - "integration/**"
       - "release/**"
-      - "feat/**"
-      - "chore/**"
 
 permissions:
   contents: read
@@ -30,7 +28,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
           cache-dependency-path: cloud/deskbot-cloud/package-lock.json
 
@@ -42,10 +40,12 @@ jobs:
           npm --prefix cloud/deskbot-cloud run build
           git diff --exit-code cloud/deskbot-cloud/src/dashboard_ui.mjs
 
-      - name: Validate isolated staging config and rollback plan (dry-run)
+      - name: Validate isolated staging config, rollback plan & Wrangler bundle (dry-run)
         run: |
           node cloud/deskbot-cloud/scripts/validate_staging_config.mjs --dry-run
           node cloud/deskbot-cloud/scripts/staging_rollback_drill.mjs --dry-run
+          npx --yes wrangler@4.173.1 deploy --dry-run --env staging --config cloud/deskbot-cloud/wrangler.jsonc --outdir /tmp/wrangler_ci_dryrun
+          rm -rf /tmp/wrangler_ci_dryrun
 
       - name: Run Cloud test suite
         run: npm --prefix cloud/deskbot-cloud test

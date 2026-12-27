@@ -83,3 +83,49 @@ test("staging rollback drill outputs safe dry-run plan and refuses production ta
   badCfg.env.staging.d1_databases[0].database_id = "fd21b724-b1cb-4e33-a185-24a67219f462";
   assert.throws(() => buildStagingRollbackPlan(badCfg), /REFUSED/);
 });
+
+test("M3.1 §5: worker /health reports env and gates staging-nemo redirect to staging", () => {
+  const workerSrc = readFileSync(resolve(cloudRoot, "src/worker.mjs"), "utf8");
+  assert.match(workerSrc, /env\.FLEET_ENV === "staging" && url\.hostname === "staging-nemo\.chotdiy\.store"/);
+  assert.match(workerSrc, /env:\s*env\.FLEET_ENV \|\| "production"/);
+  assert.equal(/url\.hostname === "staging-nemo\.chotdiy\.store"/.test(workerSrc.replace(/env\.FLEET_ENV === "staging" && url\.hostname === "staging-nemo\.chotdiy\.store"/, "")), false);
+});
+
+test("M3.1 §5: staging CORS origins are allowed ONLY when FLEET_ENV === 'staging'", async () => {
+  const { handleNemoApiRequest } = await import("../src/nemo_api.mjs");
+  const req = () => new Request("https://staging-api.chotdiy.store/api/v1/auth/me", {
+    method: "OPTIONS",
+    headers: { Origin: "https://staging-nemo.chotdiy.store" },
+  });
+  const stgResp = await handleNemoApiRequest(req(), { FLEET_ENV: "staging" });
+  assert.equal(stgResp.status, 204);
+  assert.equal(stgResp.headers.get("Access-Control-Allow-Origin"), "https://staging-nemo.chotdiy.store");
+
+  const prodResp = await handleNemoApiRequest(req(), { FLEET_ENV: "production" });
+  assert.equal(prodResp.status, 204);
+  assert.equal(prodResp.headers.get("Access-Control-Allow-Origin"), null);
+});
+
+test("M3.1 §5: staging voice preview & policy fail closed instead of hitting prod voice.chotdiy.store", async () => {
+  const { handleOwnerVoicePreview } = await import("../src/nemo_voice_api.mjs");
+  let fetchCalled = false;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    fetchCalled = true;
+    throw new Error("should not call fetch");
+  };
+  try {
+    // Use non-trial voice 'Aoede' to reach the Gateway origin resolution path.
+    const resp = await handleOwnerVoicePreview(
+      new Request("https://staging-api.chotdiy.store/api/v1/voice/preview?voice=Aoede&language=vi-VN"),
+      {
+        FLEET_ENV: "staging",
+        VOICE_GATEWAY_SHARED_SECRET: "s".repeat(32),
+      },
+    );
+    assert.equal(resp.status, 503);
+    assert.equal(fetchCalled, false);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

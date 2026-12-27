@@ -990,7 +990,10 @@ export default {
     const assetResponse = await serveStaticAsset(request, env);
     if (assetResponse) return assetResponse;
 
-    if (url.hostname === "nemo.chotdiy.store" && (path === "/" || path === "/index.html")) {
+    const isNemoHost =
+      url.hostname === "nemo.chotdiy.store" ||
+      (env.FLEET_ENV === "staging" && url.hostname === "staging-nemo.chotdiy.store");
+    if (isNemoHost && (path === "/" || path === "/index.html")) {
       return Response.redirect(`${url.origin}/app/${url.search}`, 302);
     }
     const webAppResponse = await serveNemoWebApp(request, env);
@@ -1000,6 +1003,7 @@ export default {
       return jsonResp({
         ok: true,
         service: "deskbot-cloud",
+        env: env.FLEET_ENV || "production",
         storage: env.SD_STAGING ? "r2" : "do_sqlite",
         cf_access_configured: Boolean(env.CF_ACCESS_AUD && env.CF_ACCESS_TEAM_DOMAIN),
         ts: new Date().toISOString(),

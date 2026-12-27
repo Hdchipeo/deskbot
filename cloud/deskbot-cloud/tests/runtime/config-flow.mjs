@@ -42,6 +42,10 @@ try{
   assert.equal(report.ok,true,JSON.stringify(report));
   assert.equal(report.hub_count,1);assert(!JSON.stringify(report).includes('fixture-endpoint'));
   pass('admin-only inventory checks a local Hub without exposing endpoints');
+  const health = await (await fetch(base + '/health')).json();
+  assert.equal(health.ok, true);
+  assert.equal(health.env, 'test');
+  pass('real Worker /health reports FLEET_ENV');
   await robot();
   const other=await open('/ws/device?device=local-b',{Authorization:'Bearer '+'1'.repeat(43)});
   const call=(path,id,key,method='GET',body)=>fetch(base+path,{method,headers:{'X-Device-Id':id,Authorization:'Bearer '+key.repeat(43)},body});

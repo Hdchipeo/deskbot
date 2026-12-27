@@ -137,13 +137,31 @@ async function readJson(request) {
   }
 }
 
-async function loadPolicy(db) {
+function stagingGatewayWsUrl(env) {
+  const raw = env?.VOICE_STUDIO_PREVIEW_URL;
+  if (!raw) return "";
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+    u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
+    u.pathname = "/voice";
+    u.search = "";
+    return u.toString();
+  } catch {
+    return "";
+  }
+}
+
+async function loadPolicy(db, env) {
   const row = await db.prepare("SELECT * FROM voice_gateway_policy WHERE id=1").first();
   if (row) return row;
+  const defaultWsUrl = env?.FLEET_ENV === "staging"
+    ? stagingGatewayWsUrl(env)
+    : "wss://voice.chotdiy.store/voice";
   return {
     id: 1,
     enabled: 1,
-    public_ws_url: "wss://voice.chotdiy.store/voice",
+    public_ws_url: defaultWsUrl,
     default_device_daily_minutes: 30,
     fleet_daily_minutes: 120,
     max_concurrent_sessions: 5,
@@ -276,7 +294,7 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   if (!DEVICE_ID_RE.test(deviceId)) return errResp("Invalid device_id", 400);
 
   const day = currentDayKey();
-  const policy = await loadPolicy(db);
+  const policy = await loadPolicy(db, env);
   let current = await loadDeviceConfig(db, deviceId);
 
   if (request.method === "GET") {
@@ -469,7 +487,7 @@ export async function handleOwnerVoiceUsage(request, env, device) {
   const db = env.NEMO_DB;
   if (!db) return errResp("D1 database not configured", 503);
   const day = currentDayKey();
-  const policy = await loadPolicy(db);
+  const policy = await loadPolicy(db, env);
   const cfg = await loadDeviceConfig(db, device.device_id);
   const today = await loadTodayUsage(db, day, device.device_id);
   const history = await db
@@ -498,7 +516,7 @@ export async function handleAdminVoicePolicy(request, env) {
   const day = currentDayKey();
 
   if (request.method === "GET") {
-    const policy = await loadPolicy(db);
+    const policy = await loadPolicy(db, env);
     const fleet = await loadFleetTodayUsage(db, day);
     const fleetLimitSec = Number(policy.fleet_daily_minutes) * 60;
     const fleetUsedSec = Number(fleet.duration_sec || 0);
@@ -521,7 +539,7 @@ export async function handleAdminVoicePolicy(request, env) {
   if (request.method !== "PUT") return errResp("Method not allowed", 405);
   const body = await readJson(request);
   if (!body) return errResp("Invalid JSON body", 400);
-  const cur = await loadPolicy(db);
+  const cur = await loadPolicy(db, env);
   const next = { ...cur };
 
   if (body.enabled !== undefined) {
@@ -597,7 +615,7 @@ export async function handleAdminVoiceOverview(request, env) {
   const db = env.NEMO_DB;
   if (!db) return errResp("D1 database not configured", 503);
   const day = currentDayKey();
-  const policy = await loadPolicy(db);
+  const policy = await loadPolicy(db, env);
   const fleet = await loadFleetTodayUsage(db, day);
   const configsRes = await db
     .prepare(
@@ -654,7 +672,7 @@ export async function handleInternalGatewayAuthorize(request, env) {
     return errResp("Device ID mismatch", 403, { allowed: false, reason: "device_mismatch" });
   }
 
-  const policy = await loadPolicy(db);
+  const policy = await loadPolicy(db, env);
   if (!policy.enabled) {
     return errResp("Voice gateway disabled", 503, {
       allowed: false,
@@ -1193,9 +1211,10 @@ export async function handleOwnerVoicePreview(request, env, deps = {}) {
     return errResp("preview_unavailable", 503);
   }
 
-  let gatewayHttpBase = "https://voice.chotdiy.store";
+  const isStaging = env?.FLEET_ENV === "staging";
+  let gatewayHttpBase = isStaging ? (env?.VOICE_STUDIO_PREVIEW_URL || "") : "https://voice.chotdiy.store";
   try {
-    const policy = env.NEMO_DB ? await loadPolicy(env.NEMO_DB) : null;
+    const policy = env.NEMO_DB ? await loadPolicy(env.NEMO_DB, env) : null;
     if (policy?.public_ws_url) {
       const u = new URL(policy.public_ws_url);
       u.protocol = u.protocol === "wss:" ? "https:" : "http:";
@@ -1204,6 +1223,8 @@ export async function handleOwnerVoicePreview(request, env, deps = {}) {
       u.searchParams.set("voice", voice);
       u.searchParams.set("language", language);
       gatewayHttpBase = u.toString();
+    } else if (!gatewayHttpBase) {
+      return errResp("preview_unavailable", 503);
     } else {
       const u = new URL("/internal/preview-voice", gatewayHttpBase);
       u.searchParams.set("voice", voice);
