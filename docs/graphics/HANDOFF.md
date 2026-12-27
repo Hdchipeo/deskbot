@@ -1,16 +1,15 @@
-# Nemo Graphics V2 — U3.1 Complete · DB-001 RELEASED to Voice P4.2 · U2.3.1 SHA Gate HANDOFF
+# Nemo Graphics V2 — U3.2 Complete · U2.3.1 Rolled Back to U2.3 · Exact TLSF Split Proven · Release HOLD
 
 - **Active Review Branch:** `integration/nemo-voice-graphics-v2`
-- **U3.1 Report:** `docs/graphics/Nemo_Unified_U3_1_Report.md` (prior: `Nemo_Unified_U3_Attempt3_Report.md`)
-- **U3.1 Evidence:** `scenarios/dist/nemo_u3_bench/{u3_a3_reeval.json,u3_1_bench_results.json}` (`u3_a3_bench_results.json` preserved untouched)
-- **DB-001 Current State (RELEASED & CLEAN for Voice P4.2):** **`ota_1` running U2.3 (`f88adec`, SHA `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`)**, **`V2 = OFF`**, **`Bench Mode = OFF`**, **`Jukebox = stopped`**, `pack_revision="u2-approved6-v2"`, `pack_slot="approved6"`, `scenarios=50`, `uptime_s=3,503 s`, `psram_free=590,448 B`, `psram_largest=524,288 B`, `dma_free=11,931 B`, `dma_min=5,447 B`, `dma_largest=9,728 B`. Host locks: **`NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`, `NO_BENCH_PROCS`**. `ota_0`, NVS, SD `Library50` untouched.
-- **U3.1 Verified Findings:**
-  - **Strict evaluator (`u3_bench_eval.py`, `9/9` unit tests PASS):** checks exact `"sd_nga1"`, `paired_mode=True`, `u2-approved6-v2`, `approved6`, separates func/safety vs perf gate.
-  - **Attempt 3 Re-eval (`u3_a3_reeval.json`):** `6/6` functional NGP1 PASS; `5/6` steady func/safety PASS (`art_studio` failed `159,744 B`); `0/6` perf gate (`p95 > 95 ms`); `soak_10m_hw_safety_guards_held=true` (strict flag `false` on old raw counter).
-  - **U2.3 `Art Studio 60s` + Jukebox:** `func=PASS` (`sd_nga1`, `pair=True`, **`12.02 FPS`**, `psram_free=220,928–221,328 B`, **`psram_lg=188,416 B`**, `drops=0`, `dma_min=5,447 B`); `perf=FAIL` (`p95=112 ms`, `und=1`).
-  - **U2.3 `30m Soak`:** safely aborted at **`447.5 s` (`76/76` live `sd_nga1`, `fb=0`, `drops=0`, `min_dma=5,447 B`)** on **`psram_largest=139,264 B` (`<160 KiB`) while `psram_free=221,752 B` (0-byte leak → pure PSRAM heap fragmentation!)**.
-- **Candidate U2.3.1 (Offline Verified, NOT Flashed):** commit `d7b3841`, `scenarios/dist/nemo_u2_3_1_candidate/xiaozhi_u2_3_1_53d3973d.bin` (`4,674,032 B`, **SHA-256 `53d3973dcf8f3bffdf7da48eedd1a4473e6cc63e4fa2f37a0cdf3c08134f84a2`**, `DIRAM 51.46%` `+0 B`, `OTA free 18.95%`, Host Release + ASan/UBSan + `Library50` ALL PASS). Single contiguous PSRAM slab + `Close()` before alloc + `FreeSlotBuffers()` on `CancelScene`.
-- **Decision:** **DB-001 handed off CLEAN to Voice P4.2** · **U2.3.1 = `HOLD` awaiting Bro's SHA approval** · **12 FPS Perf Gate (`p95 <= 95 ms`, `0 underrun`) = `FAIL` (backlog)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
+- **U3.2 Report:** `docs/graphics/Nemo_Unified_U3_2_Report.md` (prior: `Nemo_Unified_U3_1_Report.md`, `Nemo_Unified_U3_Attempt3_Report.md`)
+- **U3.2 Evidence:** `scenarios/dist/nemo_u3_bench/{run_u3_2_bench.py,u3_2_ota0_boot.log,u3_2_cold_boot.log,u3_2_idle_v2off.json,u3_2_bench_results.json,u3_2_bench_stdout.log,u3_2_rollback_u2_3_boot.log}` (boot logs redacted)
+- **Open Voice PR (Verified Untouched):** PR #1 — `Nemo Voice Studio P4.2 · Final Customize UI` (`codex/nemo-voice-studio-p42-review` @ `09a69b0d4af8f0ffc8b27847cf7b6a15e8ccce25`, `OPEN`, `MERGEABLE`).
+- **DB-001 Current State (ROLLED BACK & CLEAN):** **`ota_1` running U2.3 (`f88adec`, SHA `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`, exact read-back + cold boot clean)**, **`V2 = OFF`**, **`Bench Mode = OFF`**, **`Jukebox = stopped`**, `pack_revision="none"`, `pack_slot="raw"` (default until bench selects `pack_approved6`; SD `/sdcard/media/v2_approved6` untouched), `scenarios=50`, `crc_selftest_ok=true`, `music_drops=0`, `uptime_s=37`, `psram_free=598,780 B`, `psram_largest=557,056 B`, `dma_free=25,775 B`, `dma_min=9,279 B`, `dma_largest=11,776 B`. Host locks: **`NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`, `NO_BENCH_PROCS`**. `ota_0`, NVS, SD `Library50` untouched.
+- **U3.2 Verified Findings (U2.3.1 `53d3973d`):**
+  - `ota_0` healthy, `ota_1` flash/read-back exact match, cold boot spotless (`CRC32 PASS`, `sfx_stack_hwm=15,692 B`, `MusicStackFree=3,384 B`), `150 s` `V2=OFF` idle soak PASS.
+  - **Slab & stop-time reclaim PASS:** `water`/`coding`/`art_studio`/`bedtime`/`workout` + `12×` switch + `10×` cancel all had **`lg_rec_d = 0 B`** and **`l2_worker_starts = 1`**; `review_required` rejected `4/4`; `JB+V2` survived (`drops=0`); `Library50` preempted (`pre=0→1`, `scenarios=50`).
+  - **Exact silicon root cause (FAIL / ROLLED BACK):** On scene #1 (`coffee`), `NgaPairedStreamer::OpenClip()` (`deskbot_nga1_streamer.cpp:1291-1336`) calls `EnsureWorkerStarted()` **after** `AllocatePool()`, pinning the persistent `4 KiB` `ngp1_stream` stack right above `coffee`'s `177 KiB` slab (`-196,608 B` split: `557,056 → 360,448 B` until `V2=OFF` `ShutdownWorker()` coalesces it back to `524,288 B`). Under Jukebox, `art_studio` dropped to `131,072 B` (`<160 KiB`), aborting 30m soak at `t=22.7 s` (`tr=4/4`).
+- **Decision:** **`U2.3 (80f2e3ff)` retained on DB-001** · **12 FPS Perf Gate (`p95 <= 95 ms`, `0 underrun`) = `FAIL` (backlog)** · **Next options:** (1) targeted 1-line `U2.3.2` moving `EnsureWorkerStarted()` before `AllocatePool()` / into `SetEnabledPools(true)` (needs Bro approval), or (2) freeze PSRAM tuning on `U2.3` · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
 
 ---
 
@@ -46,9 +45,9 @@
 
 ## Carried Rollback & Hardware Gates (P7 Scope)
 
-- **DB-001 Current:** `ota_1` running **U2.3 (`f88adec`, SHA `80f2e3ff…`)**, **`V2 = OFF`**, `Bench Mode = OFF`, `Jukebox = stopped`, **released to Voice P4.2** (`NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`).
+- **DB-001 Current:** `ota_1` running **U2.3 (`f88adec`, SHA `80f2e3ff…`)**, **`V2 = OFF`**, `Bench Mode = OFF`, `Jukebox = stopped`, **clean & released** (`NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`, `NO_BENCH_PROCS`).
 - **Known-good Fallback:** Rev.12.1 (`145a023`, `cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d`) and U2.2 (`6b236a1`, `2ad9781b…`).
-- **Pending Release Gates:** (1) Bro approval to flash **U2.3.1 (`53d3973d…`)** after Voice P4.2 finishes, then re-run `Art Studio 60s` + full `30m soak >= 300 tr`, (2) 12 FPS pacing backlog (`p95 <= 95 ms`, `0 underrun`), (3) Bro physical visual/audio/servo sign-off + 80 props / 34 anims review.
+- **Pending Release Gates:** (1) Bro decision on Option 1 (targeted `U2.3.2` moving `EnsureWorkerStarted()` before `AllocatePool()` / into `SetEnabledPools(true)`) vs Option 2 (freeze PSRAM tuning on `U2.3`), (2) 12 FPS pacing backlog (`p95 <= 95 ms`, `0 underrun`), (3) Bro physical visual/audio/servo sign-off + 80 props / 34 anims review.
 
 ---
 
