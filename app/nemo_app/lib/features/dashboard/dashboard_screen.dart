@@ -10,6 +10,7 @@ import '../../core/media/deskbot_media.dart';
 import '../../core/network/ws_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
+import '../quick_start/quick_start_section.dart';
 import '../scenarios/scenario_catalog.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -90,6 +91,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final device = ref.watch(deviceControllerProvider);
     final t = device.telemetry;
     final active = device.activeDevice;
+    final userId =
+        ref.watch(authControllerProvider.select((auth) => auth.user?.id));
+    final ownershipVersion = active?.ownershipVersion;
+    final scope = userId != null && active != null && ownershipVersion != null
+        ? (
+            userId: userId,
+            deviceId: active.deviceId,
+            ownershipVersion: ownershipVersion
+          )
+        : null;
     final online = device.ready;
     final status = online
         ? 'Trực tuyến'
@@ -192,6 +203,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ],
                     ))),
             const SizedBox(height: 14),
+            QuickStartSection(
+              key: ValueKey(scope),
+              scope: scope,
+              hasDevices: device.devices.isNotEmpty,
+            ),
+            const SizedBox(height: 12),
             if (active == null)
               FilledButton.icon(
                   onPressed: () => context.push('/pair'),

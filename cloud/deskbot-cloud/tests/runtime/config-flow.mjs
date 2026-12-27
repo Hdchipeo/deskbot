@@ -125,6 +125,44 @@ try{
     assert.equal((await api(id,'',{mcp_device_id:'foreign'},owner,'PATCH')).status,403);
   }
   pass('one owner, two separate schedule bundles and memories, unlinked MCP');
+  const quickApp=await open('/ws/client?device='+device,bearer(owner));
+  const quickWeb=await open('/ws/client?device='+device,bearer(owner));
+  const quickMessages=[[],[]];
+  for(const [i,client] of [quickApp,quickWeb].entries()){
+    client.addEventListener('message',event=>quickMessages[i].push(JSON.parse(event.data)));
+  }
+  dev.send(JSON.stringify({...status(),rig_registry_version:1,sd_transfer_protocol:2,calendar_protocol:1,app_presence:true}));
+  await until(()=>quickMessages.every(msgs=>msgs.some(msg=>msg.type==='telemetry'&&msg.rig_registry_version===1)),
+    'Quick Start telemetry on both screens');
+  const progress=async()=> (await api(device,'/quick-start')).json();
+  const initial=await progress();
+  assert.equal(initial.steps.wifi,true);
+  assert.equal(initial.steps.voice,false);
+  assert.equal((await api(device,'/quick-start',undefined,stranger)).status,403);
+  const preference=hidden=>api(device,'/quick-start',{hidden,ownership_version:initial.ownership_version},owner,'PATCH');
+  assert.equal((await (await preference(true)).json()).hidden,true);
+  await until(()=>quickMessages[1].some(msg=>msg.type==='quick_start_changed'),'cross-client hide notification');
+  assert.equal((await (await preference(false)).json()).hidden,false);
+  assert.equal((await (await api('local-b','/quick-start')).json()).steps.wifi,false);
+  quickApp.send(JSON.stringify({type:'rpc',cmd:'quick_start_trial',req_id:'quick-start',device_id:device,
+    params:{trial_id:'runtime1',action:'start',ownership_version:initial.ownership_version}}));
+  await until(()=>quickMessages[0].some(msg=>msg.req_id==='quick-start'&&msg.ok),'trial armed on Worker');
+  // The fixture timestamps this utterance after claim and after the trial started.
+  await delay(1100);
+  for(const role of ['user','assistant']){
+    dev.send(JSON.stringify({type:'device_event',event:'voice_transcript',
+      params:{id:'runtime_'+role,role,text:'Local fixture only',final:true,created_at:Date.now()}}));
+  }
+  await until(()=>quickMessages[0].some(msg=>msg.type==='quick_start_confirmed'&&msg.trial_id==='runtime1'),
+    'authenticated robot STT confirmation');
+  assert.ok(!quickMessages[1].some(msg=>msg.type==='quick_start_confirmed'));
+  const quickDeadline=Date.now()+8000;
+  let completed=await progress();
+  while(!completed.steps.conversation&&Date.now()<quickDeadline){await delay(20);completed=await progress();}
+  assert.deepEqual(completed.steps,{paired:true,wifi:true,conversation:true,voice:true,explored:true});
+  quickApp.close();
+  quickWeb.close();
+  pass('Quick Start D1 and WebSocket: two clients sync, real-source trial, checklist, ownership');
   const client1=await open('/ws/client?device='+device,{Authorization:'Bearer '+owner});
   const client2=await open('/ws/client?device='+device,{Cookie:cookie});
   const received=[[],[]];

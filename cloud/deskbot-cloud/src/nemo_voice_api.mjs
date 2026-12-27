@@ -958,7 +958,7 @@ export async function handleInternalGatewayTranscript(request, env, broadcastEve
           device_id: body.device_id,
           ...(access.epoch ? { ownership_epoch: access.epoch } : {}),
           message,
-        });
+        }, epoch === undefined ? null : body.created_at);
       } catch {
         // Live push failure must not fail transcript persistence.
       }
