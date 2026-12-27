@@ -29,10 +29,11 @@ function studioFormatTime(seconds) {
 }
 function renderStudioConnection() {
   const button=document.getElementById('quickScenarioBtn');
-  button.disabled=!studioReady() || !studioState.lastScenario;
+  button.disabled=!studioReady() || deviceCapabilities?.scenarios === false || !studioState.lastScenario;
   studioLabel(button,playingFamily ? 'Dừng kịch bản' : 'Chạy kịch bản gần nhất',playingFamily ? 'square':'play');
   document.getElementById('quickScenarioHint').textContent=studioState.lastScenario ? familyTitle(studioState.lastScenario) : 'Chọn một kịch bản trong thư viện.';
-  document.querySelectorAll('#trackList [role=button]').forEach(el=>el.setAttribute('aria-disabled',String(!studioReady())));
+  if (deviceCapabilities?.music === false) document.getElementById('quickMusicBtn').disabled = true;
+  document.querySelectorAll('#trackList [role=button]').forEach(el=>el.setAttribute('aria-disabled',String(!studioReady() || deviceCapabilities?.music === false)));
   const music=studioState.music;document.getElementById('musicStateLabel').textContent=!studioReady()?'Mất kết nối · trạng thái phát chưa xác nhận':!music?'Chưa có trạng thái trình phát':music.paused?'Đang tạm dừng':music.playing?'Đang phát':music.active?'Sẵn sàng tiếp tục':'Chưa phát nhạc';
   renderStudioTimer();
 }
@@ -333,18 +334,56 @@ function exportStudioLog() {
   const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
   const anchor=document.createElement('a');anchor.href=url;anchor.download='deskbot-log-'+new Date().toISOString().slice(0,10)+'.txt';anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function studioHasDeviceDraft() {
+  return studioState.eyeDirty || studioState.micDirty ||
+    subtitleSnapshot() !== studioState.subtitleBaseline ||
+    Boolean(studioState.editing) || studioState.uploadJobs.some(job => /queued|uploading|writing|staging/.test(job.status)) ||
+    Boolean(studioState.voiceDeviceDirty);
+}
+
 function resetStudioDevice() {
-  studioState.eyeDirty=false;studioState.subtitleBaseline=subtitleSnapshot();
+  studioState.eyeDirty=false;
+  if (document.getElementById('mediaPicker').hasAttribute('open')) closeMediaPicker();
+  studioState.voiceLoadSeq++;
+  studioState.voiceConfigDevice = '';
+  studioState.voiceDeviceDirty = false;
+  for (const field of document.querySelectorAll('input[id^="vgDev"], select[id^="vgDev"]')) {
+    if (field.tagName === 'SELECT') field.selectedIndex = 0; else field.value = field.defaultValue;
+  }
+  document.getElementById('vgDeviceBanner').classList.add('hidden');
+  document.getElementById('vgDevUsageText').textContent = '-- / -- phút';
+  document.getElementById('vgDevBar').style.width = '0%';
+  resetGraphicsV2Device();
+  applySubtitleConfigToForm({ enabled:true, translate_to_vi:false, font_family:'flash',
+    font_size:20, display_mode:'wrap', scroll_speed:40, text_color:'#FFFFFF', bg_opacity:170, sd_fonts:[] });
+  studioState.subtitleBaseline=subtitleSnapshot();
+  updateSubtitlePreview();
   chooseTheme('emo_classic',false);document.getElementById('eyeConfigStatus').textContent='Đang chờ cấu hình từ robot.';
   for(const id of ['eyeApplyBtn','subtitleSaveBtn','saveMicConfigButton'])document.getElementById(id).dataset.busy='false';
   clearTimeout(studioState.volumeTimer);studioState.volumeTimer=null;studioState.music=null;studioState.alarms=[];studioState.lastScenario='';
   studioState.timerConfirmed=0;studioState.timerTotal=0;studioState.timerDeadline=0;studioState.recordStarted=0;
-  studioState.micBaseline=null;studioState.micDirty=false;studioState.micBaseline=studioMicSnapshot();updateMicDirty();cancelAlarmEdit();
+  studioState.micBaseline=null;studioState.micDirty=false;
+  for (const field of document.querySelectorAll('input[id^="micCfg"],select[id^="micCfg"]')) {
+    if (field.type === 'checkbox') field.checked = field.defaultChecked;
+    else if (field.tagName === 'SELECT') field.selectedIndex = Math.max(0, [...field.options].findIndex(option => option.defaultSelected));
+    else field.value = field.defaultValue;
+  }
+  studioState.micBaseline=studioMicSnapshot();updateMicDirty();cancelAlarmEdit();
+  for (const id of ['alHour','alMin','alLabel','alSound','alScen']) {
+    const field = document.getElementById(id);
+    field.value = field.defaultValue;
+  }
+  document.getElementById('alarmSounds').replaceChildren();
+  document.getElementById('alarmScenarios').replaceChildren();
+  chooseAlarmKind('alarm');
   studioState.uploadSequence++;cancelStudioUploads('Đã đổi hoặc kết nối lại thiết bị.');
   document.getElementById('quickMusicHint').textContent='Đang chờ trạng thái trình phát.';document.getElementById('quickAlarmHint').textContent='Mở Báo thức để xem lịch.';
   renderStudioTelemetry();renderStudioConnection();
 }
 function initStudio() {
+  document.querySelectorAll('input[id^="vgDev"], select[id^="vgDev"]').forEach(field => {
+    field.addEventListener('input', () => { if (studioState.voiceConfigDevice) studioState.voiceDeviceDirty = true; });
+  });
   studioState.subtitleBaseline=subtitleSnapshot();
   renderThemeSwatches();document.getElementById('eyeThemeSel').addEventListener('change',()=>chooseTheme(document.getElementById('eyeThemeSel').value));
   document.querySelectorAll('[id^="micCfg"]').forEach(el=>{if(el.matches('input,select')){el.addEventListener('input',updateMicDirty);el.addEventListener('change',updateMicDirty);}});
@@ -695,16 +734,17 @@ async function loadVoiceGatewayPanel(options = {}) {
     document.getElementById('vgPolicyStatus').textContent = 'Không tải được chính sách Voice Gateway: ' + (err?.message || 'lỗi mạng');
   }
   if (!target) {
-    if (!preserveStatus) document.getElementById('vgDeviceStatus').textContent = 'Nhập mã thiết bị ở thanh kết nối để cấu hình riêng.';
+    if (!preserveStatus) document.getElementById('vgDeviceStatus').textContent = 'Chọn Deskbot ở thanh kết nối để cấu hình riêng.';
     return;
   }
   try {
-    const devResp = await fetch(`/api/device/${encodeURIComponent(target)}/voice-config`, { credentials: 'include' });
+    const devResp = await fetch(`/api/device/${encodeURIComponent(target)}/voice-config`, { credentials: 'include', signal: connectionRequest.signal });
     if (seq !== studioState.voiceLoadSeq || target !== activeDevice) return;
     if (!devResp.ok) throw Error(`HTTP ${devResp.status}`);
     const devData = await devResp.json();
     if (seq !== studioState.voiceLoadSeq || target !== activeDevice) return;
     renderDeviceVoiceConfig(devData.config);
+    studioState.voiceDeviceDirty = false;
     if (!preserveStatus) {
       document.getElementById('vgDeviceStatus').textContent = `Phiên bản cấu hình v${devData.config?.config_version ?? 1} · Token không bao giờ lộ ra trình duyệt.`;
     }
@@ -763,7 +803,8 @@ async function saveVoicePolicy() {
 
 async function saveDeviceVoiceConfig(rotateToken = false) {
   if (studioState.voiceBusy) return;
-  const target = activeDevice || document.getElementById('deviceId').value.trim();
+  const target = activeDevice;
+  const signal = connectionRequest.signal;
   if (!/^[a-z0-9][a-z0-9-]{2,22}$/.test(target)) {
     document.getElementById('vgDeviceStatus').textContent = 'Hãy chọn mã thiết bị hợp lệ trước khi lưu.';
     return;
@@ -808,17 +849,19 @@ async function saveDeviceVoiceConfig(rotateToken = false) {
   try {
     const resp = await fetch(`/api/device/${encodeURIComponent(target)}/voice-config`, {
       method: 'PUT',
-      credentials: 'include',
+      credentials: 'include', signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const data = await resp.json();
+    if (signal.aborted) return;
     if (resp.status === 409) {
       await loadVoiceGatewayPanel();
       throw Error('Cấu hình đã thay đổi. Kiểm tra bản mới trước khi lưu lại.');
     }
     if (!resp.ok || !data.ok) throw Error(data.error || `HTTP ${resp.status}`);
-    if (target === activeDevice) renderDeviceVoiceConfig(data.config);
+    renderDeviceVoiceConfig(data.config);
+    studioState.voiceDeviceDirty = false;
     const syncMsg = data.pushed
       ? 'Đã lưu và gửi cài đặt kết nối tới robot.'
       : 'Đã lưu cấu hình. Giọng có hiệu lực ở phiên Nemo Voice tiếp theo.';
@@ -826,7 +869,7 @@ async function saveDeviceVoiceConfig(rotateToken = false) {
     toast(syncMsg);
     await loadVoiceGatewayPanel({ preserveStatus: true });
   } catch (err) {
-    document.getElementById('vgDeviceStatus').textContent = 'Lưu cấu hình thất bại: ' + (err?.message || 'lỗi mạng');
+    if (!signal.aborted) document.getElementById('vgDeviceStatus').textContent = 'Lưu cấu hình thất bại: ' + (err?.message || 'lỗi mạng');
   } finally {
     studioState.voiceBusy = false;
     document.getElementById('vgSaveDevBtn').disabled = false;
@@ -835,9 +878,11 @@ async function saveDeviceVoiceConfig(rotateToken = false) {
 }
 
 async function probeDeviceVoiceRuntime() {
+  const generation = connectionGeneration;
   const badge = document.getElementById('vgRuntimeBadge');
   badge.textContent = 'Đang đọc…';
   const reply = await sendRpc('voice_gateway_config', { action: 'get' }, 8000);
+  if (generation !== connectionGeneration) return;
   if (!reply.ok || !reply.data) {
     badge.textContent = 'Không phản hồi';
     document.getElementById('vgDeviceStatus').textContent = 'Không đọc được runtime từ robot: ' + (reply.error || 'timeout');
@@ -853,21 +898,33 @@ async function probeDeviceVoiceRuntime() {
 // =========================================================================
 const gv2State = { catalog: null, selectedAnimId: 's01_morning_coffee', prefs: null, staging: null };
 
+function resetGraphicsV2Device() {
+  Object.assign(gv2State, { catalog:null, selectedAnimId:'s01_morning_coffee', prefs:null, staging:null });
+  document.getElementById('gv2CountPill').textContent = '—';
+  document.getElementById('gv2StagingMeta').textContent = 'Chọn Deskbot để xem trạng thái staging.';
+  listState('gv2List', 'Chọn Deskbot', 'Tải catalog cho thiết bị đang chọn.');
+  updateGv2PublishLock();
+}
+
 async function loadGraphicsV2Catalog() {
-  const target = activeDevice || 'deskbot-01';
+  const target = activeDevice;
+  if (!target) return resetGraphicsV2Device();
+  const signal = connectionRequest.signal;
   try {
-    const resp = await fetch(`/api/v1/devices/${encodeURIComponent(target)}/graphics-v2/catalog`, { credentials: 'include' });
+    const resp = await fetch(`/api/v1/devices/${encodeURIComponent(target)}/graphics-v2/catalog`, { credentials:'include', signal });
     const data = await resp.json();
-    if (!resp.ok || !data.ok) throw Error(data.error || `HTTP ${resp.status}`);
+    if (signal.aborted) return;
+    if (!resp.ok || !data.ok) throw Error(resp.status === 401 || resp.status === 403
+      ? 'Catalog V2 yêu cầu phiên chủ thiết bị Nemo.' : data.error || `HTTP ${resp.status}`);
     gv2State.catalog = data;
     gv2State.prefs = data.device_prefs || { enabled_scenarios: [] };
     gv2State.staging = data.staging || { revision: 0, state: 'idle' };
     const c = data.counts || {};
-    document.getElementById('gv2CountPill').textContent = `${c.props_total || 100} props · ${c.animations_active || 40} anims · ${c.foley_authored || 80} Foley`;
+    document.getElementById('gv2CountPill').textContent = `${c.props_total ?? '—'} props · ${c.animations_active ?? '—'} anims · ${c.foley_authored ?? '—'} Foley`;
     renderGraphicsV2List();
     renderGraphicsV2StagingMeta();
   } catch (err) {
-    listState('gv2List', 'Chưa tải được catalog V2', err?.message || 'Cần đăng nhập thiết bị sở hữu.');
+    if (!signal.aborted) listState('gv2List', 'Chưa tải được catalog V2', err?.message || 'Hãy thử lại.');
   }
 }
 
@@ -930,13 +987,20 @@ function renderGraphicsV2List() {
     toggle.onclick = async () => {
       const next = new Set(gv2State.prefs?.enabled_scenarios || []);
       if (next.has(a.id)) next.delete(a.id); else next.add(a.id);
-      const target = activeDevice || 'deskbot-01';
-      const r = await fetch(`/api/v1/devices/${encodeURIComponent(target)}/graphics-v2/prefs`, {
-        method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      const target = activeDevice;
+      if (!target) return;
+      const signal = connectionRequest.signal;
+      try {
+        const r = await fetch(`/api/v1/devices/${encodeURIComponent(target)}/graphics-v2/prefs`, {
+        method: 'PATCH', credentials: 'include', signal, headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled_scenarios: Array.from(next) }),
       });
       const d = await r.json();
-      if (d.ok) { gv2State.prefs = d.device_prefs; renderGraphicsV2List(); }
+        if (signal.aborted) return;
+        if (!r.ok || !d.ok) throw Error(d.error || `HTTP ${r.status}`);
+        gv2State.prefs = d.device_prefs;
+        renderGraphicsV2List();
+      } catch (error) { if (!signal.aborted) toast(error.message); }
     };
     const pick = document.createElement('button');
     pick.type = 'button';
@@ -951,16 +1015,21 @@ function renderGraphicsV2List() {
 }
 
 async function gv2StagingAction(action) {
-  const target = activeDevice || 'deskbot-01';
+  const target = activeDevice;
+  if (!target || !gv2State.catalog) return;
+  const signal = connectionRequest.signal;
   const body = action === 'draft'
     ? { anim_ids: [gv2State.selectedAnimId], expected_revision: gv2State.staging?.revision ?? 0 }
     : { expected_revision: gv2State.staging?.revision ?? 0 };
-  const resp = await fetch(`/api/v1/devices/${encodeURIComponent(target)}/graphics-v2/staging/${action}`, {
-    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  const data = await resp.json();
-  if (!resp.ok || !data.ok) { toast(data.error || `HTTP ${resp.status}`); return; }
-  gv2State.staging = data.staging;
-  renderGraphicsV2StagingMeta();
-  toast(`Graphics V2 staging: ${data.staging.state} (rev ${data.staging.revision})`);
+  try {
+    const resp = await fetch(`/api/v1/devices/${encodeURIComponent(target)}/graphics-v2/staging/${action}`, {
+      method: 'POST', credentials: 'include', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const data = await resp.json();
+    if (signal.aborted) return;
+    if (!resp.ok || !data.ok) throw Error(data.error || `HTTP ${resp.status}`);
+    gv2State.staging = data.staging;
+    renderGraphicsV2StagingMeta();
+    toast(`Graphics V2 staging: ${data.staging.state} (rev ${data.staging.revision})`);
+  } catch (error) { if (!signal.aborted) toast(error.message); }
 }

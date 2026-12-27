@@ -63,7 +63,11 @@
   };
   const sockets = new Set();
   const clone = value => JSON.parse(JSON.stringify(value));
-  const emit = (socket, value) => { if (socket.readyState === 1) socket.onmessage?.({ data: JSON.stringify(value) }); };
+  const emit = (socket, value) => {
+    if (socket.readyState === 1) socket.onmessage?.({ data: JSON.stringify({ ...value, device_id: socket.device }) });
+  };
+  const capabilities = { scenarios:true, resources:true, music:true, alarms:true, audio:true };
+  const robotTelemetry = id => ({ ...telemetry, batt:id === "deskbot-02" ? 62 : telemetry.batt });
   const response = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => clone(body) });
   const defaultMicConfig = clone(micConfig);
   const defaultSubtitleConfig = clone(subtitleConfig);
@@ -158,11 +162,12 @@
   class PreviewWebSocket {
     static OPEN = 1;
     constructor(url) {
-      this.url = url; this.readyState = 0; sockets.add(this);
+      this.url = url; this.device = new URL(url).searchParams.get("device"); this.readyState = 0; sockets.add(this);
       setTimeout(() => {
         if (this.readyState === 3) return;
         this.readyState = 1; this.onopen?.();
-        emit(this, { type: "status_snapshot", online, telemetry: clone(telemetry) });
+        emit(this, { type:"status_snapshot", online, telemetry:robotTelemetry(this.device), capabilities });
+        if (online) emit(this, { type:"telemetry", ...robotTelemetry(this.device), capabilities });
       }, 40);
     }
     send(raw) {
@@ -171,7 +176,7 @@
       const result = rpc(message.cmd, message.params || {});
       setTimeout(() => {
         emit(this, { type: "rpc_reply", req_id: message.req_id, ...result });
-        if (online && ["set_sound_pack", "get_status"].includes(message.cmd)) emit(this, { type: "telemetry", ...telemetry });
+        if (online && ["set_sound_pack", "get_status"].includes(message.cmd)) emit(this, { type: "telemetry", ...robotTelemetry(this.device), capabilities });
         if (online && message.cmd === "sd_pull") setTimeout(() => emit(this, { type: "sd_pull_ack", ok: true, file_id:message.params.file_id, dst_path: message.params.dst_path }), 200);
       }, 100);
     }
@@ -205,7 +210,14 @@
     if (url.pathname === "/api/auth/me") return response({ authenticated, mode: "preview", email: "Dữ liệu minh họa" });
     if (url.pathname === "/api/auth/login") { authenticated = true; return response({ ok: true }); }
     if (url.pathname === "/api/auth/logout") { authenticated = false; return response({ ok: true }); }
-    if (url.pathname.endsWith("/status")) return response({ online, telemetry: clone(telemetry) });
+    if (url.pathname === "/api/studio/devices") return response({ devices: [
+      { device_id:"deskbot-01", name:"Nemo Bàn Làm Việc", presence:online ? "online" : "offline" },
+      { device_id:"deskbot-02", name:"Nemo Góc Đọc Sách", presence:online ? "online" : "offline" },
+    ] });
+    if (url.pathname.endsWith("/status")) {
+      const id = url.pathname.split("/").at(-2);
+      return response({ device_id:id, online, presence:online ? "online" : "offline", telemetry:robotTelemetry(id), capabilities });
+    }
     if (url.pathname.endsWith("/stage")) return response({ ok: true, file_id: crypto.randomUUID().replaceAll("-","").slice(0,16), dst_path: url.searchParams.get("dst"), sha256: "0".repeat(64), size: options.body?.byteLength || 0 });
     if (url.pathname.includes("/download/")) return response({ ok: true });
     throw new Error("Unmocked preview request: " + url.pathname);
@@ -214,10 +226,10 @@
     online = !online;
     for (const socket of sockets) {
       emit(socket, { type: "presence", online });
-      if (online) emit(socket, { type: "telemetry", ...telemetry });
+      if (online) emit(socket, { type: "telemetry", ...robotTelemetry(socket.device), capabilities });
     }
     document.getElementById("previewConnectionBtn").textContent = online ? "Thử mất kết nối" : "Kết nối lại robot mẫu";
   };
-  setInterval(() => { if (online) for (const socket of sockets) emit(socket, { type: "telemetry", ...telemetry }); }, 15000);
+  setInterval(() => { if (online) for (const socket of sockets) emit(socket, { type: "telemetry", ...robotTelemetry(socket.device), capabilities }); }, 15000);
   document.getElementById("previewBanner")?.classList.remove("hidden");
 })();

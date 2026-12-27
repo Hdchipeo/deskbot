@@ -10,13 +10,14 @@ const studio = fs.readFileSync(new URL("../public/assets/studio.js", import.meta
 const script = studio + "\n" + [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]).join("\n");
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function boot(t, preview = true) {
+async function boot(t, preview = true, setup) {
   // Execute trusted local scripts without a browser or any network resource loader.
   const dom = new JSDOM(html, { url: "http://localhost/", runScripts: "outside-only" });
   t.after(() => dom.window.close());
   const w = dom.window;
   assert.equal(w.document.getElementById("deviceId").value, "");
-  w.document.getElementById("deviceId").value = "deskbot-01";
+  w.localStorage.setItem("nemo-studio-device:preview:Dữ liệu minh họa", "deskbot-01");
+  w.confirm = () => true;
   const css=w.document.createElement("style");css.textContent=fs.readFileSync(new URL("../public/assets/studio.css",import.meta.url),"utf8");w.document.head.append(css);
   w.scrollTo = () => {};
   w.HTMLElement.prototype.scrollIntoView = () => {};
@@ -24,6 +25,7 @@ async function boot(t, preview = true) {
   w.addEventListener("error", e => errors.push(e.error));
   if (preview) w.eval(fixture);
   else w.fetch = async () => ({ ok: true, json: async () => ({ authenticated: false }) });
+  setup?.(w);
   w.eval(script + `
 
     // Bind only the trusted local markup, keeping inline handlers in the same lexical scope.
@@ -113,7 +115,7 @@ test("play and stop update the UI only after acknowledgement", async t => {
 test("offline state disables commands; reconnect restores controls and stale cache is labelled", async t => {
   const w = await boot(t);
   w.previewToggleConnection();
-  assert.equal(w.document.getElementById("devState").textContent, "Robot offline");
+  assert.equal(w.document.getElementById("devState").textContent, "Robot ngoại tuyến");
   const before = w.__previewRequests.length;
   const result = await w.sendRpc("play_scenario", { name: "greet_hello" });
   assert.equal(result.ok, false);
@@ -139,8 +141,83 @@ test("switching devices cancels in-flight commands and ignores the previous sock
   assert.equal(old.readyState, 3);
   assert.equal(w.document.getElementById("homeBatt").textContent, "—");
   await wait(350);
-  assert.equal(w.document.getElementById("overviewDevice").textContent, "deskbot-02");
+  assert.equal(w.document.getElementById("overviewDevice").textContent, "Nemo Góc Đọc Sách");
   assert.doesNotMatch(w.document.getElementById("currentAction").textContent, /old-device/);
+});
+
+test("Studio scopes the remembered robot to the account and handles empty/one/many discoveries", async t => {
+  for (const count of [0, 1, 2]) {
+    const w = await boot(t, true, window => {
+      const fetchFixture = window.fetch;
+      window.fetch = async (...args) => {
+        const response = await fetchFixture(...args);
+        if (args[0] === "/api/auth/me") {
+          return { ...response, json:async () => ({ ...(await response.json()), email:"another fixture account" }) };
+        }
+        if (args[0] !== "/api/studio/devices") return response;
+        return { ...response, json:async () => ({ devices:(await response.json()).devices.slice(0, count) }) };
+      };
+    });
+    const picker = w.document.getElementById("deviceId");
+    assert.equal(picker.options.length, count + 1);
+    assert.equal(picker.value, count === 1 ? "deskbot-01" : "");
+    assert.equal(w.__previewSockets.size, count === 1 ? 1 : 0);
+    if (!count) assert.equal(w.document.getElementById("devState").textContent, "Chưa có thiết bị");
+    const writes = w.__previewRequests.filter(request => request.params?.action === "set" || request.cmd.startsWith("set_"));
+    assert.equal(writes.length, 0);
+  }
+});
+
+test("Studio switches safely, refuses an unlisted ID, and respects unsupported robot capabilities", async t => {
+  const w = await boot(t);
+  const picker = w.document.getElementById("deviceId");
+  const previous = [...w.__previewSockets][0];
+  const oldMessage = previous.onmessage;
+  const staleRpc = w.sendRpc("get_status");
+  const alternate = "deskbot-02";
+  w.chooseTheme("night_red");
+  w.confirm = () => false;
+  picker.value = alternate;
+  w.connectWs();
+  assert.equal(picker.value, "deskbot-01");
+  assert.equal(previous.readyState, 1);
+  w.confirm = () => true;
+  picker.value = alternate;
+  w.connectWs();
+  assert.equal((await staleRpc).ok, false);
+  await wait(200);
+  assert.equal(w.__previewSockets.size, 1);
+  const current = [...w.__previewSockets][0];
+  oldMessage({ data:JSON.stringify({ type:"telemetry", device_id:"deskbot-01", batt:99 }) });
+  current.onmessage({ data:JSON.stringify({ type:"telemetry", device_id:"deskbot-01", batt:98 }) });
+  assert.equal(w.document.getElementById("homeBatt").textContent, "62%");
+  current.onmessage({data:JSON.stringify({type:"telemetry", device_id:alternate, capabilities:{ music:false }})});
+  assert.match(w.document.querySelector("#tab-music .studio-unsupported").textContent, /Chưa hỗ trợ/);
+  const before = w.__previewRequests.length;
+  assert.equal((await w.sendRpc("jukebox",{action:"status"})).ok, false);
+  picker.append(new w.Option("unlisted", "unlisted"));
+  picker.value = "unlisted";
+  w.connectWs();
+  assert.equal(picker.value, alternate);
+  assert.equal(w.__previewRequests.length, before);
+});
+
+test("Studio rejects expired sessions and distinguishes registry 403 and 503", async t => {
+  const w = await boot(t);
+  const fetchFixture = w.fetch;
+  for (const [status, label] of [[503,"Không kết nối được cloud"],[403,"Không có quyền truy cập"],[401,"Phiên đăng nhập hết hạn"]]) {
+    w.fetch = async (...args) => args[0] === "/api/studio/devices"
+      ? { status, ok:false } : fetchFixture(...args);
+    if (status === 503) {
+      const socket = [...w.__previewSockets][0];
+      w.dispatchEvent(new w.Event("offline"));
+      assert.equal(socket.readyState, 3);
+    }
+    await w.loadStudioDevices(true);
+    assert.equal(w.document.getElementById("devState").textContent, label);
+    assert.equal(w.__previewSockets.size, 0);
+  }
+  assert.equal(w.document.getElementById("loginView").classList.contains("hidden"), false);
 });
 
 test("scenario metadata is treated as text, not executable HTML", async t => {
@@ -563,7 +640,7 @@ test("copying endpoints/MCP and exporting filtered logs never includes a real pa
   const w=await boot(t),copied=[];
   Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async text=>copied.push(text)},configurable:true});
   await w.copyMcpConfig();const config=JSON.parse(copied[0]);assert.deepEqual(config.arguments,{action:'status'});
-  w.document.querySelector('#endpointBlock dd button').click();await wait(5);assert.equal(copied[1],'wss://deskbot-api.chotdiy.store/ws/device');
+  w.document.querySelector('#endpointBlock dd button').click();await wait(5);assert.equal(copied[1],'ws://localhost/ws/device');
   w.addLog('Không thể kết nối cloud');w.addLog('rpc play_scenario OK','command');w.document.getElementById('logFilter').value='error';w.renderStudioLogs();
   assert.equal(w.document.querySelectorAll('#logBox .item').length,1);assert.match(w.document.getElementById('logBox').textContent,/Không thể/);
   let blob;w.URL.createObjectURL=value=>{blob=value;return 'blob:local-log';};w.URL.revokeObjectURL=()=>{};

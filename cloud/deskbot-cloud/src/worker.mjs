@@ -14,7 +14,10 @@ import {
   handleAudioCatalogStage,
   isProtectedR2Key,
 } from "./audio_catalog.mjs";
-import { handleNemoApiRequest, verifyNemoWsAuth, releaseDeviceTransfer } from "./nemo_api.mjs";
+import {
+  listStudioDevices, projectStudioPresence, sameStudioRegistration, studioCapabilities, studioDevice,
+} from "./studio_devices.mjs";
+import { authenticateUser, handleNemoApiRequest, verifyNemoWsAuth, releaseDeviceTransfer } from "./nemo_api.mjs";
 import {
   handleAdminDeviceVoiceConfig,
   handleOwnerVoiceUsage,
@@ -232,7 +235,7 @@ async function verifyCfAccessJwt(token, env) {
     const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig, signedData);
     if (!valid) return null;
 
-    return { ok: true, email: payload.email || payload.common_name || "access-user" };
+    return { ok: true, email: payload.email || payload.common_name || "access-user", expires: payload.exp };
   } catch (err) {
     logEvent("warn", "cf_access_jwt_verify_error", { error: String(err?.message || err) });
     return null;
@@ -245,7 +248,7 @@ async function verifyDashboardAuth(request, env) {
     if (jwt) {
       const cf = await verifyCfAccessJwt(jwt, env);
       if (cf) {
-        return { ok: true, mode: "cf_access", email: cf.email };
+        return { ok: true, mode: "cf_access", email: cf.email, expires: cf.expires };
       }
     }
   }
@@ -253,7 +256,7 @@ async function verifyDashboardAuth(request, env) {
   if (token && env.DASHBOARD_ADMIN_KEY) {
     const verified = await verifySessionToken(env.DASHBOARD_ADMIN_KEY, token);
     if (verified) {
-      return { ok: true, mode: "session", email: verified.email || "admin@deskbot" };
+      return { ok: true, mode: "session", email: verified.email || "admin@deskbot", expires: verified.exp };
     }
   }
   return { ok: false, mode: "none", email: "" };
@@ -359,7 +362,7 @@ export class DeskbotSessionDO extends DurableObject {
     const live = liveDeviceSockets(sockets, this._getMeta("last_seen", ""));
     if (sockets.length && !live.length) {
       for (const ws of sockets) { try { ws.close(1001, "Device heartbeat expired; reconnect"); } catch {} }
-      this._broadcastClients({ type: "presence", online: false, ts: Date.now(), reason: "heartbeat_expired" });
+      this.ctx.waitUntil(this._broadcastClients({ type: "presence", online: false, ts: Date.now(), reason: "heartbeat_expired" }));
     }
     return live;
   }
@@ -385,7 +388,7 @@ export class DeskbotSessionDO extends DurableObject {
         }
       }
     } else {
-      this._broadcastClients(event);
+      await this._broadcastClients(event);
     }
     return { ok: true };
   }
@@ -420,13 +423,13 @@ export class DeskbotSessionDO extends DurableObject {
     return this.ctx.getWebSockets("client");
   }
 
-  _broadcastClients(obj) {
-    const text = typeof obj === "string" ? obj : JSON.stringify(obj);
+  async _broadcastClients(event, scope) {
+    const text = JSON.stringify({ ...event, device_id: event.device_id || this._getMeta("device_id") });
     for (const ws of this._clientSockets()) {
-      try {
-        ws.send(text);
-      } catch {
-        // Ignore dead client socket; close handler will clean up.
+      const studio = Boolean(ws.deserializeAttachment()?.studioKeyVersion);
+      if (scope && (scope === "studio") !== studio) continue;
+      if (await this._authorizedClient(ws)) {
+        try { ws.send(text); } catch { /* closed */ }
       }
     }
   }
@@ -462,6 +465,25 @@ export class DeskbotSessionDO extends DurableObject {
       client_count: this._clientSockets().length,
       storage_mode: this.env.SD_STAGING ? "r2" : "do_sqlite",
       telemetry,
+    };
+  }
+
+  async getStudioPresence(keyVersion, includeTelemetry = false) {
+    const status = await this.getStatus();
+    const sameKey = Number(this._getMeta("device_key_version")) === keyVersion;
+    const live = sameKey && this._deviceSockets()
+      .some(socket => socket.deserializeAttachment()?.version === keyVersion);
+    const heartbeat = this._getMeta("studio_heartbeat");
+    const online = live && liveDeviceSockets(this._deviceSockets(), heartbeat).length > 0;
+    const telemetry = sameKey ? status.telemetry : null;
+    const version = telemetry?.firmware_version ?? telemetry?.fw_version;
+    return {
+      key_version: keyVersion,
+      online,
+      last_seen: sameKey ? heartbeat : null,
+      firmware: typeof version === "string" ? version.slice(0, 64) : null,
+      capabilities: studioCapabilities(telemetry),
+      ...(includeTelemetry ? { telemetry } : {}),
     };
   }
 
@@ -605,20 +627,31 @@ export class DeskbotSessionDO extends DurableObject {
       this.ctx.storage.sql.exec("DELETE FROM rpc_routes");
       this._setMeta("session", session);
       this._setMeta("device_id", url.searchParams.get("device"));
-      server.serializeAttachment({ session, version: Number(url.searchParams.get("version")) });
+      const version = Number(url.searchParams.get("version"));
+      if (Number(this._getMeta("device_key_version")) !== version) this._setMeta("last_telemetry", "");
+      this._setMeta("device_key_version", version);
+      this._setMeta("studio_heartbeat", "");
+      server.serializeAttachment({ session, version });
       this._setMeta("last_seen", new Date().toISOString());
       await this._scheduleAlarm(Date.now() + DEVICE_HEARTBEAT_TTL_MS);
-      this._broadcastClients({ type: "presence", online: true, ts: Date.now() });
+      await this._broadcastClients({ type: "presence", online: true, ts: Date.now() }, "legacy");
+      await this._broadcastClients({ type: "presence", online: null, ts: Date.now() }, "studio");
       logEvent("info", "device_ws_connected", { clients: this._clientSockets().length });
     } else {
       const id = url.searchParams.get("device");
       const clientTag = crypto.randomUUID();
       this.ctx.acceptWebSocket(server, ["client",clientTag]);
       server.serializeAttachment({ id, user:url.searchParams.get("owner"),
-        epoch:Number(url.searchParams.get("epoch")), expires:Number(url.searchParams.get("expires")) });
+        epoch:Number(url.searchParams.get("epoch")), expires:Number(url.searchParams.get("expires")),
+        studioKeyVersion: Number(url.searchParams.get("studio_key_version")),
+        studioEpoch: url.searchParams.get("studio_epoch") });
       if (!(await this._authorizedClient(server))) return new Response("Forbidden",{status:403});
-      const status = await this.getStatus();
-      server.send(JSON.stringify({ type: "status_snapshot", ...status }));
+      const proof = server.deserializeAttachment();
+      const snapshot = proof.studioKeyVersion
+        ? await this.getStudioPresence(proof.studioKeyVersion, true) : await this.getStatus();
+      if (proof.studioKeyVersion && !snapshot.last_seen) snapshot.online = null;
+      if (!(await this._authorizedClient(server))) return new Response("Forbidden", { status: 403 });
+      server.send(JSON.stringify({ type: "status_snapshot", ...snapshot, device_id: id }));
     }
 
     const wsProtoHeader = request.headers.get("Sec-WebSocket-Protocol") || "";
@@ -752,6 +785,16 @@ export class DeskbotSessionDO extends DurableObject {
   async _authorizedClient(socket) {
     const proof = socket.deserializeAttachment();
     if (proof && socket.readyState === 1) {
+      if (proof.studioKeyVersion) {
+        const registration = proof.expires > Date.now()/1000 &&
+          await studioDevice(this.env, proof.id, proof.user || null);
+        if (registration?.key_version !== proof.studioKeyVersion || socket.readyState !== 1 ||
+            String(registration.ownership_version ?? "") !== proof.studioEpoch) {
+          try { socket.close(1008, "Reauthenticate"); } catch {}
+          return false;
+        }
+        return true;
+      }
       if (!proof.user) return true;
       const row = await this.env.NEMO_DB.prepare(
         "SELECT owner_user_id, ownership_version FROM devices WHERE device_id = ?"
@@ -799,9 +842,17 @@ export class DeskbotSessionDO extends DurableObject {
     if (role === "device") {
       if (!(await this._authorizedSocket(ws))) return;
       const session = this._getMeta("session");
-      this._setMeta("last_seen", new Date().toISOString());
+      const seen = new Date().toISOString();
+      const firstHeartbeat = !this._getMeta("studio_heartbeat");
+      this._setMeta("device_key_version", ws.deserializeAttachment().version);
+      this._setMeta("last_seen", seen);
+      this._setMeta("studio_heartbeat", seen);
       await this._scheduleAlarm(Date.now() + DEVICE_HEARTBEAT_TTL_MS);
       if (session !== this._getMeta("session")) return;
+      if (firstHeartbeat && parsed.type !== "telemetry" && parsed.type !== "hello") {
+        await this._broadcastClients({ type: "presence", online: true, ts: Date.now() }, "studio");
+        if (session !== this._getMeta("session")) return;
+      }
       if (parsed.type === "device_event" && parsed.event === "ota_progress") {
         await reportOtaProgress(this.env,this._getMeta("device_id"),parsed.params);
         return;
@@ -893,6 +944,8 @@ export class DeskbotSessionDO extends DurableObject {
           meta.size !== params.size) return reject("Staged file mismatch");
     }
     if (session !== this._getMeta("session") || ws.readyState !== 1 || device.readyState !== 1) return;
+    if (ws.deserializeAttachment()?.studioKeyVersion && !(await this._authorizedClient(ws))) return;
+    if (session !== this._getMeta("session") || device.readyState !== 1) return;
     const sql = this.ctx.storage.sql;
     sql.exec("DELETE FROM rpc_routes WHERE expires<=?",Date.now());
     if (pull && sql.exec("SELECT 1 FROM rpc_routes WHERE file_id IS NOT NULL").toArray().length) {
@@ -915,7 +968,7 @@ export class DeskbotSessionDO extends DurableObject {
       this.ctx.storage.sql.exec("DELETE FROM rpc_routes WHERE client=?",tags[1]);
     }
     if (tags[0] === "device" && !this._deviceSockets().some(socket => socket !== ws)) {
-      this._broadcastClients({ type: "presence", online: false, ts: Date.now() });
+      await this._broadcastClients({ type: "presence", online: false, ts: Date.now() });
       logEvent("info", "device_ws_disconnected");
     }
   }
@@ -1155,12 +1208,66 @@ export default {
       return jsonResp(report,report.ok ? 200 : 502,{"Cache-Control":"private, no-store"});
     }
 
+    const studioStatus = path.match(/^\/api\/studio\/devices\/([^/]+)\/status$/);
+    if (request.method === "GET" && (path === "/api/studio/devices" || studioStatus)) {
+      const ownerRequest = request.headers.has("Authorization");
+      if (ownerRequest && !env.NEMO_JWT_SECRET) return jsonResp({ ok: false }, 503);
+      const auth = ownerRequest ? await authenticateUser(request, env) : await verifyDashboardAuth(request, env);
+      if (!auth.ok) return jsonResp({ ok: false, error: "Authentication required" }, 401);
+      if (!env.NEMO_DB) return jsonResp({ ok: false, error: "Registry unavailable" }, 503);
+      const owner = auth.userId || null;
+      if (!studioStatus) {
+        try { return jsonResp({ ok: true, devices: await listStudioDevices(env, owner) }); }
+        catch { return jsonResp({ ok: false, error: "Registry unavailable" }, 503); }
+      }
+      const id = studioStatus[1];
+      if (!isValidDeviceId(id)) return jsonResp({ ok: false, error: "Invalid device ID" }, 400);
+      const unknown = () => jsonResp({ ok: false, error: "Device unavailable" }, ownerRequest ? 403 : 404);
+      const device = await studioDevice(env, id, owner);
+      if (!device) return unknown();
+      if (!env.DESKBOT_DO) return jsonResp({ ok: false, error: "Presence unavailable" }, 503);
+      let status;
+      try {
+        status = await env.DESKBOT_DO.getByName(id).getStudioPresence(device.key_version, true);
+      } catch {
+        return jsonResp({ ok: false, error: "Presence unavailable" }, 503);
+      }
+      if (!sameStudioRegistration(device, await studioDevice(env, id, owner))) return unknown();
+      const summary = projectStudioPresence(device, status);
+      return jsonResp({ ...summary, telemetry: summary.presence === "online" ? status.telemetry : null });
+    }
+
     // ---------------- Protected Browser Dashboard & Mobile WS Routes ----------------
     if (path === "/ws/client") {
       const deviceId = url.searchParams.get("device") || "";
       if (!isValidDeviceId(deviceId) || url.searchParams.getAll("device").length !== 1 ||
           [request.headers.get("X-Device-Id"),...url.searchParams.getAll("device_id")].some(v=>v!==null && v!==deviceId)) {
         return jsonResp({ ok: false, error: "Invalid device_id" }, 400);
+      }
+      if (url.searchParams.get("scope") === "studio") {
+        const origin = request.headers.get("Origin");
+        if (origin && origin !== url.origin) return jsonResp({ ok: false, error: "Wrong Origin" }, 403);
+        const ownerAuth = await verifyNemoWsAuth(request, env, deviceId);
+        if (ownerAuth === null && request.headers.has("Authorization")) return jsonResp({ ok: false }, 401);
+        const auth = ownerAuth ?? await verifyDashboardAuth(request, env);
+        if (!auth.ok) return jsonResp({ ok: false, error: "Authentication required" }, auth.status ?? 401);
+        if (!env.NEMO_DB || !env.DESKBOT_DO) return jsonResp({ ok: false, error: "Registry unavailable" }, 503);
+        const device = await studioDevice(env, deviceId, auth.userId || null);
+        if (!device || (auth.userId && device.ownership_version !== auth.version)) {
+          return jsonResp({ ok: false, error: "Device unavailable" }, ownerAuth ? 403 : 404);
+        }
+        const doUrl = new URL(request.url);
+        doUrl.search = "";
+        doUrl.searchParams.set("device", deviceId);
+        doUrl.searchParams.set("role", "client");
+        doUrl.searchParams.set("studio_key_version", String(device.key_version));
+        doUrl.searchParams.set("studio_epoch", String(device.ownership_version ?? ""));
+        doUrl.searchParams.set("expires", String(auth.expires));
+        if (auth.userId) {
+          doUrl.searchParams.set("owner", auth.userId);
+          doUrl.searchParams.set("epoch", String(auth.version));
+        }
+        return env.DESKBOT_DO.getByName(deviceId).fetch(new Request(doUrl, request));
       }
       const nemoWsAuth = await verifyNemoWsAuth(request, env, deviceId);
       if (nemoWsAuth) {

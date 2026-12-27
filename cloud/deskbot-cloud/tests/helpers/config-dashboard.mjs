@@ -9,7 +9,9 @@ export function dashboardSources(legacy=false){
 }
 export async function configDashboard(t,legacy=false){
   const {html,studio}=dashboardSources(legacy);const dom=new JSDOM(html,{url:'http://local.test/',runScripts:'outside-only'});t.after(()=>dom.window.close());const w=dom.window;
-  w.document.getElementById("deviceId").value="deskbot-01";
+  if (legacy) w.document.getElementById("deviceId").value="deskbot-01";
+  w.localStorage.setItem("nemo-studio-device:preview:Dữ liệu minh họa", "deskbot-01");
+  w.confirm = () => true;
   w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};
   w.eval(fs.readFileSync(new URL('scripts/preview-fixture.js',root),'utf8'));
   w.eval(studio+'\n'+[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).join('\n'));
