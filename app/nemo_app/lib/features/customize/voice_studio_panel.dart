@@ -516,69 +516,69 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
               borderRadius: BorderRadius.circular(10),
               child: Container(
                 constraints: const BoxConstraints(minHeight: 56),
-                padding: const EdgeInsets.fromLTRB(0, 8, 4, 8),
-                child: Row(children: [
-                  Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(name,
-                              style: theme.textTheme.titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w700)),
-                          LayoutBuilder(builder: (context, constraints) {
-                            final detail = theme.textTheme.bodySmall
-                                ?.copyWith(color: colors.onSurfaceVariant);
-                            return Row(children: [
-                              Expanded(
-                                  child: Text(
-                                      description.isEmpty
-                                          ? '\u200b'
-                                          : description,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: detail)),
-                              if (sync != null) ...[
-                                const SizedBox(width: 6),
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                      maxWidth: constraints.maxWidth * .66),
-                                  child: DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      color: inUse
-                                          ? NemoTheme.accent
-                                              .withValues(alpha: .10)
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: Padding(
-                                      padding: EdgeInsets.symmetric(
-                                          horizontal: inUse ? 5 : 0),
-                                      child: Text(sync,
-                                          key: ValueKey(
-                                              'voice-row-sync-${preset.id}'),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: detail?.copyWith(
-                                              color: sync == 'Đã xác nhận'
-                                                  ? null
-                                                  : _accentInk(context),
-                                              fontWeight: FontWeight.w600)),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ]);
-                          }),
-                        ]),
-                  ),
-                  if (selected) ...[
-                    const SizedBox(width: 9),
-                    Icon(Icons.check_rounded,
-                        key: ValueKey('voice-row-draft-${preset.id}'),
-                        size: 18,
-                        color: _accentInk(context)),
-                  ],
-                ]),
+                padding: EdgeInsets.fromLTRB(0, 8, sync == null ? 4 : 12, 8),
+                child: LayoutBuilder(builder: (context, constraints) {
+                  final detail = theme.textTheme.bodySmall
+                      ?.copyWith(color: colors.onSurfaceVariant);
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700)),
+                            Text(description.isEmpty ? '\u200b' : description,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: detail),
+                          ],
+                        ),
+                      ),
+                      if (selected) ...[
+                        const SizedBox(width: 9),
+                        Icon(Icons.check_rounded,
+                            key: ValueKey('voice-row-draft-${preset.id}'),
+                            size: 18,
+                            color: _accentInk(context)),
+                      ],
+                      if (sync != null) ...[
+                        const SizedBox(width: 6),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth * .58),
+                          child: DecoratedBox(
+                            key: ValueKey('voice-row-badge-${preset.id}'),
+                            decoration: BoxDecoration(
+                              color: inUse
+                                  ? NemoTheme.accent.withValues(alpha: .10)
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: inUse ? 5 : 0),
+                              child: Text(sync,
+                                  key: ValueKey('voice-row-sync-${preset.id}'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: detail?.copyWith(
+                                      color: sync == 'Đã xác nhận'
+                                          ? null
+                                          : _accentInk(context),
+                                      fontWeight: FontWeight.w600)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                }),
               ),
             ),
           ),

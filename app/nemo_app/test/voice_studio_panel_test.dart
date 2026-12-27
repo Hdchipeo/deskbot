@@ -318,16 +318,33 @@ void main() {
         find.byKey(const ValueKey('voice-row-draft-sadachbia-bypass'));
     final apply = find.text('Áp dụng');
     final disclosure = find.text('Tùy chọn giọng');
+    Rect playBounds(String preset) =>
+        tester.getRect(find.byKey(ValueKey('voice-listen-$preset')));
+    void expectAligned(String preset, Finder row) {
+      final play = playBounds(preset);
+      final badge =
+          tester.getRect(find.byKey(ValueKey('voice-row-badge-$preset')));
+      expect(badge.center.dy, closeTo(play.center.dy, 0.01));
+      expect(badge.center.dy, closeTo(tester.getCenter(row).dy, 0.01));
+      expect(play.left - badge.right, closeTo(12, 0.01));
+      expect(play.size, const Size.square(48));
+      expect(tester.takeException(), isNull);
+    }
+
     expect(find.text('Nemo Thân Thiện'), findsOneWidget);
     expect(find.text('Nemo Điềm Tĩnh'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
     expect(tester.widget<Text>(oldStatus).data, 'Đang dùng');
+    expectAligned('zephyr-b', current);
     expect(newStatus, findsNothing);
     expect(apply, findsNothing);
     await tester.tap(sad);
     await tester.pumpAndSettle();
     expect(draft, findsOneWidget);
     expect(tester.widget<Text>(oldStatus).data, 'Đang dùng');
+    expectAligned('zephyr-b', current);
+    expect(tester.getCenter(draft).dy,
+        closeTo(playBounds('sadachbia-bypass').center.dy, 0.01));
     expect(find.text('Chờ áp dụng'), findsNothing);
     await tester.ensureVisible(apply);
     await tester.tap(apply);
@@ -336,6 +353,7 @@ void main() {
     expect(draft, findsNothing);
     expect(tester.widget<Text>(oldStatus).data, 'Đã xác nhận');
     expect(tester.widget<Text>(newStatus).data, 'Chờ áp dụng');
+    expectAligned('sadachbia-bypass', sad);
     final pendingLayout = [
       tester.getRect(current),
       tester.getRect(sad),
@@ -348,6 +366,7 @@ void main() {
     ws.connections.add(WsConnectionState.connected);
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(newStatus).data, 'Đang dùng');
+    expectAligned('sadachbia-bypass', sad);
     expect(oldStatus, findsNothing);
     expect(find.text('Chờ áp dụng'), findsNothing);
     expect(find.byKey(const ValueKey('voice-studio-notice')), findsNothing);
