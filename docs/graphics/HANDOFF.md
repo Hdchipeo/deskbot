@@ -1,19 +1,16 @@
-# Nemo Graphics V2 — U3 Attempt 3 DB-001 Results (U2.3 `f88adec` / `80f2e3ff…`) HANDOFF
+# Nemo Graphics V2 — U3.1 Complete · DB-001 RELEASED to Voice P4.2 · U2.3.1 SHA Gate HANDOFF
 
 - **Active Review Branch:** `integration/nemo-voice-graphics-v2`
-- **U3 Attempt 3 Report:** `docs/graphics/Nemo_Unified_U3_Attempt3_Report.md` (evidence: `scenarios/dist/nemo_u3_bench/u3_a3_{ota0_boot.log,cold_boot.log,idle_v2off.json,pull_approved6.json,bench_results.json}`)
-- **DB-001 Current State:** **`ota_1` running U2.3 (`f88adec`, SHA `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`, read-back `EXACT_MATCH`)**, **`V2 = OFF`**, `jukebox=stopped`, `bench_mode=OFF`, `pack_revision="u2-approved6-v2"`, `pack_slot="approved6"`, `scenarios=50`, `uptime_s=1,651 s`, `psram_free=590,448 B`, `psram_largest=524,288 B`, `dma_free=20,939 B`, `dma_min=5,447 B`, `dma_largest=9,728 B`. `ota_0`, NVS, SD `Library50` untouched. Backup Rev.12.1 (`cb0640ca…`) & U2.2 (`2ad9781b…`) preserved.
-- **Verified PASS on DB-001 (U3 Attempt 3):**
-  - `ota_0` healthy boot (`PANIC=False`, `I2C_ERR=False`), U2.3 `ota_1` read-back `EXACT_MATCH`, cold boot (`PANIC_PRESENT=False`, `I2C_ERR=False`, `CRC32 self-test: PASS`, `sfx_stack_hwm=15,692 B`, `MusicStackFree=3,384 B`).
-  - `150 s` `V2=OFF` idle soak (`dma_min=8,415 B`, `dma_lg=11,264 B`, `drops=0`).
-  - LAN `pull_approved6` (`u2-approved6-v2`, `21/21` files, `10,254,507 B`, `261.9 s`), `PORT_8765_CLOSED`, `pack_slot="approved6"`, rollback `approved6 → raw → pair → approved6` OK.
-  - **6/6 approved scenes live NGP1 (`source="sd_nga1"`, `paired_mode=true`, `11.89–12.01 FPS`, `0` fallback!)**, `review_required` reject `4/4`, rapid switch monotonic `[13,15,17,19,21,23]`, `Jukebox + V2 Coffee` (`survived=True`, `vol=15`, `drops=0`), `Library50` preemption (`pre=0→1`, `scenarios=50`).
-  - **10m soak (`645.5 s`, `100/100` transitions, `5` `Library50` probes):** `0` reboots, `0` aborts, `min_dma=5,447 B`, `min_dma_lg=9,216 B`, `min_psram_lg=167,936 B`, `music_drops_delta=0`, teardown `psram_free=590,448 B`. *(Raw script JSON flagged `clean_pass=false` solely because script checked `"sd_nga1_stream"` instead of firmware's `"sd_nga1"`.)*
-- **Open Backlog & `NOT_RUN`:**
-  - **12 FPS Performance Gate = `FAIL` (backlog):** all 6 scenes `p95=112–120 ms` (`>95 ms`, `tick_slip_p95=34–46 ms`); `art_studio` steady + Jukebox had `9` underruns & `psram_lg=159,744 B` (`-4 KiB` vs `160 KiB`).
-  - **30m Release Soak = `NOT_RUN`** (skipped due to `"sd_nga1_stream"` string typo).
-  - **Physical visual / speaker / servo / alarm / live Gemini Voice = `NOT_RUN`**.
-- **Decision:** **U2.3 Functional / NGP1 / 10m Stability = `PASS`** · **12 FPS Gate = `FAIL` (backlog)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
+- **U3.1 Report:** `docs/graphics/Nemo_Unified_U3_1_Report.md` (prior: `Nemo_Unified_U3_Attempt3_Report.md`)
+- **U3.1 Evidence:** `scenarios/dist/nemo_u3_bench/{u3_a3_reeval.json,u3_1_bench_results.json}` (`u3_a3_bench_results.json` preserved untouched)
+- **DB-001 Current State (RELEASED & CLEAN for Voice P4.2):** **`ota_1` running U2.3 (`f88adec`, SHA `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`)**, **`V2 = OFF`**, **`Bench Mode = OFF`**, **`Jukebox = stopped`**, `pack_revision="u2-approved6-v2"`, `pack_slot="approved6"`, `scenarios=50`, `uptime_s=3,503 s`, `psram_free=590,448 B`, `psram_largest=524,288 B`, `dma_free=11,931 B`, `dma_min=5,447 B`, `dma_largest=9,728 B`. Host locks: **`NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`, `NO_BENCH_PROCS`**. `ota_0`, NVS, SD `Library50` untouched.
+- **U3.1 Verified Findings:**
+  - **Strict evaluator (`u3_bench_eval.py`, `9/9` unit tests PASS):** checks exact `"sd_nga1"`, `paired_mode=True`, `u2-approved6-v2`, `approved6`, separates func/safety vs perf gate.
+  - **Attempt 3 Re-eval (`u3_a3_reeval.json`):** `6/6` functional NGP1 PASS; `5/6` steady func/safety PASS (`art_studio` failed `159,744 B`); `0/6` perf gate (`p95 > 95 ms`); `soak_10m_hw_safety_guards_held=true` (strict flag `false` on old raw counter).
+  - **U2.3 `Art Studio 60s` + Jukebox:** `func=PASS` (`sd_nga1`, `pair=True`, **`12.02 FPS`**, `psram_free=220,928–221,328 B`, **`psram_lg=188,416 B`**, `drops=0`, `dma_min=5,447 B`); `perf=FAIL` (`p95=112 ms`, `und=1`).
+  - **U2.3 `30m Soak`:** safely aborted at **`447.5 s` (`76/76` live `sd_nga1`, `fb=0`, `drops=0`, `min_dma=5,447 B`)** on **`psram_largest=139,264 B` (`<160 KiB`) while `psram_free=221,752 B` (0-byte leak → pure PSRAM heap fragmentation!)**.
+- **Candidate U2.3.1 (Offline Verified, NOT Flashed):** commit `d7b3841`, `scenarios/dist/nemo_u2_3_1_candidate/xiaozhi_u2_3_1_53d3973d.bin` (`4,674,032 B`, **SHA-256 `53d3973dcf8f3bffdf7da48eedd1a4473e6cc63e4fa2f37a0cdf3c08134f84a2`**, `DIRAM 51.46%` `+0 B`, `OTA free 18.95%`, Host Release + ASan/UBSan + `Library50` ALL PASS). Single contiguous PSRAM slab + `Close()` before alloc + `FreeSlotBuffers()` on `CancelScene`.
+- **Decision:** **DB-001 handed off CLEAN to Voice P4.2** · **U2.3.1 = `HOLD` awaiting Bro's SHA approval** · **12 FPS Perf Gate (`p95 <= 95 ms`, `0 underrun`) = `FAIL` (backlog)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
 
 ---
 
@@ -49,9 +46,9 @@
 
 ## Carried Rollback & Hardware Gates (P7 Scope)
 
-- **DB-001 Current:** `ota_1` running **U2.3 (`f88adec`, SHA `80f2e3ff…`)**, **`V2 = OFF`**, `u2-approved6-v2` (`pack_slot="approved6"`).
+- **DB-001 Current:** `ota_1` running **U2.3 (`f88adec`, SHA `80f2e3ff…`)**, **`V2 = OFF`**, `Bench Mode = OFF`, `Jukebox = stopped`, **released to Voice P4.2** (`NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`).
 - **Known-good Fallback:** Rev.12.1 (`145a023`, `cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d`) and U2.2 (`6b236a1`, `2ad9781b…`).
-- **Pending Release Gates:** (1) 30m release soak (fix `"sd_nga1_stream"` → `"sd_nga1"` in bench script), (2) 12 FPS pacing / `art_studio` PSRAM backlog decision, (3) Bro physical visual/audio/servo sign-off + 80 props / 34 anims review.
+- **Pending Release Gates:** (1) Bro approval to flash **U2.3.1 (`53d3973d…`)** after Voice P4.2 finishes, then re-run `Art Studio 60s` + full `30m soak >= 300 tr`, (2) 12 FPS pacing backlog (`p95 <= 95 ms`, `0 underrun`), (3) Bro physical visual/audio/servo sign-off + 80 props / 34 anims review.
 
 ---
 
