@@ -278,7 +278,7 @@ public:
     NgaPairedStreamer(const NgaPairedStreamer&) = delete;
     NgaPairedStreamer& operator=(const NgaPairedStreamer&) = delete;
 
-    bool AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes);
+    bool AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes, size_t comp_max_bytes = 0U);
     void FreeSlotBuffers();
     void FreePool();
 
@@ -350,6 +350,8 @@ private:
 
     std::array<Slot, kMaxRingSlots> slots_{};
     size_t   active_ring_slots_ = kRingSlots;
+    uint8_t* slot_slab_ = nullptr;
+    size_t   slot_slab_cap_ = 0;
     uint8_t* pair_comp_buf_ = nullptr;
     size_t   pair_comp_cap_ = 0;
     size_t   l2_slot_cap_ = 0;

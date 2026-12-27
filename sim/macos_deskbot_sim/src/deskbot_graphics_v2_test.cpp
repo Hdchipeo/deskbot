@@ -4159,12 +4159,18 @@ bool TestU23OpenLayerLeakFreeAndApproved6V2(lv_display_t* disp) {
                 return false;
             }
             rt.Stop(now_ms, "next_scene");
+            if (!check(!rt.Compositor().IsPairedPoolAllocated() && rt.Compositor().HasAnyActiveWorker(),
+                       "U2.3.1 Stop reclaims slot slab while keeping persistent worker alive")) {
+                rt.SetEnabled(false, now_ms);
+                lv_obj_clean(scr);
+                return false;
+            }
             now_ms += 20U;
         }
         rt.SetEnabled(false, now_ms);
         if (!check(!rt.Compositor().HasAnyActiveWorker() && !rt.Compositor().IsPairedPoolAllocated(),
                    "approved6-v2 teardown frees pools/workers")) return false;
-        std::puts("[PASS] U2.3 u2-approved6-v2: 6/6 approved scenes play via NGP1 paired mode (0 errors, 21/21 SHA verified)");
+        std::puts("[PASS] U2.3/U2.3.1 u2-approved6-v2: 6/6 approved scenes play via NGP1 paired slab (0 errors, slab freed on stop, worker reused, 21/21 SHA)");
     }
     lv_obj_clean(scr);
     return true;

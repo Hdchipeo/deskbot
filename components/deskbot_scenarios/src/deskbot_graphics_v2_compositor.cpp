@@ -428,6 +428,12 @@ void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
         l2_.streamer.FreePool();
         l3_.streamer.FreePool();
         paired_streamer_.FreePool();
+        FreeFallbackBuf(l2_.fallback_buf);
+        FreeFallbackBuf(l3_.fallback_buf);
+        l2_.fallback_buf = nullptr;
+        l3_.fallback_buf = nullptr;
+        l2_.fallback_cap = 0U;
+        l3_.fallback_cap = 0U;
     }
 }
 
@@ -1305,6 +1311,11 @@ void GraphicsV2Compositor::CancelScene(uint32_t generation, bool hard_hide) {
     paired_streamer_.CloseClip(generation);
     CloseLayer(l2_, generation, hard_hide);
     CloseLayer(l3_, generation, hard_hide);
+    // U2.3.1: reclaim bulk PSRAM slot slabs immediately on stop/idle while keeping persistent
+    // worker tasks alive (worker_starts stays 1 across consecutive scenes).
+    paired_streamer_.FreeSlotBuffers();
+    l2_.streamer.FreeSlotBuffers();
+    l3_.streamer.FreeSlotBuffers();
 }
 
 // ==============================================================================

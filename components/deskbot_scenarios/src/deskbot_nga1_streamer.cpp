@@ -14,6 +14,10 @@ namespace deskbot {
 
 namespace {
 
+constexpr size_t Align4(size_t n) {
+    return (n + 3U) & ~static_cast<size_t>(3U);
+}
+
 uint32_t PaceDueMs(uint32_t seq, uint8_t fps) {
     const uint32_t clamped = std::clamp<uint8_t>(fps, Nga1ClipStreamer::kMinFpsCap, Nga1ClipStreamer::kMaxFpsCap);
     return static_cast<uint32_t>((static_cast<uint64_t>(seq) * 1000ULL) / static_cast<uint64_t>(clamped));
@@ -1078,40 +1082,31 @@ NgaPairedStreamer::~NgaPairedStreamer() {
 void NgaPairedStreamer::SetActiveRingSlots(size_t slots) {
     const size_t clamped = std::clamp<size_t>(slots, kRingSlots, kMaxRingSlots);
     if (clamped == active_ring_slots_) return;
-    // Free any buffers above the new slot count cleanly before lowering active count.
-    if (pool_allocated_ && clamped < active_ring_slots_) {
-        CloseClip(0U);
-        for (size_t i = clamped; i < kMaxRingSlots; ++i) {
-            FreeBulk(slots_[i].l2_buf);
-            FreeBulk(slots_[i].l3_buf);
-            slots_[i].l2_buf = nullptr;
-            slots_[i].l3_buf = nullptr;
-            slots_[i].l2_cap = 0U;
-            slots_[i].l3_cap = 0U;
-            slots_[i].state = SlotState::kFree;
-        }
-    } else if (pool_allocated_ && clamped > active_ring_slots_) {
-        // Force reallocation on next OpenClip so newly enabled slots get buffers.
-        pool_allocated_ = false;
+    if (pool_allocated_) {
+        FreeSlotBuffers();
     }
     active_ring_slots_ = clamped;
 }
 
-bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes) {
+bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes, size_t comp_max_bytes) {
+    const bool comp_ok = (comp_max_bytes == 0U) ||
+                         (pair_comp_buf_ != nullptr && pair_comp_cap_ >= comp_max_bytes &&
+                          pair_comp_cap_ <= comp_max_bytes + 8192U);
     if (pool_allocated_ &&
         l2_slot_cap_ >= l2_max_bytes && l2_slot_cap_ <= l2_max_bytes + 8192U &&
-        l3_slot_cap_ >= l3_max_bytes && l3_slot_cap_ <= l3_max_bytes + 8192U) {
-        bool all_ok = true;
-        for (size_t i = 0; i < active_ring_slots_; ++i) {
+        l3_slot_cap_ >= l3_max_bytes && l3_slot_cap_ <= l3_max_bytes + 8192U &&
+        comp_ok) {
+        bool all_ok = (slot_slab_ != nullptr);
+        for (size_t i = 0; all_ok && i < active_ring_slots_; ++i) {
             if (!slots_[i].l2_buf || (l3_max_bytes > 0U && !slots_[i].l3_buf)) {
                 all_ok = false;
-                break;
             }
         }
         if (all_ok) return true;
     }
     FreeSlotBuffers();
-    if (l2_max_bytes == 0U || l2_max_bytes > kNga1MaxFrameBytes || l3_max_bytes > kNga1MaxFrameBytes) {
+    if (l2_max_bytes == 0U || l2_max_bytes > kNga1MaxFrameBytes || l3_max_bytes > kNga1MaxFrameBytes ||
+        comp_max_bytes > kNga1MaxFrameBytes * 2U) {
         std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_pool_bytes_oob");
         return false;
     }
@@ -1119,28 +1114,48 @@ bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes) {
     if (!lock_) lock_ = xSemaphoreCreateMutex();
     if (!lock_) return false;
 #endif
+    const size_t l2_aligned = Align4(l2_max_bytes);
+    const size_t l3_aligned = (l3_max_bytes > 0U) ? Align4(l3_max_bytes) : 0U;
+    const size_t comp_aligned = (comp_max_bytes > 0U) ? Align4(comp_max_bytes) : 0U;
+    const size_t per_slot = l2_aligned + l3_aligned;
+    const size_t total_bytes = active_ring_slots_ * per_slot + comp_aligned;
+
+    // Single contiguous PSRAM slab eliminates 4-6 separate TLSF headers & inter-block fragmentation.
+    slot_slab_ = AllocBulk(total_bytes);
+    if (!slot_slab_) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_slab_oom");
+        return false;
+    }
+    slot_slab_cap_ = total_bytes;
+    size_t off = 0U;
     for (size_t i = 0; i < active_ring_slots_; ++i) {
         Slot& s = slots_[i];
-        s.l2_buf = AllocBulk(l2_max_bytes);
-        if (!s.l2_buf) {
-            FreeSlotBuffers();
-            std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_l2_oom");
-            return false;
-        }
+        s.l2_buf = slot_slab_ + off;
         s.l2_cap = l2_max_bytes;
+        off += l2_aligned;
         if (l3_max_bytes > 0U) {
-            s.l3_buf = AllocBulk(l3_max_bytes);
-            if (!s.l3_buf) {
-                FreeSlotBuffers();
-                std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_l3_oom");
-                return false;
-            }
+            s.l3_buf = slot_slab_ + off;
             s.l3_cap = l3_max_bytes;
+            off += l3_aligned;
+        } else {
+            s.l3_buf = nullptr;
+            s.l3_cap = 0U;
         }
         s.state = SlotState::kFree;
     }
     for (size_t i = active_ring_slots_; i < kMaxRingSlots; ++i) {
+        slots_[i].l2_buf = nullptr;
+        slots_[i].l3_buf = nullptr;
+        slots_[i].l2_cap = 0U;
+        slots_[i].l3_cap = 0U;
         slots_[i].state = SlotState::kFree;
+    }
+    if (comp_max_bytes > 0U) {
+        pair_comp_buf_ = slot_slab_ + off;
+        pair_comp_cap_ = comp_max_bytes;
+    } else {
+        pair_comp_buf_ = nullptr;
+        pair_comp_cap_ = 0U;
     }
     l2_slot_cap_ = l2_max_bytes;
     l3_slot_cap_ = l3_max_bytes;
@@ -1151,17 +1166,27 @@ bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes) {
 void NgaPairedStreamer::FreeSlotBuffers() {
     CloseClip(0U);
     for (auto& s : slots_) {
-        FreeBulk(s.l2_buf);
-        FreeBulk(s.l3_buf);
         s.l2_buf = nullptr;
         s.l3_buf = nullptr;
         s.l2_cap = 0U;
         s.l3_cap = 0U;
         s.state = SlotState::kFree;
     }
-    FreeBulk(pair_comp_buf_);
-    pair_comp_buf_ = nullptr;
-    pair_comp_cap_ = 0U;
+    if (pair_comp_buf_ != nullptr) {
+        const bool in_slab = (slot_slab_ != nullptr) &&
+                             (pair_comp_buf_ >= slot_slab_) &&
+                             (pair_comp_buf_ < slot_slab_ + slot_slab_cap_);
+        if (!in_slab) {
+            FreeBulk(pair_comp_buf_);
+        }
+        pair_comp_buf_ = nullptr;
+        pair_comp_cap_ = 0U;
+    }
+    if (slot_slab_ != nullptr) {
+        FreeBulk(slot_slab_);
+        slot_slab_ = nullptr;
+        slot_slab_cap_ = 0U;
+    }
     l2_slot_cap_ = 0U;
     l3_slot_cap_ = 0U;
     pool_allocated_ = false;
@@ -1250,12 +1275,23 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
         return false;
     }
     const auto& hdr = reader_.Header();
-    if (!pool_allocated_ || l2_slot_cap_ < hdr.l2_max_raw_bytes || l3_slot_cap_ < hdr.l3_max_raw_bytes) {
-        if (!AllocatePool(hdr.l2_max_raw_bytes, hdr.l3_max_raw_bytes)) {
-            reader_.Close();
+    const uint32_t need_l2 = hdr.l2_max_raw_bytes;
+    const uint32_t need_l3 = hdr.l3_max_raw_bytes;
+    const uint32_t need_comp = reader_.MaxPairBytes();
+    if (!pool_allocated_ || l2_slot_cap_ < need_l2 || l3_slot_cap_ < need_l3 || pair_comp_cap_ < need_comp) {
+        // Close reader BEFORE allocating the single contiguous slab so entries_/FILE* buffers
+        // never create a fragmentation hole below the slab in PSRAM.
+#ifdef ESP_PLATFORM
+        if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
+        reader_.Close();
+        if (ext_io_mutex_) xSemaphoreGive(static_cast<SemaphoreHandle_t>(ext_io_mutex_));
+#else
+        reader_.Close();
+#endif
+        if (!AllocatePool(need_l2, need_l3, need_comp)) {
+            FreeSlotBuffers();
             return false;
         }
-        // AllocatePool closed the previous clip; re-open cleanly.
 #ifdef ESP_PLATFORM
         if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
         open_ok = reader_.Open(abs_path, io_unbuffered_.load(std::memory_order_acquire));
@@ -1268,18 +1304,6 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
             FreeSlotBuffers();
             return false;
         }
-    }
-    const uint32_t need_comp = reader_.MaxPairBytes();
-    if (!pair_comp_buf_ || pair_comp_cap_ < need_comp) {
-        FreeBulk(pair_comp_buf_);
-        pair_comp_buf_ = AllocBulk(need_comp);
-        if (!pair_comp_buf_) {
-            pair_comp_cap_ = 0U;
-            FreeSlotBuffers();
-            std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_comp_oom");
-            return false;
-        }
-        pair_comp_cap_ = need_comp;
     }
 #ifdef ESP_PLATFORM
     xSemaphoreTake(lock_, portMAX_DELAY);
