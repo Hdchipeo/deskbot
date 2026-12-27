@@ -457,19 +457,41 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             ws: ref.watch(wsClientProvider),
             online: device.ready,
           ),
-          ExpansionTile(
-            tilePadding: const EdgeInsets.symmetric(horizontal: 3),
-            title: const Text('Cách Nemo trò chuyện'),
-            subtitle: const Text('Vai trò, ngôn ngữ và luyện tiếng Anh'),
-            children: [
-              VoiceAssistantCard(
-                key: ValueKey('voice_${device.activeDeviceId}'),
-                deviceId: device.activeDeviceId!,
-                online: wsConnected,
-                api: ref.read(apiClientProvider),
-                showPreview: false,
+          const SizedBox(height: 12),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTileTheme(
+              data: NemoTheme.customizeAccordion,
+              child: ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                title: const Text('Cách Nemo trò chuyện',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: NemoTheme.accentDeep,
+                    )),
+                subtitle: const Text('Vai trò, ngôn ngữ và luyện tiếng Anh',
+                    style: TextStyle(fontSize: 12, color: NemoTheme.inkMuted)),
+                children: [
+                  CardTheme(
+                    data: const CardThemeData(
+                      margin: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(),
+                      color: Colors.transparent,
+                      surfaceTintColor: Colors.transparent,
+                      elevation: 0,
+                    ),
+                    child: VoiceAssistantCard(
+                      key: ValueKey('voice_${device.activeDeviceId}'),
+                      deviceId: device.activeDeviceId!,
+                      online: wsConnected,
+                      api: ref.read(apiClientProvider),
+                      showPreview: false,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
           const SizedBox(height: 12),
         ],

@@ -39,6 +39,14 @@ class NemoTheme {
   static const Color disabledDarkInk = Color(0xFFD1D5DB);
   static const Color disabledDarkBorder = Color(0xFF4B5563);
 
+  static const customizeAccordion = ExpansionTileThemeData(
+    tilePadding: EdgeInsets.zero,
+    shape: Border(),
+    collapsedShape: Border(),
+    backgroundColor: Colors.transparent,
+    collapsedBackgroundColor: Colors.transparent,
+  );
+
   // Compatibility aliases
   static const Color background = canvas;
   static const Color surface = surfaceSoft;

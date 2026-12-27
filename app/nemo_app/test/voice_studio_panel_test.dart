@@ -265,16 +265,23 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.textContaining('Robot ngoại tuyến'), findsOneWidget);
-        final first = tester
-            .getTopLeft(find.byKey(const ValueKey('voice-preset-zephyr-b')));
-        final second = tester.getTopLeft(
+        expect(find.byType(Card), findsOneWidget);
+        final card = tester.getTopLeft(find.byType(Card));
+        final title = tester.getTopLeft(find.text('Giọng của Nemo'));
+        expect(title - card, const Offset(16, 16));
+        final first =
+            tester.getRect(find.byKey(const ValueKey('voice-preset-zephyr-b')));
+        final second = tester.getRect(
             find.byKey(const ValueKey('voice-preset-sadachbia-bypass')));
-        expect(second.dy, greaterThan(first.dy));
+        expect(first.height, greaterThanOrEqualTo(56));
+        expect(second.height, greaterThanOrEqualTo(56));
+        expect(second.top, closeTo(first.bottom + 1, 0.01));
+        final play = find.byKey(const ValueKey('voice-listen-zephyr-b'));
+        expect(tester.getSize(play).width, greaterThanOrEqualTo(48));
+        expect(tester.getSize(play).height, greaterThanOrEqualTo(48));
         expect(
-            tester
-                .getSize(find.byKey(const ValueKey('voice-listen-zephyr-b')))
-                .height,
-            greaterThanOrEqualTo(48));
+            tester.widget<IconButton>(play).style?.foregroundColor?.resolve({}),
+            NemoTheme.accent);
       }
     }
     await tester.pumpWidget(const SizedBox());
