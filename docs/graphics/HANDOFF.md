@@ -1,6 +1,10 @@
-# Nemo Unified Release — M5 Early Smoke `PASS/HOLD` (U2.3 Frozen, `V2=OFF`) · 48h Dwell Running
+# Nemo Unified Release — M5-A `PARTIAL / BLOCKED` (DB-001 Unplugged) · 48h Dwell `42/576 PASS`
 
-- **Active RC1 Branch:** `release/nemo-unified-rc1` (M4.1 test-fix `ca766f532c6cf9f85d577ce1a97b34424ba1fa08`, cut from `5fcff71bd89cd951749cc23c06ceed6a1905293c`)
+- **Active RC1 Branch:** `release/nemo-unified-rc1` (M5 report `fac94a2`, CI [`52086531118`](https://github.com/Hdchipeo/deskbot/actions/runs/52086531118) `success`)
+- **M5-A Real Voice & Fallback Report:** `docs/graphics/Nemo_Release_M5_A_Voice_Report.md` (evidence: `scenarios/dist/nemo_m5_a_voice/`, redacted clean)
+  - **PASS (Offline):** Native DSP 6-tone Vietnamese 24 kHz (`1 sess: p95=60.274 ms`, `5 sess: p95=65.818 ms`, `10 sess: 89.658 ms`); segregated `SIMULATOR_ONLY` `pilot_client.py` v2 + native DSP (`5/5` turns, `p50=52.7 ms`, `p95=53.1 ms`, barge-in `3` frames, `dsp_degraded=False`, `0` underrun).
+  - **BLOCKED / PENDING RESTORE:** DB-001 was physically picked up & unplugged at `2026-12-27T12:02:51Z` (`IMU picked_up` → `tilted_side -52.0°` → `Errno 6`, `USB_UNPLUGGED`, `Deskbot offline`) right after switching `voice_gateway_config` to LAN mock `:18081` (`fallback_to_xiaozhi=true, hello_timeout_ms=3000`). **Restore immediately to live preflight `mode="xiaozhi"` (`~/.nemo_bench_backups/db001_m5_early_smoke/voice_gateway_m5a_orig.json`) when DB-001 reconnects**, then run real wake/6-tone/multi-turn/barge-in/reconnect/`:18082` timeout fallback & `run_jukebox_rpc_audit.py` (10 cycles `0 ms` settle).
+  - **Host Clean:** Lock released, `m5a_gw_token` & temp WAV deleted, ports `:18081`/`:18082` free, Mac volume `6`, `0` diff on `M4_RC1_Manifest.json`/`firmware/`/`cloud/`/`services/`/`app/`.
 - **M5 Early Smoke Report:** `docs/graphics/Nemo_M5_Early_Smoke_Report.md` (evidence: `scenarios/dist/nemo_m5_early_smoke/`, redacted clean)
   - **DB-001 Read-Only Verification:** `ota_1` SHA-256 = `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8` (**exact frozen U2.3, 0 reflash**), `otadata` active `ota_1` (`seq=30`, CRC OK), private backup in `~/.nemo_bench_backups/db001_m5_early_smoke/` (`chmod 600`).
   - **Staging Cloud Synthetic Smoke:** **`PASS`** (unauth `401`, admin `["stg-bot-01","stg-bot-02"]`, temp `stg-smk-882c` picker/403/Voice preset sync + stale `409`, cleaned & `device_credentials` revoked). DB-001 Cloud Control Plane URL redirect = **`HOLD`** (hardcoded in `deskbot_cloud_bridge.cc` on frozen U2.3).
@@ -11,7 +15,7 @@
 - **Live Isolated Staging (zero prod data, zero paid upgrade):**
   - Studio: `https://staging-deskbot.chotdiy.store` · API: `https://staging-api.chotdiy.store` · Flutter Web PWA: `https://staging-nemo.chotdiy.store/app/`
   - Worker: `deskbot-cloud-staging` (active post-rollback **`3c8bb987-0fb0-4922-8334-ace7633014f0`**) · D1: `deskbot-nemo-db-staging` (`0c1d4a47-5ca0-4292-a070-545e8f63672f`, `0001..0012`) · R2: `deskbot-sd-staging-stg`, `deskbot-voice-previews-stg`
-  - Mock Gateway: `http://127.0.0.1:18080` (`task-6513` running) · 48h dwell daemon **`IN_PROGRESS`** (`task-6571`, cycles **`8/576 PASS`**, `failures_total=0`, end `2026-12-29T08:37:17Z`, `scenarios/dist/nemo_m4_rc1/dwell_48h_log.jsonl`)
+  - Mock Gateway: `http://127.0.0.1:18080` (`task-6513` running) · 48h dwell daemon **`IN_PROGRESS`** (`task-6571`, cycles **`42/576 PASS`**, `failures_total=0`, end `2026-12-29T08:37:17Z`, `scenarios/dist/nemo_m4_rc1/dwell_48h_log.jsonl`)
 - **Live Gates:** **G1** `PASS` *(CF Access app `CF_ACCESS_AUD` dashboard pending)* · **G2** `PASS` · **G6** `PASS` (D1 backup `25K` `1efdefd4…` + `wrangler rollback` `fb0547df→3c8bb987` + `8/8` re-verified) · **G5** `HOLD` (no local keystore / no ADP — PWA active) · **G8** `HOLD` (`V2=OFF`).
 - **CI (all `SUCCESS`):** RC1 M4.1 Unified [`52083294670`](https://github.com/Hdchipeo/deskbot/actions/runs/52083294670) (`4/4` on `ca766f5`) · Integration Unified [`52075178447`](https://github.com/Hdchipeo/deskbot/actions/runs/52075178447) · Android unsigned [`52075113018`](https://github.com/Hdchipeo/deskbot/actions/runs/52075113018) · iOS unsigned [`52075113034`](https://github.com/Hdchipeo/deskbot/actions/runs/52075113034).
 - **Merged PRs:** **PR #3 (M0)** `0f355b6` · **PR #1 (M1)** `26b586b` · **PR #2 (M2)** `676b7c6` · **PR #4 (M3/M3.1)** `0f1f3cb`
