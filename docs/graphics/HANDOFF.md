@@ -1,13 +1,13 @@
 # Nemo Unified Release — M4 RC1 & Isolated Staging LIVE (`V2=OFF`) · 48h Dwell Running
 
-- **Active RC1 Branch:** `release/nemo-unified-rc1` (from `integration/nemo-voice-graphics-v2` @ `5fcff71bd89cd951749cc23c06ceed6a1905293c`)
-- **M4 Report & Manifest:** `docs/graphics/Nemo_Release_M4_RC1_Report.md` · `docs/release/M4_RC1_Manifest.json`
+- **Active RC1 Branch:** `release/nemo-unified-rc1` (code test-fix `ca766f532c6cf9f85d577ce1a97b34424ba1fa08`, cut from `5fcff71bd89cd951749cc23c06ceed6a1905293c`)
+- **M4 & M4.1 Reports / Manifest:** `docs/graphics/Nemo_Release_M4_1_CI_Fix_Report.md` · `docs/graphics/Nemo_Release_M4_RC1_Report.md` · `docs/release/M4_RC1_Manifest.json`
 - **Live Isolated Staging (zero prod data, zero paid upgrade):**
   - Studio: `https://staging-deskbot.chotdiy.store` · API: `https://staging-api.chotdiy.store` · Flutter Web PWA: `https://staging-nemo.chotdiy.store/app/`
   - Worker: `deskbot-cloud-staging` (active post-rollback **`3c8bb987-0fb0-4922-8334-ace7633014f0`**) · D1: `deskbot-nemo-db-staging` (`0c1d4a47-5ca0-4292-a070-545e8f63672f`, `0001..0012`) · R2: `deskbot-sd-staging-stg`, `deskbot-voice-previews-stg`
-  - Mock Gateway: `http://127.0.0.1:18080` (daemon running, `pilot_client.py` `49.5 ms`, barge-in clean) · 48h dwell daemon **`IN_PROGRESS`** (cycle #1 `PASS`, end `2026-12-29T08:37:17Z`, `scenarios/dist/nemo_m4_rc1/dwell_48h_log.jsonl`)
+  - Mock Gateway: `http://127.0.0.1:18080` (daemon running, `pilot_client.py` `49.5 ms`, barge-in clean) · 48h dwell daemon **`IN_PROGRESS`** (cycles `1–2/576 PASS`, `failures_total=0`, end `2026-12-29T08:37:17Z`, `scenarios/dist/nemo_m4_rc1/dwell_48h_log.jsonl`)
 - **Live Gates:** **G1** `PASS` *(CF Access app `CF_ACCESS_AUD` dashboard pending)* · **G2** `PASS` · **G6** `PASS` (D1 backup `25K` `1efdefd4…` + `wrangler rollback` `fb0547df→3c8bb987` + `8/8` re-verified) · **G5** `HOLD` (no local keystore / no ADP — PWA active) · **G8** `HOLD` (`V2=OFF`).
-- **CI (all `SUCCESS`):** Unified [`52075178447`](https://github.com/Hdchipeo/deskbot/actions/runs/52075178447) · Android unsigned [`52075113018`](https://github.com/Hdchipeo/deskbot/actions/runs/52075113018) · iOS unsigned [`52075113034`](https://github.com/Hdchipeo/deskbot/actions/runs/52075113034).
+- **CI (all `SUCCESS`):** RC1 M4.1 Unified [`52083294670`](https://github.com/Hdchipeo/deskbot/actions/runs/52083294670) (`4/4` on `ca766f5`) · Integration Unified [`52075178447`](https://github.com/Hdchipeo/deskbot/actions/runs/52075178447) · Android unsigned [`52075113018`](https://github.com/Hdchipeo/deskbot/actions/runs/52075113018) · iOS unsigned [`52075113034`](https://github.com/Hdchipeo/deskbot/actions/runs/52075113034).
 - **Merged PRs:** **PR #3 (M0)** `0f355b6` · **PR #1 (M1)** `26b586b` · **PR #2 (M2)** `676b7c6` · **PR #4 (M3/M3.1)** `0f1f3cb`
 - **Preserved Backlog Branch:** `origin/backlog/v2-psram-slab-exp` (`8bce3be8b990b1d7865e4d1aab365b10d145ee20`)
 - **Frozen Wave-1 Firmware Baseline:** **U2.3** (`f88adecae1433fc81dd2160df35f99ab3e656736`, SHA-256 `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`, `4,673,968 B`, `V2=OFF`, **`0 B` diff**)
