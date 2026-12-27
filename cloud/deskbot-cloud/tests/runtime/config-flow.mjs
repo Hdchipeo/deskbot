@@ -73,6 +73,35 @@ try{
   pass('two authenticated devices, cross-key rejection, no default ID, same file ID isolated in R2');
 
   const owner=race[0].ok?a:b, stranger=race[0].ok?b:a;
+  const issueA=async()=> (await (await call('/device/pairing-code',device,'0','POST',JSON.stringify({device_id:device}))).json()).code;
+  assert.equal((await claim(stranger,await issueA())).status,200);
+  const studioApi=(path='',headers={})=>fetch(base+'/api/studio/devices'+path,{headers});
+  const bearer=token=>({ Authorization:'Bearer '+token });
+  const idOf=robot=>robot.device_id;
+  assert.equal((await studioApi()).status,401);
+  assert.equal((await studioApi('',{cookie,Authorization:'Bearer invalid'})).status,401);
+  const adminRows=(await (await studioApi('',{cookie})).json()).devices;
+  assert.deepEqual(adminRows.map(idOf).sort(),[device,'local-b'].sort());
+  assert.equal(adminRows.find(row=>row.device_id==='local-b').presence,'unknown');
+  assert.doesNotMatch(JSON.stringify(adminRows),/key_hash|hardware_id|owner_user_id|mcp_endpoint_url/);
+  assert.deepEqual((await (await studioApi('',bearer(owner))).json()).devices.map(idOf),['local-b']);
+  assert.deepEqual((await (await studioApi('',bearer(stranger))).json()).devices.map(idOf),[device]);
+  assert.equal((await studioApi('/'+device+'/status',bearer(owner))).status,403);
+  assert.equal((await studioApi('/unlisted-robot/status',{cookie})).status,404);
+  assert.equal((await fetch(base+'/ws/client?scope=studio&device='+device,{headers:bearer(owner)})).status,403);
+  assert.equal((await fetch(base+'/ws/client?scope=studio&device=unlisted-robot',{headers:{cookie}})).status,404);
+  pass('Studio discovery: two owners, two robots, fleet admin, no cross-owner metadata or scope upgrade');
+  const previous=await open('/ws/client?scope=studio&device='+device,bearer(stranger));
+  const seen=[];
+  previous.addEventListener('message',event=>seen.push(JSON.parse(event.data)));
+  previous.send(JSON.stringify({type:'rpc',cmd:'get_status',req_id:'authorized',device_id:device}));
+  await until(()=>seen.some(message=>message.type==='rpc_reply' && message.req_id==='authorized'),'authorized Studio ACK');
+  assert.equal((await fetch(base+'/api/v1/devices/'+device,{method:'DELETE',headers:bearer(stranger)})).status,200);
+  await until(()=>previous.readyState===3,'former Studio owner disconnected');
+  assert.equal((await studioApi('/'+device+'/status',bearer(stranger))).status,403);
+  assert.equal((await fetch(base+'/ws/client?scope=studio&device='+device,{headers:bearer(stranger)})).status,403);
+  assert.equal((await fetch(base+'/api/device/'+device+'/release-transfer',{method:'POST',headers:{cookie}})).status,200);
+  pass('Studio scoped RPC and ACK matched; revoked owner cannot read status or reconnect');
   const codeA=(await (await call('/device/pairing-code',device,'0','POST',JSON.stringify({device_id:device}))).json()).code;
   assert.equal((await claim(owner,codeA)).status,200);
   const api=(id,route,body,token=owner,method=body?'POST':'GET')=>fetch(base+'/api/v1/devices/'+id+route,{
@@ -119,13 +148,14 @@ try{
   dom=new JSDOM(html,{url:base+'/',runScripts:'outside-only'});const w=dom.window;
   const errors=[];w.addEventListener('error',e=>errors.push(String(e.error)));
   w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};w.crypto.randomUUID=randomUUID;
-  w.document.getElementById('deviceId').value=device;
+  w.AbortSignal=AbortSignal;w.AbortController=AbortController;
+  w.localStorage.setItem('nemo-studio-device:session:admin@deskbot.chotdiy.store',device);
   w.fetch=(path,options={})=>{const url=new URL(path,base);assert.equal(url.origin,base);return fetch(url,{...options,headers:{cookie,...options.headers}})};
   w.WebSocket=class extends WebSocket{constructor(url){super(url,{headers:{cookie}});sockets.push(this)}};
   w.eval(studio+'\n'+[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).join('\n'));
   heartbeat=setInterval(()=>{if(dev.readyState===1)dev.send(JSON.stringify(status()))},1000);
   const text=()=>w.document.getElementById('toast').textContent;
-  await until(()=>w.document.getElementById('devState').textContent==='Sẵn sàng','live dashboard');pass('HTTP status + actual client/device WebSocket');
+  await until(()=>w.document.getElementById('devState').textContent==='Đã kết nối robot','live dashboard');pass('HTTP status + actual client/device WebSocket');
   w.chooseTheme('night_red');await w.applyEyeTheme();assert.equal(disk.theme,'night_red');assert.match(w.document.getElementById('homeTheme').textContent,/night red/);assert.match(text(),/lưu.*NVS/);pass('ACK-only confirmed eye save without extra telemetry');
   mode='nvs-fail';w.chooseTheme('warm_amber');await w.applyEyeTheme();assert.equal(disk.theme,'night_red');assert.equal(runtime.theme,'night_red');assert.match(text(),/NVS commit failed/);pass('NVS failure leaves runtime and stored theme unchanged');
   mode='mismatch';await w.applyEyeTheme();assert.match(text(),/không khớp/);assert.equal(w.document.getElementById('eyeThemeSel').value,'warm_amber');pass('mismatched firmware ACK preserves draft');
@@ -134,8 +164,8 @@ try{
   mode='verified';w.document.getElementById('micCfgGain1').value='21';await w.saveMicConfig();assert.equal(disk.mic.mic1_gain_db,21);assert.match(text(),/Đã lưu thông số thu âm/);pass('microphone save with explicit persisted scope');
   w.document.getElementById('subCfgColor').value='#12ab34';await w.saveSubtitleConfig();assert.equal(disk.sub.text_color,'#12AB34');assert.match(text(),/lưu.*NVS/);pass('subtitle save and normalized color readback');
   // Simulate reboot of the test robot: rebuild RAM from the separate fake disk.
-  dev.close();await until(()=>w.document.getElementById('devState').textContent==='Robot offline','offline');runtime=structuredClone(disk);await robot();await until(()=>w.document.getElementById('eyeThemeSel').value==='ice_crystal'&&w.document.getElementById('devState').textContent==='Sẵn sàng','reconnect');pass('simulated device restart restores stored theme');
-  dev.close();await until(()=>w.document.getElementById('devState').textContent==='Robot offline','offline final');const count=commands.filter(c=>c.cmd==='set_eye_theme').length;await w.applyEyeTheme();assert.equal(commands.filter(c=>c.cmd==='set_eye_theme').length,count);pass('offline configuration sends no write');
+  dev.close();await until(()=>w.document.getElementById('devState').textContent==='Robot ngoại tuyến','offline');runtime=structuredClone(disk);await robot();await until(()=>w.document.getElementById('eyeThemeSel').value==='ice_crystal'&&w.document.getElementById('devState').textContent==='Đã kết nối robot','reconnect');pass('simulated device restart restores stored theme');
+  dev.close();await until(()=>w.document.getElementById('devState').textContent==='Robot ngoại tuyến','offline final');const count=commands.filter(c=>c.cmd==='set_eye_theme').length;await w.applyEyeTheme();assert.equal(commands.filter(c=>c.cmd==='set_eye_theme').length,count);pass('offline configuration sends no write');
   assert.deepEqual(errors,[]);pass('no dashboard script errors');
   fs.mkdirSync(new URL('../../design/',import.meta.url),{recursive:true});
   fs.writeFileSync(new URL('../../design/config-sync-local-runtime-2026-12-13.json',import.meta.url),JSON.stringify({at:new Date().toISOString(),origin:base,production_accessed:false,hardware_flash_tested:false,nvs:'separate fake disk; native NVS helper fault-injection is a separate test',checks,ok:true},null,2)+'\n');

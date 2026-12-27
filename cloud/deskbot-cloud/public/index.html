@@ -65,15 +65,14 @@
     .menu-toggle { display:none; }
     .device-bar { border-top:1px solid var(--border); padding:8px 0; }
     .device-switch { display:flex; justify-content:flex-end; flex-wrap:wrap; align-items:center; gap:10px; font-size:11px; }
-    .device-switch .device-label { margin-right:auto; font-size:10px; letter-spacing:.08em; color:var(--muted); }
-    .device-switch input { width:126px; min-height:32px; padding:5px 10px; font-size:11px; }
-    .device-switch button { min-height:32px; padding:5px 12px; font-size:11px; }
+    .device-switch select { width:clamp(230px,30vw,400px); min-height:44px; padding:8px 12px; font-size:14px; text-overflow:ellipsis; color:var(--text); background:#fff; }
+    .device-switch button { min-height:44px; padding:5px 12px; font-size:11px; }
     #authBadge { max-width:220px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:10px; }
     body[data-page=home]:not(.is-scrolled) .app-header { background:rgba(11,11,14,.34); border-color:var(--dark-border); color:#fff; }
     body[data-page=home]:not(.is-scrolled) .app-header .tab-btn { color:#bfbfc5; }
     body[data-page=home]:not(.is-scrolled) .app-header .tab-btn.active { color:#fff; }
     body[data-page=home]:not(.is-scrolled) .device-bar { border-color:var(--dark-border); }
-    body[data-page=home]:not(.is-scrolled) .device-switch input,body[data-page=home]:not(.is-scrolled) .device-switch button,body[data-page=home]:not(.is-scrolled) #authBadge { background:transparent; color:#eee; border-color:#ffffff40; }
+    body[data-page=home]:not(.is-scrolled) .device-switch button,body[data-page=home]:not(.is-scrolled) #authBadge { background:transparent; color:#eee; border-color:#ffffff40; }
     body[data-page=home]:not(.is-scrolled) .device-label { color:#a1a1aa; }
     .preview-banner { background:#fff1df; color:#754714; font-size:11px; padding:7px 18px; display:flex; align-items:center; justify-content:center; gap:12px; flex-wrap:wrap; text-align:center; }
     .preview-banner button { font-size:10px; padding:4px 10px; min-height:28px; background:transparent; border-color:#cfb38f; }
@@ -204,12 +203,12 @@
       .device-label { display:none; }.device-switch { justify-content:flex-start; }.device-switch #authBadge { margin-left:auto; max-width:180px; }.story-split { gap:35px; }.story-photo { height:490px; }.utility-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.scenario-grid { gap:18px; }.scenario-art { height:190px; }
     }
     @media (max-width:760px) {
-      html { scroll-padding-top:155px; }.site-width,.main-content { width:calc(100% - 40px); }.utility-links { gap:12px; }.utility-links a:last-child { display:none; }.utility-bar { font-size:10px; }.wordmark { font-size:21px; }.device-switch { gap:7px; }.device-switch input { width:110px; }.device-switch #authBadge { display:none; }.device-switch .connect-label { display:none; }.device-bar { padding:9px 0; }.device-switch .device-refresh { margin-left:auto; }
+      html { scroll-padding-top:155px; }.site-width,.main-content { width:calc(100% - 40px); }.utility-links { gap:12px; }.utility-links a:last-child { display:none; }.utility-bar { font-size:10px; }.wordmark { font-size:21px; }.device-switch { gap:7px; }.device-switch select { width:110px; }.device-switch #authBadge { display:none; }.device-switch .connect-label { display:none; }.device-bar { padding:9px 0; }.device-switch .device-refresh { margin-left:auto; }
       .story-hero { margin-top:-122px; padding:176px 0 90px; min-height:780px; }.story-hero-image { width:100%; height:100%; object-position:50% 57%; }.story-hero:after { background:linear-gradient(#0b0b0ef5 0%,#0b0b0ed9 29%,#0b0b0e22 65%,#0b0b0e80 100%); }.hero-content { text-align:center; }.hero-content h1 { margin:22px 0 18px; }.hero-content .lead { max-width:460px; font-size:16px; margin-inline:auto; }.hero-actions { justify-content:center; gap:11px; }.hero-actions button { padding:12px 20px; font-size:13px; }.hero-metadata { justify-content:center; margin-top:300px; gap:10px; }.hero-caption { right:20px; bottom:85px; font-size:9px; }.hero-arch { height:42px; }
       .story-section { padding:70px 0 80px; }.story-section h2,.section-intro h2 { margin-top:13px; }.story-section p,.section-intro p { font-size:16px; }.story-split { grid-template-columns:1fr; gap:32px; }.story-photo { height:410px; }.device-overview .story-photo { order:2; }.metrics { gap:12px; }.metric { padding:17px; }.metric .value { font-size:26px; }.section-intro { margin-bottom:32px; }.curved-top { margin-top:35px; }.curved-top:before { height:36px; top:-35px; }.watermark-photo:before { font-size:140px; top:-30px; }.action-card { align-items:flex-start; flex-direction:column; }.scenario-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }.scenario-art { height:175px; }.scenario-info h3 { font-size:19px; }.scenario-info { padding:18px; }.scenario-bottom button { width:100%; }.art-number { font-size:8px; top:12px; left:12px; }.eyebrow { font-size:11px; }.utility-card { padding:24px; }.utility-card h3 { font-size:22px; }.phone-section .story-split { gap:50px; }.phone-frame { margin-top:10px; }.photo-grid { grid-template-columns:repeat(6,150px); gap:12px; }.photo-dialog { padding:12px; }.photo-dialog-image { height:66dvh; }.footer-grid { grid-template-columns:1fr 1fr; gap:30px; }.footer-brand { grid-column:1/-1; }.footer-bottom { flex-direction:column; }.page-heading { align-items:flex-start; flex-direction:column; }.library-toolbar input { flex-basis:100%; }.library-toolbar select { flex:1; }.main-content { padding-top:32px; }.card { padding:20px; }.scenario-card { padding:0; }.library-summary { font-size:11px; }.row>input[style*="flex:1"],.row>select[style*="flex:1"] { min-width:100px; }.preview-banner { font-size:10px; }.section-dock button { padding-inline:14px; }
     }
-    @media (max-width:420px) { .scenario-grid { grid-template-columns:1fr; }.scenario-art { height:260px; }.scenario-bottom { flex-direction:row; align-items:center; }.scenario-bottom button { width:auto; }.utility-grid { grid-template-columns:1fr; }.utility-card { min-height:185px; }.hero-content .hero-tag { font-size:10px; }.hero-actions button { padding:11px 16px; font-size:12px; }.device-switch { gap:6px; }.device-switch input { width:95px; }.device-switch button { padding-inline:10px; }.metric .eyebrow { font-size:8px; }.metric { padding:15px; }.story-photo { height:365px; } }
-    @media (pointer:coarse) { input,select { font-size:16px; } button,.tab-btn,.scenario-bottom button { min-height:44px; }.device-switch input,.device-switch button { min-height:38px; } }
+    @media (max-width:420px) { .scenario-grid { grid-template-columns:1fr; }.scenario-art { height:260px; }.scenario-bottom { flex-direction:row; align-items:center; }.scenario-bottom button { width:auto; }.utility-grid { grid-template-columns:1fr; }.utility-card { min-height:185px; }.hero-content .hero-tag { font-size:10px; }.hero-actions button { padding:11px 16px; font-size:12px; }.device-switch { gap:6px; }.device-switch select { width:95px; }.device-switch button { padding-inline:10px; }.metric .eyebrow { font-size:8px; }.metric { padding:15px; }.story-photo { height:365px; } }
+    @media (pointer:coarse) { input,select { font-size:16px; } button,.tab-btn,.scenario-bottom button { min-height:44px; }.device-switch select,.device-switch button { min-height:44px; } }
     @media (prefers-reduced-motion:reduce) { *,*:before,*:after { transition:none!important; animation:none!important; scroll-behavior:auto!important; } }
     /* Shared tool pages: the same type, spacing and surfaces as the overview. */
     html { scroll-padding-top:calc(var(--header-height,122px) + 24px); }
@@ -249,7 +248,7 @@
     @media(max-width:1000px) { .resource-layout,.pairing-layout { grid-template-columns:1fr; }.music-player { grid-template-columns:230px minmax(0,1fr); }.player-body { padding:30px; }.customization-grid { grid-template-columns:1fr; }.customization-grid .row>select,.customization-grid .row>input { flex-basis:auto!important; }.schedule-layout,#tab-mic>.grid { grid-template-columns:1fr; }.card-heading h2,.list-heading h2 { font-size:24px; } }
     @media(max-width:760px) {
       .story-hero { padding-top:calc(var(--header-height,122px) + 48px); }
-      .nav-row { min-height:64px; }.device-switch { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; }.device-presence { grid-column:1/-1; font-size:11px; }.device-switch input { width:100%; font-size:16px; min-height:42px; }.device-switch button { min-height:42px; font-size:12px; }.device-switch .device-refresh { margin:0; min-width:42px; }.device-switch #logoutBtn { grid-column:1/-1; justify-self:end; }.device-bar { padding:9px 0 12px; }.device-switch .device-label { display:none; }
+      .nav-row { min-height:64px; }.device-switch { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; }.device-presence { grid-column:1/-1; font-size:11px; }.device-switch select { width:100%; font-size:16px; min-height:44px; }.device-switch button { min-height:44px; font-size:12px; }.device-switch .device-refresh { margin:0; min-width:44px; }.device-switch #logoutBtn { grid-column:1/-1; justify-self:end; }.device-bar { padding:9px 0 12px; }.device-switch .device-label { display:none; }
       .page-badge { display:none; }.panel:not(#tab-home) .page-heading { padding-bottom:24px; margin-bottom:26px; }.page-heading p { font-size:14px; }.page-heading .eyebrow { font-size:10px; }
       .card,.upload-card,.browser-card,.pairing-card,.log-card,.clock-card { padding:22px; }.card-heading { margin-bottom:24px; }.form-grid { gap:12px; }.field input,.field select,.library-toolbar input,.library-toolbar select { font-size:16px; }.library-toolbar { padding:15px; gap:10px; }.library-toolbar select { min-width:0; width:100%; }.library-toolbar button { width:100%; }.customization-panel summary { font-size:18px; }.scenario-card { padding:0; }
       .dropzone { padding:30px 14px; }.path-toolbar { flex-wrap:wrap; }.path-toolbar input { flex-basis:100%; min-height:44px; width:100%; font-size:16px; }.path-toolbar button { flex:1; }.folder-shortcuts button { min-height:40px; }.resource-list { min-height:160px; }.list .item { padding:15px; gap:14px; }.list .item>.row { flex-basis:100%; }.list .item button { min-height:44px; }
@@ -454,7 +453,12 @@
             <button class="tab-btn" data-tab="voice" onclick="navigate('voice')"><span class="nav-index">08</span>Giọng nói</button>
           </div></nav>
         </div>
-        <div class="device-bar"><div class="site-width device-switch"><span class="device-label mono">NGƯỜI BẠN ĐỂ BÀN</span><span class="device-presence"><span id="devDot" class="dot"></span><span id="devState" role="status">Chưa kết nối</span></span><label class="connect-label" for="deviceId">Thiết bị</label><input id="deviceId" value="" aria-label="Mã thiết bị" maxlength="23" /><button id="connectButton" onclick="connectWs()">Kết nối</button><button class="device-refresh" onclick="refreshStatus()" title="Đọc lại trạng thái từ Deskbot" aria-label="Làm mới trạng thái"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"/></svg></button><span id="authBadge" class="pill">Chưa xác thực</span><button id="logoutBtn" class="hidden" onclick="doLogout()">Đăng xuất</button></div></div>
+        <div class="device-bar"><div class="site-width device-switch">
+          <select id="deviceId" aria-label="Chọn Deskbot" disabled><option value="">Chọn Deskbot</option></select>
+          <button class="device-refresh" onclick="loadStudioDevices(true)" title="Làm mới danh sách và kết nối" aria-label="Làm mới thiết bị"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"/></svg></button>
+          <span class="device-presence"><span id="devDot" class="dot" aria-hidden="true"></span><span id="devState" role="status">Đang kiểm tra phiên</span></span>
+          <span id="authBadge" class="pill">Chưa xác thực</span><button id="logoutBtn" class="hidden" onclick="doLogout()">Đăng xuất</button>
+        </div></div>
       </header>
       <button class="mobile-backdrop" id="mobileBackdrop" aria-label="Đóng điều hướng" onclick="toggleMenu(false)"></button>
       <main class="main-content" id="mainContent" tabindex="-1">
@@ -558,7 +562,7 @@
             <div class="eyebrow">TRẠNG THÁI THIẾT BỊ</div><h3>Trạng thái phần cứng</h3>
             <div class="stat-val" id="telBatt">--%</div>
             <div class="stat-sub" id="telMem">Heap: -- · PSRAM: -- · SD: -- MB</div>
-            <div class="stat-sub" id="telInfo">Kịch bản: -- · Âm thanh: -- · Theme: --</div><div id="memoryStats" class="memory-stats"></div>
+            <div class="stat-sub" id="telInfo">Kịch bản: -- · Âm thanh: -- · Theme: --</div><div class="stat-sub" id="studioFirmware" hidden></div><div id="memoryStats" class="memory-stats"></div>
           </div>
           <div class="card">
             <h3>Giao diện mắt & gói âm thanh</h3><div id="themeSwatches" class="theme-swatches" role="group" aria-label="Chọn giao diện mắt"></div><p class="stat-sub">Màu minh họa cho 8 theme. Nhấn Áp dụng để đổi trên robot.</p>
@@ -868,7 +872,7 @@
       <!-- TAB 6: PAIRING & LOGS -->
       <section id="tab-pair" class="panel" aria-labelledby="pairTitle">
         <div class="page-heading"><div><div class="eyebrow">07 / KẾT NỐI THIẾT BỊ</div><h1 id="pairTitle">Kết nối & Nhật ký</h1><p>Một kết nối rõ ràng. Mọi phản hồi trong tầm mắt.</p></div><button onclick="refreshStatus()">Làm mới trạng thái <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-refresh-cw"/></svg></button></div>
-        <div class="grid pairing-layout"><div class="card pairing-card"><div class="card-heading"><div class="eyebrow">KẾT NỐI DESKBOT</div><h2>Cùng một không gian.</h2><p>Dùng mã thiết bị ở thanh kết nối để chọn Deskbot cần quản lý.</p></div><ol class="setup-steps"><li><span>01</span><div><strong>Cấp danh tính qua USB</strong><p>Quản trị viên đăng ký ID và cấp khóa riêng cho từng bo qua USB.</p></div></li><li><span>02</span><div><strong>Kiểm tra trạng thái</strong><p>Dùng MCP <code>self.deskbot.cloud_bridge</code> với thao tác status để kiểm tra ID.</p></div></li><li><span>03</span><div><strong>Kết nối từ Studio</strong><p>Nhập đúng mã thiết bị, nhấn Kết nối và kiểm tra trạng thái.</p></div></li></ol><div class="endpoint-block" id="endpointBlock"><div class="eyebrow">FIRMWARE / ĐỊA CHỈ KẾT NỐI</div><dl><dt>WebSocket</dt><dd>wss://deskbot-api.chotdiy.store/ws/device</dd><dt>Pull Base URL</dt><dd>https://deskbot-api.chotdiy.store/device/pull/</dd><dt>Dashboard</dt><dd>https://deskbot.chotdiy.store</dd></dl><button onclick="copyMcpConfig(this)">Sao chép lệnh kiểm tra MCP</button><p class="stat-sub">Không nhập khóa thiết bị vào chat.</p></div></div>
+        <div class="grid pairing-layout"><div class="card pairing-card"><div class="card-heading"><div class="eyebrow">KẾT NỐI DESKBOT</div><h2>Cùng một không gian.</h2><p>Chọn Deskbot ở thanh kết nối để xem trạng thái và sử dụng các tính năng của thiết bị.</p></div><ol class="setup-steps"><li><span>01</span><div><strong>Cấp danh tính qua USB</strong><p>Quản trị viên đăng ký ID và cấp khóa riêng cho từng bo qua USB.</p></div></li><li><span>02</span><div><strong>Kiểm tra trạng thái</strong><p>Dùng MCP <code>self.deskbot.cloud_bridge</code> với thao tác status để kiểm tra ID.</p></div></li><li><span>03</span><div><strong>Kết nối từ Studio</strong><p>Chọn robot đã đăng ký. Nếu danh sách trống, hãy kiểm tra lại phiên đăng nhập và quyền truy cập.</p></div></li></ol><div class="endpoint-block" id="endpointBlock"><div class="eyebrow">FIRMWARE / ĐỊA CHỈ KẾT NỐI</div><dl><dt>WebSocket</dt><dd><code id="studioDeviceWs"></code></dd><dt>Pull Base URL</dt><dd><code id="studioDevicePull"></code></dd><dt>Studio</dt><dd id="studioOrigin"></dd></dl><button onclick="copyMcpConfig(this)">Sao chép lệnh kiểm tra MCP</button><p class="stat-sub">Không nhập khóa thiết bị vào chat.</p></div></div>
           <div class="card log-card"><div class="list-heading"><div><div class="eyebrow">NHẬT KÝ HOẠT ĐỘNG</div><h2>Nhật ký thiết bị</h2></div><button onclick="clearLog()">Xóa hiển thị</button></div><p class="stat-sub">50 phản hồi gần nhất trong phiên này.</p><div class="log-toolbar"><label for="logFilter" class="visually-hidden">Lọc nhật ký</label><select id="logFilter" onchange="renderStudioLogs()"><option value="all">Tất cả</option><option value="error">Lỗi</option><option value="command">Lệnh</option></select><button id="logAutoScroll" aria-pressed="true" onclick="toggleLogScroll(this)">Tự cuộn: Bật</button><button onclick="exportStudioLog()">Xuất log .txt</button></div><div id="logBox" class="list mono" aria-label="Nhật ký RPC"></div></div></div>
       </section>
 
@@ -1119,30 +1123,34 @@
 
     function addLog(line,level) { addStudioLog(line,level); }
 
+    async function studioJson(path, signal) {
+      const response = await fetch(path, {
+        credentials: "same-origin", headers: { Accept: "application/json" }, signal,
+      });
+      if (response.redirected || response.status === 401 ||
+          (response.ok && response.headers && !response.headers.get("Content-Type")?.includes("application/json"))) {
+        throw Object.assign(Error("Phiên đăng nhập hết hạn"), { status: 401 });
+      }
+      if (!response.ok) throw Object.assign(Error(`HTTP ${response.status}`), { status: response.status });
+      return response.json();
+    }
+
     async function checkAuth() {
       try {
-      const r = await fetch("/api/auth/me");
-      const d = await r.json();
-      if (d.authenticated) {
+        const auth = await studioJson("/api/auth/me", AbortSignal.timeout(10000));
+        if (!auth.authenticated) return expireStudioSession();
         document.getElementById("loginView").classList.add("hidden");
         document.getElementById("appView").classList.remove("hidden");
-        const modeLabel = d.mode || "offline";
-        const whoLabel = d.email || d.user || "local";
-        document.getElementById("authBadge").textContent = `${modeLabel}: ${whoLabel}`;
-        if (d.mode === "session") document.getElementById("logoutBtn").classList.remove("hidden");
+        document.getElementById("authBadge").textContent = auth.email || "Quản trị";
+        document.getElementById("logoutBtn").classList.toggle("hidden", auth.mode !== "session");
+        // Browser preference only. Registry and WebSocket authorize the chosen ID afresh.
+        accountDeviceKey = auth.email ? `nemo-studio-device:${auth.mode}:${auth.email}` : "";
+        registryState = "loading";
         measureHeader();
-        if (document.getElementById("deviceId").value.trim()) connectWs();
-        if (!activeDevice && document.body.dataset.page === "voice") window.nemoVoiceStudio?.enter("");
-      } else {
-        document.getElementById("authBadge").textContent = "Ngoại tuyến";
-        document.getElementById("loginView").classList.remove("hidden");
-        document.getElementById("appView").classList.add("hidden");
-      }
-      } catch {
-        document.getElementById("authBadge").textContent = "Ngoại tuyến";
-        document.getElementById("loginView").classList.remove("hidden");
-        document.getElementById("appView").classList.add("hidden");
-        document.getElementById("loginErr").textContent = "Không kiểm tra được phiên đăng nhập. Vui lòng tải lại trang.";
+        if (document.body.dataset.page === "voice") window.nemoVoiceStudio?.enter("");
+        await loadStudioDevices();
+      } catch (error) {
+        expireStudioSession(error.status === 401 ? undefined : "Không kiểm tra được phiên đăng nhập. Hãy tải lại trang.");
       }
     }
 
@@ -1162,6 +1170,7 @@
     }
 
     async function doLogout() {
+      expireStudioSession();
       await fetch("/api/auth/logout", { method: "POST" });
       location.reload();
     }
@@ -1170,6 +1179,91 @@
     let connectionGeneration = 0;
     let transportConnected = false;
     let deviceOnline = false;
+    let devicePresence = "unknown";
+    let deviceCapabilities = null;
+    let registryState = "loading";
+    let connectionState = "idle";
+    let accountDeviceKey = "";
+    let studioDevices = [];
+    let registryRequest;
+    let connectionRequest = new AbortController();
+    let reconnectTimer;
+    let reconnectAttempt = 0;
+    let connectDeadline;
+    const devicePicker = document.getElementById("deviceId");
+    const presenceLabel = { online:"Trực tuyến", offline:"Ngoại tuyến", unknown:"Chưa rõ trạng thái" };
+
+    function rememberedDevice(value) {
+      try {
+        if (!accountDeviceKey) return "";
+        if (value !== undefined) localStorage.setItem(accountDeviceKey, value);
+        return localStorage.getItem(accountDeviceKey) || "";
+      } catch { return ""; }
+    }
+
+    function renderDevicePicker() {
+      const placeholder = registryState === "loading" ? "Đang tải Deskbot…" :
+        registryState === "ready" && !studioDevices.length ? "Chưa có thiết bị" : "Chọn Deskbot";
+      const names = new Map();
+      for (const {name} of studioDevices) names.set(name, (names.get(name) || 0) + 1);
+      const options = studioDevices.map(device => {
+        const dot = { online:"●", offline:"○", unknown:"◌" }[device.presence] || "◌";
+        const name = names.get(device.name) > 1 ? `${device.name} · ${device.device_id}` : device.name;
+        const option = new Option(`${dot} ${name}`, device.device_id);
+        option.setAttribute("aria-label", `${name} · ${presenceLabel[device.presence] || presenceLabel.unknown}`);
+        return option;
+      });
+      devicePicker.replaceChildren(new Option(placeholder, ""), ...options);
+      devicePicker.options[0].disabled = true;
+      devicePicker.value = activeDevice;
+      devicePicker.disabled = registryState !== "ready" || !studioDevices.length;
+    }
+
+    function expireStudioSession(message = "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.") {
+      registryRequest?.abort();
+      registryState = "expired";
+      accountDeviceKey = "";
+      studioDevices = [];
+      selectStudioDevice("");
+      window.nemoVoiceStudio?.leave();
+      renderDevicePicker();
+      renderConnection();
+      document.getElementById("loginErr").textContent = message;
+      document.getElementById("loginView").classList.remove("hidden");
+      document.getElementById("appView").classList.add("hidden");
+    }
+
+    async function loadStudioDevices(retry = false) {
+      if (registryState === "expired") return;
+      registryRequest?.abort();
+      const request = new AbortController();
+      registryRequest = request;
+      if (!studioDevices.length) registryState = "loading";
+      renderDevicePicker();
+      renderConnection();
+      try {
+        const list = await studioJson("/api/studio/devices", AbortSignal.any([request.signal, AbortSignal.timeout(10000)]));
+        if (request.signal.aborted) return;
+        if (!Array.isArray(list.devices)) throw Error("Danh sách không hợp lệ");
+        studioDevices = list.devices;
+        registryState = "ready";
+        const current = studioDevices.find(device => device.device_id === activeDevice);
+        if (activeDevice && !current) selectStudioDevice("");
+        const remembered = studioDevices.find(device => device.device_id === rememberedDevice());
+        if (!activeDevice) selectStudioDevice((remembered || (studioDevices.length === 1 ? studioDevices[0] : null))?.device_id || "");
+        else if (retry && connectionState !== "connecting" && !transportConnected) connectWs();
+        renderDevicePicker();
+        renderConnection();
+      } catch (error) {
+        if (request.signal.aborted) return;
+        if (error.status === 401) return expireStudioSession();
+        registryState = error.status === 403 ? "forbidden" : "error";
+        if (error.status === 403) { studioDevices = []; selectStudioDevice(""); }
+        renderDevicePicker();
+        renderConnection();
+      }
+    }
+
     let latestTelemetryAt = 0;
     let latestTelemetry = {};
     let scenarioFamilies = null;
@@ -1240,15 +1334,16 @@
       if (updateHash) history.replaceState(null, "", "#" + id);
       document.title = `${pageNames[id]} · Deskbot Studio`;
       if (deviceOnline && transportConnected) {
-        if (id === "music" && !document.querySelector("#trackList .item")) loadTracks();
-        if (id === "rtc" && !document.querySelector("#alarmList .item")) loadAlarms();
+        if (id === "music" && deviceCapabilities?.music === true && !document.querySelector("#trackList .item")) loadTracks();
+        if (id === "rtc" && deviceCapabilities?.alarms === true && !document.querySelector("#alarmList .item")) loadAlarms();
       }
       toggleMenu(false);
       if (id === "mic") enterMicTab(); else leaveMicTab();
       if (id === "voice") { loadVoiceGatewayPanel(); window.nemoVoiceStudio?.enter(activeDevice); }
       else window.nemoVoiceStudio?.leave();
       if (id === "ctrl" && deviceOnline && transportConnected) loadSubtitleConfig();
-      if ((id === "ctrl" || id === "home") && scenarioFamilies === null && !catalogLoading && deviceOnline && transportConnected) loadScenarios();
+      if ((id === "ctrl" || id === "home") && scenarioFamilies === null && !catalogLoading &&
+          studioReady() && deviceCapabilities?.scenarios === true) loadScenarios();
       document.getElementById("mainContent").focus({preventScroll:true});
     }
 
@@ -1277,43 +1372,108 @@
     // Compatibility for any existing integration calling the original tab helper.
     function switchTab(id) { navigate(id); }
 
+    const studioTabCapabilities = { ctrl:"scenarios", sd:"resources", music:"music", rtc:"alarms", mic:"audio" };
+    const studioRpcCapabilities = {
+      list_scenarios:"scenarios", play_scenario:"scenarios", stop_scenario:"scenarios",
+      sd_list:"resources", sd_mkdir:"resources", sd_delete:"resources", sd_pull:"resources", sd_push:"resources",
+      sd_rescan:"resources", show_media:"resources",
+      jukebox:"music", alarm:"alarms", mic_debug:"audio",
+    };
+
     function renderConnection() {
       const stale = !latestTelemetryAt || Date.now() - latestTelemetryAt > 45000;
       const ready = transportConnected && deviceOnline;
-      const label = !transportConnected ? "Mất kết nối cloud" : !deviceOnline ? "Robot offline" : stale ? "Chờ dữ liệu mới" : "Sẵn sàng";
-      document.getElementById("devState").textContent = label;
-      document.getElementById("heroStatus").textContent = label;
-      for (const id of ["devDot", "heroDot", "freshnessDot"]) document.getElementById(id).classList.toggle("on", ready && !stale);
-      const notice = document.getElementById("connectionNotice");
-      notice.classList.toggle("hidden", ready && !stale);
-      document.getElementById("connectionNoticeText").textContent = !transportConnected ? "Chưa kết nối tới cloud. Nhấn Kết nối để thử lại." : !deviceOnline ? "Deskbot đang offline. Các lệnh điều khiển tạm dừng cho đến khi thiết bị kết nối lại." : stale ? "Dữ liệu chưa được xác nhận mới. Nhấn Làm mới để đọc lại trạng thái thiết bị." : "";
+      let label = "Đang tải thiết bị";
+      if (registryState === "expired") label = "Phiên đăng nhập hết hạn";
+      else if (registryState === "forbidden") label = "Không có quyền truy cập";
+      else if (connectionState === "error" || (registryState === "error" && !transportConnected)) label = "Không kết nối được cloud";
+      else if (activeDevice && connectionState === "connecting") label = "Đang kết nối";
+      else if (transportConnected && devicePresence === "offline") label = "Robot ngoại tuyến";
+      else if (ready) label = "Đã kết nối robot";
+      else if (transportConnected || registryState === "ready") {
+        label = activeDevice ? "Cloud kết nối · Chưa rõ trạng thái robot" :
+          studioDevices.length ? "Cloud kết nối · Chọn Deskbot" : "Chưa có thiết bị";
+      }
+      for (const id of ["devState", "heroStatus"]) {
+        const status = document.getElementById(id);
+        if (status.textContent !== label) status.textContent = label;
+      }
+      for (const id of ["devDot", "heroDot", "freshnessDot"]) document.getElementById(id).classList.toggle("on", ready);
+      const descriptions = {
+        forbidden: "Tài khoản hiện tại không có quyền quản lý thiết bị này.",
+        error: "Hãy làm mới danh sách thiết bị để kết nối lại.",
+      };
+      const hint = descriptions[registryState] || (connectionState === "error" ? descriptions.error :
+        registryState === "ready" && !studioDevices.length ? "Ghép nối Deskbot trong ứng dụng Nemo để quản lý thiết bị." : "");
+      document.getElementById("connectionNotice").classList.toggle("hidden", !hint);
+      document.getElementById("connectionNoticeText").textContent = hint;
       document.getElementById("freshnessLabel").textContent = latestTelemetryAt ? `Dữ liệu thiết bị cập nhật ${Math.max(0,Math.floor((Date.now()-latestTelemetryAt)/1000))} giây trước${stale ? " · đã cũ" : ""}.` : Object.keys(latestTelemetry).length ? "Dữ liệu lưu trước đó · đang chờ xác nhận từ robot." : "Đang chờ dữ liệu từ thiết bị.";
-      document.querySelectorAll("[data-device-action]").forEach(b => { b.disabled = !ready || b.dataset.busy === "true"; });
-      if (!ready) for (const id of ["micStartBtn","micStopBtn"]) document.getElementById(id).disabled = true;
+      for (const [tab, capability] of Object.entries(studioTabCapabilities)) {
+        const panel = document.getElementById("tab-" + tab);
+        const unavailable = deviceCapabilities?.[capability] === false;
+        let note = panel.querySelector(".studio-unsupported");
+        if (unavailable && !note) {
+          note = document.createElement("p");
+          note.className = "banner-warn studio-unsupported";
+          note.textContent = "Chưa hỗ trợ trên thiết bị này.";
+          panel.querySelector(".page-heading").after(note);
+        }
+        if (note) note.classList.toggle("hidden", !unavailable);
+      }
+      document.querySelectorAll("[data-device-action]").forEach(button => {
+        const tab = button.closest(".panel")?.id.slice(4);
+        button.disabled = !ready || deviceCapabilities?.[studioTabCapabilities[tab]] === false ||
+          button.dataset.busy === "true";
+      });
+      if (!ready || deviceCapabilities?.audio === false) for (const id of ["micStartBtn","micStopBtn"]) document.getElementById(id).disabled = true;
       renderStudioConnection();
     }
 
     function setOnline(on) {
       const becameOnline = Boolean(on) && !deviceOnline;
-      deviceOnline = Boolean(on);
+      deviceOnline = on === true;
+      devicePresence = on === true ? "online" : on === false ? "offline" : "unknown";
+      const entry = studioDevices.find(device => device.device_id === activeDevice);
+      if (transportConnected && entry && entry.presence !== devicePresence) {
+        entry.presence = devicePresence;
+        renderDevicePicker();
+      }
       renderConnection();
       if (!deviceOnline) {leaveMicTab();studioState.music=null;studioState.timerConfirmed=0;studioState.recordStarted=0;cancelStudioUploads("Thiết bị đã ngắt kết nối.");}
       else if (becameOnline && transportConnected) {
-        if (document.getElementById("tab-mic").classList.contains("active")) enterMicTab();
-        if (document.getElementById("tab-ctrl").classList.contains("active")) loadSubtitleConfig();
+        if (deviceCapabilities?.audio === true && document.body.dataset.page === "mic") enterMicTab();
+        if (deviceCapabilities?.scenarios === true && document.body.dataset.page === "ctrl") loadSubtitleConfig();
+        if (deviceCapabilities?.music === true && document.body.dataset.page === "music") loadTracks();
+        if (deviceCapabilities?.alarms === true && document.body.dataset.page === "rtc") loadAlarms();
+        if (deviceCapabilities?.resources === true && document.body.dataset.page === "sd") loadSdDir();
       }
+    }
+
+    function showStudioFirmware(version) {
+      const firmware = document.getElementById("studioFirmware");
+      firmware.hidden = typeof version !== "string" || !version;
+      firmware.textContent = firmware.hidden ? "" : `Firmware ${version}`;
     }
 
     function updateTelemetry(t, cached = false) {
       if (!t || (cached && latestTelemetryAt)) return;
+      if (!cached) {
+        const hints = { scenarios: typeof t.scenarios === "number", resources: typeof t.sd_mounted === "boolean",
+          alarms: t.calendar_protocol > 0, audio: typeof t.mic_rec === "boolean" };
+        deviceCapabilities ||= {};
+        for (const [capability, known] of Object.entries(hints)) {
+          if (known && deviceCapabilities[capability] === undefined) deviceCapabilities[capability] = true;
+        }
+      }
       latestTelemetry = {...latestTelemetry, ...t};
+      if (t.firmware_version || t.fw_version) showStudioFirmware(t.firmware_version || t.fw_version);
       if (!cached) latestTelemetryAt = Date.now();
       if (t.batt !== undefined) {
         document.getElementById("telBatt").textContent = `${t.batt}% ${t.chg ? "(Sạc)" : ""}`;
         document.getElementById("homeBatt").textContent = Number(t.batt) >= 0 ? `${t.batt}%` : "—";
         document.getElementById("homeCharge").textContent = t.chg ? "Đang sạc pin" : Number(t.batt) >= 0 ? "Nguồn pin thiết bị" : "Chưa đọc được pin";
       }
-      if (t.heap !== undefined) document.getElementById("telMem").textContent = `Heap: ${Math.round(t.heap/1024)}KB · PSRAM: ${Math.round((t.psram||0)/1024)}KB · SD còn trống: ${t.sd_free_mb ?? "--"} MB`;
+      if (t.heap !== undefined) document.getElementById("telMem").textContent = `Heap: ${Math.round(t.heap/1024)}KB · PSRAM: ${t.psram == null ? "--" : Math.round(t.psram/1024) + "KB"} · SD còn trống: ${t.sd_free_mb ?? "--"} MB`;
       if (t.scenarios !== undefined) {
         document.getElementById("telInfo").textContent = `Kịch bản: ${t.scenarios} · Âm thanh: ${t.pack||"--"} · Theme: ${t.theme||"--"}`;
         document.getElementById("homeScenarios").textContent = String(t.scenarios);
@@ -1333,12 +1493,15 @@
     }
 
     function resetDeviceView() {
-      latestTelemetry = {}; latestTelemetryAt = 0; scenarioFamilies = null; scenarioError = ""; catalogLoading = false;
+      latestTelemetry = {}; latestTelemetryAt = 0; deviceCapabilities = null;
+      scenarioFamilies = null; scenarioError = ""; catalogLoading = false;
       wasMicRecording = false;
       for (const id of ["sdList","trackList","alarmList","micRecList"]) listState(id,"Đang chờ thiết bị", "Kết nối Deskbot để tải dữ liệu.");
       for (const id of ["micStartBtn","micStopBtn"]) document.getElementById(id).disabled = true;
       scenarioLoadSequence++; playingFamily = ""; clearTimeout(playTimer);
       document.getElementById("scenTag").value = "";
+      const sdPath = document.getElementById("sdPath");
+      sdPath.value = sdPath.defaultValue;
       document.getElementById("scenCategory").value = "all";
       for (const id of ["homeBatt","homeScenarios","homeStorage","homeTheme"]) document.getElementById(id).textContent = "—";
       document.getElementById("homeCharge").textContent = "Chưa có dữ liệu pin";
@@ -1346,7 +1509,8 @@
       document.getElementById("homePack").textContent = "Chưa chọn theme mắt";
       document.getElementById("telBatt").textContent = "--%";
       document.getElementById("telMem").textContent = "Heap: -- · PSRAM: -- · SD: -- MB";
-      document.getElementById("telInfo").textContent = "Scenarios: -- · Pack: -- · Theme: --";
+      document.getElementById("telInfo").textContent = "Kịch bản: -- · Âm thanh: -- · Theme: --";
+      showStudioFirmware(null);
       clearLog();
       const player = document.getElementById("micAudioPlayer");
       if (player.hasAttribute("src")) { player.pause(); player.removeAttribute("src"); player.load(); }
@@ -1364,33 +1528,124 @@
       renderScenarios();
     }
 
-    function connectWs() {
-      const dev = document.getElementById("deviceId").value.trim();
-      if (!/^[a-z0-9][a-z0-9-]{2,22}$/.test(dev)) { toast("Mã thiết bị cần 3–23 ký tự, bắt đầu bằng chữ thường hoặc số, có thể dùng gạch ngang."); return; }
-      const generation = ++connectionGeneration;
+    function stopStudioConnection() {
+      ++connectionGeneration;
+      clearTimeout(reconnectTimer);
+      clearTimeout(connectDeadline);
+      connectionRequest.abort();
+      connectionRequest = new AbortController();
       clearPending("Đã chuyển hoặc kết nối lại thiết bị");
       leaveMicTab();
-      if (ws) { ws.onclose=null; ws.onmessage=null; try { ws.close(); } catch {} }
-      transportConnected = false; deviceOnline = false; activeDevice = dev;
+      if (ws) {
+        ws.onopen = ws.onclose = ws.onmessage = ws.onerror = null;
+        ws.close();
+        ws = null;
+      }
+      transportConnected = false;
+      deviceOnline = false;
+      devicePresence = "unknown";
+      connectionState = "idle";
+    }
+
+    function selectStudioDevice(dev) {
+      if (dev === activeDevice) return;
+      stopStudioConnection();
+      activeDevice = dev;
       resetDeviceView();
-      document.getElementById("overviewDevice").textContent = dev;
+      const row = studioDevices.find(device => device.device_id === dev);
+      document.getElementById("overviewDevice").textContent = row ? row.name : "—";
+      devicePicker.value = dev;
+      if (row) {
+        rememberedDevice(dev);
+        reconnectAttempt = 0;
+        openStudioSocket();
+      }
+      if (registryState !== "expired" && document.body.dataset.page === "voice") {
+        loadVoiceGatewayPanel();
+        window.nemoVoiceStudio?.enter(dev);
+      }
       renderConnection();
-      if (document.body.dataset.page === "voice") { loadVoiceGatewayPanel(); window.nemoVoiceStudio?.enter(activeDevice); }
-      const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      const socket = new WebSocket(`${proto}//${location.host}/ws/client?device=${encodeURIComponent(dev)}`);
-      ws = socket;
-      socket.onmessage = ev => {
-        if (generation !== connectionGeneration) return;
-        let msg; try { msg=JSON.parse(ev.data); } catch { return; }
-        if (msg.device_id && msg.device_id !== dev) return;
-        if (msg.type === "status_snapshot" || msg.type === "presence") {
-          setOnline(msg.online);
-          if (!deviceOnline) clearPending("Robot đã ngắt kết nối.");
-          if (msg.telemetry) updateTelemetry(msg.telemetry,true);
-          if (deviceOnline && scenarioFamilies === null && !catalogLoading) loadScenarios();
+    }
+
+    function connectWs() {
+      const dev = devicePicker.value;
+      if (dev !== activeDevice) {
+        const dirty = activeDevice && studioHasDeviceDraft();
+        if (!studioDevices.some(device => device.device_id === dev) ||
+            (dirty && !window.confirm("Bỏ thay đổi chưa lưu và chuyển Deskbot?"))) {
+          devicePicker.value = activeDevice;
           return;
         }
-        if (msg.type === "telemetry" || msg.type === "hello") { setOnline(true); updateTelemetry(msg); return; }
+        selectStudioDevice(dev);
+        return;
+      }
+      if (!activeDevice) return;
+      reconnectAttempt = 0;
+      openStudioSocket();
+    }
+
+    function retryStudioConnection() {
+      if (reconnectAttempt >= 5 || navigator.onLine === false) return;
+      const delay = Math.min(15000, 700 * 2 ** reconnectAttempt++) + Math.random() * 250;
+      reconnectTimer = setTimeout(openStudioSocket, delay);
+    }
+
+    async function openStudioSocket() {
+      const dev = activeDevice;
+      if (!dev || registryState === "expired" || registryState === "forbidden") return;
+      stopStudioConnection();
+      const generation = connectionGeneration;
+      const signal = connectionRequest.signal;
+      const current = () => generation === connectionGeneration && !signal.aborted;
+      connectionState = "connecting";
+      renderConnection();
+      try {
+        await studioJson(`/api/studio/devices/${encodeURIComponent(dev)}/status`, AbortSignal.any([signal, AbortSignal.timeout(8000)]));
+        if (!current()) return;
+      } catch (error) {
+        if (!current()) return;
+        if (error.status === 401) return expireStudioSession();
+        if ([403, 404].includes(error.status)) {
+          studioDevices = studioDevices.filter(device => device.device_id !== dev);
+          registryState = error.status === 403 ? "forbidden" : "ready";
+          selectStudioDevice("");
+          renderDevicePicker();
+          return;
+        }
+        connectionState = "error";
+        renderConnection();
+        return retryStudioConnection();
+      }
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const socket = new WebSocket(`${proto}//${location.host}/ws/client?device=${encodeURIComponent(dev)}&scope=studio`);
+      ws = socket;
+      connectDeadline = setTimeout(() => { if (current()) socket.close(); }, 8000);
+      socket.onmessage = ev => {
+        if (!current()) return;
+        let msg; try { msg=JSON.parse(ev.data); } catch { return; }
+        if (msg.device_id !== dev) return;
+        if (msg.type === "status_snapshot" || msg.type === "presence") {
+          clearTimeout(connectDeadline);
+          reconnectAttempt = 0;
+          if (msg.type === "status_snapshot") {
+            deviceCapabilities = msg.capabilities ?? null;
+            showStudioFirmware(msg.firmware);
+          }
+          setOnline(msg.online);
+          if (msg.telemetry && msg.online === true) updateTelemetry(msg.telemetry, true);
+          if (!deviceOnline) clearPending("Robot đã ngắt kết nối.");
+          if (deviceOnline && scenarioFamilies === null && !catalogLoading && deviceCapabilities?.scenarios === true) loadScenarios();
+          return;
+        }
+        if (msg.type === "telemetry" || msg.type === "hello") {
+          if (msg.capabilities && typeof msg.capabilities === "object") {
+            deviceCapabilities = { ...deviceCapabilities, ...msg.capabilities };
+          }
+          updateTelemetry(msg);
+          setOnline(true);
+          if (scenarioFamilies === null && !catalogLoading && deviceCapabilities?.scenarios === true) loadScenarios();
+          return;
+        }
         if (msg.type === "sd_pull_ack") {
           const managedAck=studioUploadAck(msg);
           if(!managedAck)toast(msg.ok ? `Deskbot đã ghi xong ${msg.dst_path||""}` : `Ghi file thất bại: ${msg.error||msg.dst_path||""}`);
@@ -1403,27 +1658,34 @@
         }
       };
       socket.onopen = () => {
-        if (generation !== connectionGeneration) return;
-        transportConnected=true; renderConnection(); addLog(`Cloud đã kết nối: ${dev}`);
-        refreshStatus();
-        if (document.getElementById("tab-ctrl").classList.contains("active")) loadSubtitleConfig();
-        if (document.getElementById("tab-mic").classList.contains("active")) enterMicTab();
+        if (!current()) return;
+        transportConnected = true;
+        connectionState = "connected";
+        renderConnection();
       };
-      socket.onclose = () => {
-        if (generation !== connectionGeneration) return;
-        transportConnected=false; setOnline(false); clearPending("Mất kết nối tới cloud"); leaveMicTab();
-        renderScenarios(); addLog("Kết nối cloud đã đóng. Nhấn Kết nối để thử lại.");
+      socket.onclose = event => {
+        if (!current()) return;
+        stopStudioConnection();
+        connectionState = "error";
+        setOnline(null);
+        if (event?.code === 1008) {
+          // A closed authorization lease disables controls immediately. Verify via REST on retry.
+          latestTelemetry = {}; latestTelemetryAt = 0;
+          resetDeviceView();
+        }
+        retryStudioConnection();
       };
-      socket.onerror = () => { if (generation===connectionGeneration) addLog("Không thể kết nối cloud."); };
     }
 
     function sendRpc(cmd, params = {}, timeoutMs = 12000) {
+      if (deviceCapabilities?.[studioRpcCapabilities[cmd]] === false) {
+        return Promise.resolve({ ok:false, error:"Chưa hỗ trợ trên thiết bị này." });
+      }
       return new Promise(resolve => {
-        if (!ws || ws.readyState !== 1 || !transportConnected || (!deviceOnline && cmd !== "get_status")) {
+        if (!ws || ws.readyState !== 1 || !transportConnected || !deviceOnline) {
           const error = "Thiết bị chưa kết nối. Kiểm tra kết nối rồi thử lại.";
           toast(error); resolve({ok:false,error}); return;
         }
-        if (document.getElementById("deviceId").value.trim() !== activeDevice) { resolve({ok:false,error:"Nhấn Kết nối để xác nhận thiết bị mới."}); return; }
         const req_id = crypto.randomUUID();
         const timer = setTimeout(() => { pending.delete(req_id); resolve({ok:false,error:"Hết thời gian chờ phản hồi từ Deskbot."}); },timeoutMs);
         pending.set(req_id,{resolve,timer,cmd,action:params.action});
@@ -1433,17 +1695,12 @@
     }
 
     async function refreshStatus() {
-      if (!activeDevice) return;
-      const generation=connectionGeneration;
-      try {
-        const r=await fetch(`/api/device/${encodeURIComponent(activeDevice)}/status`);
-        if (generation!==connectionGeneration) return;
-        if (r.ok) { const d=await r.json(); if (generation!==connectionGeneration) return; setOnline(d.online); if (d.telemetry) updateTelemetry(d.telemetry,true); }
-        const rpc=await sendRpc("get_status");
-        if (generation!==connectionGeneration) return;
-        if (rpc.ok && rpc.data) { setOnline(true); updateTelemetry(rpc.data); loadSdDir(); if (scenarioFamilies===null && !catalogLoading) loadScenarios(); }
-        else if (!rpc.ok) { setOnline(false); }
-      } catch { if (generation===connectionGeneration) { setOnline(false); toast("Không đọc được trạng thái. Kiểm tra kết nối và thử lại."); } }
+      if (!studioReady()) return loadStudioDevices(true);
+      const generation = connectionGeneration;
+      const rpc = await sendRpc("get_status");
+      if (generation !== connectionGeneration) return;
+      if (!rpc.ok) { toast("Không đọc được trạng thái thiết bị."); return; }
+      if (rpc.data) updateTelemetry(rpc.data);
     }
 
     function jumpSd(p) {
@@ -2352,7 +2609,25 @@
     dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove("drag"); queueStudioFiles(e.dataTransfer.files); };
 
     document.getElementById("todayLabel").textContent = new Date().toLocaleDateString("vi-VN",{weekday:"long",day:"numeric",month:"long"});
-    document.getElementById("deviceId").addEventListener("change",()=>{ if (activeDevice) connectWs(); });
+    document.getElementById("studioOrigin").textContent = location.origin;
+    const deviceOrigin = location.hostname === "deskbot.chotdiy.store" ? "https://deskbot-api.chotdiy.store" : location.origin;
+    document.getElementById("studioDeviceWs").textContent = deviceOrigin.replace(/^http/, "ws") + "/ws/device";
+    document.getElementById("studioDevicePull").textContent = deviceOrigin + "/device/pull/";
+    devicePicker.addEventListener("change", connectWs);
+    window.addEventListener("offline", () => {
+      stopStudioConnection();
+      connectionState = "error";
+      setOnline(null);
+    });
+    window.addEventListener("online", () => {
+      if (registryState !== "expired" && registryState !== "forbidden") loadStudioDevices(true);
+    });
+    window.addEventListener("pagehide", () => {
+      registryRequest?.abort();
+      stopStudioConnection();
+      window.nemoVoiceStudio?.leave();
+    });
+    window.addEventListener("pageshow", event => { if (event.persisted) checkAuth(); });
     document.addEventListener("keydown",e=>{
       const sidebar = document.getElementById("sidebar");
       if (!sidebar.classList.contains("open")) return;
