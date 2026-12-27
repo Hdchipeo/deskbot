@@ -1,14 +1,14 @@
-# Nemo Graphics V2 — U2.3.2 Candidate Ready (Offline PASS) · Awaiting SHA/Power Approval · DB-001 on U2.3 (`V2=OFF`)
+# Nemo Graphics V2 — U3.3 Complete · U2.3.2 PSRAM Solved But FFT/Perf Regressed · Rolled Back to U2.3 (`V2=OFF`)
 
 - **Active Review Branch:** `integration/nemo-voice-graphics-v2`
-- **U2.3.2 Candidate Report:** `docs/graphics/Nemo_Unified_U2_3_2_Report.md` (prior: `Nemo_Unified_U3_2_Report.md`, `Nemo_Unified_U3_1_Report.md`)
-- **U2.3.2 Candidate (NOT Flashed):** commit **`ab9089745c2069ebbcfe423bbcd89300e12b01d3`** · `scenarios/dist/nemo_u2_3_2_candidate/xiaozhi_u2_3_2_90f929f5.bin` (`4,675,344 B`, **SHA-256 `90f929f563d6eea8b77399cf93b2d6cb6249f035b8577ba9e836d53c5792d15b`**, `DIRAM 175,871 / 341,760 B` `51.46%` `+0 B`, `OTA free 1,091,824 B` `18.93%`).
-  - Fixes U3.2 silicon root cause: prewarms persistent `4 KiB` NGP1 worker in `SetEnabledPools(true)` / before `reader_.Open()` & `AllocatePool()` in `OpenClip()`, **strictly PSRAM stack** (SRAM fallback removed), `AllocTrace` exported in `StatusJson` (`u232_*`).
-  - Offline QA: Host Release + ASan/UBSan extended bundles (`[ALL PASS]`, `132×` switch/cancel **`rss_d=+0 KiB`**), `Library50` (`50/50`, `88` voices), `test_u3_bench_eval` (`9/9 OK`), ESP-IDF v6.0.2 build PASS.
-- **Ready Bench Harness:** `scenarios/dist/nemo_u3_bench/run_u3_2_u232_bench.py` (Coffee-first, `Art Studio + JB 60s`, 6 scenes, `30m soak` gated strictly on guard PASS).
+- **U3.3 Report:** `docs/graphics/Nemo_Unified_U3_3_Report.md` (prior: `Nemo_Unified_U2_3_2_Report.md`, `Nemo_Unified_U3_2_Report.md`, `Nemo_Unified_U3_1_Report.md`)
+- **U3.3 Evidence:** `scenarios/dist/nemo_u3_bench/{u3_3_ota0_boot.log,u3_3_cold_boot.log,u3_3_idle_v2off.json,u3_3_bench_results.json,u3_3_bench_stdout.log,u3_3_rollback_u2_3_boot.log}` (boot logs redacted, `NO_NET_LEAKS`)
+- **U2.3.2 (`ab90897`, SHA `90f929f5…`) Silicon Verdict:**
+  - **PSRAM Worker-Before-Slab: `PASS`** (`wrk_psram=T`, `before_slab=T`, `idle_free=T`, `wrk=1`; `coffee` `540,672 → 360,448 → 540,672 B` `lg_rec_d=0`; `art_studio + JB` **`180,224 B` / `gap=36,432 B`**; `water/coding/bedtime/workout` `286–458 KiB`, `lg_rec_d=0`, `sw12_lg_d=0`, `cs5_lg_d=0`).
+  - **Hardware Acceptance: `FAIL / ROLLED BACK`** — `STEADY-6` suffered **`2.2×–2.7×` simultaneous slowdown** in `read/dec/crc` (`art_studio` `49.6/23.7/27.0 ms`), FPS fell to **`6.55–10.02 FPS`**, **`fft_drops=219/42/69/59/0/67`** (`JB+V2 aux=1`), and `30m soak` was skipped (`NOT_RUN`).
 - **Open Voice PR (Verified Untouched):** PR #1 — `Nemo Voice Studio P4.2 · Final Customize UI` (`codex/nemo-voice-studio-p42-review` @ `09a69b0d4af8f0ffc8b27847cf7b6a15e8ccce25`, `OPEN`, `MERGEABLE`).
-- **DB-001 Current State (UNTOUCHED):** **`ota_1` running U2.3 (`f88adec`, SHA `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`)**, **`V2 = OFF`**, **`Bench Mode = OFF`**, **`Jukebox = stopped`**, `scenarios=50`, `crc_selftest_ok=true`, `psram_free=598,780 B`, `psram_largest=557,056 B`, `dma_min=9,279 B`, `dma_largest=11,776 B`, `NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`, `NO_BENCH_PROCS`. `ota_0`, NVS, SD `Library50`, and `v2_approved6` untouched.
-- **Decision:** **U2.3.2 = `HOLD` awaiting Bro's USB-only power confirmation + SHA `90f929f5…` flash approval** · **12 FPS Perf Gate (`p95 <= 95 ms`, `0 underrun`) = `FAIL` (backlog)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
+- **DB-001 Current State (ROLLED BACK & CLEAN):** **`ota_1` running U2.3 (`f88adec`, SHA `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`, exact read-back + cold boot clean)**, **`V2 = OFF`**, **`Bench Mode = OFF`**, **`Jukebox = stopped`**, `scenarios=50`, `crc_selftest_ok=true`, `music_drops=0`, `uptime_s=32`, `psram_free=593,656 B`, `psram_largest=557,056 B`, `dma_free=24,159 B`, `dma_min=9,051 B`, `dma_largest=11,776 B`, `NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`, `NO_BENCH_PROCS`. `ota_0`, NVS, SD `Library50`, and `v2_approved6` untouched.
+- **Decision:** **PSRAM optimization round `STOPPED`** · **Baseline kept: `U2.3 (80f2e3ff)`** · **12 FPS Perf Gate (`p95 <= 95 ms`, `0 underrun`) = `FAIL` (backlog)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
 
 ---
 
@@ -46,7 +46,7 @@
 
 - **DB-001 Current:** `ota_1` running **U2.3 (`f88adec`, SHA `80f2e3ff…`)**, **`V2 = OFF`**, `Bench Mode = OFF`, `Jukebox = stopped`, **clean & released** (`NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`, `NO_BENCH_PROCS`).
 - **Known-good Fallback:** Rev.12.1 (`145a023`, `cb0640caed0a9d6486a2c80de87ebdfe59e9df30fdf8578d3619d0773991210d`) and U2.2 (`6b236a1`, `2ad9781b…`).
-- **Pending Release Gates:** (1) Bro USB-only power confirmation + approval to flash **U2.3.2 (`90f929f5…`)** and run `run_u3_2_u232_bench.py`, (2) 12 FPS pacing backlog (`p95 <= 95 ms`, `0 underrun`), (3) Bro physical visual/audio/servo sign-off + 80 props / 34 anims review.
+- **Pending Release Gates:** (1) Separate diagnostic A/B trace (Core-0 load / CPU freq / Jukebox track / Wi-Fi PM) explaining U2.3.2's `2.2–2.7×` `read/dec/crc` slowdown while preserving its PSRAM fix, (2) 12 FPS pacing backlog (`p95 <= 95 ms`, `0 underrun`), (3) Bro physical visual/audio/servo sign-off + 80 props / 34 anims review.
 
 ---
 
