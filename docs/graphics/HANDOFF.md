@@ -1,14 +1,19 @@
-# Nemo Graphics V2 — U3.3 Complete · U2.3.2 PSRAM Solved But FFT/Perf Regressed · Rolled Back to U2.3 (`V2=OFF`)
+# Nemo Graphics V2 — Release Readiness Plan v1.0 Ready · U2.3 Frozen (`V2=OFF`) · Backlog Preserved
 
 - **Active Review Branch:** `integration/nemo-voice-graphics-v2`
-- **U3.3 Report:** `docs/graphics/Nemo_Unified_U3_3_Report.md` (prior: `Nemo_Unified_U2_3_2_Report.md`, `Nemo_Unified_U3_2_Report.md`, `Nemo_Unified_U3_1_Report.md`)
+- **Release Readiness Plan v1.0:** `docs/graphics/Nemo_Unified_Production_Release_Plan_v1_0.md`
+- **Preserved Backlog Branch:** `origin/backlog/v2-psram-slab-exp` (`8bce3be8b990b1d7865e4d1aab365b10d145ee20`) — contains experimental U2.3.1 (`d7b3841`), U2.3.2 (`ab90897`), traces, `u3_bench_eval.py`, tests & reports (no force-push)
+- **Frozen Wave-1 Firmware Baseline:** **U2.3** (`f88adecae1433fc81dd2160df35f99ab3e656736`, SHA-256 `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`, `4,673,968 B`, `V2=OFF`)
+- **Baseline Proof:** `firmware/` tree hash **identical** (`630d088e89bc1e122bdc8a9103ef4d19377084be`, `0` files changed); `components/` differs in **only 4 files** (`deskbot_graphics_v2_compositor.{h,cpp}`, `deskbot_nga1_streamer.{h,cpp}`). Clean detached `f88adec` host Release build: `deskbot_graphics_v2_test [ALL PASS]` + `deskbot_voice_test` `50/50` (`88` voices, `10,192,052 B`).
+- **PR Merge Order:** **PR #0** Baseline Freeze (revert 4 C++ files to `f88adec`) → **PR #1** Voice Studio P4.2 (`codex/nemo-voice-studio-p42-review` @ `09a69b0d`; reconcile local `8d72` @ `2083415` first) → **PR #2** Studio Device Connection (`feat/nemo-studio-device-connection` WIP) → **PR #3** `env.staging` + CI/Signing → **PR #4** `release/nemo-unified-rc1`.
+- **U3.3 Report (prior):** `docs/graphics/Nemo_Unified_U3_3_Report.md` (prior: `Nemo_Unified_U2_3_2_Report.md`, `Nemo_Unified_U3_2_Report.md`, `Nemo_Unified_U3_1_Report.md`)
 - **U3.3 Evidence:** `scenarios/dist/nemo_u3_bench/{u3_3_ota0_boot.log,u3_3_cold_boot.log,u3_3_idle_v2off.json,u3_3_bench_results.json,u3_3_bench_stdout.log,u3_3_rollback_u2_3_boot.log}` (boot logs redacted, `NO_NET_LEAKS`)
-- **U2.3.2 (`ab90897`, SHA `90f929f5…`) Silicon Verdict:**
+- **U2.3.2 (`ab90897`, SHA `90f929f5…`) Silicon Verdict (Archived in Backlog):**
   - **PSRAM Worker-Before-Slab: `PASS`** (`wrk_psram=T`, `before_slab=T`, `idle_free=T`, `wrk=1`; `coffee` `540,672 → 360,448 → 540,672 B` `lg_rec_d=0`; `art_studio + JB` **`180,224 B` / `gap=36,432 B`**; `water/coding/bedtime/workout` `286–458 KiB`, `lg_rec_d=0`, `sw12_lg_d=0`, `cs5_lg_d=0`).
   - **Hardware Acceptance: `FAIL / ROLLED BACK`** — `STEADY-6` suffered **`2.2×–2.7×` simultaneous slowdown** in `read/dec/crc` (`art_studio` `49.6/23.7/27.0 ms`), FPS fell to **`6.55–10.02 FPS`**, **`fft_drops=219/42/69/59/0/67`** (`JB+V2 aux=1`), and `30m soak` was skipped (`NOT_RUN`).
-- **Open Voice PR (Verified Untouched):** PR #1 — `Nemo Voice Studio P4.2 · Final Customize UI` (`codex/nemo-voice-studio-p42-review` @ `09a69b0d4af8f0ffc8b27847cf7b6a15e8ccce25`, `OPEN`, `MERGEABLE`).
+- **Open Voice PR (Verified Untouched):** PR #1 — `Nemo Voice Studio P4.2 · Final Customize UI` (`codex/nemo-voice-studio-p42-review` @ `09a69b0d4af8f0ffc8b27847cf7b6a15e8ccce25`, `OPEN`, `MERGEABLE`, `CLEAN`).
 - **DB-001 Current State (ROLLED BACK & CLEAN):** **`ota_1` running U2.3 (`f88adec`, SHA `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`, exact read-back + cold boot clean)**, **`V2 = OFF`**, **`Bench Mode = OFF`**, **`Jukebox = stopped`**, `scenarios=50`, `crc_selftest_ok=true`, `music_drops=0`, `uptime_s=32`, `psram_free=593,656 B`, `psram_largest=557,056 B`, `dma_free=24,159 B`, `dma_min=9,051 B`, `dma_largest=11,776 B`, `NO_SERIAL_LOCKS`, `PORT_8765_CLOSED`, `NO_BENCH_PROCS`. `ota_0`, NVS, SD `Library50`, and `v2_approved6` untouched.
-- **Decision:** **PSRAM optimization round `STOPPED`** · **Baseline kept: `U2.3 (80f2e3ff)`** · **12 FPS Perf Gate (`p95 <= 95 ms`, `0 underrun`) = `FAIL` (backlog)** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
+- **Decision:** **FPS/PSRAM optimization loop `STOPPED`** · **Wave-1 baseline: `U2.3 (80f2e3ff)` with `V2=OFF`** · **Graphics V2 Gate G8 (`12 FPS`, `30m soak`, `FFT=0`, physical QA) = `HOLD`** · **Release / Merge `main` / Production / OTA Fleet = `HOLD`**
 
 ---
 
