@@ -2083,10 +2083,19 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
                 hello = await self._hello(ws, wake_id='wk_sb_001')
                 sid = hello['session_id']
                 self.assertEqual(hello.get('warm_standby_sec'), 5)
+                self.assertEqual(hello.get('provider_idle_sec'), 2)
                 # Wait past provider_idle_seconds (2s) so gateway closes paid provider while keeping WS open.
-                await asyncio.sleep(2.6)
+                stby_msg = json.loads(await asyncio.wait_for(ws.recv(), 3.5))
+                self.assertEqual(stby_msg, {'type': 'session', 'session_id': sid, 'state': 'standby'})
                 self.assertTrue(created[0].closed)
-                # Now wake again on the SAME warm WS!
+                # Explicit session.resume reuses the warm WS and starts a fresh provider.
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_sb_002',
+                }))
+                resumed_msg = json.loads(await asyncio.wait_for(ws.recv(), 2.0))
+                self.assertEqual(resumed_msg['type'], 'session')
+                self.assertEqual(resumed_msg['state'], 'resumed')
+                self.assertEqual(resumed_msg['wake_id'], 'wk_sb_002')
                 await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
                 with Codec(16000, True) as enc:
                     await ws.send(pack_frame(2, enc.encode(bytes(1920)), 0))
@@ -2103,6 +2112,135 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
             m = gw.recent_metrics[-1]
             self.assertGreaterEqual(m['provider_idle_closed'], 1)
             self.assertGreaterEqual(m['warm_ws_reused'], 1)
+            self.assertGreaterEqual(m['provider_sessions'], 2)
+            self.assertGreater(m['ws_standby_ms'], 0)
+            self.assertGreater(m['provider_active_ms'], 0)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_warm_standby_resume_denies_revoked_owner_config_or_quota(self):
+        secret = 'test-standby-auth-secret-32chars!'
+        dev_id = 'db001-sb'
+        tok = derive_device_token(secret, dev_id, 1)
+
+        for case_name, resume_resp, expected_code, expected_reason in [
+            ('revoked_token', (401, {'ok': False, 'allowed': False, 'reason': 'token_revoked'}), 1008, 'token_revoked'),
+            ('quota_exhausted', (429, {'ok': False, 'allowed': False, 'reason': 'device_quota_exceeded'}), 1013, 'device_quota_exceeded'),
+            ('config_changed', (200, {
+                'ok': True, 'allowed': True, 'device_id': dev_id,
+                'remaining_device_sec': 600, 'remaining_fleet_sec': 1200,
+                'config': {'voice': 'Kore', 'model': 'gemini-live-1', 'language': 'vi-VN', 'preset': 'vi_general'},
+                'snapshot': {'schema_version': 1, 'ownership_epoch': 2, 'dsp_profile': 'bypass', 'voice': 'Kore', 'model': 'gemini-live-1', 'language': 'vi-VN', 'snapshot_hash': 'h2'},
+            }), 1008, 'config_changed'),
+        ]:
+            with self.subTest(case=case_name):
+                auth_calls = 0
+                created = []
+
+                async def control_cb(path, payload, timeout=4.0):
+                    nonlocal auth_calls
+                    _ = (payload, timeout)
+                    if path == '/api/internal/voice-gateway/authorize':
+                        auth_calls += 1
+                        if auth_calls == 1:
+                            return 200, {
+                                'ok': True, 'allowed': True, 'device_id': dev_id,
+                                'remaining_device_sec': 600, 'remaining_fleet_sec': 1200,
+                                'config': {'voice': 'Zephyr', 'model': 'gemini-live-1', 'language': 'vi-VN', 'preset': 'vi_general'},
+                                'snapshot': {'schema_version': 1, 'ownership_epoch': 1, 'dsp_profile': 'bypass', 'voice': 'Zephyr', 'model': 'gemini-live-1', 'language': 'vi-VN', 'snapshot_hash': 'h1'},
+                            }
+                        return resume_resp
+                    return 200, {'ok': True}
+
+                def make_prov():
+                    p = MockProvider(auto_trigger_frames=50)
+                    created.append(p)
+                    return p
+
+                cfg = Config(
+                    token='', control_url='https://mock.ctrl', control_secret=secret,
+                    port=0, idle_seconds=10, provider_idle_seconds=5, warm_standby_seconds=10,
+                    max_seconds=30, auth_cache_ttl_s=300,
+                )
+                gw = Gateway(cfg, provider_factory=make_prov, control_client=control_cb)
+                srv = await gw.serve().__aenter__()
+                url = f'ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}/voice'
+                try:
+                    async with connect(url, additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': dev_id}) as ws:
+                        hello = await self._hello(ws, wake_id='wk_rev_001')
+                        sid = hello['session_id']
+                        await asyncio.sleep(0.05)
+                        # Client explicitly puts session in warm standby.
+                        await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'standby'}))
+                        stby = json.loads(await asyncio.wait_for(ws.recv(), 2.0))
+                        self.assertEqual(stby['state'], 'standby')
+                        self.assertTrue(created[0].closed)
+                        # Attempt resume after revocation/change -> MUST synchronously re-auth and FAIL CLOSED.
+                        await ws.send(json.dumps({'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_rev_002'}))
+                        with self.assertRaises(ConnectionClosed) as exc:
+                            await asyncio.wait_for(ws.recv(), 2.0)
+                        self.assertEqual(exc.exception.rcvd.code, expected_code)
+                    await asyncio.sleep(0.05)
+                    self.assertEqual(auth_calls, 2)
+                    self.assertEqual(len(created), 1)  # MUST NOT start a second provider!
+                    self.assertEqual(gw.recent_metrics[-1]['reason'], expected_reason)
+                finally:
+                    srv.close()
+                    await srv.wait_closed()
+
+    async def test_greeting_never_persists_user_transcript_and_concurrent_sessions(self):
+        secret = 'test-concurrent-secret-32chars!!'
+        synced_transcripts = []
+
+        async def control_cb(path, payload, timeout=4.0):
+            _ = timeout
+            if path == '/api/internal/voice-gateway/authorize':
+                dev = payload['device_id']
+                return 200, {
+                    'ok': True, 'allowed': True, 'device_id': dev,
+                    'remaining_device_sec': 600, 'remaining_fleet_sec': 2400,
+                    'config': {'voice': '', 'model': 'gemini-live-1', 'language': 'vi-VN', 'preset': 'vi_general', 'wake_greeting_enabled': True},
+                }
+            if path == '/api/internal/voice-gateway/transcript':
+                synced_transcripts.append(payload)
+            return 200, {'ok': True}
+
+        cfg = Config(
+            token='', control_url='https://mock.ctrl', control_secret=secret,
+            port=0, max_concurrent_sessions=4, idle_seconds=5, max_seconds=15,
+            tts_start_lead_ms=10,
+        )
+        gw = Gateway(cfg, provider_factory=lambda: MockProvider(auto_trigger_frames=100), control_client=control_cb)
+        srv = await gw.serve().__aenter__()
+        url = f'ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}/voice'
+
+        async def run_client(idx):
+            dev = f'db-conc-{idx}'
+            tok = derive_device_token(secret, dev, 1)
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': dev}) as ws:
+                hello = await self._hello(ws, wake_id=f'wk_conc_{idx}')
+                sid = hello['session_id']
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'listen', 'state': 'detect',
+                    'text': 'Nemo', 'wake_id': f'wk_conc_{idx}', 'greeting': True,
+                }))
+                got_stop = False
+                while not got_stop:
+                    m = await asyncio.wait_for(ws.recv(), 3.0)
+                    if isinstance(m, str):
+                        d = json.loads(m)
+                        self.assertNotEqual(d.get('type'), 'stt')
+                        if d.get('type') == 'tts' and d.get('state') == 'stop':
+                            got_stop = True
+                self.assertTrue(got_stop)
+
+        try:
+            await asyncio.gather(*(run_client(i) for i in range(4)))
+            await asyncio.sleep(0.1)
+            # Zero user transcripts generated from wake greeting!
+            self.assertFalse(any(t.get('role') == 'user' for t in synced_transcripts))
+            self.assertTrue(any(t.get('role') == 'assistant' for t in synced_transcripts))
         finally:
             srv.close()
             await srv.wait_closed()
