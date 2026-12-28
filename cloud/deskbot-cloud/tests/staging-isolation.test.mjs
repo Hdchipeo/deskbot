@@ -29,14 +29,73 @@ test("repo wrangler.jsonc env.staging & gateway template pass dry-run isolation"
   const res = validateStagingIsolation({ ...loadFixtures(), strictProvisioned: false });
   assert.equal(res.ok, true, res.errors.join("; "));
   assert.equal(res.errors.length, 0);
-  assert.ok(res.warnings.length >= 2, "expected pending provisioning warnings in dry-run");
 });
 
-test("strictProvisioned rejects placeholder D1 ID and CF_ACCESS_AUD", () => {
-  const res = validateStagingIsolation({ ...loadFixtures(), strictProvisioned: true });
-  assert.equal(res.ok, false);
-  assert.ok(res.errors.some((e) => e.includes("database_id")));
-  assert.ok(res.errors.some((e) => e.includes("CF_ACCESS_AUD")));
+test("strictProvisioned rejects placeholder D1 ID and CF_ACCESS_AUD (each and combined)", () => {
+  const { wranglerConfig, gatewayEnvVars, migrationsDir } = loadFixtures();
+
+  const bothPlaceholders = structuredClone(wranglerConfig);
+  bothPlaceholders.env.staging.d1_databases[0].database_id = "00000000-0000-0000-0000-000000000000";
+  bothPlaceholders.env.staging.vars.CF_ACCESS_AUD = "STAGING_CF_ACCESS_AUD_PENDING_APPROVAL";
+  const dryBoth = validateStagingIsolation({
+    wranglerConfig: bothPlaceholders,
+    gatewayEnvVars,
+    migrationsDir,
+    strictProvisioned: false,
+  });
+  assert.equal(dryBoth.ok, true, dryBoth.errors.join("; "));
+  assert.equal(dryBoth.warnings.length, 2);
+  const strictBoth = validateStagingIsolation({
+    wranglerConfig: bothPlaceholders,
+    gatewayEnvVars,
+    migrationsDir,
+    strictProvisioned: true,
+  });
+  assert.equal(strictBoth.ok, false);
+  assert.ok(strictBoth.errors.some((e) => e.includes("database_id")));
+  assert.ok(strictBoth.errors.some((e) => e.includes("CF_ACCESS_AUD")));
+
+  const d1Only = structuredClone(wranglerConfig);
+  d1Only.env.staging.d1_databases[0].database_id = "00000000-0000-0000-0000-000000000000";
+  d1Only.env.staging.vars.CF_ACCESS_AUD = "staging-access-aud-fixture-valid";
+  const strictD1 = validateStagingIsolation({
+    wranglerConfig: d1Only,
+    gatewayEnvVars,
+    migrationsDir,
+    strictProvisioned: true,
+  });
+  assert.equal(strictD1.ok, false);
+  assert.ok(strictD1.errors.some((e) => e.includes("database_id")));
+  assert.equal(strictD1.errors.some((e) => e.includes("CF_ACCESS_AUD")), false);
+
+  const audOnly = structuredClone(wranglerConfig);
+  audOnly.env.staging.d1_databases[0].database_id = "11111111-2222-3333-4444-555555555555";
+  audOnly.env.staging.vars.CF_ACCESS_AUD = "STAGING_CF_ACCESS_AUD_PENDING_APPROVAL";
+  const strictAud = validateStagingIsolation({
+    wranglerConfig: audOnly,
+    gatewayEnvVars,
+    migrationsDir,
+    strictProvisioned: true,
+  });
+  assert.equal(strictAud.ok, false);
+  assert.equal(strictAud.errors.some((e) => e.includes("database_id")), false);
+  assert.ok(strictAud.errors.some((e) => e.includes("CF_ACCESS_AUD")));
+});
+
+test("strictProvisioned accepts fully provisioned isolated staging config", () => {
+  const { wranglerConfig, gatewayEnvVars, migrationsDir } = loadFixtures();
+  const provisioned = structuredClone(wranglerConfig);
+  provisioned.env.staging.d1_databases[0].database_id = "11111111-2222-3333-4444-555555555555";
+  provisioned.env.staging.vars.CF_ACCESS_AUD = "staging-access-aud-fixture-valid";
+  const res = validateStagingIsolation({
+    wranglerConfig: provisioned,
+    gatewayEnvVars,
+    migrationsDir,
+    strictProvisioned: true,
+  });
+  assert.equal(res.ok, true, res.errors.join("; "));
+  assert.equal(res.errors.length, 0);
+  assert.equal(res.warnings.length, 0);
 });
 
 test("validator rejects collisions with production D1, R2, route, AUD, and live Gemini default", () => {

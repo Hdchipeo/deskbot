@@ -38,7 +38,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   List<VoiceStudioPreset> _catalog = [];
   String? _presetId, _override, _notice, _readError;
   ({int version, String? presetId})? _savedAwaitingRead;
-  bool _presetEdited = false, _overrideEdited = false;
+  bool _wakeGreeting = false;
+  bool _presetEdited = false, _overrideEdited = false, _wakeGreetingEdited = false;
   bool _visible = false, _foreground = true, _busy = false, _reload = false;
   bool _accessLost = false, _loadingAudio = false;
   int? _editVersion, _playing, _paused;
@@ -105,7 +106,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     super.dispose();
   }
 
-  bool get _dirty => _presetEdited || _overrideEdited;
+  bool get _dirty => _presetEdited || _overrideEdited || _wakeGreetingEdited;
   bool get _canEdit => !_busy && _savedAwaitingRead == null;
 
   void _clearAudio() {
@@ -127,7 +128,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   void _resetDraft(VoiceStudioConfig config) {
     _presetId = config.presetId;
     _override = config.override;
-    _presetEdited = _overrideEdited = false;
+    _wakeGreeting = config.wakeGreetingEnabled;
+    _presetEdited = _overrideEdited = _wakeGreetingEdited = false;
     _editVersion = config.version;
   }
 
@@ -177,6 +179,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
         } else {
           if (!_presetEdited) _presetId = config.presetId;
           if (!_overrideEdited) _override = config.override;
+          if (!_wakeGreetingEdited) _wakeGreeting = config.wakeGreetingEnabled;
           if (conflict) _editVersion = config.version;
         }
         if (previous?.desired['snapshot_hash'] !=
@@ -201,7 +204,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           _config = null;
           _catalog = [];
           _presetId = _override = null;
-          _presetEdited = _overrideEdited = false;
+          _wakeGreeting = false;
+          _presetEdited = _overrideEdited = _wakeGreetingEdited = false;
           _editVersion = null;
         }
         _readError = status == 404
@@ -234,6 +238,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       if (_presetEdited && config.pinnedRevision != null)
         'pinned_revision': null,
       if (_overrideEdited) 'dsp_override': _override,
+      if (_wakeGreetingEdited) 'wake_greeting_enabled': _wakeGreeting,
     };
     final savedPreset =
         _presetEdited ? _presetId : config.desired['preset_id'] as String?;
@@ -245,7 +250,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       await widget.api.save(widget.deviceId, patch, _scope);
       if (!mounted) return;
       setState(() {
-        _presetEdited = _overrideEdited = false;
+        _presetEdited = _overrideEdited = _wakeGreetingEdited = false;
         _savedAwaitingRead = (version: editVersion + 1, presetId: savedPreset);
       });
       await _refresh(fromSave: true);
@@ -748,6 +753,22 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                           ?.copyWith(color: colors.onSurfaceVariant))),
             ),
           if (config != null) ...[
+            SwitchListTile(
+              key: const ValueKey('voice-wake-greeting-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Lời chào khi đánh thức'),
+              subtitle: const Text(
+                'Nemo chào ngắn khi đánh thức; nói tiếp để cắt lời ngay',
+              ),
+              value: _wakeGreeting,
+              onChanged: !_canEdit
+                  ? null
+                  : (enabled) => setState(() {
+                        _wakeGreeting = enabled;
+                        _wakeGreetingEdited =
+                            _wakeGreeting != config.wakeGreetingEnabled;
+                      }),
+            ),
             AnimatedSize(
               alignment: Alignment.topCenter,
               duration: MediaQuery.disableAnimationsOf(context)

@@ -1,6 +1,13 @@
 import { readQuickStart, recordQuickStartWifi, setQuickStartHidden } from "./nemo_quick_start.mjs";
 import { handleDeviceStudioConfig, handleStudioCatalog } from "./voice_studio.mjs";
 import { handleOwnerStudioPreview } from "./voice_studio_preview.mjs";
+import {
+  graphicsV2DisabledResp,
+  isDeviceAllowedForVoiceStudio,
+  isGraphicsV2ApiEnabled,
+  isOwnerAllowedForVoiceStudio,
+  voiceStudioUnavailableResp,
+} from "./voice_studio_beta_gate.mjs";
 // Multi-user Auth, Device Pairing/Claim, and Ownership-Checked Device APIs for App Nemo.
 // Uses Web Crypto API via nemo_auth.mjs and Cloudflare D1 (env.NEMO_DB).
 
@@ -640,6 +647,9 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   }
 
   if (path === "/api/v1/voice/presets") {
+    if (!await isOwnerAllowedForVoiceStudio(env, env.NEMO_DB, auth.userId)) {
+      return voiceStudioUnavailableResp();
+    }
     return handleStudioCatalog(request, env);
   }
 
@@ -647,7 +657,15 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   if (studioMatch) {
     const owned = await requireOwnedDevice(env, auth.userId, studioMatch[1]);
     if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
-    return studioMatch[2] ? handleOwnerStudioPreview(request, env, owned) : handleDeviceStudioConfig(request, env, owned);
+    if (!isDeviceAllowedForVoiceStudio(env, owned)) {
+      return voiceStudioUnavailableResp();
+    }
+    const pushRpc = env.DESKBOT_DO
+      ? (cmd, params) => env.DESKBOT_DO.getByName(owned.device_id).pushDeviceRpc(cmd, params)
+      : null;
+    return studioMatch[2]
+      ? handleOwnerStudioPreview(request, env, owned)
+      : handleDeviceStudioConfig(request, env, owned, pushRpc);
   }
 
   if (path === "/api/v1/voice/preview") {
@@ -667,6 +685,9 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
 
   const graphicsV2Match = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})(\/graphics-v2\/.+)$/);
   if (graphicsV2Match) {
+    if (!isGraphicsV2ApiEnabled(env)) {
+      return graphicsV2DisabledResp();
+    }
     const [, deviceId, subPath] = graphicsV2Match;
     const owned = await requireOwnedDevice(env, auth.userId, deviceId);
     if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);

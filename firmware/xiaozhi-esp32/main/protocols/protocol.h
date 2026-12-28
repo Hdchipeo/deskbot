@@ -3,7 +3,9 @@
 
 #include <cJSON.h>
 #include <chrono>
+#include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -60,6 +62,11 @@ public:
     void OnDisconnected(std::function<void()> callback);
 
     virtual bool Start() = 0;
+    // Must be called on an internal-SRAM task before any PSRAM-stacked worker runs OpenAudioChannel().
+    virtual void PreloadSettings() {}
+    // Thread-safe non-blocking cancellation hint to wake in-flight hello/resume waits (<1 ms).
+    virtual void CancelPendingIo() {}
+    virtual void ClearCancelPendingIo() {}
     virtual bool OpenAudioChannel() = 0;
     virtual void CloseAudioChannel(bool send_goodbye = true) = 0;
     virtual bool IsAudioChannelOpened() const = 0;
@@ -67,6 +74,29 @@ public:
     // Called in the existing application/network-send context, never a timer callback.
     virtual void ProcessPending() {}
     virtual void SendWakeWordDetected(const std::string& wake_word);
+    virtual void SendWakeWordDetectedEx(const std::string& wake_word,
+                                        const std::string& wake_id,
+                                        bool greeting);
+    virtual void SetWakeTraceId(const std::string& wake_id) { wake_trace_id_ = wake_id; }
+    const std::string& wake_trace_id() const { return wake_trace_id_; }
+    virtual bool HasServerWakeGreetingFlag() const { return server_wake_greeting_known_; }
+    virtual bool IsWakeGreetingServerEnabled() const {
+        return server_wake_greeting_known_ && server_wake_greeting_enabled_;
+    }
+    virtual int server_warm_standby_sec() const { return server_warm_standby_sec_; }
+    virtual int server_provider_idle_sec() const { return server_provider_idle_sec_; }
+    virtual bool SendStandby();
+    virtual bool ResumeWarmSession(const std::string& wake_id, int timeout_ms = 2500);
+    struct TransportOpenMetrics {
+        int32_t dns_ms = -1;
+        bool dns_hit = false;
+        int32_t ws_connect_ms = -1;
+        int32_t hello_ms = -1;
+        int32_t fallback_ms = -1;
+        bool reused = false;
+        bool used_fallback = false;
+    };
+    virtual TransportOpenMetrics GetLastOpenMetrics() const { return last_open_metrics_; }
     virtual void SendStartListening(ListeningMode mode);
     virtual void SendStopListening();
     virtual void SendAbortSpeaking(AbortReason reason);
@@ -83,8 +113,14 @@ protected:
 
     int server_sample_rate_ = 24000;
     int server_frame_duration_ = 60;
+    int server_warm_standby_sec_ = 0;
+    int server_provider_idle_sec_ = 12;
     bool error_occurred_ = false;
+    bool server_wake_greeting_known_ = false;
+    bool server_wake_greeting_enabled_ = false;
     std::string session_id_;
+    std::string wake_trace_id_;
+    TransportOpenMetrics last_open_metrics_{};
     std::chrono::time_point<std::chrono::steady_clock> last_incoming_time_;
 
     virtual bool SendText(const std::string& text) = 0;

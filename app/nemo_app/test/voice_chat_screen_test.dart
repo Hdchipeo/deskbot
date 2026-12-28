@@ -32,15 +32,21 @@ class _FakeDeviceController extends DeviceController {
 class _FakeWsClient extends NemoWsClient {
   _FakeWsClient() : super(readAccessToken: () async => null);
   final _ctrl = StreamController<Map<String, dynamic>>.broadcast(sync: true);
+  final _stateCtrl = StreamController<WsConnectionState>.broadcast(sync: true);
 
   @override
   Stream<Map<String, dynamic>> get events => _ctrl.stream;
 
+  @override
+  Stream<WsConnectionState> get connectionStates => _stateCtrl.stream;
+
   void emit(Map<String, dynamic> ev) => _ctrl.add(ev);
+  void emitState(WsConnectionState s) => _stateCtrl.add(s);
 
   @override
   Future<void> dispose() async {
     await _ctrl.close();
+    await _stateCtrl.close();
     await super.dispose();
   }
 }
@@ -432,5 +438,218 @@ void main() {
     await tester.pump();
     expect(find.text('Xin chào Minh Tâm!'), findsOneWidget);
     expect(find.text('Đang nói…'), findsNothing);
+  });
+
+  testWidgets('auto-finalizes stale partial transcript as interrupted when terminal event is lost',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final ws = _FakeWsClient();
+    addTearDown(ws.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wsClientProvider.overrideWithValue(ws),
+          deviceControllerProvider
+              .overrideWith((ref) => _FakeDeviceController(ref)),
+          voiceChatControllerProvider.overrideWith(
+            (ref) => VoiceChatController(
+              deviceId: 'deskbot-01',
+              ws: ws,
+              partialStaleTimeout: const Duration(milliseconds: 250),
+              fetcher: (id, {int limit = 60, int? before}) async =>
+                  (messages: const <VoiceTranscriptMessage>[], hasMore: false),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: VoiceChatScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': 's_stall_1_assistant',
+        'device_id': 'deskbot-01',
+        'session_id': 's_stall',
+        'role': 'assistant',
+        'text': 'Đang nói dở',
+        'partial': true,
+        'created_at': 2000,
+      },
+    });
+    await tester.pump();
+    expect(find.text('Đang nói…'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('Đang nói…'), findsNothing);
+    expect(find.text('Đã ngắt lời'), findsOneWidget);
+    expect(find.text('Đang nói dở'), findsOneWidget);
+  });
+
+  testWidgets('reconciles stale partial transcript from server on WS reconnect',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final ws = _FakeWsClient();
+    addTearDown(ws.dispose);
+    var fetchCount = 0;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wsClientProvider.overrideWithValue(ws),
+          deviceControllerProvider
+              .overrideWith((ref) => _FakeDeviceController(ref)),
+          voiceChatControllerProvider.overrideWith(
+            (ref) => VoiceChatController(
+              deviceId: 'deskbot-01',
+              ws: ws,
+              partialStaleTimeout: const Duration(seconds: 30),
+              fetcher: (id, {int limit = 60, int? before}) async {
+                fetchCount++;
+                if (fetchCount == 1) {
+                  return (
+                    messages: const <VoiceTranscriptMessage>[],
+                    hasMore: false,
+                  );
+                }
+                return (
+                  messages: const <VoiceTranscriptMessage>[
+                    VoiceTranscriptMessage(
+                      id: 's_rc_1_assistant',
+                      deviceId: 'deskbot-01',
+                      sessionId: 's_rc',
+                      role: 'assistant',
+                      text: 'Câu hoàn chỉnh từ máy chủ',
+                      partial: false,
+                      interrupted: false,
+                      createdAtMs: 3000,
+                    ),
+                  ],
+                  hasMore: false,
+                );
+              },
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: VoiceChatScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': 's_rc_1_assistant',
+        'device_id': 'deskbot-01',
+        'session_id': 's_rc',
+        'role': 'assistant',
+        'text': 'Câu',
+        'partial': true,
+        'created_at': 3000,
+      },
+    });
+    await tester.pump();
+    expect(find.text('Đang nói…'), findsOneWidget);
+
+    ws.emitState(WsConnectionState.disconnected);
+    ws.emitState(WsConnectionState.connected);
+    await tester.pumpAndSettle();
+    expect(find.text('Đang nói…'), findsNothing);
+    expect(find.text('Câu hoàn chỉnh từ máy chủ'), findsOneWidget);
+  });
+
+  testWidgets(
+      'deduplicates concurrent final WS event and reconnect fetch with interrupted state',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final ws = _FakeWsClient();
+    addTearDown(ws.dispose);
+    var fetchCount = 0;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wsClientProvider.overrideWithValue(ws),
+          deviceControllerProvider
+              .overrideWith((ref) => _FakeDeviceController(ref)),
+          voiceChatControllerProvider.overrideWith(
+            (ref) => VoiceChatController(
+              deviceId: 'deskbot-01',
+              ws: ws,
+              partialStaleTimeout: const Duration(seconds: 30),
+              fetcher: (id, {int limit = 60, int? before}) async {
+                fetchCount++;
+                if (fetchCount == 1) {
+                  return (
+                    messages: const <VoiceTranscriptMessage>[],
+                    hasMore: false,
+                  );
+                }
+                return (
+                  messages: const <VoiceTranscriptMessage>[
+                    VoiceTranscriptMessage(
+                      id: 's_dup_1_assistant',
+                      deviceId: 'deskbot-01',
+                      sessionId: 's_dup',
+                      role: 'assistant',
+                      text: 'Câu bị ngắt kết nối',
+                      partial: false,
+                      interrupted: true,
+                      createdAtMs: 4000,
+                    ),
+                  ],
+                  hasMore: false,
+                );
+              },
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: VoiceChatScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': 's_dup_1_assistant',
+        'device_id': 'deskbot-01',
+        'session_id': 's_dup',
+        'role': 'assistant',
+        'text': 'Câu bị',
+        'partial': true,
+        'created_at': 4000,
+      },
+    });
+    await tester.pump();
+    expect(find.text('Đang nói…'), findsOneWidget);
+
+    // Concurrent reconnect + duplicate final WS frame must result in a single interrupted bubble.
+    ws.emitState(WsConnectionState.disconnected);
+    ws.emitState(WsConnectionState.connected);
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': 's_dup_1_assistant',
+        'device_id': 'deskbot-01',
+        'session_id': 's_dup',
+        'role': 'assistant',
+        'text': 'Câu bị ngắt kết nối',
+        'partial': false,
+        'interrupted': true,
+        'created_at': 4000,
+      },
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Đang nói…'), findsNothing);
+    expect(find.text('Câu bị ngắt kết nối'), findsOneWidget);
+    expect(find.text('Đã ngắt lời'), findsOneWidget);
   });
 }

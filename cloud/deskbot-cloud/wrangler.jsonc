@@ -48,7 +48,10 @@
   ],
   "vars": {
     "CF_ACCESS_AUD": "25f6b8db19dc07e5868d235226f38c5a58fbd44af2acbc4089f96f450b1efd62",
-    "CF_ACCESS_TEAM_DOMAIN": "cold-hall-c217.cloudflareaccess.com"
+    "CF_ACCESS_TEAM_DOMAIN": "cold-hall-c217.cloudflareaccess.com",
+    "VOICE_STUDIO_ENABLED": "false",
+    "GRAPHICS_V2_ENABLED": "false",
+    "VOICE_STUDIO_PREVIEW_URL": "wss://voice.chotdiy.store"
   },
   "r2_buckets": [
     {
@@ -99,6 +102,9 @@
         "CF_ACCESS_AUD": "STAGING_CF_ACCESS_AUD_PENDING_APPROVAL",
         "CF_ACCESS_TEAM_DOMAIN": "cold-hall-c217.cloudflareaccess.com",
         "VOICE_STUDIO_PREVIEW_URL": "https://staging-voice.chotdiy.store",
+        "VOICE_STUDIO_ENABLED": "true",
+        "VOICE_STUDIO_ALLOWLIST": "*",
+        "GRAPHICS_V2_ENABLED": "false",
         "MCP_HUB_BASE_URL": "https://staging-mcp.chotdiy.store"
       },
       "durable_objects": {
@@ -123,7 +129,7 @@
         {
           "binding": "NEMO_DB",
           "database_name": "deskbot-nemo-db-staging",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "0c1d4a47-5ca0-4292-a070-545e8f63672f",
           "migrations_dir": "migrations"
         }
       ],

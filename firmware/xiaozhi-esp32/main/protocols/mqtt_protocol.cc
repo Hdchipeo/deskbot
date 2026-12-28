@@ -84,7 +84,36 @@ MqttProtocol::~MqttProtocol() {
     }
 }
 
-bool MqttProtocol::Start() { return StartMqttClient(false); }
+void MqttProtocol::PreloadSettings() {
+    Settings settings("mqtt", false);
+    std::lock_guard<std::mutex> lock(settings_mutex_);
+    cached_endpoint_ = settings.GetString("endpoint");
+    cached_client_id_ = settings.GetString("client_id");
+    cached_username_ = settings.GetString("username");
+    cached_password_ = settings.GetString("password");
+    cached_keepalive_interval_ = settings.GetInt("keepalive", 240);
+    cached_publish_topic_ = settings.GetString("publish_topic");
+    settings_preloaded_ = true;
+}
+
+void MqttProtocol::CancelPendingIo() {
+    cancel_requested_.store(true, std::memory_order_release);
+    if (event_group_handle_ != nullptr) {
+        xEventGroupSetBits(event_group_handle_, MQTT_PROTOCOL_CANCEL_EVENT);
+    }
+}
+
+void MqttProtocol::ClearCancelPendingIo() {
+    cancel_requested_.store(false, std::memory_order_release);
+    if (event_group_handle_ != nullptr) {
+        xEventGroupClearBits(event_group_handle_, MQTT_PROTOCOL_CANCEL_EVENT);
+    }
+}
+
+bool MqttProtocol::Start() {
+    PreloadSettings();
+    return StartMqttClient(false);
+}
 
 bool MqttProtocol::StartMqttClient(bool report_error) {
     std::shared_ptr<Mqtt> old_mqtt;
@@ -97,13 +126,32 @@ bool MqttProtocol::StartMqttClient(bool report_error) {
         old_mqtt.reset();
     }
 
-    Settings settings("mqtt", false);
-    auto endpoint = settings.GetString("endpoint");
-    auto client_id = settings.GetString("client_id");
-    auto username = settings.GetString("username");
-    auto password = settings.GetString("password");
-    int keepalive_interval = settings.GetInt("keepalive", 240);
-    auto publish_topic = settings.GetString("publish_topic");
+    std::string endpoint;
+    std::string client_id;
+    std::string username;
+    std::string password;
+    int keepalive_interval = 240;
+    std::string publish_topic;
+    {
+        std::lock_guard<std::mutex> lock(settings_mutex_);
+        if (settings_preloaded_) {
+            endpoint = cached_endpoint_;
+            client_id = cached_client_id_;
+            username = cached_username_;
+            password = cached_password_;
+            keepalive_interval = cached_keepalive_interval_;
+            publish_topic = cached_publish_topic_;
+        }
+    }
+    if (endpoint.empty() && !settings_preloaded_) {
+        Settings settings("mqtt", false);
+        endpoint = settings.GetString("endpoint");
+        client_id = settings.GetString("client_id");
+        username = settings.GetString("username");
+        password = settings.GetString("password");
+        keepalive_interval = settings.GetInt("keepalive", 240);
+        publish_topic = settings.GetString("publish_topic");
+    }
 
     if (endpoint.empty()) {
         ESP_LOGW(TAG, "MQTT endpoint is not specified");
@@ -353,7 +401,9 @@ bool MqttProtocol::OpenAudioChannel() {
     }
     hello_valid_ = false;
     awaiting_hello_ = true;
-    xEventGroupClearBits(event_group_handle_, MQTT_PROTOCOL_SERVER_HELLO_EVENT);
+    cancel_requested_.store(false, std::memory_order_release);
+    xEventGroupClearBits(event_group_handle_,
+                         MQTT_PROTOCOL_SERVER_HELLO_EVENT | MQTT_PROTOCOL_CANCEL_EVENT);
 
     auto message = GetHelloMessage();
     if (!SendText(message)) {
@@ -361,11 +411,17 @@ bool MqttProtocol::OpenAudioChannel() {
         return false;
     }
 
-    // 等待服务器响应
-    EventBits_t bits = xEventGroupWaitBits(event_group_handle_, MQTT_PROTOCOL_SERVER_HELLO_EVENT,
-                                           pdTRUE, pdFALSE, pdMS_TO_TICKS(10000));
+    // 等待服务器响应 (also wake immediately on CancelPendingIo)
+    EventBits_t bits =
+        xEventGroupWaitBits(event_group_handle_,
+                            MQTT_PROTOCOL_SERVER_HELLO_EVENT | MQTT_PROTOCOL_CANCEL_EVENT,
+                            pdTRUE, pdFALSE, pdMS_TO_TICKS(10000));
     awaiting_hello_ = false;
     const int64_t hello_done_us = esp_timer_get_time();
+    if ((bits & MQTT_PROTOCOL_CANCEL_EVENT) || cancel_requested_.load(std::memory_order_acquire)) {
+        ESP_LOGI(TAG, "MQTT OpenAudioChannel cancelled");
+        return false;
+    }
     if (!(bits & MQTT_PROTOCOL_SERVER_HELLO_EVENT)) {
         ESP_LOGE(TAG, "Failed to receive server hello (mqtt_connect_ms=%ld, hello_ms=%ld)",
                  static_cast<long>((mqtt_ready_us - t0_us) / 1000LL),

@@ -84,6 +84,7 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
     TranscriptFetcher? fetcher,
     TranscriptClearer? clearer,
     ChatSender? sender,
+    this.partialStaleTimeout = const Duration(seconds: 25),
   })  : _api = api,
         _fetcher = fetcher,
         _clearer = clearer,
@@ -91,6 +92,7 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
         super(VoiceChatState(deviceId: deviceId)) {
     if (ws != null) {
       _wsSub = ws.events.listen(_onWsEvent);
+      _wsStateSub = ws.connectionStates.listen(_onWsState);
     }
   }
 
@@ -99,8 +101,79 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
   final TranscriptFetcher? _fetcher;
   final TranscriptClearer? _clearer;
   final ChatSender? _sender;
+  final Duration partialStaleTimeout;
   StreamSubscription<Map<String, dynamic>>? _wsSub;
+  StreamSubscription<WsConnectionState>? _wsStateSub;
+  Timer? _partialStaleTimer;
+  final Map<String, int> _partialEpoch = {};
+  bool _sawWsDisconnect = false;
   int _reqSeq = 0;
+
+  void _onWsState(WsConnectionState connState) {
+    if (!mounted || deviceId.isEmpty) return;
+    if (connState != WsConnectionState.connected) {
+      _sawWsDisconnect = true;
+      return;
+    }
+    final hasPartial = state.messages.any((m) => m.partial);
+    if (_sawWsDisconnect || (state.loaded && hasPartial)) {
+      _sawWsDisconnect = false;
+      unawaited(_reconcileFromServer(staleSnapshot: null));
+    }
+  }
+
+  void _schedulePartialWatchdog() {
+    _partialStaleTimer?.cancel();
+    _partialStaleTimer = null;
+    if (!mounted) return;
+    final snapshot = <String, int>{
+      for (final m in state.messages)
+        if (m.partial) m.id: _partialEpoch[m.id] ?? 0,
+    };
+    if (snapshot.isEmpty) {
+      _partialEpoch.clear();
+      return;
+    }
+    _partialStaleTimer = Timer(partialStaleTimeout, () {
+      unawaited(_reconcileFromServer(staleSnapshot: snapshot));
+    });
+  }
+
+  Future<void> _reconcileFromServer({Map<String, int>? staleSnapshot}) async {
+    if (!mounted || deviceId.isEmpty) return;
+    try {
+      final result = await _fetch(deviceId, limit: 60);
+      if (!mounted) return;
+      _mergeMessages(result.messages);
+    } catch (_) {
+      // Ignore transient fetch error; fallback below clears genuinely stale partials.
+    }
+    if (!mounted || staleSnapshot == null) return;
+    var changed = false;
+    final updated = state.messages.map((m) {
+      if (!m.partial) return m;
+      final expectedEpoch = staleSnapshot[m.id];
+      if (expectedEpoch != null && (_partialEpoch[m.id] ?? 0) == expectedEpoch) {
+        changed = true;
+        _partialEpoch.remove(m.id);
+        return VoiceTranscriptMessage(
+          id: m.id,
+          deviceId: m.deviceId,
+          sessionId: m.sessionId,
+          role: m.role,
+          text: m.text,
+          interrupted: true,
+          partial: false,
+          createdAtMs: m.createdAtMs,
+        );
+      }
+      return m;
+    }).toList();
+    if (changed) {
+      state = state.copyWith(messages: updated);
+    }
+    _schedulePartialWatchdog();
+  }
 
   void _onWsEvent(Map<String, dynamic> ev) {
     if (!mounted || deviceId.isEmpty) return;
@@ -116,6 +189,9 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
       }
       _mergeMessages([msg]);
     } else if (type == 'voice_transcripts_cleared') {
+      _partialEpoch.clear();
+      _partialStaleTimer?.cancel();
+      _partialStaleTimer = null;
       state = state.copyWith(messages: const [], hasMore: false);
     }
   }
@@ -143,6 +219,11 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
       } else {
         map[m.id] = m;
       }
+      if (map[m.id]!.partial) {
+        _partialEpoch[m.id] = (_partialEpoch[m.id] ?? 0) + 1;
+      } else {
+        _partialEpoch.remove(m.id);
+      }
     }
     final sorted = map.values.toList()
       ..sort((a, b) {
@@ -150,6 +231,7 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
         return cmp != 0 ? cmp : a.id.compareTo(b.id);
       });
     state = state.copyWith(messages: sorted);
+    _schedulePartialWatchdog();
   }
 
   void toggleShowOnRobot() {
@@ -357,6 +439,8 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
 
   @override
   void dispose() {
+    _partialStaleTimer?.cancel();
+    _wsStateSub?.cancel();
     _wsSub?.cancel();
     super.dispose();
   }

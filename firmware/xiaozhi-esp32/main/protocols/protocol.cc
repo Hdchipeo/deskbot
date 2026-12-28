@@ -83,10 +83,41 @@ void Protocol::SendAbortSpeaking(AbortReason reason) {
     SendText(message);
 }
 
+static std::string EscapeJsonString(const std::string& src) {
+    std::string out;
+    out.reserve(src.size() + 4);
+    for (unsigned char c : src) {
+        if (c == '"' || c == '\\') {
+            out.push_back('\\');
+            out.push_back(static_cast<char>(c));
+        } else if (c == '\n' || c == '\r' || c == '\t') {
+            out.push_back(' ');
+        } else if (c >= 0x20U) {
+            out.push_back(static_cast<char>(c));
+        }
+    }
+    return out;
+}
+
 void Protocol::SendWakeWordDetected(const std::string& wake_word) {
-    std::string json = "{\"session_id\":\"" + session_id_ +
-                       "\",\"type\":\"listen\",\"state\":\"detect\",\"text\":\"" + wake_word +
-                       "\"}";
+    std::string json = "{\"session_id\":\"" + EscapeJsonString(session_id_) +
+                       "\",\"type\":\"listen\",\"state\":\"detect\",\"text\":\"" +
+                       EscapeJsonString(wake_word) + "\"}";
+    SendText(json);
+}
+
+void Protocol::SendWakeWordDetectedEx(const std::string& wake_word,
+                                      const std::string& wake_id,
+                                      bool greeting) {
+    if (wake_id.empty()) {
+        SendWakeWordDetected(wake_word);
+        return;
+    }
+    std::string json = "{\"session_id\":\"" + EscapeJsonString(session_id_) +
+                       "\",\"type\":\"listen\",\"state\":\"detect\",\"text\":\"" +
+                       EscapeJsonString(wake_word) + "\",\"wake_id\":\"" +
+                       EscapeJsonString(wake_id) + "\",\"greeting\":" +
+                       (greeting ? "true" : "false") + ",\"event_version\":2}";
     SendText(json);
 }
 
@@ -108,6 +139,22 @@ void Protocol::SendStopListening() {
     std::string message =
         "{\"session_id\":\"" + session_id_ + "\",\"type\":\"listen\",\"state\":\"stop\"}";
     SendText(message);
+}
+
+bool Protocol::SendStandby() {
+    if (session_id_.empty()) {
+        return false;
+    }
+    std::string message =
+        "{\"session_id\":\"" + EscapeJsonString(session_id_) +
+        "\",\"type\":\"listen\",\"state\":\"standby\"}";
+    return SendText(message);
+}
+
+bool Protocol::ResumeWarmSession(const std::string& wake_id, int timeout_ms) {
+    (void)wake_id;
+    (void)timeout_ms;
+    return false;
 }
 
 void Protocol::SendMcpMessage(const std::string& payload) {

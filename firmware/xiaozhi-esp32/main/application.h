@@ -16,6 +16,9 @@
 #include <vector>
 
 #include "protocol.h"
+#include "protocols/voice_net_worker.h"
+#include "protocols/voice_stall_guard.h"
+#include "protocols/voice_wake_telemetry.h"
 #include "ota.h"
 #include "audio_service.h"
 #include "device_state.h"
@@ -131,6 +134,7 @@ public:
      */
     void ResetProtocol();
     void ReloadProtocol();
+    void RequestProtocolClose(bool send_goodbye = false);
     void EnterOfflineIdle(const char* notice_msg = nullptr);
     void CancelPendingActivation();
     bool IsNetworkActivated() const { return ota_activated_.load(std::memory_order_acquire); }
@@ -142,8 +146,10 @@ private:
 
     std::mutex mutex_;
     std::deque<std::function<void()>> main_tasks_;
-    std::unique_ptr<Protocol> protocol_;
+    mutable std::mutex protocol_mutex_;
+    std::shared_ptr<Protocol> protocol_;
     EventGroupHandle_t event_group_ = nullptr;
+    EventGroupHandle_t voice_io_exit_group_ = nullptr;
     esp_timer_handle_t clock_timer_handle_ = nullptr;
     esp_timer_handle_t startup_wake_word_hint_timer_ = nullptr;
     esp_timer_handle_t tts_stop_grace_timer_ = nullptr;
@@ -178,7 +184,24 @@ private:
     std::atomic<bool> captive_portal_detected_{false};
     int clock_ticks_ = 0;
     int listening_silence_ticks_ = 0;
+    deskbot_fw::SpeakingStallWatchdog speaking_watchdog_;
+    deskbot_fw::VoiceNetQueue voice_net_queue_;
+    deskbot_fw::WakeLatencySample wake_sample_;
+    std::mutex wake_sample_mutex_;
+    std::atomic<uint32_t> active_voice_gen_{0};
+    std::atomic<uint32_t> active_channel_gen_{0};
+    std::atomic<uint32_t> wake_seq_{0};
+    std::atomic<bool> has_opened_voice_once_{false};
+    std::atomic<bool> voice_wake_speech_detected_{false};
+    std::atomic<bool> voice_io_running_{false};
+    std::atomic<bool> voice_io_stack_in_psram_{false};
+    std::atomic<bool> ws_in_standby_{false};
+    std::string last_greeting_wake_id_;
+    TaskHandle_t voice_io_task_handle_ = nullptr;
     TaskHandle_t activation_task_handle_ = nullptr;
+
+    std::shared_ptr<Protocol> GetProtocolCopy() const;
+    void SetProtocolPtr(std::shared_ptr<Protocol> proto);
 
 
     // Event handlers
@@ -193,12 +216,19 @@ private:
     void ContinueOpenAudioChannel(ListeningMode mode);
     void BeginWakeWordInvoke(const std::string& wake_word);
     void ContinueWakeWordInvoke(const std::string& wake_word);
+    void StartVoiceNetWorker();
+    void StopVoiceNetWorker();
+    void VoiceNetWorkerLoop();
+    void EnqueueCloseChannel(bool send_goodbye = true);
+    void LogWakeSummaryIfReady(const char* reason);
     void StartListeningAudio();
     void ConfigureWakeWordForListening();
     void ShowStartupWakeWordHint();
     void HideStartupWakeWordHint();
     void ClearPendingTtsStop();
     void FinishPendingTtsStop();
+    void CheckSpeakingStallWatchdog();
+    void RecoverFromStalledSpeaking(const char* reason);
     void StartNotification(std::string audio_url, std::vector<NotifySubtitle> subtitles);
     void StopNotification();
     void HandleNotificationFinished(uint32_t playback_id, bool success);
