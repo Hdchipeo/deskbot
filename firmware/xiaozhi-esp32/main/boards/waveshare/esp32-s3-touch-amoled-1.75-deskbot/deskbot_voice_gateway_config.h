@@ -524,7 +524,15 @@ public:
         if (primary_fail_streak_ < failover_threshold_) {
             return false;
         }
-        // Exponential backoff capped at 300s (60s -> 120s -> 240s -> 300s).
+        // In single-route mode (no Secondary Tunnel), keep cooldown bounded to
+        // base_cooldown_sec_ (<=60s) so transient Wi-Fi glitches never lock out Nemo for 300s.
+        if (!has_secondary_) {
+            const uint32_t single_cd_s = base_cooldown_sec_ > 60U ? 60U : base_cooldown_sec_;
+            ++demote_count_;
+            primary_cooldown_until_us_ = now_us + static_cast<int64_t>(single_cd_s) * 1000000LL;
+            return true;
+        }
+        // Exponential backoff capped at 300s (60s -> 120s -> 240s -> 300s) when Secondary Tunnel exists.
         uint32_t cd_s = base_cooldown_sec_;
         for (uint32_t i = 0; i < demote_count_ && cd_s < 300U; ++i) {
             cd_s = cd_s * 2U;

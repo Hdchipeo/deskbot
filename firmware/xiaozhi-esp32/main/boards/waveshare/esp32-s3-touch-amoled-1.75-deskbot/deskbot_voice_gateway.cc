@@ -75,7 +75,7 @@ public:
           cfg_(cfg) {
         route_selector_.Configure(secondary_ != nullptr,
                                   route_cfg.failover_threshold,
-                                  60U,
+                                  cfg_.cooldown_sec,
                                   route_cfg.recovery_probe_sec,
                                   route_cfg.stable_hold_sec);
         WireChildCallbacks(primary_.get(), true);
@@ -154,13 +154,22 @@ public:
         return primary_ ? primary_->Start() : false;
     }
 
-    // Strict single-active-socket invariant: tear down peers before/after route switch
-    // so duplicate standby sockets or duplicate billing never occur.
+    // Strict single-active-socket invariant: tear down only opened/active peers
+    // so unopened lazy fallback (MQTT) is never churned on every wake/preconnect.
     void ReleasePeersExcept(Protocol* keep) {
+        Protocol* cur_active = ActivePtr();
         for (Protocol* child : {primary_.get(), secondary_.get(), fallback_.get()}) {
-            if (child != nullptr && child != keep) {
+            if (child == nullptr || child == keep) {
+                continue;
+            }
+            if (child->IsAudioChannelOpened() || child == cur_active) {
                 child->CloseAudioChannel(false);
+            }
+            if (child != fallback_.get()) {
                 child->ReleaseIdleResources();
+            } else if (fallback_opened_) {
+                child->ReleaseIdleResources();
+                fallback_opened_ = false;
             }
         }
     }
@@ -311,6 +320,7 @@ public:
         }
         ReleasePeersExcept(fallback_.get());
         ESP_LOGI(kTag, "Opening direct XiaoZhi fallback channel");
+        fallback_opened_ = true;
         const int64_t fb_t0_us = esp_timer_get_time();
         const bool opened = fallback_->OpenAudioChannel();
         const int64_t fb_done_us = esp_timer_get_time();
@@ -341,6 +351,7 @@ public:
             target->CloseAudioChannel(send_goodbye);
             if (target == fallback_.get() && primary_ != nullptr) {
                 fallback_->ReleaseIdleResources();
+                fallback_opened_ = false;
             }
         }
         bool need_notify = false;
@@ -383,6 +394,9 @@ public:
         Protocol::SetWakeTraceId(wake_id);
         if (primary_ != nullptr) {
             primary_->SetWakeTraceId(wake_id);
+        }
+        if (secondary_ != nullptr) {
+            secondary_->SetWakeTraceId(wake_id);
         }
         if (fallback_ != nullptr) {
             fallback_->SetWakeTraceId(wake_id);
@@ -585,6 +599,7 @@ private:
     std::unique_ptr<Protocol> primary_;
     std::unique_ptr<Protocol> secondary_;
     std::unique_ptr<Protocol> fallback_;
+    bool fallback_opened_ = false;
     VoiceGatewayConfigNvs cfg_{};
     VoiceFallbackPolicy policy_{};
     VoiceRouteSelector route_selector_{};

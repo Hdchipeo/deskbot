@@ -534,6 +534,18 @@ void TestDirectProdRouteHysteresisAndSecondaryNvs() {
     assert(sel.active() == VoiceRouteSelector::RouteTier::kPrimary);
     assert(sel.primary_fail_streak() == 0U);
     assert(sel.ShouldAttemptPrimary(t + 251 * kSec));
+
+    // Single-route mode (no Secondary Tunnel): repeated failures stay capped at base_cooldown_sec (30s).
+    VoiceRouteSelector single;
+    single.Configure(/*has_secondary=*/false, /*failover_threshold=*/2U,
+                     /*base_cooldown_sec=*/30U, /*recovery_probe_sec=*/180U, /*stable_hold_sec=*/60U);
+    assert(!single.OnPrimaryFailure(t));
+    assert(single.OnPrimaryFailure(t + 1 * kSec));
+    assert(!single.ShouldAttemptPrimary(t + 25 * kSec));
+    assert(single.ShouldAttemptPrimary(t + 32 * kSec));
+    assert(single.OnPrimaryFailure(t + 32 * kSec));
+    assert(!single.ShouldAttemptPrimary(t + 55 * kSec));
+    assert(single.ShouldAttemptPrimary(t + 63 * kSec));
 }
 
 void TestOtaEagainRetryPolicy() {
