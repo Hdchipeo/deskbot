@@ -42,6 +42,39 @@ _PREVIEW_VOICE_RE = re.compile(r'[A-Za-z0-9_-]{0,32}')
 _PREVIEW_LANGS = frozenset({'vi-VN', 'en-US'})
 _PREVIEW_CACHE_DIR = os.path.join(tempfile.gettempdir(), 'nemo_voice_preview_cache')
 _TOKEN_RE = re.compile(r'^nv1\.([a-z0-9][a-z0-9-]{2,22})\.([1-9][0-9]{0,8})\.([a-f0-9]{32})$')
+_WAKE_ID_RE = re.compile(r'^[A-Za-z0-9_-]{4,48}$')
+
+
+def _pcm_has_speech(pcm: bytes, rms_threshold: float = 450.0) -> bool:
+    """Fast stdlib RMS voice-energy detector to suppress wake greeting when user already spoke."""
+    even = len(pcm) - (len(pcm) % 2)
+    if even < 32:
+        return False
+    # Sample every 4th int16 for O(N/4) overhead (~<20 us per 60ms frame).
+    samples = memoryview(pcm)[:even].cast('h')[::4]
+    if not samples:
+        return False
+    thresh_sq = rms_threshold * rms_threshold
+    acc = 0.0
+    for s in samples:
+        acc += float(s * s)
+    return (acc / len(samples)) >= thresh_sq
+
+
+def _classify_fault_domain(close_reason: str, dsp_degraded: bool = False) -> str:
+    if close_reason in ('client_close', 'idle_timeout', 'max_duration', 'cancelled'):
+        return 'none'
+    if close_reason.startswith('provider_'):
+        return 'provider_gemini'
+    if close_reason.startswith('dsp_') or dsp_degraded:
+        return 'dsp'
+    if close_reason in ('downlink_send_timeout', 'upstream_backpressure'):
+        return 'audio_queue'
+    if close_reason in ('control_unreachable', 'ping_timeout', 'ws_err_1006', 'hello_timeout'):
+        return 'tunnel_edge'
+    if close_reason.startswith('ws_err_'):
+        return 'wifi_tls'
+    return 'gateway'
 
 
 def _current_day_key():
@@ -91,6 +124,10 @@ class Config:
     idle_seconds: int = 20
     speaking_stall_seconds: float = 12.0
     ws_send_timeout_s: float = 4.0
+    provider_send_timeout_s: float = 4.0
+    provider_idle_seconds: int = 12
+    warm_standby_seconds: int = 0
+    wake_greeting_enabled: bool = False
     final_transcript_attempts: int = 3
     final_transcript_timeout_s: float = 1.5
     final_transcript_backoff_s: float = 0.25
@@ -105,6 +142,7 @@ class Config:
     max_concurrent_sessions: int = 1
     control_url: str = ''
     control_secret: str = ''
+    control_conn_idle_s: float = 20.0
     auth_cache_ttl_s: int = 300
     voice_persona: str = ''
     dsp_worker: str = ''
@@ -136,6 +174,10 @@ class Config:
             idle_seconds=int(os.environ.get('NEMO_IDLE_SECONDS', '20')),
             speaking_stall_seconds=float(os.environ.get('NEMO_SPEAKING_STALL_SECONDS', '12.0')),
             ws_send_timeout_s=float(os.environ.get('NEMO_WS_SEND_TIMEOUT_S', '4.0')),
+            provider_send_timeout_s=float(os.environ.get('NEMO_PROVIDER_SEND_TIMEOUT_S', '4.0')),
+            provider_idle_seconds=int(os.environ.get('NEMO_PROVIDER_IDLE_SECONDS', '12')),
+            warm_standby_seconds=int(os.environ.get('NEMO_WARM_STANDBY_SECONDS', '0')),
+            wake_greeting_enabled=_env_bool('NEMO_WAKE_GREETING_ENABLED', False),
             language=os.environ.get('NEMO_LANGUAGE', 'vi-VN'),
             device_allowlist=allowlist,
             pacing_enabled=_env_bool('NEMO_PACING', True),
@@ -147,6 +189,7 @@ class Config:
             max_concurrent_sessions=int(os.environ.get('NEMO_MAX_CONCURRENT_SESSIONS', '5')),
             control_url=control_url,
             control_secret=os.environ.get('NEMO_CONTROL_SECRET', '').strip(),
+            control_conn_idle_s=float(os.environ.get('NEMO_CONTROL_CONN_IDLE_S', '20.0')),
             auth_cache_ttl_s=int(os.environ.get('NEMO_AUTH_CACHE_TTL_S', '300')),
             voice_persona=os.environ.get('NEMO_GEMINI_PERSONA', '').strip(),
             dsp_worker=os.environ.get('NEMO_DSP_WORKER', '').strip(),
@@ -176,10 +219,18 @@ class Config:
             raise SystemExit('NEMO_SPEAKING_STALL_SECONDS must be 1.0..60.0')
         if not 0.5 <= cfg.ws_send_timeout_s <= 30.0:
             raise SystemExit('NEMO_WS_SEND_TIMEOUT_S must be 0.5..30.0')
+        if not 0.5 <= cfg.provider_send_timeout_s <= 30.0:
+            raise SystemExit('NEMO_PROVIDER_SEND_TIMEOUT_S must be 0.5..30.0')
+        if not 2 <= cfg.provider_idle_seconds <= 60:
+            raise SystemExit('NEMO_PROVIDER_IDLE_SECONDS must be 2..60')
+        if not 0 <= cfg.warm_standby_seconds <= 120:
+            raise SystemExit('NEMO_WARM_STANDBY_SECONDS must be 0..120')
         if not 1 <= cfg.max_concurrent_sessions <= 50:
             raise SystemExit('NEMO_MAX_CONCURRENT_SESSIONS must be 1..50')
         if not 0 <= cfg.auth_cache_ttl_s <= 300:
             raise SystemExit('NEMO_AUTH_CACHE_TTL_S must be 0..300')
+        if not 5.0 <= cfg.control_conn_idle_s <= 60.0:
+            raise SystemExit('NEMO_CONTROL_CONN_IDLE_S must be 5.0..60.0')
         if not 1 <= cfg.pacing_burst_frames <= 12:
             raise SystemExit('NEMO_PACING_BURST_FRAMES must be 1..12')
         if not 0 <= cfg.tts_start_lead_ms <= 250:
@@ -250,6 +301,11 @@ class Gateway:
         self._control_conn_last_used = 0.0
         self._control_parsed = urllib.parse.urlsplit(cfg.control_url) if cfg.control_url else None
         self._ssl_ctx = ssl.create_default_context()
+        self._recent_metrics = deque(maxlen=200)
+
+    @property
+    def recent_metrics(self):
+        return list(self._recent_metrics)
 
     @property
     def active(self):
@@ -265,6 +321,7 @@ class Gateway:
                 preset=preset or 'vi_general',
                 custom_prompt=custom_prompt or '',
                 persona=persona or '',
+                ssl_ctx=self._ssl_ctx,
             )
         return MockProvider(auto_trigger_frames=self.cfg.mock_auto_trigger_frames)
 
@@ -332,7 +389,7 @@ class Gateway:
                 pass
 
     def _ensure_control_conn_locked(self, timeout):
-        if self._control_conn is not None and (time.monotonic() - self._control_conn_last_used) > 20.0:
+        if self._control_conn is not None and (time.monotonic() - self._control_conn_last_used) > self.cfg.control_conn_idle_s:
             # Proactively rotate idle keep-alive sockets before Cloudflare drops them silently.
             self._close_control_conn_locked()
         if self._control_conn is not None:
@@ -528,6 +585,9 @@ class Gateway:
     async def check_request(self, conn, request):
         path = request.path.split('?', 1)[0]
         if path == '/healthz':
+            if 'metrics=1' in request.path and self.cfg.host in _LOOPBACK_HOSTS:
+                payload = json.dumps({'ok': True, 'active': len(self._active_sessions), 'recent': self.recent_metrics}).encode('utf-8')
+                return self._binary_response(200, 'OK', 'application/json', payload)
             return conn.respond(HTTPStatus.OK, 'ok\n')
         if path == '/internal/preview-voice':
             return await self._handle_preview_request(request)
@@ -581,6 +641,7 @@ class Gateway:
             'preset': 'vi_general',
             'custom_prompt': '',
             'persona': self.cfg.voice_persona,
+            'wake_greeting_enabled': bool(self.cfg.wake_greeting_enabled),
         }
         eff_idle_seconds = self.cfg.idle_seconds
         eff_max_seconds = self.cfg.max_seconds
@@ -588,19 +649,43 @@ class Gateway:
         session_output_tokens = 0
         cur_prov_in = 0
         cur_prov_out = 0
+        req_headers_init = ws.request.headers if getattr(ws, 'request', None) is not None else {}
+        raw_hdr_wake_id = req_headers_init.get('X-Nemo-Wake-Id', '').strip()
+        wake_id = raw_hdr_wake_id if _WAKE_ID_RE.match(raw_hdr_wake_id) else ''
+        seen_wake_ids = set()
+        seen_wake_order = deque()
+        user_speech_active = False
+        standby_mode = False
+        standby_started_at = 0.0
+        verified_device_id = ''
+        verified_ver = 0
         counters = {
+            'wake_id': wake_id,
             'input_bytes': 0,
             'input_frames': 0,
             'output_bytes': 0,
             'output_frames': 0,
             'preroll_dropped': 0,
+            'upstream_dropped': 0,
             'downlink_queue_peak': 0,
             'downlink_underruns': 0,
             'barge_in_count': 0,
             'mid_speech_stalls': 0,
+            'duplicate_tts_suppressed': 0,
+            'greeting_triggered': 0,
+            'greeting_suppressed': 0,
+            'greeting_deduped': 0,
+            'warm_ws_reused': 0,
+            'provider_idle_closed': 0,
             'setup_ms': None,
             'auth_ms': None,
+            'hello_rx_ms': None,
+            'hello_tx_ms': None,
+            'first_rx_audio_ms': None,
+            'first_tx_audio_ms': None,
+            'greeting_first_audio_ms': None,
             'auth_cache_hit': False,
+            'fault_domain': 'none',
         }
         provider = None
         provider_task = None
@@ -775,6 +860,7 @@ class Gateway:
                 'preset': str(remote_cfg.get('preset') or 'vi_general'),
                 'persona': str(remote_cfg.get('voice_persona') or ''),
                 'custom_prompt': str(remote_cfg.get('custom_prompt') or '').strip()[:500],
+                'wake_greeting_enabled': bool(remote_cfg.get('wake_greeting_enabled', self.cfg.wake_greeting_enabled)),
             }
             if isinstance(remote_cfg.get('idle_seconds'), int):
                 eff_idle_seconds = max(5, min(60, remote_cfg['idle_seconds']))
@@ -886,7 +972,12 @@ class Gateway:
                 if transcript_queue is not None and transcript_task is None:
                     transcript_task = asyncio.create_task(transcript_sender())
                 hello_raw = prefetched_hello_raw if prefetched_hello_raw is not None else await asyncio.wait_for(ws.recv(), 5)
+                counters['hello_rx_ms'] = round((time.monotonic() - started) * 1000, 1)
                 hello = json.loads(hello_raw)
+                raw_hello_wake_id = str(hello.get('wake_id') or '').strip()
+                if not wake_id and _WAKE_ID_RE.match(raw_hello_wake_id):
+                    wake_id = raw_hello_wake_id
+                    counters['wake_id'] = wake_id
                 version = hello.get('version')
                 ap = hello.get('audio_params', {})
                 if (
@@ -1025,6 +1116,9 @@ class Gateway:
                         if generation is not None and generation != active_generation:
                             return False
                         if typ == 'tts' and kw.get('state') == 'start':
+                            if speaking:
+                                counters['duplicate_tts_suppressed'] += 1
+                                return False
                             speaking_turn_id += 1
                             stop_sent_turns.discard(speaking_turn_id)
                             speaking = True
@@ -1038,6 +1132,13 @@ class Gateway:
                         await _ws_send_bounded(frame)
                         return True
 
+                hello_extra = {
+                    'wake_greeting_enabled': bool(session_overrides.get('wake_greeting_enabled', False)),
+                }
+                if wake_id:
+                    hello_extra['wake_id'] = wake_id
+                if self.cfg.warm_standby_seconds > 0:
+                    hello_extra['warm_standby_sec'] = self.cfg.warm_standby_seconds
                 await send_json(
                     'hello',
                     transport='websocket',
@@ -1048,7 +1149,9 @@ class Gateway:
                         'channels': 1,
                         'frame_duration': duration,
                     },
+                    **hello_extra,
                 )
+                counters['hello_tx_ms'] = round((time.monotonic() - started) * 1000, 1)
 
                 async def enqueue_downlink(item):
                     if item[0] == active_generation:
@@ -1259,6 +1362,44 @@ class Gateway:
                             start_provider_bg(active_generation)
                         )
 
+                def _put_upstream_bounded(item):
+                    """Non-blocking bounded enqueue: drop oldest audio frame on saturation; never drop control."""
+                    try:
+                        upstream_queue.put_nowait(item)
+                        return True
+                    except asyncio.QueueFull:
+                        kept = []
+                        dropped_audio = False
+                        while True:
+                            try:
+                                existing = upstream_queue.get_nowait()
+                            except asyncio.QueueEmpty:
+                                break
+                            if not dropped_audio and existing[0] == 'audio':
+                                dropped_audio = True
+                                counters['upstream_dropped'] += 1
+                                continue
+                            kept.append(existing)
+                        if not dropped_audio and item[0] == 'audio':
+                            counters['upstream_dropped'] += 1
+                            for k in kept:
+                                try:
+                                    upstream_queue.put_nowait(k)
+                                except asyncio.QueueFull:
+                                    break
+                            return False
+                        for k in kept:
+                            try:
+                                upstream_queue.put_nowait(k)
+                            except asyncio.QueueFull:
+                                break
+                        try:
+                            upstream_queue.put_nowait(item)
+                            return True
+                        except asyncio.QueueFull:
+                            counters['upstream_dropped'] += 1
+                            return False
+
                 async def upstream_sender():
                     nonlocal pending_end
                     while True:
@@ -1271,17 +1412,56 @@ class Gateway:
                         if provider is None:
                             continue
                         while preroll:
-                            await provider.audio(preroll.popleft())
+                            chunk = preroll.popleft()
+                            try:
+                                await asyncio.wait_for(
+                                    provider.audio(chunk),
+                                    timeout=self.cfg.provider_send_timeout_s,
+                                )
+                            except TimeoutError:
+                                raise ProviderError('provider_send_timeout') from None
                         if kind == 'ensure':
                             if pending_end:
                                 pending_end = False
-                                await provider.end()
+                                try:
+                                    await asyncio.wait_for(
+                                        provider.end(),
+                                        timeout=self.cfg.provider_send_timeout_s,
+                                    )
+                                except TimeoutError:
+                                    raise ProviderError('provider_send_timeout') from None
                             continue
-                        if kind == 'audio':
-                            await provider.audio(payload)
+                        if kind == 'greeting':
+                            g_wake_word, g_wake_id = payload
+                            if user_speech_active or user_turn_fragments or speaking:
+                                counters['greeting_suppressed'] += 1
+                                continue
+                            if hasattr(provider, 'trigger_wake_greeting'):
+                                try:
+                                    await asyncio.wait_for(
+                                        provider.trigger_wake_greeting(g_wake_word, g_wake_id),
+                                        timeout=self.cfg.provider_send_timeout_s,
+                                    )
+                                    counters['greeting_triggered'] += 1
+                                except TimeoutError:
+                                    raise ProviderError('provider_send_timeout') from None
+                        elif kind == 'audio':
+                            try:
+                                await asyncio.wait_for(
+                                    provider.audio(payload),
+                                    timeout=self.cfg.provider_send_timeout_s,
+                                )
+                            except TimeoutError:
+                                raise ProviderError('provider_send_timeout') from None
                         elif kind == 'end':
                             pending_end = False
-                            await provider.end()
+                            try:
+                                await asyncio.wait_for(
+                                    provider.end(),
+                                    timeout=self.cfg.provider_send_timeout_s,
+                                )
+                            except TimeoutError:
+                                raise ProviderError('provider_send_timeout') from None
 
                 async def flush_preroll_if_ready():
                     nonlocal pending_end
@@ -1289,10 +1469,10 @@ class Gateway:
                         return
                     while preroll:
                         pcm_chunk = preroll.popleft()
-                        await upstream_queue.put(('audio', pcm_chunk))
+                        _put_upstream_bounded(('audio', pcm_chunk))
                     if pending_end:
                         pending_end = False
-                        await upstream_queue.put(('end', None))
+                        _put_upstream_bounded(('end', None))
 
                 async def downlink_sender():
                     nonlocal speaking, timestamp, last_activity, last_output_activity
@@ -1335,6 +1515,10 @@ class Gateway:
                                 continue
                             timestamp += duration
                             sent_at = time.monotonic()
+                            if counters['first_tx_audio_ms'] is None:
+                                counters['first_tx_audio_ms'] = round((sent_at - started) * 1000, 1)
+                            if counters['greeting_triggered'] > 0 and counters['greeting_first_audio_ms'] is None:
+                                counters['greeting_first_audio_ms'] = round((sent_at - started) * 1000, 1)
                             last_sent_at = sent_at
                             last_activity = sent_at
                             last_output_activity = sent_at
@@ -1418,7 +1602,27 @@ class Gateway:
                         if (
                             not speaking
                             and downlink_queue.empty()
-                            and now_loop - last_activity > eff_idle_seconds
+                            and self.cfg.warm_standby_seconds > 0
+                            and not standby_mode
+                            and (provider is not None or provider_task is not None)
+                            and now_loop - last_activity > min(eff_idle_seconds, self.cfg.provider_idle_seconds)
+                        ):
+                            # Close paid upstream provider immediately on idle while keeping
+                            # only the lightweight authenticated device WS open for short standby.
+                            fold_provider_usage()
+                            old_prov = provider
+                            provider = None
+                            await stop_provider_tasks(cancel_upstream_queue=True)
+                            await close_provider_instance(old_prov)
+                            standby_mode = True
+                            standby_started_at = now_loop
+                            user_speech_active = False
+                            counters['provider_idle_closed'] += 1
+                            log.info('session=%s entered warm standby (provider closed)', session_id)
+                        if (
+                            not speaking
+                            and downlink_queue.empty()
+                            and now_loop - last_activity > (eff_idle_seconds + self.cfg.warm_standby_seconds)
                         ):
                             close_reason = 'idle_timeout'
                             log.info(
@@ -1433,8 +1637,16 @@ class Gateway:
                         except TimeoutError:
                             continue
                         if isinstance(event, bytes):
+                            if standby_mode:
+                                standby_mode = False
+                                counters['warm_ws_reused'] += 1
+                                user_speech_active = False
                             listen_started = True
                             pcm = decoder.decode(unpack_frame(version, event))
+                            if counters['first_rx_audio_ms'] is None:
+                                counters['first_rx_audio_ms'] = round((time.monotonic() - started) * 1000, 1)
+                            if _pcm_has_speech(pcm):
+                                user_speech_active = True
                             counters['input_bytes'] += len(pcm)
                             counters['input_frames'] += 1
                             ensure_provider_starting()
@@ -1444,12 +1656,12 @@ class Gateway:
                                     counters['preroll_dropped'] += 1
                                 preroll.append(pcm)
                                 if upstream_queue.empty():
-                                    upstream_queue.put_nowait(('ensure', None))
+                                    _put_upstream_bounded(('ensure', None))
                             else:
                                 if provider_error is not None:
                                     raise provider_error
                                 await flush_preroll_if_ready()
-                                await upstream_queue.put(('audio', pcm))
+                                _put_upstream_bounded(('audio', pcm))
                         else:
                             msg = json.loads(event)
                             if msg.get('session_id', session_id) != session_id:
@@ -1458,6 +1670,14 @@ class Gateway:
                             if typ in ('listen', 'abort'):
                                 last_activity = time.monotonic()
                             if typ == 'listen' and state == 'start':
+                                if standby_mode:
+                                    standby_mode = False
+                                    counters['warm_ws_reused'] += 1
+                                    user_speech_active = False
+                                    if self.cfg.control_url and verified_device_id:
+                                        cached = self._get_cached_auth(verified_device_id, verified_ver)
+                                        if cached is None:
+                                            revalidate_task = asyncio.create_task(revalidate_in_bg())
                                 listen_started = True
                                 listen_mode = msg.get('mode', listen_mode)
                                 if provider is not None and hasattr(provider, 'set_listen_mode'):
@@ -1465,15 +1685,42 @@ class Gateway:
                                 if provider_error is not None:
                                     raise provider_error
                                 ensure_provider_starting()
+                            elif typ == 'listen' and state == 'detect':
+                                raw_w = str(msg.get('wake_id') or wake_id or f'{session_id}_wake').strip()
+                                detect_wake_id = raw_w if _WAKE_ID_RE.match(raw_w) else f'{session_id}_wake'
+                                detect_word = str(msg.get('text') or 'Nemo')[:64]
+                                want_greeting = msg.get('greeting', True) is not False
+                                if not session_overrides.get('wake_greeting_enabled', False) or not want_greeting:
+                                    continue
+                                if detect_wake_id in seen_wake_ids:
+                                    counters['greeting_deduped'] += 1
+                                    continue
+                                seen_wake_ids.add(detect_wake_id)
+                                seen_wake_order.append(detect_wake_id)
+                                while len(seen_wake_order) > 32:
+                                    seen_wake_ids.discard(seen_wake_order.popleft())
+                                if user_speech_active or user_turn_fragments or speaking:
+                                    counters['greeting_suppressed'] += 1
+                                    continue
+                                if standby_mode:
+                                    standby_mode = False
+                                    counters['warm_ws_reused'] += 1
+                                wake_id = detect_wake_id
+                                counters['wake_id'] = wake_id
+                                listen_started = True
+                                ensure_provider_starting()
+                                _put_upstream_bounded(('greeting', (detect_word, detect_wake_id)))
                             elif typ == 'listen' and state == 'stop':
+                                user_speech_active = False
                                 if provider_ready.is_set() and provider is not None:
                                     await flush_preroll_if_ready()
-                                    await upstream_queue.put(('end', None))
+                                    _put_upstream_bounded(('end', None))
                                 elif provider_task is not None:
                                     pending_end = True
                                     if upstream_queue.empty():
-                                        upstream_queue.put_nowait(('ensure', None))
+                                        _put_upstream_bounded(('ensure', None))
                             elif typ == 'abort':
+                                user_speech_active = False
                                 flush_transcript('user')
                                 flush_transcript('assistant', interrupted=True)
                                 counters['barge_in_count'] += 1
@@ -1509,7 +1756,6 @@ class Gateway:
                                             )
                                 elif provider_task is not None:
                                     await stop_provider_tasks(cancel_upstream_queue=True)
-                            # listen.detect is a hint; MCP stays disabled in pilot.
         except TimeoutError:
             close_reason = 'max_duration'
             await _ws_close_bounded(1000, 'pilot time limit')
@@ -1616,6 +1862,15 @@ class Gateway:
                     )
                 except Exception:
                     log.warning('usage report failed session=%s', session_id)
+            counters['fault_domain'] = _classify_fault_domain(
+                close_reason, dsp_degraded=bool(counters.get('dsp_degraded', False)),
+            )
+            self._recent_metrics.append({
+                'session_id': session_id,
+                'reason': close_reason,
+                'duration_s': round(duration_s, 3),
+                **counters,
+            })
             log.info(
                 'session=%s device=%s provider=%s duration=%.2fs reason=%s tokens=%d/%d counters=%s',
                 session_id,

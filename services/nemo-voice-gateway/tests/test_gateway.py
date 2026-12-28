@@ -1933,5 +1933,241 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
             await srv.wait_closed()
 
 
+class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
+    async def _start(self, cfg, factory=None):
+        gw = Gateway(cfg, provider_factory=factory)
+        srv = await gw.serve().__aenter__()
+        url = f'ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}/voice'
+        return gw, srv, url
+
+    async def _hello(self, ws, wake_id='', version=2):
+        payload = {
+            'type': 'hello',
+            'transport': 'websocket',
+            'version': version,
+            'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+        }
+        if wake_id:
+            payload['wake_id'] = wake_id
+        await ws.send(json.dumps(payload))
+        return json.loads(await asyncio.wait_for(ws.recv(), 2.0))
+
+    async def test_wake_greeting_on_dedup_and_off(self):
+        created = []
+
+        def make_prov():
+            p = MockProvider(auto_trigger_frames=100, greeting_text='Chào bạn, Nemo nghe.')
+            created.append(p)
+            return p
+
+        # 1. Default OFF: listen.detect produces zero greeting audio.
+        gw_off, srv_off, url_off = await self._start(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10, wake_greeting_enabled=False, tts_start_lead_ms=10),
+            factory=make_prov,
+        )
+        try:
+            async with connect(url_off, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_off_001')
+                self.assertEqual(hello['wake_id'], 'wk_off_001')
+                self.assertFalse(hello['wake_greeting_enabled'])
+                await ws.send(json.dumps({
+                    'session_id': hello['session_id'], 'type': 'listen', 'state': 'detect',
+                    'text': 'Nemo', 'wake_id': 'wk_off_001', 'greeting': True,
+                }))
+                with self.assertRaises(TimeoutError):
+                    await asyncio.wait_for(ws.recv(), 0.25)
+            await asyncio.sleep(0.05)
+            self.assertEqual(created[-1].greeting_count, 0)
+        finally:
+            srv_off.close()
+            await srv_off.wait_closed()
+
+        # 2. ON: listen.detect emits brief greeting ONCE, deduplicates same wake_id.
+        gw_on, srv_on, url_on = await self._start(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10, wake_greeting_enabled=True, tts_start_lead_ms=10),
+            factory=make_prov,
+        )
+        try:
+            async with connect(url_on, additional_headers={'Authorization': f'Bearer {TOKEN}', 'X-Nemo-Wake-Id': 'wk_on_001'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_on_001')
+                self.assertTrue(hello['wake_greeting_enabled'])
+                sid = hello['session_id']
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'listen', 'state': 'detect',
+                    'text': 'Nemo', 'wake_id': 'wk_on_001', 'greeting': True,
+                }))
+                # Duplicate wake_id must be ignored.
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'listen', 'state': 'detect',
+                    'text': 'Nemo', 'wake_id': 'wk_on_001', 'greeting': True,
+                }))
+                events = []
+                got_bin = 0
+                while True:
+                    m = await asyncio.wait_for(ws.recv(), 2.0)
+                    if isinstance(m, bytes):
+                        got_bin += 1
+                    else:
+                        d = json.loads(m)
+                        events.append((d['type'], d.get('state'), d.get('text')))
+                        if d.get('type') == 'tts' and d.get('state') == 'stop':
+                            break
+                self.assertGreater(got_bin, 0)
+                self.assertEqual(sum(1 for e in events if e[:2] == ('tts', 'start')), 1)
+                self.assertTrue(any(e[0] == 'tts' and e[1] == 'sentence_start' and 'Chào' in (e[2] or '') for e in events))
+                # Must not emit fake user STT for wake greeting.
+                self.assertFalse(any(e[0] == 'stt' for e in events))
+            await asyncio.sleep(0.05)
+            self.assertEqual(gw_on.recent_metrics[-1]['greeting_triggered'], 1)
+            self.assertEqual(gw_on.recent_metrics[-1]['greeting_deduped'], 1)
+            self.assertIsNotNone(gw_on.recent_metrics[-1]['greeting_first_audio_ms'])
+        finally:
+            srv_on.close()
+            await srv_on.wait_closed()
+
+    async def test_wake_greeting_suppressed_by_user_speech(self):
+        import math, struct
+        created = []
+
+        def make_prov():
+            p = MockProvider(auto_trigger_frames=50, setup_delay_s=0.15)
+            created.append(p)
+            return p
+
+        gw, srv, url = await self._start(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10, wake_greeting_enabled=True, tts_start_lead_ms=10),
+            factory=make_prov,
+        )
+        try:
+            loud_pcm = b''.join(struct.pack('<h', int(6000 * math.sin(2 * math.pi * 300 * i / 16000))) for i in range(960))
+            with Codec(16000, True) as enc:
+                loud_pkt = enc.encode(loud_pcm)
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_sup_001')
+                sid = hello['session_id']
+                # User starts speaking BEFORE listen.detect lands during provider setup.
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
+                await ws.send(pack_frame(2, loud_pkt, 0))
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'listen', 'state': 'detect',
+                    'text': 'Nemo', 'wake_id': 'wk_sup_001', 'greeting': True,
+                }))
+                await asyncio.sleep(0.35)
+                self.assertEqual(created[-1].greeting_count, 0)
+            await asyncio.sleep(0.05)
+            self.assertEqual(gw.recent_metrics[-1]['greeting_suppressed'], 1)
+            self.assertEqual(gw.recent_metrics[-1]['greeting_triggered'], 0)
+            # First user speech frame must have been preserved and received.
+            self.assertGreaterEqual(gw.recent_metrics[-1]['input_frames'], 1)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_warm_ws_standby_closes_paid_provider_on_idle(self):
+        created = []
+
+        def make_prov():
+            p = MockProvider(auto_trigger_frames=1, tone_ms=60)
+            created.append(p)
+            return p
+
+        gw, srv, url = await self._start(
+            Config(
+                TOKEN, port=0, idle_seconds=5, provider_idle_seconds=2, warm_standby_seconds=5,
+                max_seconds=20, tts_start_lead_ms=10,
+            ),
+            factory=make_prov,
+        )
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_sb_001')
+                sid = hello['session_id']
+                self.assertEqual(hello.get('warm_standby_sec'), 5)
+                # Wait past provider_idle_seconds (2s) so gateway closes paid provider while keeping WS open.
+                await asyncio.sleep(2.6)
+                self.assertTrue(created[0].closed)
+                # Now wake again on the SAME warm WS!
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(2, enc.encode(bytes(1920)), 0))
+                saw_stop = False
+                while not saw_stop:
+                    m = await asyncio.wait_for(ws.recv(), 3.0)
+                    if isinstance(m, str):
+                        d = json.loads(m)
+                        if d.get('type') == 'tts' and d.get('state') == 'stop':
+                            saw_stop = True
+                self.assertTrue(saw_stop)
+                self.assertGreaterEqual(len(created), 2)
+            await asyncio.sleep(0.05)
+            m = gw.recent_metrics[-1]
+            self.assertGreaterEqual(m['provider_idle_closed'], 1)
+            self.assertGreaterEqual(m['warm_ws_reused'], 1)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_provider_send_timeout_classifies_gemini_fault(self):
+        class HangingProvider(MockProvider):
+            async def audio(self, pcm):
+                _ = pcm
+                await asyncio.sleep(5.0)
+
+        gw, srv, url = await self._start(
+            Config(TOKEN, port=0, idle_seconds=5, max_seconds=10, provider_send_timeout_s=0.5),
+            factory=HangingProvider,
+        )
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_hang_001')
+                sid = hello['session_id']
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(2, enc.encode(bytes(1920)), 0))
+                with self.assertRaises(ConnectionClosed):
+                    while True:
+                        await asyncio.wait_for(ws.recv(), 2.5)
+            await asyncio.sleep(0.05)
+            m = gw.recent_metrics[-1]
+            self.assertEqual(m['reason'], 'provider_send_timeout')
+            self.assertEqual(m['fault_domain'], 'provider_gemini')
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_upstream_backpressure_never_blocks_abort(self):
+        class SlowProvider(MockProvider):
+            async def audio(self, pcm):
+                _ = pcm
+                await asyncio.sleep(0.15)
+
+            async def cancel_turn(self):
+                await super().cancel_turn()
+
+        gw, srv, url = await self._start(
+            Config(TOKEN, port=0, idle_seconds=5, max_seconds=10, tts_start_lead_ms=10),
+            factory=SlowProvider,
+        )
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_bp_001')
+                sid = hello['session_id']
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
+                with Codec(16000, True) as enc:
+                    pkt = enc.encode(bytes(1920))
+                    # Flood 30 frames past upstream_queue(maxsize=16).
+                    for i in range(30):
+                        await ws.send(pack_frame(2, pkt, i * 60))
+                t0 = time.monotonic()
+                await ws.send(json.dumps({'session_id': sid, 'type': 'abort', 'reason': 'wake_word_detected'}))
+                await asyncio.sleep(0.05)
+                self.assertLess(time.monotonic() - t0, 1.0)
+            await asyncio.sleep(0.05)
+            self.assertGreater(gw.recent_metrics[-1]['upstream_dropped'], 0)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+
 if __name__ == '__main__':
     unittest.main()

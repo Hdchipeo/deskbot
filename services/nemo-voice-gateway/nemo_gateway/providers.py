@@ -40,18 +40,36 @@ def _classify_http_status(status_code: int) -> str:
 class MockProvider:
     """Deterministic local tone provider supporting manual and DB-001 auto listen modes."""
 
-    def __init__(self, tone_ms=180, auto_trigger_frames=15, text='MOCK: đường âm thanh hoạt động.'):
+    def __init__(
+        self,
+        tone_ms=180,
+        auto_trigger_frames=15,
+        text='MOCK: đường âm thanh hoạt động.',
+        greeting_text='Chào bạn, Nemo đang nghe.',
+        setup_delay_s=0.0,
+        audio_delay_s=0.0,
+        fail_audio_send=False,
+        stall_after_chunks=0,
+    ):
         self.tone_ms = int(tone_ms)
         self.auto_trigger_frames = int(auto_trigger_frames)
         self.text = text
+        self.greeting_text = greeting_text
+        self.setup_delay_s = float(setup_delay_s)
+        self.audio_delay_s = float(audio_delay_s)
+        self.fail_audio_send = bool(fail_audio_send)
+        self.stall_after_chunks = int(stall_after_chunks)
         self.queue = asyncio.Queue(maxsize=32)
         self.received = 0
         self.frame_count = 0
         self.listen_mode = 'manual'
         self._auto_triggered = False
+        self.greeting_count = 0
+        self.closed = False
 
     async def start(self):
-        pass
+        if self.setup_delay_s > 0:
+            await asyncio.sleep(self.setup_delay_s)
 
     def set_listen_mode(self, mode):
         if mode in ('manual', 'auto', 'realtime'):
@@ -62,8 +80,9 @@ class MockProvider:
         self.frame_count = 0
         self.received = 0
 
-    async def _emit_mock_turn(self):
-        sample_count = 24000 * self.tone_ms // 1000
+    async def _emit_mock_turn(self, text=None, tone_ms=None, include_stt=True):
+        eff_tone_ms = self.tone_ms if tone_ms is None else int(tone_ms)
+        sample_count = 24000 * eff_tone_ms // 1000
         # Synthetic, low-volume 440Hz tone; validates transport without personal audio.
         tone = b''.join(
             struct.pack('<h', int(1000 * math.sin(2 * math.pi * 440 * i / 24000)))
@@ -71,17 +90,29 @@ class MockProvider:
         )
         # Split unaligned to exercise odd-byte PCM reassembly in the gateway.
         split = max(1, (len(tone) // 2) | 1)
-        items = [
-            ('stt', 'MOCK: received microphone packets'),
-            ('text', self.text),
-            ('audio', tone[:split]),
-            ('audio', tone[split:]),
-            ('done', None),
-        ]
+        items = []
+        if include_stt:
+            items.append(('stt', 'MOCK: received microphone packets'))
+        items.append(('text', self.text if text is None else text))
+        if self.stall_after_chunks == 1:
+            items.append(('audio', tone[:split]))
+        else:
+            items.extend([('audio', tone[:split]), ('audio', tone[split:]), ('done', None)])
         for event in items:
             await self.queue.put(event)
 
+    async def trigger_wake_greeting(self, wake_word='Nemo', wake_id=''):
+        _ = (wake_word, wake_id)
+        if self.audio_delay_s > 0:
+            await asyncio.sleep(self.audio_delay_s)
+        self.greeting_count += 1
+        await self._emit_mock_turn(text=self.greeting_text, tone_ms=120, include_stt=False)
+
     async def audio(self, pcm):
+        if self.fail_audio_send:
+            raise ProviderError('provider_send_failed')
+        if self.audio_delay_s > 0:
+            await asyncio.sleep(self.audio_delay_s)
         self.received += len(pcm)
         self.frame_count += 1
         if (
@@ -122,6 +153,7 @@ class MockProvider:
             yield await self.queue.get()
 
     async def close(self):
+        self.closed = True
         await self.cancel_turn()
 
 
@@ -271,7 +303,7 @@ class GeminiProvider:
 
     def __init__(
         self, key, model='gemini-live-1', language='vi-VN', voice='',
-        preset='vi_general', custom_prompt='', persona='',
+        preset='vi_general', custom_prompt='', persona='', ssl_ctx=None,
     ):
         self.key = key
         self.model = model
@@ -280,14 +312,15 @@ class GeminiProvider:
         self.preset = preset
         self.custom_prompt = (custom_prompt or '').strip()[:500]
         self.persona = persona
+        self.ssl_ctx = ssl_ctx
         self.ws = None
 
     def set_listen_mode(self, mode):
         # Gemini Live uses server VAD by default; listen.stop also emits audioStreamEnd.
         _ = mode
 
-    async def _send(self, payload):
-        await self.ws.send(json.dumps(payload))
+    async def _send(self, payload, timeout=4.0):
+        await asyncio.wait_for(self.ws.send(json.dumps(payload)), timeout=timeout)
 
     async def start(self):
         # Keep the API key strictly in the server-side header (never in the URL or logs).
@@ -296,13 +329,15 @@ class GeminiProvider:
             'v1beta.GenerativeService.BidiGenerateContent'
         )
         try:
-            self.ws = await connect(
-                uri,
-                additional_headers={'x-goog-api-key': self.key},
-                open_timeout=8,
-                max_size=2**20,
-                max_queue=16,
-            )
+            connect_kwargs = {
+                'additional_headers': {'x-goog-api-key': self.key},
+                'open_timeout': 6,
+                'max_size': 2**20,
+                'max_queue': 16,
+            }
+            if self.ssl_ctx is not None:
+                connect_kwargs['ssl'] = self.ssl_ctx
+            self.ws = await connect(uri, **connect_kwargs)
             if self.preset == 'english_practice':
                 instruction = (
                     'You are Nemo, a friendly English conversation practice partner on a desk robot. '
@@ -345,6 +380,28 @@ class GeminiProvider:
             raise ProviderError(_classify_gemini_close(code, reason)) from None
         if 'setupComplete' not in msg:
             raise ProviderError('provider_setup_failed')
+
+    async def trigger_wake_greeting(self, wake_word='Nemo', wake_id=''):
+        _ = (wake_word, wake_id)
+        if self.language.startswith('en'):
+            prompt = (
+                '[WAKE_EVENT] User just woke you up. Reply with one very brief, warm, '
+                'persona-consistent greeting (2-6 words), then listen.'
+            )
+        else:
+            prompt = (
+                '[WAKE_EVENT] Người dùng vừa đánh thức bạn. Hãy chào cực ngắn gọn, tự nhiên '
+                'đúng tính cách (2-6 từ), sau đó lắng nghe.'
+            )
+        await self._send({
+            'clientContent': {
+                'turns': [{
+                    'role': 'user',
+                    'parts': [{'text': prompt}],
+                }],
+                'turnComplete': True,
+            }
+        })
 
     async def audio(self, pcm):
         await self._send({
