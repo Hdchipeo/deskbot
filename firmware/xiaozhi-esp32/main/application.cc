@@ -28,6 +28,7 @@
 
 Application::Application() : notify_player_(audio_service_) {
     event_group_ = xEventGroupCreate();
+    voice_io_exit_group_ = xEventGroupCreate();
 
 #if CONFIG_USE_DEVICE_AEC && CONFIG_USE_SERVER_AEC
 #error "CONFIG_USE_DEVICE_AEC and CONFIG_USE_SERVER_AEC cannot be enabled at the same time"
@@ -95,7 +96,21 @@ Application::~Application() {
         esp_timer_stop(activation_retry_timer_);
         esp_timer_delete(activation_retry_timer_);
     }
+    if (voice_io_exit_group_ != nullptr) {
+        vEventGroupDelete(voice_io_exit_group_);
+        voice_io_exit_group_ = nullptr;
+    }
     vEventGroupDelete(event_group_);
+}
+
+std::shared_ptr<Protocol> Application::GetProtocolCopy() const {
+    std::lock_guard<std::mutex> lock(protocol_mutex_);
+    return protocol_;
+}
+
+void Application::SetProtocolPtr(std::shared_ptr<Protocol> proto) {
+    std::lock_guard<std::mutex> lock(protocol_mutex_);
+    protocol_ = std::move(proto);
 }
 
 bool Application::SetDeviceState(DeviceState state) { return state_machine_.TransitionTo(state); }
@@ -432,9 +447,29 @@ void Application::Run() {
             if (GetDeviceState() == kDeviceStateListening &&
                 listening_mode_ != kListeningModeManualStop &&
                 deskbot_fw::IsNemoPilotTransportActive()) {
+                auto proto_copy = GetProtocolCopy();
+                const int standby_sec = proto_copy ? proto_copy->server_warm_standby_sec() : 0;
+                const int prov_idle_sec =
+                    (proto_copy && proto_copy->server_provider_idle_sec() >= 2)
+                        ? proto_copy->server_provider_idle_sec()
+                        : 12;
                 if (audio_service_.IsVoiceDetected()) {
                     listening_silence_ticks_ = 0;
-                } else if (++listening_silence_ticks_ >= 30) {
+                } else if (standby_sec > 0 && ++listening_silence_ticks_ >= prov_idle_sec) {
+                    ESP_LOGI(TAG, "Listening silence (%ds), entering warm WS standby (provider closed)",
+                             listening_silence_ticks_);
+                    listening_silence_ticks_ = 0;
+                    ws_in_standby_.store(true, std::memory_order_release);
+                    if (voice_io_running_.load(std::memory_order_acquire)) {
+                        deskbot_fw::VoiceNetControlCmd cmd{};
+                        cmd.type = deskbot_fw::VoiceNetCmdType::kStandby;
+                        cmd.generation = active_voice_gen_.load(std::memory_order_acquire);
+                        voice_net_queue_.PushControl(std::move(cmd));
+                    } else if (proto_copy) {
+                        proto_copy->SendStandby();
+                    }
+                    SetDeviceState(kDeviceStateIdle);
+                } else if (standby_sec == 0 && ++listening_silence_ticks_ >= 30) {
                     ESP_LOGI(TAG, "Listening silence safety timeout (%ds), closing audio channel",
                              listening_silence_ticks_);
                     listening_silence_ticks_ = 0;
@@ -923,8 +958,21 @@ void Application::ConfigureProtocolCallbacks() {
     });
 
     protocol_->OnAudioChannelClosed([this, &board]() {
+        const uint32_t closed_gen = active_channel_gen_.load(std::memory_order_acquire);
+        ws_in_standby_.store(false, std::memory_order_release);
         board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
-        Schedule([this]() {
+        Schedule([this, closed_gen]() {
+            const uint32_t cur_gen = active_voice_gen_.load(std::memory_order_acquire);
+            // Ignore late close callbacks belonging to a superseded generation so a fresh
+            // Connecting/Listening wake is never clobbered back to Idle.
+            if (closed_gen != 0U && cur_gen > closed_gen &&
+                (GetDeviceState() == kDeviceStateConnecting ||
+                 GetDeviceState() == kDeviceStateListening)) {
+                ESP_LOGI(TAG, "Ignoring stale channel close (closed_gen=%lu, cur_gen=%lu)",
+                         static_cast<unsigned long>(closed_gen),
+                         static_cast<unsigned long>(cur_gen));
+                return;
+            }
             ClearPendingTtsStop();
             speaking_watchdog_.Clear();
             audio_service_.ResetDecoder();
@@ -1052,6 +1100,17 @@ void Application::ConfigureProtocolCallbacks() {
                           glyphs = std::move(glyphs), bpp]() {
                     display->AddTextGlyphs(glyphs, bpp);
                     display->SetChatMessage("user", message.c_str());
+                });
+            }
+        } else if (strcmp(type->valuestring, "session") == 0) {
+            auto state = cJSON_GetObjectItem(root, "state");
+            if (cJSON_IsString(state) && strcmp(state->valuestring, "standby") == 0) {
+                ws_in_standby_.store(true, std::memory_order_release);
+                Schedule([this]() {
+                    if (GetDeviceState() == kDeviceStateListening) {
+                        ESP_LOGI(TAG, "Server entered warm WS standby; retaining authenticated WS");
+                        SetDeviceState(kDeviceStateIdle);
+                    }
                 });
             }
         } else if (strcmp(type->valuestring, "llm") == 0) {
@@ -1849,17 +1908,20 @@ void Application::AbortSpeaking(AbortReason reason) {
     speaking_watchdog_.Reset(esp_timer_get_time());
     // Immediately flush queued Opus/PCM so tap and wake-word barge-in silence speaker fast.
     audio_service_.ResetDecoder();
+    if (auto proto = GetProtocolCopy()) {
+        proto->CancelPendingIo();
+    }
     if (voice_io_running_.load(std::memory_order_acquire)) {
         deskbot_fw::VoiceNetControlCmd cmd{};
         cmd.type = deskbot_fw::VoiceNetCmdType::kAbort;
         cmd.generation = active_voice_gen_.load(std::memory_order_acquire);
         cmd.abort_reason = reason;
         voice_net_queue_.PushControl(std::move(cmd));
-    } else if (protocol_) {
-        protocol_->SendAbortSpeaking(reason);
+    } else if (auto proto = GetProtocolCopy()) {
+        proto->SendAbortSpeaking(reason);
     }
-    if ((!protocol_ || !protocol_->IsAudioChannelOpened()) &&
-        GetDeviceState() == kDeviceStateSpeaking) {
+    if (auto proto = GetProtocolCopy();
+        (!proto || !proto->IsAudioChannelOpened()) && GetDeviceState() == kDeviceStateSpeaking) {
         SetDeviceState(kDeviceStateIdle);
     }
 }
@@ -1882,7 +1944,11 @@ void Application::RequestProtocolClose(bool send_goodbye) {
 }
 
 void Application::EnqueueCloseChannel(bool send_goodbye) {
+    ws_in_standby_.store(false, std::memory_order_release);
     const uint32_t gen = active_voice_gen_.load(std::memory_order_acquire);
+    if (auto proto = GetProtocolCopy()) {
+        proto->CancelPendingIo();
+    }
     if (voice_io_running_.load(std::memory_order_acquire)) {
         if (gen != 0U) {
             voice_net_queue_.CancelGeneration(gen);
@@ -1894,19 +1960,26 @@ void Application::EnqueueCloseChannel(bool send_goodbye) {
         voice_net_queue_.PushControl(std::move(cmd));
         return;
     }
-    if (protocol_) {
-        protocol_->CloseAudioChannel(send_goodbye);
+    if (auto proto = GetProtocolCopy()) {
+        proto->CloseAudioChannel(send_goodbye);
     }
 }
 
 void Application::StartVoiceNetWorker() {
 #if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
-    if (voice_io_running_.load(std::memory_order_acquire) || protocol_ == nullptr) {
+    if (voice_io_running_.load(std::memory_order_acquire) || GetProtocolCopy() == nullptr) {
         return;
     }
     voice_net_queue_.Reset();
+    if (voice_io_exit_group_ != nullptr) {
+        xEventGroupClearBits(voice_io_exit_group_, (1 << 0));
+    }
     voice_io_running_.store(true, std::memory_order_release);
-    BaseType_t rc = xTaskCreatePinnedToCoreWithCaps(
+    BaseType_t rc = pdFAIL;
+    voice_io_stack_in_psram_.store(false, std::memory_order_release);
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    voice_io_stack_in_psram_.store(true, std::memory_order_release);
+    rc = xTaskCreatePinnedToCoreWithCaps(
         [](void* arg) {
             static_cast<Application*>(arg)->VoiceNetWorkerLoop();
             vTaskDeleteWithCaps(nullptr);
@@ -1914,7 +1987,11 @@ void Application::StartVoiceNetWorker() {
         "voice_io", 6144, this, 4, &voice_io_task_handle_, 0,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (rc != pdPASS) {
-        ESP_LOGW(TAG, "PSRAM voice_io task creation failed; retrying internal SRAM");
+        voice_io_stack_in_psram_.store(false, std::memory_order_release);
+    }
+#endif
+    if (rc != pdPASS) {
+        ESP_LOGW(TAG, "PSRAM voice_io task creation unavailable/failed; using internal SRAM");
         rc = xTaskCreatePinnedToCore(
             [](void* arg) {
                 static_cast<Application*>(arg)->VoiceNetWorkerLoop();
@@ -1926,6 +2003,9 @@ void Application::StartVoiceNetWorker() {
         voice_io_running_.store(false, std::memory_order_release);
         voice_io_task_handle_ = nullptr;
         ESP_LOGE(TAG, "Failed to start voice_io worker task; falling back to inline path");
+    } else {
+        ESP_LOGI(TAG, "Started voice_io worker (stack=%s, core=0)",
+                 voice_io_stack_in_psram_.load(std::memory_order_acquire) ? "psram" : "sram");
     }
 #endif
 }
@@ -1935,12 +2015,20 @@ void Application::StopVoiceNetWorker() {
     if (!voice_io_running_.load(std::memory_order_acquire)) {
         return;
     }
+    if (auto proto = GetProtocolCopy()) {
+        proto->CancelPendingIo();
+    }
     deskbot_fw::VoiceNetControlCmd shutdown{};
     shutdown.type = deskbot_fw::VoiceNetCmdType::kShutdown;
     voice_net_queue_.PushControl(std::move(shutdown));
     voice_net_queue_.Stop();
-    for (int i = 0; i < 100 && voice_io_running_.load(std::memory_order_acquire); ++i) {
-        vTaskDelay(pdMS_TO_TICKS(10));
+    if (voice_io_exit_group_ != nullptr) {
+        // Bounded join; shared_ptr<Protocol> prevents use-after-free even if network teardown is slow.
+        xEventGroupWaitBits(voice_io_exit_group_, (1 << 0), pdTRUE, pdFALSE, pdMS_TO_TICKS(15000));
+    } else {
+        for (int i = 0; i < 150 && voice_io_running_.load(std::memory_order_acquire); ++i) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
     }
     voice_io_task_handle_ = nullptr;
 #endif
@@ -1950,15 +2038,16 @@ void Application::VoiceNetWorkerLoop() {
 #if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
     deskbot_fw::VoiceNetWorkItem item{};
     while (voice_net_queue_.WaitPop(item)) {
+        auto proto = GetProtocolCopy();
         if (item.is_control) {
             const auto& cmd = item.control;
             if (cmd.type == deskbot_fw::VoiceNetCmdType::kShutdown) {
-                if (protocol_) {
-                    protocol_->CloseAudioChannel(false);
+                if (proto) {
+                    proto->CloseAudioChannel(false);
                 }
                 break;
             }
-            if (protocol_ == nullptr) {
+            if (proto == nullptr) {
                 continue;
             }
             switch (cmd.type) {
@@ -1966,16 +2055,35 @@ void Application::VoiceNetWorkerLoop() {
                     if (!voice_net_queue_.IsCurrent(cmd.generation)) {
                         break;
                     }
-                    protocol_->SetWakeTraceId(cmd.wake_id);
-                    const bool already_open = protocol_->IsAudioChannelOpened();
-                    const bool opened = already_open || protocol_->OpenAudioChannel();
+                    proto->ClearCancelPendingIo();
+                    proto->SetWakeTraceId(cmd.wake_id);
+                    const bool was_standby = ws_in_standby_.exchange(false, std::memory_order_acq_rel);
+                    bool already_open = false;
+                    bool opened = false;
+                    if (proto->IsAudioChannelOpened()) {
+                        if (was_standby) {
+                            if (proto->ResumeWarmSession(cmd.wake_id, 2500)) {
+                                already_open = true;
+                                opened = true;
+                            } else {
+                                ESP_LOGI(TAG, "Warm WS resume rejected/expired; reopening fresh channel");
+                                proto->CloseAudioChannel(false);
+                            }
+                        } else {
+                            already_open = true;
+                            opened = true;
+                        }
+                    }
+                    if (!opened && voice_net_queue_.IsCurrent(cmd.generation)) {
+                        opened = proto->OpenAudioChannel();
+                    }
                     if (!voice_net_queue_.IsCurrent(cmd.generation)) {
                         if (opened && !already_open) {
-                            protocol_->CloseAudioChannel(false);
+                            proto->CloseAudioChannel(false);
                         }
                         break;
                     }
-                    const auto metrics = protocol_->GetLastOpenMetrics();
+                    const auto metrics = proto->GetLastOpenMetrics();
                     if (!opened) {
                         Schedule([this, gen = cmd.generation, metrics]() {
                             if (active_voice_gen_.load(std::memory_order_acquire) != gen) {
@@ -2002,13 +2110,14 @@ void Application::VoiceNetWorkerLoop() {
                         });
                         break;
                     }
+                    active_channel_gen_.store(cmd.generation, std::memory_order_release);
                     has_opened_voice_once_.store(true, std::memory_order_release);
                     const ListeningMode eff_mode =
                         cmd.wake_id.empty() ? cmd.listen_mode : GetDefaultListeningMode();
-                    protocol_->SendStartListening(eff_mode);
-                    const bool server_flag_known = protocol_->HasServerWakeGreetingFlag();
+                    proto->SendStartListening(eff_mode);
+                    const bool server_flag_known = proto->HasServerWakeGreetingFlag();
                     const bool greet_enabled = server_flag_known
-                                                   ? protocol_->IsWakeGreetingServerEnabled()
+                                                   ? proto->IsWakeGreetingServerEnabled()
                                                    : cmd.greeting_enabled;
                     bool greet_sent = false;
                     bool greet_suppressed = false;
@@ -2020,11 +2129,11 @@ void Application::VoiceNetWorkerLoop() {
                             greet_suppressed = true;
                         } else if (last_greeting_wake_id_ != cmd.wake_id) {
                             last_greeting_wake_id_ = cmd.wake_id;
-                            protocol_->SendWakeWordDetectedEx(cmd.wake_word, cmd.wake_id, true);
+                            proto->SendWakeWordDetectedEx(cmd.wake_word, cmd.wake_id, true);
                             greet_sent = true;
                         }
                     }
-                    const std::string sess_id = protocol_->session_id();
+                    const std::string sess_id = proto->session_id();
                     const bool is_nemo = deskbot_fw::IsNemoPilotTransportActive();
                     Schedule([this, gen = cmd.generation, eff_mode, sess_id, metrics,
                               already_open, greet_enabled, greet_sent, greet_suppressed, is_nemo]() {
@@ -2061,43 +2170,49 @@ void Application::VoiceNetWorkerLoop() {
                         play_popup_on_listening_ = false;
                         SetListeningMode(eff_mode);
                         ConfigureWakeWordForListening();
-                        ESP_LOGI(TAG, "Nemo microphone ready (async wake_id=%s, ready_ms=%ld)",
-                                 wake_id_log, static_cast<long>(ready_ms_log));
+                        ESP_LOGI(TAG, "Nemo microphone ready (async wake_id=%s, ready_ms=%ld, reused=%d)",
+                                 wake_id_log, static_cast<long>(ready_ms_log),
+                                 (already_open || metrics.reused) ? 1 : 0);
                         if (!greet_sent) {
                             LogWakeSummaryIfReady("ready_no_greeting");
                         }
                     });
                     break;
                 }
+                case deskbot_fw::VoiceNetCmdType::kStandby:
+                    if (proto->IsAudioChannelOpened()) {
+                        proto->SendStandby();
+                    }
+                    break;
                 case deskbot_fw::VoiceNetCmdType::kClose:
-                    protocol_->CloseAudioChannel(cmd.send_goodbye);
+                    proto->CloseAudioChannel(cmd.send_goodbye);
                     break;
                 case deskbot_fw::VoiceNetCmdType::kStartListening:
                     if (voice_net_queue_.IsCurrent(cmd.generation) &&
-                        protocol_->IsAudioChannelOpened()) {
-                        protocol_->SendStartListening(cmd.listen_mode);
+                        proto->IsAudioChannelOpened()) {
+                        proto->SendStartListening(cmd.listen_mode);
                     }
                     break;
                 case deskbot_fw::VoiceNetCmdType::kWakeDetected:
                     if (voice_net_queue_.IsCurrent(cmd.generation) &&
-                        protocol_->IsAudioChannelOpened()) {
-                        protocol_->SendWakeWordDetectedEx(cmd.wake_word, cmd.wake_id,
-                                                          cmd.greeting_enabled);
+                        proto->IsAudioChannelOpened()) {
+                        proto->SendWakeWordDetectedEx(cmd.wake_word, cmd.wake_id,
+                                                      cmd.greeting_enabled);
                     }
                     break;
                 case deskbot_fw::VoiceNetCmdType::kStopListening:
-                    if (protocol_->IsAudioChannelOpened()) {
-                        protocol_->SendStopListening();
+                    if (proto->IsAudioChannelOpened()) {
+                        proto->SendStopListening();
                     }
                     break;
                 case deskbot_fw::VoiceNetCmdType::kAbort:
-                    if (protocol_->IsAudioChannelOpened()) {
-                        protocol_->SendAbortSpeaking(cmd.abort_reason);
+                    if (proto->IsAudioChannelOpened()) {
+                        proto->SendAbortSpeaking(cmd.abort_reason);
                     }
                     break;
                 case deskbot_fw::VoiceNetCmdType::kMcp:
                     if (!cmd.payload.empty()) {
-                        protocol_->SendMcpMessage(cmd.payload);
+                        proto->SendMcpMessage(cmd.payload);
                     }
                     break;
                 case deskbot_fw::VoiceNetCmdType::kNone:
@@ -2105,10 +2220,10 @@ void Application::VoiceNetWorkerLoop() {
                     break;
             }
         } else {
-            if (protocol_ == nullptr || !voice_net_queue_.IsCurrent(item.audio.generation)) {
+            if (proto == nullptr || !voice_net_queue_.IsCurrent(item.audio.generation)) {
                 continue;
             }
-            if (!protocol_->SendAudio(std::move(item.audio.packet))) {
+            if (!proto->SendAudio(std::move(item.audio.packet))) {
                 voice_net_queue_.ClearAudio();
                 Schedule([this]() { CheckSpeakingStallWatchdog(); });
                 continue;
@@ -2123,6 +2238,9 @@ void Application::VoiceNetWorkerLoop() {
     }
 #endif
     voice_io_running_.store(false, std::memory_order_release);
+    if (voice_io_exit_group_ != nullptr) {
+        xEventGroupSetBits(voice_io_exit_group_, (1 << 0));
+    }
 }
 
 void Application::SetListeningMode(ListeningMode mode) {
@@ -2331,8 +2449,13 @@ void Application::ResetProtocol() {
         if (protocol_ && protocol_->IsAudioChannelOpened()) {
             protocol_->CloseAudioChannel();
         }
-        // Reset protocol
-        protocol_.reset();
+        // Reset protocol safely (drop reference outside protocol_mutex_).
+        std::shared_ptr<Protocol> old_proto;
+        {
+            std::lock_guard<std::mutex> lock(protocol_mutex_);
+            old_proto = std::move(protocol_);
+        }
+        old_proto.reset();
     });
 }
 
@@ -2346,23 +2469,29 @@ void Application::ReloadProtocol() {
             StopNotification();
         }
         StopVoiceNetWorker();
-        if (protocol_ && protocol_->IsAudioChannelOpened()) {
-            protocol_->CloseAudioChannel();
+        std::shared_ptr<Protocol> old_proto;
+        {
+            std::lock_guard<std::mutex> lock(protocol_mutex_);
+            old_proto = std::move(protocol_);
         }
-        protocol_.reset();
+        if (old_proto && old_proto->IsAudioChannelOpened()) {
+            old_proto->CloseAudioChannel();
+        }
+        old_proto.reset();
         while (audio_service_.PopPacketFromSendQueue()) {
         }
+        ws_in_standby_.store(false, std::memory_order_release);
 #if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
-        protocol_ = deskbot_fw::CreateDeskbotVoiceProtocol(ota_has_mqtt_config_,
-                                                           ota_has_websocket_config_);
+        SetProtocolPtr(deskbot_fw::CreateDeskbotVoiceProtocol(ota_has_mqtt_config_,
+                                                              ota_has_websocket_config_));
 #else
         if (ota_has_mqtt_config_) {
-            protocol_ = std::make_unique<MqttProtocol>();
+            SetProtocolPtr(std::make_shared<MqttProtocol>());
         } else if (ota_has_websocket_config_) {
-            protocol_ = std::make_unique<WebsocketProtocol>();
+            SetProtocolPtr(std::make_shared<WebsocketProtocol>());
         } else {
             ESP_LOGW(TAG, "No protocol specified in cached OTA config, using MQTT");
-            protocol_ = std::make_unique<MqttProtocol>();
+            SetProtocolPtr(std::make_shared<MqttProtocol>());
         }
 #endif
         ConfigureProtocolCallbacks();

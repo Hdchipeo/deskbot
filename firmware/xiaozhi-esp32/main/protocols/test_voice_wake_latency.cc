@@ -255,6 +255,93 @@ void TestVoiceGatewayConfigBinaryCompat() {
     static_assert(sizeof(VoiceGatewayConfigNvs) <= 320U, "NVS budget exceeded");
 }
 
+void TestCancelPreemptionSharedLifetimeAndStandbyState() {
+    struct FakeProtocol {
+        std::atomic<bool> cancelled{false};
+        std::atomic<bool> opened{false};
+        std::atomic<bool> resume_ok{true};
+        int opens = 0;
+        int resumes = 0;
+        void CancelPendingIo() { cancelled.store(true, std::memory_order_release); }
+        void ClearCancelPendingIo() { cancelled.store(false, std::memory_order_release); }
+        bool OpenAudioChannel() {
+            ++opens;
+            if (cancelled.load(std::memory_order_acquire)) return false;
+            opened.store(true, std::memory_order_release);
+            return true;
+        }
+        bool ResumeWarmSession() {
+            ++resumes;
+            return opened.load(std::memory_order_acquire) && resume_ok.load(std::memory_order_acquire);
+        }
+    };
+
+    // 1. shared_ptr prevents use-after-free when owner swaps protocol while worker runs.
+    std::mutex proto_mu;
+    auto proto = std::make_shared<FakeProtocol>();
+    std::shared_ptr<FakeProtocol> worker_ref;
+    {
+        std::lock_guard<std::mutex> lk(proto_mu);
+        worker_ref = proto;
+    }
+    proto->CancelPendingIo();
+    {
+        std::lock_guard<std::mutex> lk(proto_mu);
+        proto = std::make_shared<FakeProtocol>();
+    }
+    assert(!worker_ref->OpenAudioChannel());
+    assert(worker_ref->opens == 1);
+    worker_ref.reset();
+
+    // 2. Warm standby reuses open WS; failed resume transparently reopens fresh channel.
+    auto p2 = std::make_shared<FakeProtocol>();
+    assert(p2->OpenAudioChannel());
+    assert(p2->ResumeWarmSession());
+    assert(p2->resumes == 1 && p2->opens == 1);
+    p2->resume_ok.store(false);
+    assert(!p2->ResumeWarmSession());
+    assert(p2->OpenAudioChannel());
+    assert(p2->opens == 2);
+
+    // 3. Stale OnAudioChannelClosed guard: older gen never clobbers newer Connecting/Listening.
+    auto should_ignore_close = [](uint32_t closed_gen, uint32_t cur_gen, int state) {
+        constexpr int kConnecting = 1, kListening = 2;
+        return closed_gen != 0U && cur_gen > closed_gen &&
+               (state == kConnecting || state == kListening);
+    };
+    assert(should_ignore_close(1U, 2U, 1));
+    assert(should_ignore_close(1U, 2U, 2));
+    assert(!should_ignore_close(2U, 2U, 2));
+    assert(!should_ignore_close(1U, 2U, 0));
+
+    // 4. Urgent abort preempts kStandby and buffered audio in VoiceNetQueue.
+    VoiceNetQueue q;
+    const uint32_t g = q.BeginGeneration();
+    auto pkt = std::make_unique<AudioStreamPacket>();
+    pkt->timestamp = 60U;
+    q.PushAudio(std::move(pkt), g, 1000LL);
+    VoiceNetControlCmd stby{};
+    stby.type = VoiceNetCmdType::kStandby;
+    stby.generation = g;
+    q.PushControl(std::move(stby));
+    VoiceNetControlCmd ab{};
+    ab.type = VoiceNetCmdType::kAbort;
+    ab.generation = g;
+    ab.abort_reason = kAbortReasonWakeWordDetected;
+    q.PushControl(std::move(ab));
+    VoiceNetWorkItem out{};
+    assert(q.WaitPop(out) && out.is_control && out.control.type == VoiceNetCmdType::kAbort);
+    assert(q.WaitPop(out) && out.is_control && out.control.type == VoiceNetCmdType::kStandby);
+
+    // 5. AEC mode selection: realtime only on Nemo pilot with device AEC, AutoStop on XiaoZhi.
+    auto pick_mode = [](bool device_aec, bool nemo_pilot) {
+        return (device_aec && nemo_pilot) ? kListeningModeRealtime : kListeningModeAutoStop;
+    };
+    assert(pick_mode(true, true) == kListeningModeRealtime);
+    assert(pick_mode(true, false) == kListeningModeAutoStop);
+    assert(pick_mode(false, true) == kListeningModeAutoStop);
+}
+
 }  // namespace
 
 int main() {
@@ -263,6 +350,7 @@ int main() {
     TestFaultClassifier();
     TestVoiceNetQueueOwnershipAndPreemption();
     TestVoiceGatewayConfigBinaryCompat();
+    TestCancelPreemptionSharedLifetimeAndStandbyState();
     std::puts("voice_wake_latency_tests: PASS");
     return 0;
 }

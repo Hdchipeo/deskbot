@@ -141,6 +141,22 @@ void Protocol::SendStopListening() {
     SendText(message);
 }
 
+bool Protocol::SendStandby() {
+    if (session_id_.empty()) {
+        return false;
+    }
+    std::string message =
+        "{\"session_id\":\"" + EscapeJsonString(session_id_) +
+        "\",\"type\":\"listen\",\"state\":\"standby\"}";
+    return SendText(message);
+}
+
+bool Protocol::ResumeWarmSession(const std::string& wake_id, int timeout_ms) {
+    (void)wake_id;
+    (void)timeout_ms;
+    return false;
+}
+
 void Protocol::SendMcpMessage(const std::string& payload) {
     std::string message =
         "{\"session_id\":\"" + session_id_ + "\",\"type\":\"mcp\",\"payload\":" + payload + "}";

@@ -38,6 +38,7 @@ enum class VoiceNetCmdType : uint8_t {
     kAbort = 6,
     kMcp = 7,
     kShutdown = 8,
+    kStandby = 9,
 };
 
 struct VoiceNetControlCmd {

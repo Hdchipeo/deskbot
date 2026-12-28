@@ -99,6 +99,65 @@ bool WebsocketProtocol::Start() {
     return true;
 }
 
+void WebsocketProtocol::CancelPendingIo() {
+    cancel_requested_.store(true, std::memory_order_release);
+    if (event_group_handle_ != nullptr) {
+        xEventGroupSetBits(event_group_handle_, WEBSOCKET_PROTOCOL_CANCEL_EVENT);
+    }
+}
+
+void WebsocketProtocol::ClearCancelPendingIo() {
+    cancel_requested_.store(false, std::memory_order_release);
+    if (event_group_handle_ != nullptr) {
+        xEventGroupClearBits(event_group_handle_, WEBSOCKET_PROTOCOL_CANCEL_EVENT);
+    }
+}
+
+bool WebsocketProtocol::ResumeWarmSession(const std::string& wake_id, int timeout_ms) {
+    if (!IsAudioChannelOpened() || session_id_.empty()) {
+        return false;
+    }
+    const int64_t t0_us = esp_timer_get_time();
+    cancel_requested_.store(false, std::memory_order_release);
+    xEventGroupClearBits(event_group_handle_,
+                         WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT);
+    SetWakeTraceId(wake_id);
+
+    std::string msg = "{\"session_id\":\"" + session_id_ +
+                      "\",\"type\":\"session\",\"state\":\"resume\"";
+    if (!wake_id.empty()) {
+        msg += ",\"wake_id\":\"" + wake_id + "\"";
+    }
+    msg += "}";
+    if (!SendText(msg)) {
+        return false;
+    }
+
+    const int bounded_ms = (timeout_ms >= 500 && timeout_ms <= 6000) ? timeout_ms : 2500;
+    EventBits_t bits = xEventGroupWaitBits(
+        event_group_handle_,
+        WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT,
+        pdTRUE, pdFALSE, pdMS_TO_TICKS(bounded_ms));
+    const int64_t done_us = esp_timer_get_time();
+    if ((bits & WEBSOCKET_PROTOCOL_CANCEL_EVENT) ||
+        !(bits & WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT)) {
+        return false;
+    }
+    TransportOpenMetrics m{};
+    m.dns_ms = 0;
+    m.dns_hit = true;
+    m.ws_connect_ms = 0;
+    m.hello_ms = static_cast<int32_t>((done_us - t0_us) / 1000LL);
+    m.reused = true;
+    m.used_fallback = false;
+    {
+        std::lock_guard<std::mutex> lock(trace_mutex_);
+        open_metrics_ = m;
+    }
+    last_open_metrics_ = m;
+    return true;
+}
+
 bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
     auto ws = GetWebSocketCopy();
     if (ws == nullptr || !ws->IsConnected()) {
@@ -190,7 +249,12 @@ void WebsocketProtocol::CloseAudioChannel(bool send_goodbye) {
 bool WebsocketProtocol::OpenAudioChannel() {
     owner_task_.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
     if (!config_preloaded_) {
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+        ESP_LOGE(TAG, "WebsocketProtocol settings were not preloaded on internal SRAM task");
+        return false;
+#else
         PreloadSettings();
+#endif
     }
     std::string url = cached_url_;
     std::string token = cached_token_;
@@ -212,10 +276,13 @@ bool WebsocketProtocol::OpenAudioChannel() {
     server_wake_greeting_enabled_ = false;
 
     error_occurred_ = false;
+    cancel_requested_.store(false, std::memory_order_release);
     audio_send_failures_.RecordSuccess();
     close_gate_.ConsumeClosedOnce();
     close_gate_.ClearScheduledClose();
-    xEventGroupClearBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);
+    xEventGroupClearBits(event_group_handle_,
+                         WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT |
+                             WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT);
 
     // Measure DNS resolution and maintain TTL cache metadata while always connecting by hostname
     // so TLS SNI and certificate verification stay intact.
@@ -327,6 +394,19 @@ bool WebsocketProtocol::OpenAudioChannel() {
             if (cJSON_IsString(type)) {
                 if (strcmp(type->valuestring, "hello") == 0) {
                     ParseServerHello(root);
+                } else if (strcmp(type->valuestring, "session") == 0) {
+                    auto state = cJSON_GetObjectItem(root, "state");
+                    if (cJSON_IsString(state) && strcmp(state->valuestring, "resumed") == 0) {
+                        auto wake_greeting = cJSON_GetObjectItem(root, "wake_greeting_enabled");
+                        if (cJSON_IsBool(wake_greeting)) {
+                            server_wake_greeting_known_ = true;
+                            server_wake_greeting_enabled_ = cJSON_IsTrue(wake_greeting);
+                        }
+                        xEventGroupSetBits(event_group_handle_,
+                                           WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT);
+                    } else if (on_incoming_json_ != nullptr) {
+                        on_incoming_json_(root);
+                    }
                 } else {
                     if (on_incoming_json_ != nullptr) {
                         on_incoming_json_(root);
@@ -391,10 +471,11 @@ bool WebsocketProtocol::OpenAudioChannel() {
         return false;
     }
 
-    // Wait for server hello
+    // Wait for server hello (also wake immediately on CancelPendingIo)
     EventBits_t bits =
-        xEventGroupWaitBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT, pdTRUE,
-                            pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
+        xEventGroupWaitBits(event_group_handle_,
+                            WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT,
+                            pdTRUE, pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
     const int64_t done_us = esp_timer_get_time();
     metrics.ws_connect_ms = static_cast<int32_t>((ws_connected_us - t0_us) / 1000LL);
     metrics.hello_ms = static_cast<int32_t>((done_us - ws_connected_us) / 1000LL);
@@ -403,6 +484,13 @@ bool WebsocketProtocol::OpenAudioChannel() {
         open_metrics_ = metrics;
     }
     last_open_metrics_ = metrics;
+    if ((bits & WEBSOCKET_PROTOCOL_CANCEL_EVENT) || cancel_requested_.load(std::memory_order_acquire)) {
+        ESP_LOGI(TAG, "WS OpenAudioChannel cancelled (wake_id=%s)",
+                 wake_id.empty() ? "-" : wake_id.c_str());
+        auto old_ws = TakeWebSocket();
+        old_ws.reset();
+        return false;
+    }
     if (!(bits & WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT)) {
         ESP_LOGE(TAG,
                  "Failed to receive server hello (wake_id=%s, dns_ms=%ld, dns_hit=%d, ws_connect_ms=%ld, hello_ms=%ld)",
@@ -490,6 +578,18 @@ void WebsocketProtocol::ParseServerHello(const cJSON* root) {
     if (cJSON_IsBool(wake_greeting)) {
         server_wake_greeting_known_ = true;
         server_wake_greeting_enabled_ = cJSON_IsTrue(wake_greeting);
+    }
+    auto warm_standby = cJSON_GetObjectItem(root, "warm_standby_sec");
+    if (cJSON_IsNumber(warm_standby) && warm_standby->valueint >= 0) {
+        server_warm_standby_sec_ = warm_standby->valueint;
+    } else {
+        server_warm_standby_sec_ = 0;
+    }
+    auto prov_idle = cJSON_GetObjectItem(root, "provider_idle_sec");
+    if (cJSON_IsNumber(prov_idle) && prov_idle->valueint >= 2) {
+        server_provider_idle_sec_ = prov_idle->valueint;
+    } else {
+        server_provider_idle_sec_ = 12;
     }
 
     xEventGroupSetBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);

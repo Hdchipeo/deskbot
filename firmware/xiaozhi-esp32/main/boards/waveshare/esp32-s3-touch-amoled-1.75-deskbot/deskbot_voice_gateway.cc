@@ -72,7 +72,39 @@ public:
         ResetRuntimeStats("idle");
     }
 
+    void PreloadSettings() override {
+        if (primary_ != nullptr) {
+            primary_->PreloadSettings();
+        }
+        if (fallback_ != nullptr) {
+            // Preload XiaoZhi MQTT/WS NVS on the main internal-SRAM task so a
+            // PSRAM-stacked voice_io worker never calls nvs_open() during fallback.
+            fallback_->PreloadSettings();
+        }
+    }
+
+    void CancelPendingIo() override {
+        cancel_requested_.store(true, std::memory_order_release);
+        if (primary_ != nullptr) {
+            primary_->CancelPendingIo();
+        }
+        if (fallback_ != nullptr) {
+            fallback_->CancelPendingIo();
+        }
+    }
+
+    void ClearCancelPendingIo() override {
+        cancel_requested_.store(false, std::memory_order_release);
+        if (primary_ != nullptr) {
+            primary_->ClearCancelPendingIo();
+        }
+        if (fallback_ != nullptr) {
+            fallback_->ClearCancelPendingIo();
+        }
+    }
+
     bool Start() override {
+        PreloadSettings();
         // Warm LwIP DNS cache for the gateway host during background activation
         // (zero persistent socket/TLS RAM cost) so first wake avoids DNS delay.
         char host[128]{};
@@ -96,6 +128,7 @@ public:
         const int64_t open_t0_us = esp_timer_get_time();
         const int64_t now_us = open_t0_us;
         error_occurred_ = false;
+        ClearCancelPendingIo();
 
         if (primary_ != nullptr && policy_.ShouldAttemptPrimary(now_us)) {
             opening_primary_.store(true, std::memory_order_release);
@@ -116,6 +149,10 @@ public:
                 ESP_LOGI(kTag, "Opened Nemo Voice Gateway channel (open_ms=%ld)",
                          static_cast<long>((esp_timer_get_time() - open_t0_us) / 1000LL));
                 return true;
+            }
+            if (cancel_requested_.load(std::memory_order_acquire)) {
+                ESP_LOGI(kTag, "Primary open cancelled; skipping XiaoZhi fallback");
+                return false;
             }
             policy_.OnPrimaryFailure(esp_timer_get_time(), cfg_.cooldown_sec);
             UpdateRuntimeStats(policy_, esp_timer_get_time());
@@ -221,6 +258,36 @@ public:
         return target != nullptr && target->IsWakeGreetingServerEnabled();
     }
 
+    int server_warm_standby_sec() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr ? target->server_warm_standby_sec() : 0;
+    }
+
+    int server_provider_idle_sec() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr ? target->server_provider_idle_sec() : 12;
+    }
+
+    bool SendStandby() override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->SendStandby();
+    }
+
+    bool ResumeWarmSession(const std::string& wake_id, int timeout_ms = 2500) override {
+        Protocol* target = ActivePtr();
+        if (target == nullptr) {
+            return false;
+        }
+        const bool ok = target->ResumeWarmSession(wake_id, timeout_ms);
+        if (ok) {
+            std::lock_guard<std::mutex> lock(channel_mutex_);
+            SyncMetadataFromLocked(target);
+            last_open_metrics_ = target->GetLastOpenMetrics();
+            last_open_metrics_.used_fallback = (target == fallback_.get());
+        }
+        return ok;
+    }
+
     TransportOpenMetrics GetLastOpenMetrics() const override {
         std::lock_guard<std::mutex> lock(channel_mutex_);
         return last_open_metrics_;
@@ -289,6 +356,8 @@ private:
         // Protocol getters are non-virtual inline accessors; keep base fields in sync.
         server_sample_rate_ = child->server_sample_rate();
         server_frame_duration_ = child->server_frame_duration();
+        server_warm_standby_sec_ = child->server_warm_standby_sec();
+        server_provider_idle_sec_ = child->server_provider_idle_sec();
         session_id_ = child->session_id();
     }
 
@@ -357,6 +426,7 @@ private:
     mutable std::mutex channel_mutex_;
     Protocol* active_ = nullptr;
     std::atomic<bool> opening_primary_{false};
+    std::atomic<bool> cancel_requested_{false};
     std::string pending_primary_error_;
 };
 

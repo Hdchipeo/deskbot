@@ -146,8 +146,10 @@ private:
 
     std::mutex mutex_;
     std::deque<std::function<void()>> main_tasks_;
-    std::unique_ptr<Protocol> protocol_;
+    mutable std::mutex protocol_mutex_;
+    std::shared_ptr<Protocol> protocol_;
     EventGroupHandle_t event_group_ = nullptr;
+    EventGroupHandle_t voice_io_exit_group_ = nullptr;
     esp_timer_handle_t clock_timer_handle_ = nullptr;
     esp_timer_handle_t startup_wake_word_hint_timer_ = nullptr;
     esp_timer_handle_t tts_stop_grace_timer_ = nullptr;
@@ -187,13 +189,19 @@ private:
     deskbot_fw::WakeLatencySample wake_sample_;
     std::mutex wake_sample_mutex_;
     std::atomic<uint32_t> active_voice_gen_{0};
+    std::atomic<uint32_t> active_channel_gen_{0};
     std::atomic<uint32_t> wake_seq_{0};
     std::atomic<bool> has_opened_voice_once_{false};
     std::atomic<bool> voice_wake_speech_detected_{false};
     std::atomic<bool> voice_io_running_{false};
+    std::atomic<bool> voice_io_stack_in_psram_{false};
+    std::atomic<bool> ws_in_standby_{false};
     std::string last_greeting_wake_id_;
     TaskHandle_t voice_io_task_handle_ = nullptr;
     TaskHandle_t activation_task_handle_ = nullptr;
+
+    std::shared_ptr<Protocol> GetProtocolCopy() const;
+    void SetProtocolPtr(std::shared_ptr<Protocol> proto);
 
 
     // Event handlers

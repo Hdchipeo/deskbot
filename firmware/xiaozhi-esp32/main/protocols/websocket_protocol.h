@@ -15,6 +15,8 @@
 #include <freertos/task.h>
 
 #define WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT (1 << 0)
+#define WEBSOCKET_PROTOCOL_CANCEL_EVENT (1 << 1)
+#define WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT (1 << 2)
 
 struct WebsocketOverrideConfig {
     bool enabled = false;
@@ -32,6 +34,10 @@ public:
     ~WebsocketProtocol();
 
     bool Start() override;
+    void PreloadSettings() override;
+    void CancelPendingIo() override;
+    void ClearCancelPendingIo() override;
+    bool ResumeWarmSession(const std::string& wake_id, int timeout_ms = 2500) override;
     bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
     bool OpenAudioChannel() override;
     void CloseAudioChannel(bool send_goodbye = true) override;
@@ -59,10 +65,10 @@ private:
     deskbot_fw::BoundedDnsCache dns_cache_;
     deskbot_fw::SendFailureTracker audio_send_failures_;
     deskbot_fw::IdempotentCloseGate close_gate_;
+    std::atomic<bool> cancel_requested_{false};
     std::atomic<TaskHandle_t> owner_task_{nullptr};
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
 
-    void PreloadSettings();
     std::shared_ptr<WebSocket> GetWebSocketCopy() const;
     std::shared_ptr<WebSocket> TakeWebSocket();
     void NotifyAudioChannelClosedOnce();

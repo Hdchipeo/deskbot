@@ -22,6 +22,7 @@
 #define MQTT_RECONNECT_INTERVAL_MS 60000
 
 #define MQTT_PROTOCOL_SERVER_HELLO_EVENT (1 << 0)
+#define MQTT_PROTOCOL_CANCEL_EVENT (1 << 1)
 
 class MqttProtocol : public Protocol {
 public:
@@ -29,6 +30,9 @@ public:
     ~MqttProtocol();
 
     bool Start() override;
+    void PreloadSettings() override;
+    void CancelPendingIo() override;
+    void ClearCancelPendingIo() override;
     bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
     bool OpenAudioChannel() override;
     void CloseAudioChannel(bool send_goodbye = true) override;
@@ -76,6 +80,15 @@ private:
     esp_timer_handle_t probe_timer_ = nullptr;
     std::atomic<bool> awaiting_hello_{false};
     std::atomic<bool> hello_valid_{false};
+    std::atomic<bool> cancel_requested_{false};
+    mutable std::mutex settings_mutex_;
+    bool settings_preloaded_ = false;
+    std::string cached_endpoint_;
+    std::string cached_client_id_;
+    std::string cached_username_;
+    std::string cached_password_;
+    int cached_keepalive_interval_ = 240;
+    std::string cached_publish_topic_;
 
     void ArmProbeTimer(int64_t due);
     void ReceivePong(const std::shared_ptr<ProbeChannel>& channel, const std::string& data);
