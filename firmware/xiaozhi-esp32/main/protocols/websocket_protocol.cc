@@ -136,7 +136,9 @@ bool WebsocketProtocol::ResumeWarmSession(const std::string& wake_id, int timeou
     const int64_t t0_us = esp_timer_get_time();
     cancel_requested_.store(false, std::memory_order_release);
     xEventGroupClearBits(event_group_handle_,
-                         WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT);
+                         WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT |
+                             WEBSOCKET_PROTOCOL_CANCEL_EVENT |
+                             WEBSOCKET_PROTOCOL_DISCONNECTED_EVENT);
     SetWakeTraceId(wake_id);
 
     std::string msg = "{\"session_id\":\"" + session_id_ +
@@ -152,10 +154,11 @@ bool WebsocketProtocol::ResumeWarmSession(const std::string& wake_id, int timeou
     const int bounded_ms = (timeout_ms >= 500 && timeout_ms <= 6000) ? timeout_ms : 2500;
     EventBits_t bits = xEventGroupWaitBits(
         event_group_handle_,
-        WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT,
+        WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT |
+            WEBSOCKET_PROTOCOL_DISCONNECTED_EVENT,
         pdTRUE, pdFALSE, pdMS_TO_TICKS(bounded_ms));
     const int64_t done_us = esp_timer_get_time();
-    if ((bits & WEBSOCKET_PROTOCOL_CANCEL_EVENT) ||
+    if ((bits & (WEBSOCKET_PROTOCOL_CANCEL_EVENT | WEBSOCKET_PROTOCOL_DISCONNECTED_EVENT)) ||
         !(bits & WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT)) {
         return false;
     }
@@ -298,7 +301,8 @@ bool WebsocketProtocol::OpenAudioChannel() {
     close_gate_.ClearScheduledClose();
     xEventGroupClearBits(event_group_handle_,
                          WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT |
-                             WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT);
+                             WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT |
+                             WEBSOCKET_PROTOCOL_DISCONNECTED_EVENT);
 
     // Measure DNS resolution and maintain TTL cache metadata while always connecting by hostname
     // so TLS SNI and certificate verification stay intact.
@@ -457,6 +461,11 @@ bool WebsocketProtocol::OpenAudioChannel() {
             return;
         }
         ESP_LOGI(TAG, "Websocket disconnected");
+        if (event_group_handle_ != nullptr) {
+            // Wake in-flight hello/resume waits immediately without setting cancel_requested_
+            // so XiaoZhi fallback still fires on 1008/1013 close.
+            xEventGroupSetBits(event_group_handle_, WEBSOCKET_PROTOCOL_DISCONNECTED_EVENT);
+        }
         NotifyAudioChannelClosedOnce();
     });
 
@@ -489,11 +498,12 @@ bool WebsocketProtocol::OpenAudioChannel() {
         return false;
     }
 
-    // Wait for server hello (also wake immediately on CancelPendingIo)
-    EventBits_t bits =
-        xEventGroupWaitBits(event_group_handle_,
-                            WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT,
-                            pdTRUE, pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
+    // Wait for server hello (also wake immediately on CancelPendingIo or disconnect)
+    EventBits_t bits = xEventGroupWaitBits(
+        event_group_handle_,
+        WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT |
+            WEBSOCKET_PROTOCOL_DISCONNECTED_EVENT,
+        pdTRUE, pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
     const int64_t done_us = esp_timer_get_time();
     metrics.ws_connect_ms = static_cast<int32_t>((ws_connected_us - t0_us) / 1000LL);
     metrics.hello_ms = static_cast<int32_t>((done_us - ws_connected_us) / 1000LL);
@@ -504,6 +514,13 @@ bool WebsocketProtocol::OpenAudioChannel() {
     last_open_metrics_ = metrics;
     if ((bits & WEBSOCKET_PROTOCOL_CANCEL_EVENT) || cancel_requested_.load(std::memory_order_acquire)) {
         ESP_LOGI(TAG, "WS OpenAudioChannel cancelled (wake_id=%s)",
+                 wake_id.empty() ? "-" : wake_id.c_str());
+        auto old_ws = TakeWebSocket();
+        old_ws.reset();
+        return false;
+    }
+    if (bits & WEBSOCKET_PROTOCOL_DISCONNECTED_EVENT) {
+        ESP_LOGW(TAG, "WS disconnected during hello (wake_id=%s)",
                  wake_id.empty() ? "-" : wake_id.c_str());
         auto old_ws = TakeWebSocket();
         old_ws.reset();

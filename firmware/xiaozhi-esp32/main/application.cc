@@ -2391,6 +2391,13 @@ void Application::VoiceNetWorkerLoop() {
                     const auto m = proto->GetLastOpenMetrics();
                     preconnect_in_flight_.store(false, std::memory_order_release);
                     const int64_t now_us = esp_timer_get_time();
+                    if (ok && !proto->server_instant_connect()) {
+                        // Never hold an unintended idle socket against a non-scoped device or legacy Gateway.
+                        proto->CloseAudioChannel(false);
+                        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                        instant_connect_policy_.OnPreconnectFailure(now_us);
+                        break;
+                    }
                     if (ok && GetDeviceState() == kDeviceStateIdle) {
                         ws_in_standby_.store(true, std::memory_order_release);
                         {

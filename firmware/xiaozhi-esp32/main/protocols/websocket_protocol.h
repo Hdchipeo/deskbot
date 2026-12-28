@@ -17,6 +17,7 @@
 #define WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT (1 << 0)
 #define WEBSOCKET_PROTOCOL_CANCEL_EVENT (1 << 1)
 #define WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT (1 << 2)
+#define WEBSOCKET_PROTOCOL_DISCONNECTED_EVENT (1 << 3)
 
 struct WebsocketOverrideConfig {
     bool enabled = false;
