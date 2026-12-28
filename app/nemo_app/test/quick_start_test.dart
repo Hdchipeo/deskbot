@@ -258,17 +258,19 @@ void main() {
               reduceMotion: true, scale: 1.35, dashboard: true)));
       await tester.pumpAndSettle();
       expect(find.text('Khám phá Nemo'), findsOneWidget);
-      expect(tester.getTopLeft(find.text('Kịch bản ngẫu nhiên')).dy,
-          lessThan(tester.getTopLeft(find.text('Khám phá Nemo')).dy));
+      expect(find.text('Chạy kịch bản'), findsOneWidget);
+      // Utilities must NOT appear as rows on Overview (standard v1.0 §3).
+      expect(find.text('Thông báo & nhạc'), findsNothing);
+      expect(find.text('Cập nhật firmware'), findsNothing);
       final stop = find.ancestor(
           of: find.byTooltip('Dừng kịch bản'),
           matching: find.byType(IconButton));
-      expect(tester.getSize(stop).shortestSide, greaterThanOrEqualTo(44));
+      expect(tester.getSize(stop).shortestSide, greaterThanOrEqualTo(48));
       expect(find.text('2/5'), findsOneWidget);
       expect(find.byType(QuickStartIllustration), findsNothing);
       final continueButton = find.ancestor(
-          of: find.text('Tiếp tục'), matching: find.byType(FilledButton));
-      expect(tester.getSize(continueButton).height, greaterThanOrEqualTo(44));
+          of: find.text('Tiếp tục'), matching: find.byType(TextButton));
+      expect(tester.getSize(continueButton).height, greaterThanOrEqualTo(48));
       await _open(tester);
       expect(find.byType(width < 600 ? BottomSheet : Dialog), findsOneWidget);
       expect(find.text('Hội thoại đầu tiên'), findsOneWidget);
@@ -285,7 +287,7 @@ void main() {
         final iconButton = find.ancestor(
             of: find.byTooltip(tooltip), matching: find.byType(IconButton));
         expect(
-            tester.getSize(iconButton).shortestSide, greaterThanOrEqualTo(44),
+            tester.getSize(iconButton).shortestSide, greaterThanOrEqualTo(48),
             reason: tooltip);
       }
       expect(tester.hasRunningAnimations, false);
@@ -350,7 +352,8 @@ void main() {
       await _tap(tester, find.byKey(const ValueKey('quick-start-gesture')));
       await _tap(tester, find.text(gesture.label).last);
       expect(find.text('Thử ngay'), findsNothing);
-      await _tap(tester, find.text('Xem cách làm'));
+      await _tap(
+          tester, find.widgetWithText(FilledButton, 'Xem cách làm'));
       expect(find.text(gesture.reaction), findsOneWidget);
       expect(find.text('Nemo đã nghe thấy bạn.'), findsNothing);
     }
@@ -384,7 +387,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Nemo đang ngoại tuyến.'), findsOneWidget);
     expect(find.text('Thử ngay'), findsNothing);
-    expect(find.text('Xem cách làm'), findsOneWidget);
+    expect(
+        find.widgetWithText(FilledButton, 'Xem cách làm'), findsOneWidget);
     f.event('quick_start_confirmed', id: disconnectedId);
     f.device.select(_first, true);
     await tester.pumpAndSettle();
@@ -444,9 +448,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('5/5'), findsOneWidget);
     await _tap(tester, find.byTooltip('Đóng hướng dẫn'));
-    expect(find.text('Hướng dẫn nhanh'), findsOneWidget);
+    expect(find.text('Đã xong 5/5'), findsOneWidget);
+    expect(find.text('Khám phá lại'), findsOneWidget);
     expect(find.text('Tiếp tục'), findsNothing);
-    await _tap(tester, find.text('Hướng dẫn nhanh'));
+    await _tap(tester, find.text('Khám phá lại'));
     expect(find.text('Tương tác với Nemo'), findsOneWidget);
     await _tap(tester, find.byKey(const ValueKey('quick-start-gesture')));
     expect(find.text('Vuốt trán'), findsOneWidget);

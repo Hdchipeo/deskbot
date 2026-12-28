@@ -15,6 +15,9 @@ import '../storage/token_storage.dart';
 
 final tokenStorageProvider = Provider<TokenStorage>((ref) => TokenStorage());
 
+/// Active bottom-navigation tab index shared by `NemoShellScreen` and discovery cards.
+final shellTabIndexProvider = StateProvider<int>((ref) => 0);
+
 final Provider<NemoApiClient> apiClientProvider =
     Provider<NemoApiClient>((ref) {
   final storage = ref.watch(tokenStorageProvider);

@@ -187,6 +187,7 @@ private:
     deskbot_fw::SpeakingStallWatchdog speaking_watchdog_;
     deskbot_fw::VoiceNetQueue voice_net_queue_;
     deskbot_fw::WakeLatencySample wake_sample_;
+    deskbot_fw::WakeEarlySpeechTracker wake_early_speech_;
     std::mutex wake_sample_mutex_;
     std::atomic<uint32_t> active_voice_gen_{0};
     std::atomic<uint32_t> active_channel_gen_{0};

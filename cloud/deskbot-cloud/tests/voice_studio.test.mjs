@@ -486,3 +486,61 @@ test("wake_greeting_enabled syncs through revision/ACK snapshot hash and resets 
   assert.equal(afterTransfer.wake_greeting_enabled, false);
   assert.equal(afterTransfer.desired.wake_greeting_enabled, false);
 });
+
+test("explicit XiaoZhi mode switch uses CAS, pushes RPC, and suppresses stale Gemini ACK", async t => {
+  const f = await fixture(t);
+  await check(f.admin(ADMIN, "POST", draft), 201);
+  await publish(f, 1);
+
+  const auth = await check(f.authorize(A, "studio_xz01"));
+  await check(f.ack(auth.snapshot, "studio_xz01"));
+  assert.equal((await check(f.owner(f.a, studio(A)))).applied.is_current, true);
+
+  const pushes = [];
+  const pushRpc = async (cmd, params) => { pushes.push({ cmd, params }); return { pushed: true }; };
+  const { handleDeviceStudioConfig } = await import("../src/voice_studio.mjs");
+  const { buildVoiceGatewayRpcParams } = await import("../src/nemo_voice_api.mjs");
+  const device = { device_id: A, owner_user_id: "owner-a", ownership_version: 1 };
+
+  // Reject invalid mode and stale config version.
+  const bad = await handleDeviceStudioConfig(
+    request(studio(A), "PATCH", { expected_config_version: 1, mode: "unknown" }, f.a),
+    f.env, device, pushRpc, buildVoiceGatewayRpcParams,
+  );
+  assert.equal(bad.status, 400);
+  const stale = await handleDeviceStudioConfig(
+    request(studio(A), "PATCH", { expected_config_version: 99, mode: "xiaozhi" }, f.a),
+    f.env, device, pushRpc, buildVoiceGatewayRpcParams,
+  );
+  assert.equal(stale.status, 409);
+
+  // Switch to explicit XiaoZhi while preserving conversation & wake greeting.
+  const toXz = await check(handleDeviceStudioConfig(
+    request(studio(A), "PATCH", { expected_config_version: 1, mode: "xiaozhi" }, f.a),
+    f.env, device, pushRpc, buildVoiceGatewayRpcParams,
+  ));
+  assert.equal(toXz.mode, "xiaozhi");
+  assert.equal(toXz.config_version, 2);
+  assert.equal(pushes.length, 1);
+  assert.equal(pushes[0].cmd, "voice_gateway_config");
+  assert.equal(pushes[0].params.mode, "xiaozhi");
+
+  const viewXz = await check(f.owner(f.a, studio(A)));
+  assert.equal(viewXz.mode, "xiaozhi");
+  assert.equal(viewXz.applied.is_current, false);
+  assert.equal(viewXz.conversation.personality, "riêng chủ A");
+
+  // Switch back to Gemini (nemo_pilot) pushes full signed gateway RPC params.
+  const toGemini = await check(handleDeviceStudioConfig(
+    request(studio(A), "PATCH", { expected_config_version: 2, mode: "nemo_pilot", sound_preset_id: draft.id }, f.a),
+    f.env, device, pushRpc, buildVoiceGatewayRpcParams,
+  ));
+  assert.equal(toGemini.mode, "nemo_pilot");
+  assert.equal(toGemini.sound_preset_id, draft.id);
+  assert.equal(toGemini.config_version, 3);
+  assert.equal(pushes.length, 2);
+  assert.equal(pushes[1].params.mode, "nemo_pilot");
+  assert.equal(pushes[1].params.protocol_version, 2);
+  assert.equal(pushes[1].params.fallback_to_xiaozhi, true);
+  assert.match(pushes[1].params.token, /^nv1\.studio-bot-a\.1\./);
+});

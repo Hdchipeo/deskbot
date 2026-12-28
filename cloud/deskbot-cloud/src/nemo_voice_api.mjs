@@ -267,6 +267,42 @@ function validateIntRange(value, min, max) {
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
+export async function buildVoiceGatewayRpcParams(env, db, deviceId, next) {
+  if (next.mode === "nemo_pilot") {
+    const policy = await loadPolicy(db, env);
+    if (!env.VOICE_GATEWAY_SHARED_SECRET || env.VOICE_GATEWAY_SHARED_SECRET.length < 24) {
+      return { rpcParams: null, pushError: "VOICE_GATEWAY_SHARED_SECRET not configured" };
+    }
+    const token = await deriveDeviceVoiceToken(
+      env.VOICE_GATEWAY_SHARED_SECRET,
+      deviceId,
+      next.token_version ?? 1,
+    );
+    return {
+      rpcParams: {
+        action: "set",
+        mode: "nemo_pilot",
+        url: policy.public_ws_url,
+        token,
+        protocol_version: 2,
+        fallback_to_xiaozhi: true,
+        hello_timeout_ms: policy.public_ws_url.startsWith("wss://") ? 6000 : 3000,
+        cooldown_sec: 30,
+        wake_greeting_enabled: Boolean(next.wake_greeting_enabled),
+      },
+      pushError: "",
+    };
+  }
+  return {
+    rpcParams: {
+      action: "set",
+      mode: "xiaozhi",
+      wake_greeting_enabled: Boolean(next.wake_greeting_enabled),
+    },
+    pushError: "",
+  };
+}
+
 export function handleOwnerVoiceConfig(request, env, device, pushDeviceRpc = null) {
   if (!device.owner_user_id || !Number.isInteger(device.ownership_version)) {
     return errResp("Device not found or forbidden", 403);

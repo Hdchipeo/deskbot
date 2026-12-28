@@ -310,11 +310,9 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Đôi mắt',
-                    style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: NemoTheme.ink)),
+                Text('Đôi mắt',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: context.nemoColors.textPrimary)),
                 const SizedBox(height: 12),
                 Center(
                   child: DeskbotAmoledPreview(
@@ -387,13 +385,13 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
                           color: selected
-                              ? NemoTheme.accentSoft
-                              : NemoTheme.canvas,
+                              ? context.nemoColors.accentWash
+                              : context.nemoColors.surface,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: selected
-                                ? const Color(0xFFB43A00)
-                                : NemoTheme.border,
+                                ? context.nemoColors.accent
+                                : context.nemoColors.border,
                             width: selected ? 1.7 : 1,
                           ),
                         ),
@@ -427,8 +425,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                                     ? FontWeight.w700
                                     : FontWeight.w600,
                                 color: selected
-                                    ? NemoTheme.accentDeep
-                                    : NemoTheme.ink,
+                                    ? context.nemoColors.accentText
+                                    : context.nemoColors.textPrimary,
                               ),
                             ),
                           ],
@@ -466,11 +464,9 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Hiển thị trên màn hình',
-                    style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: NemoTheme.ink)),
+                Text('Hiển thị trên màn hình',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: context.nemoColors.textPrimary)),
                 const SizedBox(height: 4),
                 Row(
                   children: [

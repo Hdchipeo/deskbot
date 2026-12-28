@@ -42,6 +42,7 @@ VoiceConversation _conversation(Object? json) {
 class VoiceStudioConfig {
   VoiceStudioConfig(Map<String, dynamic> json)
       : version = json['config_version'] as int,
+        mode = json['mode'] == 'xiaozhi' ? 'xiaozhi' : 'nemo_pilot',
         presetId = json['sound_preset_id'] as String?,
         pinnedRevision = json['pinned_revision'] as int?,
         override = json['dsp_override'] as String?,
@@ -56,6 +57,7 @@ class VoiceStudioConfig {
             : null;
 
   final int version;
+  final String mode;
   final String? presetId, override, provider;
   final VoiceConversation conversation;
   final int? pinnedRevision;
@@ -63,9 +65,12 @@ class VoiceStudioConfig {
   final Map<String, dynamic> desired;
   final Map<String, dynamic>? applied;
 
+  bool get isXiaoZhi => mode == 'xiaozhi';
+
   int get epoch => desired['ownership_epoch'] as int;
 
   bool get matchingAck =>
+      mode == 'nemo_pilot' &&
       applied?['is_current'] == true &&
       applied?['ownership_epoch'] == epoch &&
       applied?['revision'] == desired['revision'] &&

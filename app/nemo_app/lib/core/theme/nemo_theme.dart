@@ -1,8 +1,219 @@
 import 'package:flutter/material.dart';
 
-/// Design tokens synchronized with Deskbot STUDIO (`studio.css` / deskbot.chotdiy.store).
+/// Semantic color extension implementing `docs/design/NEMO_UI_UX_STANDARD.md` v1.0.
+@immutable
+class NemoColors extends ThemeExtension<NemoColors> {
+  const NemoColors({
+    required this.canvas,
+    required this.surface,
+    required this.subtleSurface,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.textMuted,
+    required this.accent,
+    required this.accentPressed,
+    required this.accentWash,
+    required this.accentText,
+    required this.onAccent,
+    required this.border,
+    required this.success,
+    required this.successInk,
+    required this.successWash,
+    required this.warningBg,
+    required this.warningBorder,
+    required this.warningInk,
+    required this.danger,
+    required this.dangerSoft,
+    required this.disabledBg,
+    required this.disabledInk,
+    required this.disabledBorder,
+  });
+
+  final Color canvas;
+  final Color surface;
+  final Color subtleSurface;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color textMuted;
+  final Color accent;
+  final Color accentPressed;
+  final Color accentWash;
+  final Color accentText;
+  final Color onAccent;
+  final Color border;
+  final Color success;
+  final Color successInk;
+  final Color successWash;
+  final Color warningBg;
+  final Color warningBorder;
+  final Color warningInk;
+  final Color danger;
+  final Color dangerSoft;
+  final Color disabledBg;
+  final Color disabledInk;
+  final Color disabledBorder;
+
+  static const NemoColors light = NemoColors(
+    canvas: Color(0xFFF5F5F7),
+    surface: Color(0xFFFFFFFF),
+    subtleSurface: Color(0xFFF5F5F7),
+    textPrimary: Color(0xFF111115),
+    textSecondary: Color(0xFF6E6E73),
+    textMuted: Color(0xFF8E8E93),
+    accent: Color(0xFFFF5C00),
+    accentPressed: Color(0xFFE65300),
+    accentWash: Color(0xFFFFF0E7),
+    accentText: Color(0xFFB34100),
+    onAccent: Color(0xFF17120F),
+    border: Color(0xFFE5E5EA),
+    success: Color(0xFF22C55E),
+    successInk: Color(0xFF11703E),
+    successWash: Color(0xFFE7F6EE),
+    warningBg: Color(0xFFFFF9EA),
+    warningBorder: Color(0xFFE6C285),
+    warningInk: Color(0xFF754714),
+    danger: Color(0xFFC1272D),
+    dangerSoft: Color(0xFFFFF0EF),
+    disabledBg: Color(0xFFE5E7EB),
+    disabledInk: Color(0xFF4B5563),
+    disabledBorder: Color(0xFFD1D5DB),
+  );
+
+  static const NemoColors dark = NemoColors(
+    canvas: Color(0xFF0B0B0E),
+    surface: Color(0xFF18181D),
+    subtleSurface: Color(0xFF121216),
+    textPrimary: Color(0xFFFFFFFF),
+    textSecondary: Color(0xFFA1A1AA),
+    textMuted: Color(0xFF71717A),
+    accent: Color(0xFFFF5C00),
+    accentPressed: Color(0xFFE65300),
+    accentWash: Color(0xFF302016),
+    accentText: Color(0xFFFF8547),
+    onAccent: Color(0xFF17120F),
+    border: Color(0x1FFFFFFF),
+    success: Color(0xFF22C55E),
+    successInk: Color(0xFF4ADE80),
+    successWash: Color(0x2622C55E),
+    warningBg: Color(0xFF2B2214),
+    warningBorder: Color(0xFF6B4E1E),
+    warningInk: Color(0xFFFCD34D),
+    danger: Color(0xFFF87171),
+    dangerSoft: Color(0xFF331B1C),
+    disabledBg: Color(0xFF272B33),
+    disabledInk: Color(0xFFD1D5DB),
+    disabledBorder: Color(0xFF4B5563),
+  );
+
+  @override
+  NemoColors copyWith({
+    Color? canvas,
+    Color? surface,
+    Color? subtleSurface,
+    Color? textPrimary,
+    Color? textSecondary,
+    Color? textMuted,
+    Color? accent,
+    Color? accentPressed,
+    Color? accentWash,
+    Color? accentText,
+    Color? onAccent,
+    Color? border,
+    Color? success,
+    Color? successInk,
+    Color? successWash,
+    Color? warningBg,
+    Color? warningBorder,
+    Color? warningInk,
+    Color? danger,
+    Color? dangerSoft,
+    Color? disabledBg,
+    Color? disabledInk,
+    Color? disabledBorder,
+  }) =>
+      NemoColors(
+        canvas: canvas ?? this.canvas,
+        surface: surface ?? this.surface,
+        subtleSurface: subtleSurface ?? this.subtleSurface,
+        textPrimary: textPrimary ?? this.textPrimary,
+        textSecondary: textSecondary ?? this.textSecondary,
+        textMuted: textMuted ?? this.textMuted,
+        accent: accent ?? this.accent,
+        accentPressed: accentPressed ?? this.accentPressed,
+        accentWash: accentWash ?? this.accentWash,
+        accentText: accentText ?? this.accentText,
+        onAccent: onAccent ?? this.onAccent,
+        border: border ?? this.border,
+        success: success ?? this.success,
+        successInk: successInk ?? this.successInk,
+        successWash: successWash ?? this.successWash,
+        warningBg: warningBg ?? this.warningBg,
+        warningBorder: warningBorder ?? this.warningBorder,
+        warningInk: warningInk ?? this.warningInk,
+        danger: danger ?? this.danger,
+        dangerSoft: dangerSoft ?? this.dangerSoft,
+        disabledBg: disabledBg ?? this.disabledBg,
+        disabledInk: disabledInk ?? this.disabledInk,
+        disabledBorder: disabledBorder ?? this.disabledBorder,
+      );
+
+  @override
+  NemoColors lerp(ThemeExtension<NemoColors>? other, double t) {
+    if (other is! NemoColors) return this;
+    return NemoColors(
+      canvas: Color.lerp(canvas, other.canvas, t)!,
+      surface: Color.lerp(surface, other.surface, t)!,
+      subtleSurface: Color.lerp(subtleSurface, other.subtleSurface, t)!,
+      textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
+      textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
+      textMuted: Color.lerp(textMuted, other.textMuted, t)!,
+      accent: Color.lerp(accent, other.accent, t)!,
+      accentPressed: Color.lerp(accentPressed, other.accentPressed, t)!,
+      accentWash: Color.lerp(accentWash, other.accentWash, t)!,
+      accentText: Color.lerp(accentText, other.accentText, t)!,
+      onAccent: Color.lerp(onAccent, other.onAccent, t)!,
+      border: Color.lerp(border, other.border, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      successInk: Color.lerp(successInk, other.successInk, t)!,
+      successWash: Color.lerp(successWash, other.successWash, t)!,
+      warningBg: Color.lerp(warningBg, other.warningBg, t)!,
+      warningBorder: Color.lerp(warningBorder, other.warningBorder, t)!,
+      warningInk: Color.lerp(warningInk, other.warningInk, t)!,
+      danger: Color.lerp(danger, other.danger, t)!,
+      dangerSoft: Color.lerp(dangerSoft, other.dangerSoft, t)!,
+      disabledBg: Color.lerp(disabledBg, other.disabledBg, t)!,
+      disabledInk: Color.lerp(disabledInk, other.disabledInk, t)!,
+      disabledBorder: Color.lerp(disabledBorder, other.disabledBorder, t)!,
+    );
+  }
+}
+
+extension NemoThemeContext on BuildContext {
+  NemoColors get nemoColors =>
+      Theme.of(this).extension<NemoColors>() ??
+      (Theme.of(this).brightness == Brightness.dark
+          ? NemoColors.dark
+          : NemoColors.light);
+}
+
+/// Design tokens synchronized with `docs/design/NEMO_UI_UX_STANDARD.md` v1.0.
 class NemoTheme {
   const NemoTheme._();
+
+  static const String fontFamily = 'Inter';
+  static const List<String> fontFamilyFallback = [
+    '.AppleSystemUIFont',
+    'Roboto',
+    'sans-serif',
+  ];
+
+  // Radii & rhythm tokens (standard v1.0 §2.2)
+  static const double radiusLarge = 24;
+  static const double radiusCard = 16;
+  static const double radiusControl = 12;
+  static const double minTouchTarget = 48;
+  static const double minRowHeight = 56;
+  static const double maxContentWidth = 1120;
 
   // Light consumer-hardware surface tokens
   static const Color canvas = Color(0xFFFFFFFF);
@@ -13,18 +224,21 @@ class NemoTheme {
 
   // Obsidian hardware card tokens
   static const Color obsidian = Color(0xFF0B0B0E);
-  static const Color obsidianSurface = Color(0xFF15171C);
+  static const Color obsidianSurface = Color(0xFF18181D);
   static const Color obsidianBorder = Color(0xFF272A34);
 
-  // Signature orange accent & contrast ink
-  static const Color accent = Color(0xFFFF5500);
+  // Signature orange accent & contrast ink (standard v1.0 §2.1)
+  static const Color accent = Color(0xFFFF5C00);
+  static const Color accentPressed = Color(0xFFE65300);
   static const Color accentHover = Color(0xFFFF7530);
   static const Color accentInk = Color(0xFF17120F);
-  static const Color accentDeep = Color(0xFF9A3500);
-  static const Color accentSoft = Color(0xFFFFF1E8);
+  static const Color accentDeep = Color(0xFFB34100);
+  static const Color accentSoft = Color(0xFFFFF0E7);
+  static const Color accentWash = accentSoft;
 
   // Semantic status tokens (WCAG-checked)
-  static const Color good = Color(0xFF148449);
+  static const Color success = Color(0xFF22C55E);
+  static const Color good = Color(0xFF11703E);
   static const Color goodSoft = Color(0xFFE7F6EE);
   static const Color warnBg = Color(0xFFFFF9EA);
   static const Color warnBorder = Color(0xFFE6C285);
@@ -150,140 +364,223 @@ class NemoTheme {
         color: color ?? ink,
       );
 
-  static ThemeData studio() {
-    const colorScheme = ColorScheme.light(
-      primary: accent,
-      onPrimary: accentInk,
-      secondary: obsidian,
+  static TextTheme _textTheme(NemoColors c) {
+    TextStyle base(double size, FontWeight weight, double height, Color color) =>
+        TextStyle(
+          fontFamily: fontFamily,
+          fontFamilyFallback: fontFamilyFallback,
+          fontSize: size,
+          fontWeight: weight,
+          height: height,
+          color: color,
+        );
+    return TextTheme(
+      headlineSmall: base(26, FontWeight.w700, 1.25, c.textPrimary),
+      titleLarge: base(22, FontWeight.w700, 1.25, c.textPrimary),
+      titleMedium: base(18, FontWeight.w600, 1.25, c.textPrimary),
+      titleSmall: base(16, FontWeight.w600, 1.3, c.textPrimary),
+      bodyLarge: base(16, FontWeight.w400, 1.45, c.textPrimary),
+      bodyMedium: base(14, FontWeight.w400, 1.45, c.textPrimary),
+      bodySmall: base(13, FontWeight.w400, 1.4, c.textSecondary),
+      labelLarge: base(15, FontWeight.w600, 1.25, c.textPrimary),
+      labelMedium: base(13, FontWeight.w500, 1.3, c.textSecondary),
+      labelSmall: base(12, FontWeight.w500, 1.3, c.textSecondary),
+    );
+  }
+
+  static ThemeData _buildTheme(Brightness brightness, NemoColors c) {
+    final isDark = brightness == Brightness.dark;
+    final colorScheme = ColorScheme(
+      brightness: brightness,
+      primary: c.accent,
+      onPrimary: c.onAccent,
+      secondary: isDark ? c.surface : obsidian,
       onSecondary: Colors.white,
-      surface: canvas,
-      onSurface: ink,
-      surfaceContainerHighest: surfaceSoft,
-      error: danger,
-      onError: Colors.white,
-      outline: border,
+      surface: c.surface,
+      onSurface: c.textPrimary,
+      onSurfaceVariant: c.textSecondary,
+      surfaceContainerHighest: c.subtleSurface,
+      error: c.danger,
+      onError: isDark ? obsidian : Colors.white,
+      outline: c.border,
     );
 
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.light,
+      brightness: brightness,
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: canvas,
-      dividerColor: border,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: canvas,
-        foregroundColor: ink,
+      extensions: [c],
+      textTheme: _textTheme(c),
+      scaffoldBackgroundColor: c.canvas,
+      dividerColor: c.border,
+      appBarTheme: AppBarTheme(
+        backgroundColor: c.surface,
+        foregroundColor: c.textPrimary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        shape: Border(bottom: BorderSide(color: border)),
+        shape: Border(bottom: BorderSide(color: c.border)),
+        titleTextStyle: TextStyle(
+          fontFamily: fontFamily,
+          fontFamilyFallback: fontFamilyFallback,
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          height: 1.25,
+          color: c.textPrimary,
+        ),
       ),
       cardTheme: CardThemeData(
-        color: canvas,
+        color: c.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: const BorderSide(color: border),
+          borderRadius: BorderRadius.circular(radiusCard),
+          side: BorderSide(color: c.border),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radiusLarge),
+          side: BorderSide(color: c.border),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: c.surface,
+        surfaceTintColor: Colors.transparent,
+        dragHandleColor: c.textMuted,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(radiusLarge)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: c.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radiusCard),
+          side: BorderSide(color: c.border),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: ButtonStyle(
-          minimumSize: const WidgetStatePropertyAll(Size(0, 46)),
+          minimumSize: const WidgetStatePropertyAll(Size(minTouchTarget, minTouchTarget)),
           padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18, vertical: 12)),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusControl)),
           ),
           textStyle: const WidgetStatePropertyAll(
-            TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+            TextStyle(
+              fontFamily: fontFamily,
+              fontFamilyFallback: fontFamilyFallback,
+              fontWeight: FontWeight.w600,
+              fontSize: 15,
+              height: 1.25,
+            ),
           ),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) return disabledLightBg;
-            return accent;
+            if (states.contains(WidgetState.disabled)) return c.disabledBg;
+            if (states.contains(WidgetState.pressed)) return c.accentPressed;
+            return c.accent;
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) return disabledLightInk;
-            return accentInk;
+            if (states.contains(WidgetState.disabled)) return c.disabledInk;
+            return c.onAccent;
           }),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: ButtonStyle(
-          minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+          minimumSize: const WidgetStatePropertyAll(Size(minTouchTarget, minTouchTarget)),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusControl)),
           ),
           side: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.disabled)) {
-              return const BorderSide(color: Color(0xFFD1D5DB));
+              return BorderSide(color: c.disabledBorder);
             }
-            return const BorderSide(color: border);
+            return BorderSide(color: c.border);
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) return disabledLightInk;
-            return ink;
+            if (states.contains(WidgetState.disabled)) return c.disabledInk;
+            return c.textPrimary;
           }),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(minTouchTarget, minTouchTarget),
+          foregroundColor: c.accentText,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusControl)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: surfaceSoft,
+        fillColor: c.subtleSurface,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: border),
+          borderRadius: BorderRadius.circular(radiusControl),
+          borderSide: BorderSide(color: c.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: border),
+          borderRadius: BorderRadius.circular(radiusControl),
+          borderSide: BorderSide(color: c.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: accent, width: 1.6),
+          borderRadius: BorderRadius.circular(radiusControl),
+          borderSide: BorderSide(color: c.accent, width: 1.6),
         ),
       ),
-      sliderTheme: const SliderThemeData(
-        activeTrackColor: accent,
-        thumbColor: accent,
-        inactiveTrackColor: Color(0xFFE5E5EA),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: c.accent,
+        thumbColor: c.accent,
+        inactiveTrackColor: c.border,
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return Colors.white;
-          return inkMuted;
+          return c.textSecondary;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return accent;
-          return const Color(0xFFE5E5EA);
+          if (states.contains(WidgetState.selected)) return c.accent;
+          return c.border;
         }),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: surfaceSoft,
-        selectedColor: accentSoft,
-        side: const BorderSide(color: border),
-        labelStyle: const TextStyle(color: ink, fontSize: 12, fontWeight: FontWeight.w600),
+        backgroundColor: c.subtleSurface,
+        selectedColor: c.accentWash,
+        side: BorderSide(color: c.border),
+        labelStyle: TextStyle(color: c.textPrimary, fontSize: 13, fontWeight: FontWeight.w500),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: canvas,
+        backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: accentSoft,
+        indicatorColor: c.accentWash,
         elevation: 0,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
+            fontFamily: fontFamily,
+            fontFamilyFallback: fontFamilyFallback,
             fontSize: 11,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? accentDeep : inkMuted,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? c.accentText : c.textSecondary,
           );
         }),
       ),
     );
   }
 
-  /// Backward-compatible alias.
-  static ThemeData dark() => studio();
+  static ThemeData studio() => _buildTheme(Brightness.light, NemoColors.light);
+
+  static ThemeData studioDark() => _buildTheme(Brightness.dark, NemoColors.dark);
+
+  /// Dark theme alias implementing `NEMO_UI_UX_STANDARD.md` v1.0.
+  static ThemeData dark() => studioDark();
 }
 
 /// Reusable Deskbot Studio brand wordmark (`Deskbot` + high-contrast `STUDIO`).

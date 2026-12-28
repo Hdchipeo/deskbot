@@ -21,7 +21,6 @@ class NemoShellScreen extends ConsumerStatefulWidget {
 }
 
 class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
-  int _selectedIndex = 0;
   Set<int> _visitedTabs = {0};
   Object? _scopeKey;
 
@@ -60,12 +59,16 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.nemoColors;
     final auth = ref.watch(authControllerProvider);
     final devState = ref.watch(deviceControllerProvider);
+    final selectedIndex = ref.watch(shellTabIndexProvider);
     final nextScope = (auth.user?.id, devState.activeDeviceId);
     if (_scopeKey != nextScope) {
       _scopeKey = nextScope;
-      _visitedTabs = {_selectedIndex};
+      _visitedTabs = {selectedIndex};
+    } else if (!_visitedTabs.contains(selectedIndex)) {
+      _visitedTabs = {..._visitedTabs, selectedIndex};
     }
     if (devState.activeDeviceId != null) {
       // Keep native phone forwarding active while other tabs are visible.
@@ -92,18 +95,17 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
     ];
 
     return Scaffold(
-      backgroundColor: NemoTheme.surfaceSoft,
+      backgroundColor: c.canvas,
       appBar: AppBar(
         centerTitle: false,
         title: const Text('Nemo',
             maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontWeight: FontWeight.w800)),
+            overflow: TextOverflow.ellipsis),
         actions: [
           if (devState.devices.isNotEmpty)
             PopupMenuButton<String>(
               tooltip: 'Chọn Deskbot',
-              icon: const Icon(CupertinoIcons.device_phone_portrait, size: 21),
+              icon: const Icon(CupertinoIcons.device_phone_portrait, size: 22),
               onSelected: (id) {
                 if (id == 'manage_devices') {
                   context.push('/devices');
@@ -123,28 +125,24 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
             ),
           IconButton(
             tooltip: 'Thông báo & Trình phát nhạc',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             onPressed: devState.activeDevice == null
                 ? null
                 : () => context.push('/bridge'),
-            icon: const Icon(CupertinoIcons.bell, size: 21),
-          ),
-          IconButton(
-            tooltip: 'Cập nhật firmware',
-            onPressed: devState.activeDeviceId == null
-                ? null
-                : () => context.push(
-                    '/ota/${Uri.encodeComponent(devState.activeDeviceId!)}'),
-            icon: const Icon(Icons.system_update_alt, size: 21),
-          ),
-          IconButton(
-            tooltip: 'Ghép nối Deskbot',
-            onPressed: () => context.push('/pair'),
-            icon: const Icon(CupertinoIcons.qrcode_viewfinder, size: 21),
+            icon: const Icon(CupertinoIcons.bell, size: 22),
           ),
           PopupMenuButton<String>(
-            tooltip: 'Tài khoản và quyền riêng tư',
+            tooltip: 'Tài khoản và tùy chọn thiết bị',
+            icon: const Icon(Icons.more_horiz_rounded, size: 24),
             onSelected: (action) {
-              if (action == 'devices') {
+              if (action == 'bridge' && devState.activeDevice != null) {
+                context.push('/bridge');
+              } else if (action == 'ota' && devState.activeDeviceId != null) {
+                context.push(
+                    '/ota/${Uri.encodeComponent(devState.activeDeviceId!)}');
+              } else if (action == 'pair') {
+                context.push('/pair');
+              } else if (action == 'devices') {
                 context.push('/devices');
               } else if (action == 'logout') {
                 ref.read(authControllerProvider.notifier).logout().then((_) {
@@ -152,19 +150,65 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
                 });
               } else if (action == 'privacy') {
                 openPrivacy(context);
-              } else {
+              } else if (action == 'delete') {
                 showDialog<void>(
                     context: context,
                     barrierDismissible: false,
                     builder: (_) => const DeleteNemo());
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'devices', child: Text('Quản lý thiết bị')),
+            itemBuilder: (_) => [
               PopupMenuItem(
+                value: 'bridge',
+                enabled: devState.activeDevice != null,
+                child: const Row(children: [
+                  Icon(CupertinoIcons.music_note_2, size: 19),
+                  SizedBox(width: 12),
+                  Flexible(
+                    child: Text('Thông báo & nhạc',
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                ]),
+              ),
+              PopupMenuItem(
+                value: 'ota',
+                enabled: devState.activeDeviceId != null,
+                child: const Row(children: [
+                  Icon(CupertinoIcons.arrow_down_circle, size: 19),
+                  SizedBox(width: 12),
+                  Flexible(
+                    child: Text('Cập nhật firmware',
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                ]),
+              ),
+              const PopupMenuItem(
+                value: 'pair',
+                child: Row(children: [
+                  Icon(CupertinoIcons.qrcode_viewfinder, size: 19),
+                  SizedBox(width: 12),
+                  Flexible(
+                    child: Text('Ghép nối Deskbot',
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                ]),
+              ),
+              const PopupMenuItem(
+                value: 'devices',
+                child: Row(children: [
+                  Icon(CupertinoIcons.device_phone_portrait, size: 19),
+                  SizedBox(width: 12),
+                  Flexible(
+                    child: Text('Quản lý thiết bị',
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                ]),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem(
                   value: 'privacy', child: Text('Chính sách quyền riêng tư')),
-              PopupMenuItem(value: 'logout', child: Text('Đăng xuất')),
-              PopupMenuItem(value: 'delete', child: Text('Xóa tài khoản Nemo')),
+              const PopupMenuItem(value: 'logout', child: Text('Đăng xuất')),
+              const PopupMenuItem(value: 'delete', child: Text('Xóa tài khoản Nemo')),
             ],
           ),
         ],
@@ -181,12 +225,12 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
             ])
           : IndexedStack(
               key: ValueKey(nextScope),
-              index: _selectedIndex,
+              index: selectedIndex,
               children: List.generate(
                 pages.length,
                 (i) => _visitedTabs.contains(i)
                     ? TickerMode(
-                        enabled: _selectedIndex == i,
+                        enabled: selectedIndex == i,
                         child: pages[i],
                       )
                     : const SizedBox.shrink(),
@@ -194,11 +238,11 @@ class _NemoShellScreenState extends ConsumerState<NemoShellScreen> {
             ),
       bottomNavigationBar: _AppleStyleTabBar(
         tabs: _tabs,
-        selectedIndex: _selectedIndex,
-        onSelected: (idx) => setState(() {
-          _selectedIndex = idx;
-          _visitedTabs.add(idx);
-        }),
+        selectedIndex: selectedIndex,
+        onSelected: (idx) {
+          ref.read(shellTabIndexProvider.notifier).state = idx;
+          setState(() => _visitedTabs = {..._visitedTabs, idx});
+        },
       ),
     );
   }
@@ -229,48 +273,53 @@ class _AppleStyleTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xF8FFFFFF),
-        border: Border(top: BorderSide(color: NemoTheme.border, width: 0.7)),
+    final c = context.nemoColors;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.surface,
+        border: Border(top: BorderSide(color: c.border, width: 0.75)),
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 58,
+          height: 60,
           child: Row(
             children: List.generate(tabs.length, (idx) {
               final tab = tabs[idx];
               final selected = idx == selectedIndex;
-              final color =
-                  selected ? NemoTheme.accent : const Color(0xFF8E8E93);
+              final color = selected ? c.accentText : c.textSecondary;
               return Expanded(
-                child: InkWell(
-                  onTap: () => onSelected(idx),
-                  splashColor: Colors.transparent,
-                  highlightColor: Colors.transparent,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        selected ? tab.activeIcon : tab.icon,
-                        size: 22,
-                        color: color,
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        tab.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10.0,
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.w500,
-                          letterSpacing: -0.1,
-                          color: color,
+                child: Semantics(
+                  button: true,
+                  selected: selected,
+                  label: tab.label,
+                  child: InkWell(
+                    onTap: () => onSelected(idx),
+                    splashColor: Colors.transparent,
+                    highlightColor: Colors.transparent,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          selected ? tab.activeIcon : tab.icon,
+                          size: 22,
+                          color: selected ? c.accent : c.textSecondary,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        Text(
+                          tab.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight:
+                                selected ? FontWeight.w600 : FontWeight.w500,
+                            letterSpacing: -0.1,
+                            color: color,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               );
