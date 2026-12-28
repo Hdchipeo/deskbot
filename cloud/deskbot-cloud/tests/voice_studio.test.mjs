@@ -62,6 +62,9 @@ async function fixture(t) {
   migration(migrationFiles.at(-1));
   const objects = new Map();
   const env = {
+    FLEET_ENV: "staging",
+    VOICE_STUDIO_ENABLED: "true",
+    VOICE_STUDIO_ALLOWLIST: "*",
     NEMO_DB: sqliteD1(sqlite), NEMO_JWT_SECRET: JWT, VOICE_GATEWAY_SHARED_SECRET: SECRET,
     SD_STAGING: {
       async put(key, bytes) { objects.set(key, bytes.slice()); },
