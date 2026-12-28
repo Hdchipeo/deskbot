@@ -1230,6 +1230,7 @@ class Gateway:
                     counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
                     control_authorized = True
                     authorized_device_id = verified_device_id
+                    session_instant_connect = self._is_instant_connect_device(authorized_device_id)
                     apply_auth_policy(
                         cached['config'],
                         cached['remaining_device_sec'],
@@ -1269,6 +1270,7 @@ class Gateway:
                         self._store_cached_auth(verified_device_id, verified_ver, auth_body)
                         control_authorized = True
                         authorized_device_id = str(auth_body.get('device_id') or verified_device_id)
+                        session_instant_connect = self._is_instant_connect_device(authorized_device_id)
                         apply_auth_policy(
                             auth_body.get('config') or {},
                             auth_body.get('remaining_device_sec', self.cfg.max_seconds),
@@ -2630,6 +2632,8 @@ class Gateway:
             self._idle_connections.discard(session_id)
             if session_instant_connect:
                 await report_active_usage_segment(close_reason)
+            elif close_reason == 'hello_timeout' and counters['provider_sessions'] == 0:
+                pass
             elif self.cfg.control_url and control_authorized and authorized_device_id:
                 self._deduct_cached_quota(authorized_device_id, duration_sec)
                 await self._enqueue_and_send_usage({

@@ -3210,6 +3210,45 @@ class InstantConnectTest(unittest.IsolatedAsyncioTestCase):
             srv_t.close()
             await srv_t.wait_closed()
 
+    async def test_hello_timeout_never_bills_zero_provider_session(self):
+        usage_reports = []
+
+        async def control_fn(path, payload, timeout=4.0):
+            if path == '/api/internal/voice-gateway/authorize':
+                return 200, {
+                    'ok': True, 'allowed': True, 'device_id': 'deskbot-01',
+                    'remaining_device_sec': 300, 'remaining_fleet_sec': 300,
+                    'config': {'voice': 'Zephyr', 'model': 'gemini-live-1', 'language': 'vi-VN'},
+                }
+            if path == '/api/internal/voice-gateway/usage':
+                usage_reports.append(payload)
+            return 200, {'ok': True}
+
+        cfg = Config(
+            host='127.0.0.1', port=0, token='t', key='k', provider='mock',
+            control_url='http://control.local', control_secret='s' * 32,
+            instant_connect=True, instant_connect_devices=frozenset({'deskbot-01'}),
+            provider_idle_seconds=12, warm_standby_seconds=45,
+        )
+        tok = derive_device_token(cfg.control_secret, 'deskbot-01', 1)
+        gw, srv, url = await self._start(cfg, control_post=control_fn)
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'}) as ws:
+                # Never send client hello; server must close with hello_timeout and bill 0.
+                try:
+                    await asyncio.wait_for(ws.recv(), 7.0)
+                except ConnectionClosed as exc:
+                    self.assertEqual(exc.rcvd.code if exc.rcvd else 0, 1011)
+            await asyncio.sleep(0.05)
+            self.assertEqual(usage_reports, [])
+            rec = gw.recent_metrics[-1]
+            self.assertEqual(rec['reason'], 'hello_timeout')
+            self.assertEqual(rec['billed_active_sec'], 0)
+            self.assertEqual(rec['provider_sessions'], 0)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
 
 if __name__ == '__main__':
     unittest.main()
