@@ -5,7 +5,7 @@
     "scope": "./",
     "display": "standalone",
     "background_color": "#FFFFFF",
-    "theme_color": "#FF5500",
+    "theme_color": "#FF5C00",
     "description": "Điều khiển và quản lý robot để bàn Deskbot Nemo.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,

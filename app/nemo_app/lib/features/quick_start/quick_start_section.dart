@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/media/deskbot_media.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/theme/nemo_theme.dart';
+import '../dashboard/nemo_home_widgets.dart';
 import 'quick_start_controller.dart';
 import 'quick_start_illustration.dart';
 
@@ -31,16 +34,22 @@ class _QuickStartSectionState extends ConsumerState<QuickStartSection>
   @override
   bool get wantKeepAlive => true;
 
-  Future<void> _open(QuickStartProgress? progress) async {
+  Future<void> _open(
+    QuickStartProgress? progress, {
+    QuickStartStep? initialStep,
+    QuickStartGesture initialGesture = QuickStartGesture.voice,
+  }) async {
     final scope = widget.scope;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     final panel = _GuidePanel(
       scope: scope,
       hasDevices: widget.hasDevices,
-      initialStep: _steps.firstWhere(
-        (step) => progress?.completed.contains(step) != true,
-        orElse: () => QuickStartStep.explored,
-      ),
+      initialStep: initialStep ??
+          _steps.firstWhere(
+            (step) => progress?.completed.contains(step) != true,
+            orElse: () => QuickStartStep.explored,
+          ),
+      initialGesture: initialGesture,
     );
     if (MediaQuery.sizeOf(context).width < 600) {
       await showModalBottomSheet<void>(
@@ -71,6 +80,239 @@ class _QuickStartSectionState extends ConsumerState<QuickStartSection>
     }
   }
 
+  Widget _buildHeader(
+    BuildContext context, {
+    required QuickStartState? state,
+    required QuickStartController? controller,
+    required QuickStartProgress? progress,
+    required int? count,
+  }) {
+    final c = context.nemoColors;
+    final textTheme = Theme.of(context).textTheme;
+    final hidden = progress?.hidden == true;
+    final complete = count == _steps.length;
+    final syncUnknown = progress == null && state?.error == true;
+    final scope = widget.scope;
+
+    final Widget badge = syncUnknown
+        ? _ProgressBadge(label: 'Chưa đồng bộ', semantic: 'Chưa đồng bộ tiến độ')
+        : complete
+            ? _ProgressBadge(
+                label: 'Đã xong $count/${_steps.length}',
+                semantic: 'Đã hoàn thành $count trên ${_steps.length} bước',
+                complete: true,
+              )
+            : _ProgressBadge(
+                count: count ?? (scope == null ? 0 : null),
+              );
+
+    final VoidCallback? ctaPressed = hidden
+        ? (state?.saving == true ? null : () => controller?.setHidden(false))
+        : (scope != null && progress == null
+            ? (state?.error == true ? controller?.refresh : null)
+            : () => _open(progress));
+    final String ctaLabel = hidden
+        ? 'Mở lại'
+        : (syncUnknown
+            ? 'Tải lại'
+            : (complete ? 'Khám phá lại' : 'Tiếp tục'));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                'Khám phá Nemo',
+                style: textTheme.titleMedium,
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (!hidden) badge,
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: _compactTarget,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    backgroundColor: complete || hidden ? c.subtleSurface : c.accentWash,
+                    foregroundColor: complete || hidden ? c.textPrimary : c.accentText,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                  onPressed: ctaPressed,
+                  child: Text(
+                    ctaLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (hidden)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Hướng dẫn nhanh đang tạm ẩn. Bạn vẫn có thể khám phá từng mục bên dưới.',
+              style: textTheme.bodySmall,
+            ),
+          ),
+        if (!hidden && count != null && !complete) ...[
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: count / _steps.length,
+              minHeight: 5,
+              backgroundColor: c.border,
+              color: c.accent,
+            ),
+          ),
+        ],
+        if (state?.error == true)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                'Chưa đồng bộ được. Hãy thử lại.',
+                style: textTheme.bodySmall?.copyWith(color: c.textSecondary),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildCardGrid(
+    BuildContext context, {
+    required QuickStartState? state,
+    required QuickStartProgress? progress,
+  }) {
+    final steps = progress?.completed ?? const <QuickStartStep>{};
+    final canTalkTrial = state?.online == true && progress?.deskbot == true;
+    final needsSetup = !widget.hasDevices ||
+        (progress != null &&
+            (!steps.contains(QuickStartStep.paired) ||
+                !steps.contains(QuickStartStep.wifi)));
+
+    final cards = <Widget>[
+      NemoDiscoveryCard(
+        key: const ValueKey('discover-conversation'),
+        title: 'Trò chuyện',
+        actionLabel: canTalkTrial ? 'Thử gọi Nemo' : 'Xem cách làm',
+        completed: steps.contains(QuickStartStep.conversation) &&
+            steps.contains(QuickStartStep.voice),
+        visual: const NemoDiscoveryArtwork(kind: DiscoveryArtKind.conversation),
+        onTap: () => _open(
+          progress,
+          initialStep: QuickStartStep.conversation,
+          initialGesture: QuickStartGesture.voice,
+        ),
+      ),
+      NemoDiscoveryCard(
+        key: const ValueKey('discover-interaction'),
+        title: 'Tương tác',
+        actionLabel: 'Xem cách làm',
+        completed: steps.contains(QuickStartStep.explored),
+        visual: const NemoDiscoveryArtwork(kind: DiscoveryArtKind.interaction),
+        onTap: () => _open(
+          progress,
+          initialStep: QuickStartStep.explored,
+          initialGesture: QuickStartGesture.tap,
+        ),
+      ),
+      NemoDiscoveryCard(
+        key: const ValueKey('discover-expressions'),
+        title: 'Biểu cảm',
+        actionLabel: 'Chọn kịch bản',
+        visual: Image.asset(
+          DeskbotMedia.musicPhoto,
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, 0.05),
+        ),
+        onTap: () => ref.read(shellTabIndexProvider.notifier).state = 1,
+      ),
+      NemoDiscoveryCard(
+        key: const ValueKey('discover-voice'),
+        title: 'Giọng & tính cách',
+        actionLabel: 'Mở Giọng Nemo',
+        visual: const NemoDiscoveryArtwork(kind: DiscoveryArtKind.voice),
+        onTap: () => ref.read(shellTabIndexProvider.notifier).state = 2,
+      ),
+      if (needsSetup)
+        NemoDiscoveryCard(
+          key: const ValueKey('discover-setup'),
+          title: 'Làm quen & kết nối',
+          actionLabel: 'Tiếp tục kết nối',
+          completed: steps.contains(QuickStartStep.paired) &&
+              steps.contains(QuickStartStep.wifi),
+          visual: Image.asset(
+            DeskbotMedia.companionPhoto,
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -0.1),
+          ),
+          onTap: () => _open(
+            progress,
+            initialStep: steps.contains(QuickStartStep.paired)
+                ? QuickStartStep.wifi
+                : QuickStartStep.paired,
+          ),
+        ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final singleColumn = constraints.maxWidth < 310 || textScale >= 1.6;
+        if (singleColumn) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < cards.length; i++) ...[
+                if (i > 0) const SizedBox(height: 12),
+                cards[i],
+              ],
+            ],
+          );
+        }
+        final rows = <Widget>[];
+        for (var i = 0; i < cards.length; i += 2) {
+          final hasSecond = i + 1 < cards.length;
+          if (i > 0) rows.add(const SizedBox(height: 12));
+          rows.add(
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: cards[i]),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: hasSecond ? cards[i + 1] : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -80,100 +322,20 @@ class _QuickStartSectionState extends ConsumerState<QuickStartSection>
         scope == null ? null : ref.read(quickStartProvider(scope).notifier);
     final progress = state?.progress;
     final count = progress?.completed.length;
-    final colors = Theme.of(context).colorScheme;
-    if (progress?.hidden == true || count == _steps.length) {
-      final hidden = progress?.hidden == true;
-      return Card(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              minTileHeight: 52,
-              leading: Icon(
-                  hidden ? Icons.explore_outlined : Icons.check_circle_outline),
-              title: const Text('Hướng dẫn nhanh'),
-              trailing: hidden
-                  ? TextButton(
-                      style: TextButton.styleFrom(minimumSize: _compactTarget),
-                      onPressed: state?.saving == true
-                          ? null
-                          : () => controller?.setHidden(false),
-                      child: const Text('Mở lại'),
-                    )
-                  : const Icon(Icons.chevron_right),
-              onTap: hidden ? null : () => _open(progress),
-            ),
-            if (state?.error == true)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-                child: Text('Chưa đồng bộ được. Hãy thử lại.'),
-              ),
-          ],
-        ),
-      );
-    }
 
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Khám phá Nemo',
-                          style: theme.textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          _ProgressBadge(
-                              count: count ?? (scope == null ? 0 : null)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: LinearProgressIndicator(
-                              value: (count ?? 0) / _steps.length,
-                              minHeight: 4,
-                              borderRadius: BorderRadius.circular(4),
-                              backgroundColor: colors.surfaceContainerHighest,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 132),
-                  child: FilledButton(
-                    onPressed: scope != null && progress == null
-                        ? (state?.error == true ? controller?.refresh : null)
-                        : () => _open(progress),
-                    child: Text(
-                      progress == null && state?.error == true
-                          ? 'Tải lại'
-                          : 'Tiếp tục',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (state?.error == true)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text('Chưa đồng bộ được.',
-                    style: theme.textTheme.bodySmall),
-              ),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeader(
+          context,
+          state: state,
+          controller: controller,
+          progress: progress,
+          count: count,
         ),
-      ),
+        const SizedBox(height: 12),
+        _buildCardGrid(context, state: state, progress: progress),
+      ],
     );
   }
 }
@@ -182,33 +344,57 @@ bool _trialActive(TrialStatus trial) =>
     trial == TrialStatus.starting || trial == TrialStatus.listening;
 
 class _ProgressBadge extends StatelessWidget {
-  const _ProgressBadge({required this.count});
+  const _ProgressBadge({
+    this.count,
+    this.label,
+    this.semantic,
+    this.complete = false,
+  });
 
   final int? count;
+  final String? label;
+  final String? semantic;
+  final bool complete;
 
   @override
   Widget build(BuildContext context) {
-    final count = this.count;
-    final colors = Theme.of(context).colorScheme;
+    final c = context.nemoColors;
+    final display = label ??
+        (count == null ? '–/${_steps.length}' : '$count/${_steps.length}');
+    final accessible = semantic ??
+        (count == null
+            ? 'Chưa có tiến độ'
+            : 'Đã xong $count trên ${_steps.length} bước');
+
     return Semantics(
-      label: count == null
-          ? 'Chưa có tiến độ'
-          : 'Đã xong $count trên ${_steps.length} bước',
+      label: accessible,
       excludeSemantics: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(20),
+          color: complete ? c.successWash : c.subtleSurface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: complete ? c.success.withValues(alpha: 0.3) : c.border,
+          ),
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(
-            count == null ? '–/${_steps.length}' : '$count/${_steps.length}',
-            style: Theme.of(context)
-                .textTheme
-                .labelLarge
-                ?.copyWith(color: colors.onSurface),
-            textAlign: TextAlign.center,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (complete) ...[
+                Icon(Icons.check_circle_rounded, size: 14, color: c.successInk),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                display,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: complete ? c.successInk : c.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ),
         ),
       ),
@@ -221,11 +407,13 @@ class _GuidePanel extends ConsumerStatefulWidget {
     required this.scope,
     required this.hasDevices,
     required this.initialStep,
+    this.initialGesture = QuickStartGesture.voice,
   });
 
   final QuickStartScope? scope;
   final bool hasDevices;
   final QuickStartStep initialStep;
+  final QuickStartGesture initialGesture;
 
   @override
   ConsumerState<_GuidePanel> createState() => _GuidePanelState();
@@ -234,7 +422,7 @@ class _GuidePanel extends ConsumerStatefulWidget {
 class _GuidePanelState extends ConsumerState<_GuidePanel> {
   static const _phrases = ['Chào Nemo!', 'Kể chuyện nhé.', 'Vì sao trời xanh?'];
   late QuickStartStep _step = widget.initialStep;
-  QuickStartGesture _gesture = QuickStartGesture.voice;
+  late QuickStartGesture _gesture = widget.initialGesture;
   int _sample = 0;
   int _play = 0;
   bool _copied = false;
@@ -292,6 +480,7 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.nemoColors;
     final scope = widget.scope;
     final provider = scope == null ? null : quickStartProvider(scope);
     final state = provider == null ? null : ref.watch(provider);
@@ -328,9 +517,9 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
     final instruction = switch (_step) {
       QuickStartStep.paired => widget.hasDevices
           ? 'Chọn robot của bạn ở đầu màn hình Tổng quan.'
-          : 'Mở Ghép nối Deskbot trên Tổng quan và nhập mã trên robot.',
+          : 'Mở Ghép nối Deskbot trong menu tùy chọn và nhập mã trên robot.',
       QuickStartStep.wifi =>
-        'Chọn Wi-Fi trên robot. Tiến độ cập nhật khi Nemo kết nối.',
+        'Chọn Wi-Fi trên màn hình Nemo. Tiến độ cập nhật khi robot kết nối.',
       QuickStartStep.conversation =>
         'Gọi “Nemo”. Khi robot lắng nghe, nói câu mẫu rồi chờ Nemo trả lời.',
       QuickStartStep.voice => 'Ở gần Nemo và nói rõ khi robot đang lắng nghe.',
@@ -339,7 +528,7 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -349,15 +538,17 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text(_stepTitles[_step]!,
-                        style: theme.textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w700)),
+                    child: Text(
+                      _stepTitles[_step]!,
+                      style: theme.textTheme.titleLarge,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
                 _ProgressBadge(
-                    count: progress?.completed.length ??
-                        (scope == null ? 0 : null)),
+                  count: progress?.completed.length ??
+                      (scope == null ? 0 : null),
+                ),
                 if (progress != null)
                   PopupMenuButton<void>(
                     tooltip: 'Tùy chọn hướng dẫn',
@@ -380,7 +571,7 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
                 ),
               ],
             ),
-            Divider(height: 1, color: theme.dividerColor),
+            Divider(height: 1, color: c.border),
             Flexible(
               child: SingleChildScrollView(
                 key: ValueKey(_step),
@@ -472,7 +663,7 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
                 ),
               ),
             ),
-            Divider(height: 1, color: theme.dividerColor),
+            Divider(height: 1, color: c.border),
             Row(
               children: [
                 IconButton(
@@ -522,18 +713,23 @@ class _SamplePhrase extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.nemoColors;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        color: c.subtleSurface,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
       ),
       child: Padding(
         padding: const EdgeInsets.only(left: 12),
         child: Row(
           children: [
             Expanded(
-                child: SelectableText(phrase,
-                    style: Theme.of(context).textTheme.bodyMedium)),
+              child: SelectableText(
+                phrase,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
             IconButton(
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               tooltip: 'Câu mẫu khác',
@@ -564,6 +760,7 @@ class _TrialFeedback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.nemoColors;
     final message = !online
         ? 'Nemo đang ngoại tuyến.'
         : switch (trial) {
@@ -581,8 +778,7 @@ class _TrialFeedback extends StatelessWidget {
       child: Row(
         children: [
           if (online && trial == TrialStatus.confirmed) ...[
-            Icon(Icons.check_circle,
-                size: 18, color: Theme.of(context).colorScheme.primary),
+            Icon(Icons.check_circle, size: 18, color: c.successInk),
             const SizedBox(width: 8),
           ],
           Expanded(child: Text(message)),
