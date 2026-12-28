@@ -87,6 +87,8 @@ struct AudioServiceCallbacks {
     // Fired when the decode/playback queues and their in-flight work are drained.
     std::function<void(void)> on_playback_drained;
     std::function<void(uint32_t playback_id, uint32_t media_position_ms)> on_playback_progress;
+    // Fired once with monotonic timestamp (esp_timer_get_time) on the first speaker frame after ResetDecoder().
+    std::function<void(int64_t timestamp_us)> on_first_speaker_output;
 };
 
 enum AudioTaskType {
@@ -207,6 +209,7 @@ private:
 #endif
     std::atomic<bool> service_stopped_{true};
     std::atomic<bool> audio_input_need_warmup_{false};
+    std::atomic<bool> awaiting_first_speaker_output_{false};
 
     esp_timer_handle_t audio_power_timer_ = nullptr;
     std::chrono::steady_clock::time_point last_input_time_;

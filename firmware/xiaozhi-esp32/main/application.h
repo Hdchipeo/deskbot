@@ -16,7 +16,9 @@
 #include <vector>
 
 #include "protocol.h"
+#include "protocols/voice_net_worker.h"
 #include "protocols/voice_stall_guard.h"
+#include "protocols/voice_wake_telemetry.h"
 #include "ota.h"
 #include "audio_service.h"
 #include "device_state.h"
@@ -132,6 +134,7 @@ public:
      */
     void ResetProtocol();
     void ReloadProtocol();
+    void RequestProtocolClose(bool send_goodbye = false);
     void EnterOfflineIdle(const char* notice_msg = nullptr);
     void CancelPendingActivation();
     bool IsNetworkActivated() const { return ota_activated_.load(std::memory_order_acquire); }
@@ -180,6 +183,16 @@ private:
     int clock_ticks_ = 0;
     int listening_silence_ticks_ = 0;
     deskbot_fw::SpeakingStallWatchdog speaking_watchdog_;
+    deskbot_fw::VoiceNetQueue voice_net_queue_;
+    deskbot_fw::WakeLatencySample wake_sample_;
+    std::mutex wake_sample_mutex_;
+    std::atomic<uint32_t> active_voice_gen_{0};
+    std::atomic<uint32_t> wake_seq_{0};
+    std::atomic<bool> has_opened_voice_once_{false};
+    std::atomic<bool> voice_wake_speech_detected_{false};
+    std::atomic<bool> voice_io_running_{false};
+    std::string last_greeting_wake_id_;
+    TaskHandle_t voice_io_task_handle_ = nullptr;
     TaskHandle_t activation_task_handle_ = nullptr;
 
 
@@ -195,6 +208,11 @@ private:
     void ContinueOpenAudioChannel(ListeningMode mode);
     void BeginWakeWordInvoke(const std::string& wake_word);
     void ContinueWakeWordInvoke(const std::string& wake_word);
+    void StartVoiceNetWorker();
+    void StopVoiceNetWorker();
+    void VoiceNetWorkerLoop();
+    void EnqueueCloseChannel(bool send_goodbye = true);
+    void LogWakeSummaryIfReady(const char* reason);
     void StartListeningAudio();
     void ConfigureWakeWordForListening();
     void ShowStartupWakeWordHint();

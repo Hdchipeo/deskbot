@@ -9,6 +9,7 @@
 #include <arpa/inet.h>
 #include <cJSON.h>
 #include <cstring>
+#include <netdb.h>
 #include "assets/lang_config.h"
 
 #define TAG "WS"
@@ -43,8 +44,57 @@ void WebsocketProtocol::NotifyAudioChannelClosedOnce() {
     }
 }
 
+void WebsocketProtocol::SetWakeTraceId(const std::string& wake_id) {
+    Protocol::SetWakeTraceId(wake_id);
+    std::lock_guard<std::mutex> lock(trace_mutex_);
+    active_wake_id_ = wake_id;
+}
+
+Protocol::TransportOpenMetrics WebsocketProtocol::GetLastOpenMetrics() const {
+    std::lock_guard<std::mutex> lock(trace_mutex_);
+    return open_metrics_;
+}
+
+void WebsocketProtocol::PreloadSettings() {
+    if (override_cfg_.enabled) {
+        cached_url_ = override_cfg_.url;
+        cached_token_ = override_cfg_.token;
+        cached_version_ = (override_cfg_.version >= 1 && override_cfg_.version <= 3)
+                              ? override_cfg_.version
+                              : 1;
+        cached_hello_timeout_ms_ =
+            (override_cfg_.hello_timeout_ms >= 1000 && override_cfg_.hello_timeout_ms <= 10000)
+                ? override_cfg_.hello_timeout_ms
+                : 10000;
+    } else {
+        Settings settings("websocket", false);
+        cached_url_ = settings.GetString("url");
+        cached_token_ = settings.GetString("token");
+        int version = settings.GetInt("version");
+        cached_version_ = (version != 0) ? version : 1;
+        cached_hello_timeout_ms_ = 10000;
+    }
+    cached_mac_ = SystemInfo::GetMacAddress();
+    cached_client_uuid_ = Board::GetInstance().GetUuid();
+    config_preloaded_ = true;
+}
+
+static bool ExtractWsHost(const std::string& url, std::string& out_host) {
+    const size_t scheme_pos = url.find("://");
+    if (scheme_pos == std::string::npos) {
+        return false;
+    }
+    const size_t host_start = scheme_pos + 3;
+    const size_t host_end = url.find_first_of(":/?#", host_start);
+    out_host = (host_end == std::string::npos) ? url.substr(host_start)
+                                               : url.substr(host_start, host_end - host_start);
+    return !out_host.empty();
+}
+
 bool WebsocketProtocol::Start() {
     owner_task_.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
+    // Preload NVS config on the main task so an off-loop PSRAM-stacked worker never touches flash.
+    PreloadSettings();
     // Only connect to server when audio channel is needed
     return true;
 }
@@ -124,14 +174,9 @@ void WebsocketProtocol::CloseAudioChannel(bool send_goodbye) {
     const TaskHandle_t owner = owner_task_.load(std::memory_order_acquire);
     if (owner != nullptr && xTaskGetCurrentTaskHandle() != owner) {
         // Never destroy EspSsl from ReceiveTask: Disconnect() waits for task exit.
+        // Route via RequestProtocolClose() so the owning task (main or voice_io) closes it.
         if (close_gate_.TryScheduleDeferredClose()) {
-            std::weak_ptr<std::atomic<bool>> weak_alive = alive_;
-            Application::GetInstance().Schedule([this, weak_alive]() {
-                if (auto alive = weak_alive.lock();
-                    alive != nullptr && alive->load(std::memory_order_acquire)) {
-                    CloseAudioChannel(false);
-                }
-            });
+            Application::GetInstance().RequestProtocolClose(false);
         }
         return;
     }
@@ -144,37 +189,57 @@ void WebsocketProtocol::CloseAudioChannel(bool send_goodbye) {
 
 bool WebsocketProtocol::OpenAudioChannel() {
     owner_task_.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
-    std::string url;
-    std::string token;
-    int hello_timeout_ms = 10000;
-    if (override_cfg_.enabled) {
-        url = override_cfg_.url;
-        token = override_cfg_.token;
-        if (override_cfg_.version >= 1 && override_cfg_.version <= 3) {
-            version_ = override_cfg_.version;
-        }
-        if (override_cfg_.hello_timeout_ms >= 1000 && override_cfg_.hello_timeout_ms <= 10000) {
-            hello_timeout_ms = override_cfg_.hello_timeout_ms;
-        }
-        if (url.empty()) {
-            ESP_LOGE(TAG, "Override websocket URL is empty");
-            return false;
-        }
-    } else {
-        Settings settings("websocket", false);
-        url = settings.GetString("url");
-        token = settings.GetString("token");
-        int version = settings.GetInt("version");
-        if (version != 0) {
-            version_ = version;
-        }
+    if (!config_preloaded_) {
+        PreloadSettings();
     }
+    std::string url = cached_url_;
+    std::string token = cached_token_;
+    int hello_timeout_ms = cached_hello_timeout_ms_;
+    version_ = cached_version_;
+    if (url.empty()) {
+        ESP_LOGE(TAG, "Websocket URL is empty");
+        return false;
+    }
+
+    TransportOpenMetrics metrics{};
+    std::string wake_id;
+    {
+        std::lock_guard<std::mutex> lock(trace_mutex_);
+        wake_id = active_wake_id_;
+        open_metrics_ = metrics;
+    }
+    server_wake_greeting_known_ = false;
+    server_wake_greeting_enabled_ = false;
 
     error_occurred_ = false;
     audio_send_failures_.RecordSuccess();
     close_gate_.ConsumeClosedOnce();
     close_gate_.ClearScheduledClose();
     xEventGroupClearBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);
+
+    // Measure DNS resolution and maintain TTL cache metadata while always connecting by hostname
+    // so TLS SNI and certificate verification stay intact.
+    std::string host;
+    if (ExtractWsHost(url, host)) {
+        struct in_addr literal_ip{};
+        if (inet_pton(AF_INET, host.c_str(), &literal_ip) == 1) {
+            metrics.dns_ms = 0;
+            metrics.dns_hit = true;
+        } else {
+            const int64_t dns_t0_us = esp_timer_get_time();
+            const bool cache_hit = dns_cache_.Lookup(host.c_str(), dns_t0_us);
+            struct hostent* resolved = gethostbyname(host.c_str());
+            const int64_t dns_t1_us = esp_timer_get_time();
+            metrics.dns_ms = static_cast<int32_t>((dns_t1_us - dns_t0_us) / 1000LL);
+            metrics.dns_hit = cache_hit;
+            if (resolved != nullptr && resolved->h_addrtype == AF_INET &&
+                resolved->h_addr_list != nullptr && resolved->h_addr_list[0] != nullptr) {
+                uint8_t ip_bytes[4]{};
+                std::memcpy(ip_bytes, resolved->h_addr_list[0], 4U);
+                dns_cache_.Store(host.c_str(), ip_bytes, dns_t1_us);
+            }
+        }
+    }
 
     auto network = Board::GetInstance().GetNetwork();
     std::shared_ptr<WebSocket> new_ws = network->CreateWebSocket(1);
@@ -191,10 +256,13 @@ bool WebsocketProtocol::OpenAudioChannel() {
         new_ws->SetHeader("Authorization", token.c_str());
     }
     new_ws->SetHeader("Protocol-Version", std::to_string(version_).c_str());
-    new_ws->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
-    new_ws->SetHeader("Client-Id", Board::GetInstance().GetUuid().c_str());
+    new_ws->SetHeader("Device-Id", cached_mac_.c_str());
+    new_ws->SetHeader("Client-Id", cached_client_uuid_.c_str());
     if (override_cfg_.enabled && !override_cfg_.extra_device_id.empty()) {
         new_ws->SetHeader("X-Nemo-Device-Id", override_cfg_.extra_device_id.c_str());
+    }
+    if (!wake_id.empty()) {
+        new_ws->SetHeader("X-Nemo-Wake-Id", wake_id.c_str());
     }
 
     new_ws->OnData([this](const char* data, size_t len, bool binary) {
@@ -328,18 +396,31 @@ bool WebsocketProtocol::OpenAudioChannel() {
         xEventGroupWaitBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT, pdTRUE,
                             pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
     const int64_t done_us = esp_timer_get_time();
+    metrics.ws_connect_ms = static_cast<int32_t>((ws_connected_us - t0_us) / 1000LL);
+    metrics.hello_ms = static_cast<int32_t>((done_us - ws_connected_us) / 1000LL);
+    {
+        std::lock_guard<std::mutex> lock(trace_mutex_);
+        open_metrics_ = metrics;
+    }
+    last_open_metrics_ = metrics;
     if (!(bits & WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT)) {
-        ESP_LOGE(TAG, "Failed to receive server hello (ws_connect_ms=%ld, hello_ms=%ld)",
-                 static_cast<long>((ws_connected_us - t0_us) / 1000LL),
-                 static_cast<long>((done_us - ws_connected_us) / 1000LL));
+        ESP_LOGE(TAG,
+                 "Failed to receive server hello (wake_id=%s, dns_ms=%ld, dns_hit=%d, ws_connect_ms=%ld, hello_ms=%ld)",
+                 wake_id.empty() ? "-" : wake_id.c_str(),
+                 static_cast<long>(metrics.dns_ms), metrics.dns_hit ? 1 : 0,
+                 static_cast<long>(metrics.ws_connect_ms),
+                 static_cast<long>(metrics.hello_ms));
         auto old_ws = TakeWebSocket();
         old_ws.reset();
         SetError(Lang::Strings::SERVER_TIMEOUT);
         return false;
     }
-    ESP_LOGI(TAG, "WS channel opened (ws_connect_ms=%ld, hello_ms=%ld, total_ms=%ld)",
-             static_cast<long>((ws_connected_us - t0_us) / 1000LL),
-             static_cast<long>((done_us - ws_connected_us) / 1000LL),
+    ESP_LOGI(TAG,
+             "WS channel opened (wake_id=%s, dns_ms=%ld, dns_hit=%d, ws_connect_ms=%ld, hello_ms=%ld, total_ms=%ld)",
+             wake_id.empty() ? "-" : wake_id.c_str(),
+             static_cast<long>(metrics.dns_ms), metrics.dns_hit ? 1 : 0,
+             static_cast<long>(metrics.ws_connect_ms),
+             static_cast<long>(metrics.hello_ms),
              static_cast<long>((done_us - t0_us) / 1000LL));
 
     close_gate_.MarkOpened();
@@ -357,6 +438,12 @@ std::string WebsocketProtocol::GetHelloMessage() {
     cJSON_AddNumberToObject(root, "version", version_);
     AddClientCapabilities(root);
     cJSON_AddStringToObject(root, "transport", "websocket");
+    {
+        std::lock_guard<std::mutex> lock(trace_mutex_);
+        if (!active_wake_id_.empty()) {
+            cJSON_AddStringToObject(root, "wake_id", active_wake_id_.c_str());
+        }
+    }
     cJSON* audio_params = cJSON_CreateObject();
     cJSON_AddStringToObject(audio_params, "format", "opus");
     cJSON_AddNumberToObject(audio_params, "sample_rate", 16000);
@@ -397,6 +484,12 @@ void WebsocketProtocol::ParseServerHello(const cJSON* root) {
         if (cJSON_IsNumber(frame_duration)) {
             server_frame_duration_ = frame_duration->valueint;
         }
+    }
+
+    auto wake_greeting = cJSON_GetObjectItem(root, "wake_greeting_enabled");
+    if (cJSON_IsBool(wake_greeting)) {
+        server_wake_greeting_known_ = true;
+        server_wake_greeting_enabled_ = cJSON_IsTrue(wake_greeting);
     }
 
     xEventGroupSetBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);

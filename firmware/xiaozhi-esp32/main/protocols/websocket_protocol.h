@@ -4,6 +4,7 @@
 
 #include "protocol.h"
 #include "voice_stall_guard.h"
+#include "voice_wake_telemetry.h"
 
 #include <atomic>
 #include <memory>
@@ -36,17 +37,32 @@ public:
     void CloseAudioChannel(bool send_goodbye = true) override;
     bool IsAudioChannelOpened() const override;
 
+    void SetWakeTraceId(const std::string& wake_id) override;
+    TransportOpenMetrics GetLastOpenMetrics() const override;
+
 private:
     EventGroupHandle_t event_group_handle_;
     mutable std::mutex websocket_mutex_;
     std::shared_ptr<WebSocket> websocket_;
     WebsocketOverrideConfig override_cfg_{};
     int version_ = 1;
+    std::string cached_url_;
+    std::string cached_token_;
+    int cached_version_ = 1;
+    int cached_hello_timeout_ms_ = 10000;
+    std::string cached_mac_;
+    std::string cached_client_uuid_;
+    bool config_preloaded_ = false;
+    mutable std::mutex trace_mutex_;
+    std::string active_wake_id_;
+    TransportOpenMetrics open_metrics_{};
+    deskbot_fw::BoundedDnsCache dns_cache_;
     deskbot_fw::SendFailureTracker audio_send_failures_;
     deskbot_fw::IdempotentCloseGate close_gate_;
     std::atomic<TaskHandle_t> owner_task_{nullptr};
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
 
+    void PreloadSettings();
     std::shared_ptr<WebSocket> GetWebSocketCopy() const;
     std::shared_ptr<WebSocket> TakeWebSocket();
     void NotifyAudioChannelClosedOnce();

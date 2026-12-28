@@ -1,0 +1,268 @@
+#include "voice_net_worker.h"
+#include "voice_wake_telemetry.h"
+#include "../boards/waveshare/esp32-s3-touch-amoled-1.75-deskbot/deskbot_voice_gateway_config.h"
+
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+
+using deskbot_fw::BoundedDnsCache;
+using deskbot_fw::ClassifyVoiceFault;
+using deskbot_fw::ComputeVoiceGatewayCrc;
+using deskbot_fw::FaultClassificationInput;
+using deskbot_fw::FinalizeVoiceGatewayConfig;
+using deskbot_fw::FormatWakeId;
+using deskbot_fw::ValidateVoiceGatewayConfig;
+using deskbot_fw::VoiceFaultDomain;
+using deskbot_fw::VoiceGatewayConfigNvs;
+using deskbot_fw::VoiceNetCmdType;
+using deskbot_fw::VoiceNetControlCmd;
+using deskbot_fw::VoiceNetQueue;
+using deskbot_fw::VoiceNetWorkItem;
+using deskbot_fw::VoiceTransportMode;
+using deskbot_fw::WakeLatencySample;
+
+void TestWakeTelemetryAndFormatting() {
+    char id[32]{};
+    FormatWakeId(123456789ULL, 42U, id, sizeof(id));
+    assert(std::strncmp(id, "wk_", 3) == 0);
+    assert(std::strlen(id) <= 24U);
+
+    WakeLatencySample s;
+    const int64_t t0 = 10'000'000LL;
+    s.Reset(id, t0, true, true);
+    s.t_local_ack_us = t0 + 18'000LL;
+    s.t_radio_wake_us = t0 + 21'000LL;
+    s.t_first_capture_us = t0 + 75'000LL;
+    s.open_dns_ms = 42;
+    s.dns_cache_hit = false;
+    s.open_ws_ms = 310;
+    s.open_hello_ms = 240;
+    s.t_ready_us = t0 + 620'000LL;
+    s.t_first_upload_us = t0 + 635'000LL;
+    s.t_first_speaker_us = t0 + 1'180'000LL;
+    s.greeting_sent = true;
+    std::snprintf(s.session_id, sizeof(s.session_id), "sess_abc123");
+    std::snprintf(s.transport, sizeof(s.transport), "nemo_pilot");
+
+    assert(s.local_ack_ms() == 18);
+    assert(s.radio_wake_ms() == 21);
+    assert(s.first_capture_ms() == 75);
+    assert(s.dns_ms() == 42);
+    assert(s.tcp_tls_ws_ms() == 310);
+    assert(s.server_hello_ms() == 240);
+    assert(s.wake_to_ready_ms() == 620);
+    assert(s.first_upload_ms() == 635);
+    assert(s.first_speaker_ms() == 1180);
+
+    char line[320]{};
+    const int n = s.FormatSummaryLine(line, sizeof(line));
+    assert(n > 0 && static_cast<size_t>(n) < sizeof(line));
+    assert(std::strstr(line, "WKT wake_id=wk_") != nullptr);
+    assert(std::strstr(line, "ack_ms=18") != nullptr);
+    assert(std::strstr(line, "ready_ms=620") != nullptr);
+    assert(std::strstr(line, "greet=sent") != nullptr);
+    assert(std::strstr(line, "fault=none") != nullptr);
+
+    // Unset timestamps report -1 cleanly.
+    s.Reset("wk_unset", t0, false, false);
+    assert(s.first_speaker_ms() == -1);
+    assert(s.fallback_ms() == -1);
+    s.FormatSummaryLine(line, sizeof(line));
+    assert(std::strstr(line, "greet=off") != nullptr);
+}
+
+void TestBoundedDnsCache() {
+    BoundedDnsCache cache;
+    const uint8_t ip1[4] = {104, 21, 1, 2};
+    uint8_t out[4]{};
+
+    assert(!cache.Lookup("voice.chotdiy.store", 1000LL, out));
+    assert(cache.misses() == 1U && cache.hits() == 0U);
+
+    cache.Store("voice.chotdiy.store", ip1, 1000LL, 5'000'000LL);
+    assert(cache.Lookup("voice.chotdiy.store", 2'000'000LL, out));
+    assert(std::memcmp(out, ip1, 4U) == 0);
+    assert(cache.hits() == 1U);
+
+    // Expired after TTL.
+    assert(!cache.Lookup("voice.chotdiy.store", 6'000'000LL, out));
+    assert(cache.misses() == 2U);
+
+    // Bounded capacity eviction stays safe.
+    for (int i = 0; i < 16; ++i) {
+        char host[32]{};
+        std::snprintf(host, sizeof(host), "h%d.example.com", i);
+        const uint8_t ip[4] = {10, 0, 0, static_cast<uint8_t>(i)};
+        cache.Store(host, ip, 10'000'000LL, 60'000'000LL);
+    }
+    assert(cache.Lookup("h15.example.com", 11'000'000LL, out));
+    assert(out[3] == 15U);
+}
+
+void TestFaultClassifier() {
+    // USB/VBUS drop on USB-only power (die cooled 20C during absence).
+    FaultClassificationInput power{};
+    power.reset_is_usb_or_brownout = true;
+    power.ext_power_good = true;
+    power.battery_pct = 0;
+    power.die_temp_drop_c = 20.1f;
+    power.abrupt_disconnect_no_sock_err = true;
+    assert(ClassifyVoiceFault(power) == VoiceFaultDomain::kPowerUsbVbus);
+
+    // Wi-Fi silent stall with continuous uptime (NOT power loss).
+    FaultClassificationInput wifi{};
+    wifi.send_timeout = true;
+    assert(ClassifyVoiceFault(wifi) == VoiceFaultDomain::kWifiTls);
+
+    // Tunnel / edge hello timeout.
+    FaultClassificationInput tunnel{};
+    tunnel.hello_timeout = true;
+    assert(ClassifyVoiceFault(tunnel) == VoiceFaultDomain::kTunnelEdge);
+
+    // Gateway internal error.
+    FaultClassificationInput gw{};
+    gw.ws_close_code = 1011;
+    assert(ClassifyVoiceFault(gw) == VoiceFaultDomain::kGateway);
+
+    // Provider Gemini billing/quota/goAway.
+    FaultClassificationInput prov{};
+    prov.close_reason = "provider_go_away";
+    assert(ClassifyVoiceFault(prov) == VoiceFaultDomain::kProviderGemini);
+
+    // DSP degraded.
+    FaultClassificationInput dsp{};
+    dsp.dsp_degraded = true;
+    assert(ClassifyVoiceFault(dsp) == VoiceFaultDomain::kDsp);
+
+    // Audio queue backpressure / stall.
+    FaultClassificationInput aq{};
+    aq.close_reason = "downlink_send_timeout";
+    assert(ClassifyVoiceFault(aq) == VoiceFaultDomain::kAudioQueue);
+}
+
+void TestVoiceNetQueueOwnershipAndPreemption() {
+    VoiceNetQueue q;
+    const uint32_t g1 = q.BeginGeneration();
+
+    // Fill audio queue past kMaxAudioPackets; verify bounded drop-oldest.
+    for (size_t i = 0; i < VoiceNetQueue::kMaxAudioPackets + 10U; ++i) {
+        auto pkt = std::make_unique<AudioStreamPacket>();
+        pkt->timestamp = static_cast<uint32_t>(i);
+        q.PushAudio(std::move(pkt), g1, static_cast<int64_t>(i * 60'000ULL));
+    }
+    assert(q.audio_depth() == VoiceNetQueue::kMaxAudioPackets);
+    assert(q.audio_drop_count() == 10U);
+
+    // Push urgent abort control; verify it preempts all buffered audio.
+    VoiceNetControlCmd abort_cmd{};
+    abort_cmd.type = VoiceNetCmdType::kAbort;
+    abort_cmd.generation = g1;
+    abort_cmd.abort_reason = kAbortReasonWakeWordDetected;
+    assert(q.PushControl(std::move(abort_cmd)));
+
+    VoiceNetWorkItem popped{};
+    assert(q.WaitPop(popped));
+    assert(popped.is_control && popped.control.type == VoiceNetCmdType::kAbort);
+
+    // Next popped audio frame should be timestamp 10 (0..9 dropped oldest).
+    assert(q.WaitPop(popped));
+    assert(!popped.is_control && popped.audio.packet->timestamp == 10U);
+
+    // Generation cancellation flushes stale audio immediately.
+    const uint32_t g2 = q.BeginGeneration();
+    assert(g2 > g1);
+    assert(!q.IsCurrent(g1));
+    assert(q.IsCurrent(g2));
+    auto stale = std::make_unique<AudioStreamPacket>();
+    stale->timestamp = 999U;
+    assert(!q.PushAudio(std::move(stale), g1, 1000LL));
+
+    auto fresh = std::make_unique<AudioStreamPacket>();
+    fresh->timestamp = 1U;
+    assert(q.PushAudio(std::move(fresh), g2, 2000LL));
+    q.CancelGeneration(g2);
+    assert(q.audio_depth() == 0U);
+
+    // Record first upload timestamp once.
+    q.BeginGeneration();
+    q.RecordAudioUploaded(500'000LL);
+    q.RecordAudioUploaded(560'000LL);
+    assert(q.first_upload_us() == 500'000LL);
+    assert(q.uploaded_packets() == 2U);
+
+    // Concurrent producer / consumer stress check under ASan/UBSan.
+    const uint32_t g3 = q.BeginGeneration();
+    std::atomic<uint32_t> consumed{0U};
+    std::thread worker([&]() {
+        VoiceNetWorkItem item{};
+        while (q.WaitPop(item)) {
+            if (item.is_control && item.control.type == VoiceNetCmdType::kShutdown) {
+                break;
+            }
+            if (!item.is_control) {
+                consumed.fetch_add(1U, std::memory_order_relaxed);
+            }
+        }
+    });
+    for (int i = 0; i < 400; ++i) {
+        auto p = std::make_unique<AudioStreamPacket>();
+        p->timestamp = static_cast<uint32_t>(i);
+        q.PushAudio(std::move(p), g3, static_cast<int64_t>(i));
+        if (i == 200) {
+            VoiceNetControlCmd ctl{};
+            ctl.type = VoiceNetCmdType::kStartListening;
+            ctl.generation = g3;
+            q.PushControl(std::move(ctl));
+        }
+    }
+    VoiceNetControlCmd shut{};
+    shut.type = VoiceNetCmdType::kShutdown;
+    q.PushControl(std::move(shut));
+    q.Stop();
+    worker.join();
+    assert(consumed.load() > 0U);
+}
+
+void TestVoiceGatewayConfigBinaryCompat() {
+    // Legacy v1 struct with reserved[0..2]=0 validates identically with wake_greeting_enabled=0.
+    VoiceGatewayConfigNvs legacy{};
+    legacy.mode = static_cast<uint8_t>(VoiceTransportMode::kNemoPilot);
+    legacy.protocol_version = 2U;
+    legacy.fallback_to_xiaozhi = 1U;
+    legacy.wake_greeting_enabled = 0U;
+    legacy.hello_timeout_ms = 6000U;
+    legacy.cooldown_sec = 30U;
+    std::snprintf(legacy.ws_url, sizeof(legacy.ws_url), "wss://voice.chotdiy.store/voice");
+    std::snprintf(legacy.token, sizeof(legacy.token), "nv1.db001.1.0123456789abcdef0123456789abcdef");
+    FinalizeVoiceGatewayConfig(legacy);
+    assert(ValidateVoiceGatewayConfig(legacy));
+    assert(legacy.wake_greeting_enabled == 0U);
+
+    // Toggling wake_greeting_enabled updates CRC cleanly and stays within struct budget.
+    VoiceGatewayConfigNvs updated = legacy;
+    updated.wake_greeting_enabled = 1U;
+    assert(updated.crc32 != ComputeVoiceGatewayCrc(updated));  // CRC protects the new field.
+    FinalizeVoiceGatewayConfig(updated);
+    assert(ValidateVoiceGatewayConfig(updated));
+    assert(updated.wake_greeting_enabled == 1U);
+    static_assert(sizeof(VoiceGatewayConfigNvs) <= 320U, "NVS budget exceeded");
+}
+
+}  // namespace
+
+int main() {
+    TestWakeTelemetryAndFormatting();
+    TestBoundedDnsCache();
+    TestFaultClassifier();
+    TestVoiceNetQueueOwnershipAndPreemption();
+    TestVoiceGatewayConfigBinaryCompat();
+    std::puts("voice_wake_latency_tests: PASS");
+    return 0;
+}

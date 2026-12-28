@@ -25,6 +25,7 @@ constexpr const char* kNvsKey = "cfg_v1";
 std::mutex g_state_mutex;
 char g_logical_device_id[24]{};
 VoiceGatewayRuntimeStats g_runtime_stats{};
+std::atomic<bool> g_wake_greeting_enabled{false};
 
 void UpdateRuntimeStats(const VoiceFallbackPolicy& policy, int64_t now_us) {
     std::lock_guard<std::mutex> lock(g_state_mutex);
@@ -106,6 +107,9 @@ public:
                     std::lock_guard<std::mutex> lock(channel_mutex_);
                     active_ = primary_.get();
                     SyncMetadataFromLocked(active_);
+                    last_open_metrics_ = primary_->GetLastOpenMetrics();
+                    last_open_metrics_.used_fallback = false;
+                    last_open_metrics_.fallback_ms = -1;
                 }
                 policy_.OnPrimarySuccess();
                 UpdateRuntimeStats(policy_, esp_timer_get_time());
@@ -134,17 +138,22 @@ public:
         ESP_LOGI(kTag, "Opening direct XiaoZhi fallback channel");
         const int64_t fb_t0_us = esp_timer_get_time();
         const bool opened = fallback_->OpenAudioChannel();
+        const int64_t fb_done_us = esp_timer_get_time();
         if (opened) {
             {
                 std::lock_guard<std::mutex> lock(channel_mutex_);
                 active_ = fallback_.get();
                 SyncMetadataFromLocked(active_);
+                last_open_metrics_ = fallback_->GetLastOpenMetrics();
+                last_open_metrics_.used_fallback = true;
+                last_open_metrics_.fallback_ms =
+                    static_cast<int32_t>((fb_done_us - fb_t0_us) / 1000LL);
             }
             policy_.OnFallbackSuccess();
-            UpdateRuntimeStats(policy_, esp_timer_get_time());
+            UpdateRuntimeStats(policy_, fb_done_us);
             ESP_LOGI(kTag, "Opened XiaoZhi fallback channel (open_ms=%ld, total_ms=%ld)",
-                     static_cast<long>((esp_timer_get_time() - fb_t0_us) / 1000LL),
-                     static_cast<long>((esp_timer_get_time() - open_t0_us) / 1000LL));
+                     static_cast<long>((fb_done_us - fb_t0_us) / 1000LL),
+                     static_cast<long>((fb_done_us - open_t0_us) / 1000LL));
             return true;
         }
         UpdateRuntimeStats(policy_, esp_timer_get_time());
@@ -192,10 +201,44 @@ public:
         }
     }
 
+    void SetWakeTraceId(const std::string& wake_id) override {
+        Protocol::SetWakeTraceId(wake_id);
+        if (primary_ != nullptr) {
+            primary_->SetWakeTraceId(wake_id);
+        }
+        if (fallback_ != nullptr) {
+            fallback_->SetWakeTraceId(wake_id);
+        }
+    }
+
+    bool HasServerWakeGreetingFlag() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->HasServerWakeGreetingFlag();
+    }
+
+    bool IsWakeGreetingServerEnabled() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->IsWakeGreetingServerEnabled();
+    }
+
+    TransportOpenMetrics GetLastOpenMetrics() const override {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        return last_open_metrics_;
+    }
+
     void SendWakeWordDetected(const std::string& wake_word) override {
         Protocol* target = ActivePtr();
         if (target != nullptr) {
             target->SendWakeWordDetected(wake_word);
+        }
+    }
+
+    void SendWakeWordDetectedEx(const std::string& wake_word,
+                                const std::string& wake_id,
+                                bool greeting) override {
+        Protocol* target = ActivePtr();
+        if (target != nullptr) {
+            target->SendWakeWordDetectedEx(wake_word, wake_id, greeting);
         }
     }
 
@@ -330,8 +373,10 @@ VoiceGatewayConfigNvs LoadVoiceGatewayConfig() {
     nvs_close(handle);
     if (err != ESP_OK || len != sizeof(stored) || !ValidateVoiceGatewayConfig(stored)) {
         ESP_LOGW(kTag, "Invalid or absent nemo_voice config; using XiaoZhi default");
+        g_wake_greeting_enabled.store(false, std::memory_order_release);
         return MakeDefaultVoiceGatewayConfig();
     }
+    g_wake_greeting_enabled.store(stored.wake_greeting_enabled != 0U, std::memory_order_release);
     return stored;
 }
 
@@ -346,6 +391,7 @@ bool SaveVoiceGatewayConfig(VoiceGatewayConfigNvs cfg, const char** out_err) {
         }
         return false;
     }
+    g_wake_greeting_enabled.store(cfg.wake_greeting_enabled != 0U, std::memory_order_release);
     return true;
 }
 
@@ -358,7 +404,11 @@ bool ResetVoiceGatewayConfig() {
     if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) {
         const esp_err_t commit_err = nvs_commit(handle);
         nvs_close(handle);
-        return commit_err == ESP_OK;
+        if (commit_err == ESP_OK) {
+            g_wake_greeting_enabled.store(false, std::memory_order_release);
+            return true;
+        }
+        return false;
     }
     nvs_close(handle);
     return false;
@@ -387,6 +437,10 @@ bool IsNemoPilotTransportActive() {
     std::lock_guard<std::mutex> lock(g_state_mutex);
     return g_runtime_stats.active_transport != nullptr &&
            std::strcmp(g_runtime_stats.active_transport, "nemo_pilot") == 0;
+}
+
+bool IsWakeGreetingEnabled() {
+    return g_wake_greeting_enabled.load(std::memory_order_acquire);
 }
 
 std::unique_ptr<Protocol> CreateDeskbotVoiceProtocol(bool ota_has_mqtt, bool ota_has_websocket) {
