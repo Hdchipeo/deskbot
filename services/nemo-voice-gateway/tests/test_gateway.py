@@ -3392,6 +3392,94 @@ class InstantConnectTest(unittest.IsolatedAsyncioTestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    async def test_warm_resume_rotates_auth_snapshot_sid_and_preserves_close_reason(self):
+        # Simulate Worker voice_studio_sessions uniqueness: reusing the same session_id
+        # after config_version bumps returns 409 snapshot_conflict.
+        issued_rows = {}
+        auth_sids = []
+        applied_sids = []
+        state = {'config_version': 1, 'greet': False, 'force_deny': None}
+
+        async def control_fn(path, payload, timeout=4.0):
+            if path == '/api/internal/voice-gateway/authorize':
+                if state['force_deny'] is not None:
+                    st, reason = state['force_deny']
+                    return st, {'ok': False, 'allowed': False, 'reason': reason}
+                sid = payload.get('session_id')
+                auth_sids.append(sid)
+                cv = state['config_version']
+                if sid in issued_rows and issued_rows[sid] != cv:
+                    return 409, {'ok': False, 'allowed': False, 'reason': 'snapshot_conflict'}
+                issued_rows[sid] = cv
+                return 200, {
+                    'ok': True, 'allowed': True, 'device_id': 'deskbot-01',
+                    'remaining_device_sec': 300, 'remaining_fleet_sec': 300,
+                    'config': {
+                        'voice': 'Zephyr', 'model': 'gemini-live-1', 'language': 'vi-VN',
+                        'wake_greeting_enabled': state['greet'],
+                    },
+                    'snapshot': {
+                        'schema_version': 1, 'snapshot_hash': f'{cv:064x}',
+                        'revision': 2, 'ownership_epoch': 1,
+                        'voice': 'Zephyr', 'model': 'gemini-live-1', 'language': 'vi-VN',
+                        'dsp_profile': 'bypass',
+                    },
+                }
+            if path == '/api/internal/voice-gateway/applied':
+                applied_sids.append(payload.get('session_id'))
+            return 200, {'ok': True}
+
+        secret = 's' * 32
+        cfg = Config(
+            TOKEN, port=0, control_url='http://control.local', control_secret=secret,
+            instant_connect=True, instant_connect_devices=frozenset({'deskbot-01'}),
+            provider_idle_seconds=12, warm_standby_seconds=45,
+        )
+        tok = derive_device_token(secret, 'deskbot-01', 1)
+        gw, srv, url = await self._start(cfg, factory=MockProvider, control_post=control_fn)
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2, 'preconnect': True,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                hello = json.loads(await asyncio.wait_for(ws.recv(), 3.0))
+                outer_sid = hello['session_id']
+                self.assertEqual(auth_sids[0], outer_sid)
+
+                # Bump config_version during warm standby; resume must mint a fresh 32-hex session_id.
+                state['config_version'] = 2
+                state['greet'] = True
+                await ws.send(json.dumps({'session_id': outer_sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_rot_1'}))
+                for _ in range(10):
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), 3.0))
+                    if msg.get('type') == 'session' and msg.get('state') == 'resumed' and msg.get('wake_greeting_enabled') is True:
+                        break
+                await asyncio.sleep(0.15)
+                self.assertEqual(len(auth_sids), 2)
+                self.assertNotEqual(auth_sids[1], outer_sid)
+                self.assertEqual(len(auth_sids[1]), 32)
+                self.assertIn(auth_sids[1], applied_sids)
+
+                # Enter standby and force a 409 snapshot_conflict on next resume; close_reason must not be masked as ws_err_1006.
+                await ws.send(json.dumps({'session_id': outer_sid, 'type': 'listen', 'state': 'standby'}))
+                for _ in range(20):
+                    raw = await asyncio.wait_for(ws.recv(), 2.0)
+                    if isinstance(raw, str) and json.loads(raw).get('state') == 'standby':
+                        break
+                state['force_deny'] = (409, 'snapshot_conflict')
+                await ws.send(json.dumps({'session_id': outer_sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_rot_deny'}))
+                try:
+                    for _ in range(10):
+                        await asyncio.wait_for(ws.recv(), 2.0)
+                except ConnectionClosed as exc:
+                    self.assertEqual(exc.rcvd.code if exc.rcvd else 0, 1013)
+            await asyncio.sleep(0.05)
+            self.assertEqual(gw.recent_metrics[-1]['reason'], 'snapshot_conflict')
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
 
 if __name__ == '__main__':
     unittest.main()

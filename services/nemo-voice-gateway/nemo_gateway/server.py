@@ -998,6 +998,7 @@ class Gateway:
         session_snapshot = None
         ack_tasks = set()
         last_ack_state = None
+        auth_snapshot_session_id = session_id
         transcript_task = None
         transcript_queue = asyncio.Queue(maxsize=32) if self.cfg.control_url else None
         user_turn_fragments = []
@@ -1408,15 +1409,17 @@ class Gateway:
                     if last_ack_state == (actual, status):
                         return
                     last_ack_state = (actual, status)
+                    ack_sid = auth_snapshot_session_id
+                    ack_snap = session_snapshot
 
                     async def send_ack():
                         code, _ = await self._control_post(
                             '/api/internal/voice-gateway/applied',
                             {
-                                'device_id': device_id, 'session_id': session_id,
-                                'snapshot_hash': session_snapshot['snapshot_hash'],
-                                'revision': session_snapshot.get('revision'),
-                                'ownership_epoch': session_snapshot['ownership_epoch'],
+                                'device_id': device_id, 'session_id': ack_sid,
+                                'snapshot_hash': ack_snap['snapshot_hash'],
+                                'revision': ack_snap.get('revision'),
+                                'ownership_epoch': ack_snap['ownership_epoch'],
                                 'actual_dsp': actual, 'status': status,
                             },
                             timeout=2.0,
@@ -2024,8 +2027,8 @@ class Gateway:
                     await send_json('session', state='standby')
                     log.info('session=%s entered warm standby (provider closed)', session_id)
 
-                async def run_resume_reauth(resume_gen):
-                    nonlocal reauth_ok, close_reason, provider
+                async def run_resume_reauth(resume_gen, resume_auth_sid):
+                    nonlocal reauth_ok, close_reason, provider, auth_snapshot_session_id, last_ack_state
                     t_auth = time.monotonic()
                     try:
                         st, body = await self._control_post(
@@ -2035,7 +2038,7 @@ class Gateway:
                                 'device_id': auth_logical_id,
                                 'hw_id': auth_hw_id,
                                 'snapshot_version': 1,
-                                'session_id': session_id,
+                                'session_id': resume_auth_sid,
                             },
                             timeout=4.0,
                         )
@@ -2045,6 +2048,7 @@ class Gateway:
                         if st != 200 or not body.get('allowed'):
                             self._evict_cached_auth(verified_device_id)
                             reason = str(body.get('reason') or 'denied')[:48]
+                            log.warning('session=%s reauth denied status=%s reason=%s', session_id, st, reason)
                             close_reason = reason
                             reauth_ok = False
                             reauth_ready.set()
@@ -2094,6 +2098,8 @@ class Gateway:
                             new_snap,
                         )
                         new_greet_enabled = bool(session_overrides.get('wake_greeting_enabled', False))
+                        auth_snapshot_session_id = resume_auth_sid
+                        last_ack_state = None
                         reauth_ok = True
                         reauth_ready.set()
                         if new_greet_enabled != prev_greet_enabled and not standby_mode:
@@ -2159,7 +2165,7 @@ class Gateway:
                     nonlocal standby_mode, standby_started_at, active_dialogue_started_at
                     nonlocal user_speech_active, speech_frame_streak, loud_frame_streak, wake_peak_rms, wake_max_streak
                     nonlocal close_reason, wake_id, last_activity, speech_end_at, last_user_rx_at
-                    nonlocal reauth_ok, reauth_task, active_resume_wake_id
+                    nonlocal reauth_ok, reauth_task, active_resume_wake_id, auth_snapshot_session_id, last_ack_state
                     clean_resume_id = resume_wake_id if (resume_wake_id and _WAKE_ID_RE.match(resume_wake_id)) else ''
                     if not standby_mode:
                         # Idempotent duplicate session.resume handling while active: never spawn a
@@ -2214,7 +2220,8 @@ class Gateway:
                             reauth_ready.clear()
                             if reauth_task is not None and not reauth_task.done():
                                 reauth_task.cancel()
-                            reauth_task = asyncio.create_task(run_resume_reauth(active_generation))
+                            resume_auth_sid = uuid.uuid4().hex
+                            reauth_task = asyncio.create_task(run_resume_reauth(active_generation, resume_auth_sid))
                         else:
                             reauth_ok = True
                             reauth_ready.set()
@@ -2224,6 +2231,7 @@ class Gateway:
                             ensure_provider_starting()
                         return True
                     if self.cfg.control_url:
+                        resume_auth_sid = uuid.uuid4().hex
                         st, body = await self._control_post(
                             '/api/internal/voice-gateway/authorize',
                             {
@@ -2231,7 +2239,7 @@ class Gateway:
                                 'device_id': auth_logical_id,
                                 'hw_id': auth_hw_id,
                                 'snapshot_version': 1,
-                                'session_id': session_id,
+                                'session_id': resume_auth_sid,
                             },
                             timeout=4.0,
                         )
@@ -2239,6 +2247,7 @@ class Gateway:
                         if st != 200 or not body.get('allowed'):
                             self._evict_cached_auth(verified_device_id)
                             reason = str(body.get('reason') or 'denied')[:48]
+                            log.warning('session=%s reauth denied status=%s reason=%s', session_id, st, reason)
                             close_reason = reason
                             close_code = 1008 if st in (400, 401, 403) else 1013
                             await _ws_close_bounded(close_code, reason)
@@ -2273,6 +2282,8 @@ class Gateway:
                             body.get('remaining_fleet_sec', self.cfg.max_seconds),
                             new_snap,
                         )
+                        auth_snapshot_session_id = resume_auth_sid
+                        last_ack_state = None
                     if standby_started_at > 0.0:
                         counters['ws_standby_ms'] = round(
                             counters['ws_standby_ms'] + (time.monotonic() - standby_started_at) * 1000, 1,
@@ -2615,11 +2626,12 @@ class Gateway:
         except ConnectionClosedOK:
             pass
         except ConnectionClosedError as exc:
-            if 'keepalive ping timeout' in str(exc).lower():
-                close_reason = 'ping_timeout'
-            else:
-                code = exc.rcvd.code if exc.rcvd else 1006
-                close_reason = f'ws_err_{code}'
+            if close_reason == 'client_close':
+                if 'keepalive ping timeout' in str(exc).lower():
+                    close_reason = 'ping_timeout'
+                else:
+                    code = exc.rcvd.code if exc.rcvd else 1006
+                    close_reason = f'ws_err_{code}'
             log.warning('session %s closed abnormally: %s', session_id, close_reason)
         except asyncio.CancelledError:
             pass
