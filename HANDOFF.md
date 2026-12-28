@@ -159,3 +159,14 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 - [Draft PR #8](https://github.com/Hdchipeo/deskbot/pull/8) into `release/nemo-unified-rc2`. Base `6b44ecb`, reconciled code `956eb0e`, tested PR merge `ddbc47f`. [Unified RC coordination in PR #7](https://github.com/Hdchipeo/deskbot/pull/7#issuecomment-8141409060)
 - [RC review report](Nemo_Voice_UX_RC_Review_Report.md) links the owner ZIP, screens, recording, existing WAVs and staging procedure. Cloud 175/175, Flutter 56/56, targeted Gateway 5/5. Unified CI 4/4. Greeting and conversation share Studio CAS with preset selection. Quick Start and migrations 0013/0014 match RC2.
 - **HOLD** for owner audio/UI approval and remote publication. The isolated RC2 D1 has neither curated preset, so it has no matching active revisions. The local import rehearsal passed. Coordinate the two published preset definitions and verify target revision, provenance and checksum before any later staging import. Keep M4 soak and production untouched.
+
+---
+
+## 2026-12-28 · Agent 2 · Nemo UI polish and Wave 1 release readiness
+
+- [Draft PR #10](https://github.com/Hdchipeo/deskbot/pull/10) targets RC3 `4329c3a`. App/test inputs are pinned at `3d817d74f8d669d3f575a2a4146ac909784b35ba`, based on [Draft PR #9](https://github.com/Hdchipeo/deskbot/pull/9) at `1d5accc`. The design baseline is [Nemo UI/UX Standard v1.0](docs/design/NEMO_UI_UX_STANDARD.md).
+- Local Flutter **72/72**, unified CI **4/4**, both themes and five Web widths, 200% text and reduced-motion fixtures passed. Unsigned iOS and Android builds passed at the app SHA. [UI report, browser evidence and native provenance](docs/release/Nemo_UI_Final_Polish_Report.md).
+- [Wave 1 release packet](docs/release/Nemo_Wave1_Release_Readiness.md) records source pins, a clean provisional UI + Instant Connect merge tree, OTA/signing gates, independent rollback and release notes.
+- **GO** review. **HOLD** final integration and production. Physical iPhone/Android, DB-001 acoustic/usage soak, signed firmware/OTA rollback and owner release approval remain gates.
+
+**Tiếp tục cho người tích hợp.** Đối chiếu lại SHA của PR #9, PR #10 và Instant Connect. Chốt một ứng viên riêng sau khi phần firmware/Gateway được review, giữ Graphics V2 OFF và giới hạn nghiệm thu ở DB-001. Chạy lại CI và build từ đúng SHA ứng viên. Bổ sung kết quả kiểm thử trên iPhone, Android, DB-001 và bằng chứng quay lui vào hồ sơ trước khi xin duyệt phát hành.
