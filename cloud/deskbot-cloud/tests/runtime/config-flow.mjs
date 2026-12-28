@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {JSDOM} from 'jsdom';
+import {signAccessJwt} from '../../src/nemo_auth.mjs';
 const origin=new URL(process.env.LOCAL_CONFIG_ORIGIN||'http://127.0.0.1:19882');
 if(origin.protocol!=='http:'||origin.hostname!=='127.0.0.1')throw Error('Local loopback runtime only');
 const base=origin.origin,device='local-config-flow';
@@ -85,7 +86,7 @@ try{
   assert.equal((await studioApi()).status,401);
   assert.equal((await studioApi('',{cookie,Authorization:'Bearer invalid'})).status,401);
   const adminRows=(await (await studioApi('',{cookie})).json()).devices;
-  assert.deepEqual(adminRows.map(idOf).sort(),[device,'local-b'].sort());
+  assert.deepEqual(adminRows.map(idOf).sort(),[device,'deskbot-01','local-b'].sort());
   assert.equal(adminRows.find(row=>row.device_id==='local-b').presence,'unknown');
   assert.doesNotMatch(JSON.stringify(adminRows),/key_hash|hardware_id|owner_user_id|mcp_endpoint_url/);
   assert.deepEqual((await (await studioApi('',bearer(owner))).json()).devices.map(idOf),['local-b']);
@@ -125,32 +126,42 @@ try{
     assert.equal((await api(id,'',{mcp_device_id:'foreign'},owner,'PATCH')).status,403);
   }
   pass('one owner, two separate schedule bundles and memories, unlinked MCP');
-  const quickApp=await open('/ws/client?device='+device,bearer(owner));
-  const quickWeb=await open('/ws/client?device='+device,bearer(owner));
+  const betaId='deskbot-01';
+  const betaOwner=await signAccessJwt(process.env.LOCAL_CONFIG_JWT_SECRET,{sub:'local-quick-owner'},900,
+    Math.floor(Date.now()/1000));
+  const betaDevice=await open('/ws/device?device='+betaId,bearer('2'.repeat(43)));
+  const quickApp=await open('/ws/client?device='+betaId,bearer(betaOwner));
+  const quickWeb=await open('/ws/client?device='+betaId,bearer(betaOwner));
   const quickMessages=[[],[]];
   for(const [i,client] of [quickApp,quickWeb].entries()){
     client.addEventListener('message',event=>quickMessages[i].push(JSON.parse(event.data)));
   }
-  dev.send(JSON.stringify({...status(),rig_registry_version:1,sd_transfer_protocol:2,calendar_protocol:1,app_presence:true}));
+  betaDevice.send(JSON.stringify({...status(),rig_registry_version:1,sd_transfer_protocol:2,calendar_protocol:1,app_presence:true}));
   await until(()=>quickMessages.every(msgs=>msgs.some(msg=>msg.type==='telemetry'&&msg.rig_registry_version===1)),
     'Quick Start telemetry on both screens');
-  const progress=async()=> (await api(device,'/quick-start')).json();
+  const progress=async()=> (await api(betaId,'/quick-start',undefined,betaOwner)).json();
   const initial=await progress();
   assert.equal(initial.steps.wifi,true);
   assert.equal(initial.steps.voice,false);
-  assert.equal((await api(device,'/quick-start',undefined,stranger)).status,403);
-  const preference=hidden=>api(device,'/quick-start',{hidden,ownership_version:initial.ownership_version},owner,'PATCH');
+  assert.equal((await api(betaId,'/quick-start',undefined,stranger)).status,404);
+  assert.equal((await api(betaId,'/voice-config/studio',undefined,betaOwner)).status,200);
+  assert.equal((await api(betaId,'/graphics-v2/catalog',undefined,betaOwner)).status,404);
+  const betaDevices=await (await fetch(base+'/api/v1/devices',{headers:bearer(betaOwner)})).json();
+  const otherDevices=await (await fetch(base+'/api/v1/devices',{headers:bearer(owner)})).json();
+  assert.equal(betaDevices.devices[0].quick_start_enabled,true);
+  assert.ok(otherDevices.devices.every(row=>!Object.hasOwn(row,'quick_start_enabled')));
+  const preference=hidden=>api(betaId,'/quick-start',{hidden,ownership_version:initial.ownership_version},betaOwner,'PATCH');
   assert.equal((await (await preference(true)).json()).hidden,true);
   await until(()=>quickMessages[1].some(msg=>msg.type==='quick_start_changed'),'cross-client hide notification');
   assert.equal((await (await preference(false)).json()).hidden,false);
-  assert.equal((await (await api('local-b','/quick-start')).json()).steps.wifi,false);
-  quickApp.send(JSON.stringify({type:'rpc',cmd:'quick_start_trial',req_id:'quick-start',device_id:device,
+  assert.equal((await api('local-b','/quick-start')).status,404);
+  quickApp.send(JSON.stringify({type:'rpc',cmd:'quick_start_trial',req_id:'quick-start',device_id:betaId,
     params:{trial_id:'runtime1',action:'start',ownership_version:initial.ownership_version}}));
   await until(()=>quickMessages[0].some(msg=>msg.req_id==='quick-start'&&msg.ok),'trial armed on Worker');
   // The fixture timestamps this utterance after claim and after the trial started.
   await delay(1100);
   for(const role of ['user','assistant']){
-    dev.send(JSON.stringify({type:'device_event',event:'voice_transcript',
+    betaDevice.send(JSON.stringify({type:'device_event',event:'voice_transcript',
       params:{id:'runtime_'+role,role,text:'Local fixture only',final:true,created_at:Date.now()}}));
   }
   await until(()=>quickMessages[0].some(msg=>msg.type==='quick_start_confirmed'&&msg.trial_id==='runtime1'),
@@ -162,6 +173,7 @@ try{
   assert.deepEqual(completed.steps,{paired:true,wifi:true,conversation:true,voice:true,explored:true});
   quickApp.close();
   quickWeb.close();
+  betaDevice.close();
   pass('Quick Start D1 and WebSocket: two clients sync, real-source trial, checklist, ownership');
   const client1=await open('/ws/client?device='+device,{Authorization:'Bearer '+owner});
   const client2=await open('/ws/client?device='+device,{Cookie:cookie});

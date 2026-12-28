@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { signAccessJwt } from "../src/nemo_auth.mjs";
 import { handleNemoApiRequest } from "../src/nemo_api.mjs";
+import { quickStartBetaScope } from "../src/quick_start_beta_gate.mjs";
 import { quickStartOwner, readQuickStart } from "../src/nemo_quick_start.mjs";
 
 // Use the Worker and Durable Object handlers with only the platform transport stubbed.
@@ -18,8 +19,8 @@ const { default: worker, DeskbotSessionDO } =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const ownerId = "owner-a";
-const robotId = "fixture-nemo-a";
-const otherId = "fixture-nemo-b";
+const robotId = "deskbot-01";
+const otherId = "deskbot-04";
 const jwtSecret = "quick-start-local-fixture-secret";
 const voiceSecret = "quick-start-gateway-fixture-secret";
 
@@ -79,6 +80,7 @@ function fixture(t, { beforeQuickStart = false } = {}) {
   const hub = Object.create(DeskbotSessionDO.prototype);
   const env = {
     NEMO_DB: db, NEMO_JWT_SECRET: jwtSecret, VOICE_GATEWAY_SHARED_SECRET: voiceSecret,
+    QUICK_START_BETA_ENABLE: "true", QUICK_START_BETA_ALLOWLIST: `${ownerId}:${robotId}:1`,
     DESKBOT_DO: { getByName: id => id === robotId ? hub : undefined },
   };
   hub.env = env;
@@ -126,6 +128,26 @@ function fixture(t, { beforeQuickStart = false } = {}) {
   return { sqlite, db, app, web, admin, api, trial, transcript, telemetry, robot, meta, hub, env, tasks };
 }
 
+test("Quick Start grant fails closed independently of Voice Studio", async t => {
+  const f = fixture(t);
+  f.env.VOICE_STUDIO_BETA_ENABLE = "true";
+  f.env.VOICE_STUDIO_BETA_ALLOWLIST = `${ownerId}:${robotId}:1`;
+  for (const badGrant of ["*", "owner-a:deskbot-04:1", "owner-a:deskbot-01:2",
+    "owner-a:deskbot-01:01", "owner-a:deskbot-01:1\n", "owner-a:deskbot-01:1,owner-b:deskbot-04:1"]) {
+    f.env.QUICK_START_BETA_ALLOWLIST = badGrant;
+    assert.equal((await f.api(ownerId, robotId)).status, 404);
+    assert.equal((await f.trial(f.app, "bad1")).ok, false);
+  }
+  f.env.QUICK_START_BETA_ALLOWLIST = `${ownerId}:${robotId}:1`;
+  assert.equal(quickStartBetaScope({ ...f.env, FLEET_ENV: "staging" }, robotId), null);
+  f.env.QUICK_START_BETA_ENABLE = "false";
+  await f.telemetry();
+  await f.transcript("user");
+  assert.equal((await f.api(ownerId, robotId, "PATCH", { hidden: true, ownership_version: 1 })).status, 404);
+  assert.equal((await f.trial(f.app, "off1")).ok, false);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM nemo_quick_start").get().n, 0);
+});
+
 test("0013 preserves existing owner data and a pre-migration backup restores in isolation", async t => {
   const f = fixture(t, { beforeQuickStart: true });
   const backupDir = mkdtempSync(join(tmpdir(), "nemo-quick-start-backup-"));
@@ -149,7 +171,7 @@ test("0013 preserves existing owner data and a pre-migration backup restores in 
   assert.deepEqual(legacyRows(f.sqlite), before);
   assert.equal((await f.api(ownerId, robotId, "PATCH", { hidden: true, ownership_version: 1 })).status, 200);
   assert.equal((await (await f.api(ownerId, robotId)).json()).hidden, true);
-  assert.equal((await f.api("owner-b", robotId)).status, 403);
+  assert.equal((await f.api("owner-b", robotId)).status, 404);
   assert.deepEqual(legacyRows(f.sqlite), before);
 
   const restored = new DatabaseSync(backupPath, { readOnly: true });
@@ -165,7 +187,7 @@ test("0013 preserves existing owner data and a pre-migration backup restores in 
 test("Web and App share persisted steps and preferences; transfer and account deletion clear old scope", async t => {
   const f = fixture(t);
   assert.equal((await f.api(null, robotId)).status, 401);
-  assert.equal((await f.api("owner-b", robotId)).status, 403);
+  assert.equal((await f.api("owner-b", robotId)).status, 404);
   assert.equal((await (await f.api(ownerId, robotId)).json()).steps.wifi, false);
   await f.telemetry();
   assert.deepEqual((await (await f.api(ownerId, robotId)).json()).steps,
@@ -177,14 +199,20 @@ test("Web and App share persisted steps and preferences; transfer and account de
   assert.equal(f.web.sent.at(-1).type, "quick_start_changed");
   assert.ok(!f.admin.sent.some(x => x.type === "quick_start_changed"));
   assert.equal((await (await f.api(ownerId, robotId)).json()).hidden, true);
-  assert.equal((await (await f.api(ownerId, otherId)).json()).hidden, false);
+  assert.equal((await f.api(ownerId, otherId)).status, 404);
   await f.api(ownerId, robotId, "PATCH", { hidden: false, ownership_version: 1 });
   assert.equal((await (await f.api(ownerId, robotId)).json()).hidden, false);
   const old = await quickStartOwner(f.db, robotId);
   f.sqlite.exec(`UPDATE devices SET owner_user_id='owner-b' WHERE device_id='${robotId}'`);
-  f.robot.readyState = 3;
   assert.equal(await readQuickStart(f.db, old), null);
-  assert.equal((await f.api(ownerId, robotId, "PATCH", { hidden: true, ownership_version: 1 })).status, 403);
+  assert.equal((await f.api(ownerId, robotId, "PATCH", { hidden: true, ownership_version: 1 })).status, 404);
+  assert.equal((await f.api("owner-b", robotId)).status, 404);
+  await f.transcript("user");
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM nemo_quick_start").get().n, 0);
+
+  // An explicit, new grant does not inherit the previous scope's progress.
+  f.env.QUICK_START_BETA_ALLOWLIST = `owner-b:${robotId}:2`;
+  f.robot.readyState = 3;
   assert.deepEqual((await (await f.api("owner-b", robotId)).json()).steps,
     { paired: true, wifi: false, conversation: false, voice: false, explored: false });
   await f.api("owner-b", robotId, "PATCH", { hidden: true, ownership_version: 2 });
@@ -199,6 +227,10 @@ test("only fresh final robot speech in an armed socket is confirmed; two turns a
   await f.telemetry();
   assert.equal((await f.trial(f.admin, "admin1")).ok, false);
   assert.equal((await f.trial(f.app, "trial1")).ok, true);
+  // Reserved server frames cannot be injected even by a connected board.
+  await f.hub.webSocketMessage(f.robot, JSON.stringify({ type: "quick_start_confirmed",
+    device_id: robotId, ownership_version: 1, trial_id: "trial1" }));
+  assert.equal(confirmations(f.app).length, 0);
   const armed = f.app.deserializeAttachment().quickStart;
   await f.transcript("user", { final: false });
   await f.transcript("user", { created_at: armed.startedAt - 1000 });

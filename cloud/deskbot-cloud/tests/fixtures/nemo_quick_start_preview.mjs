@@ -51,7 +51,7 @@ const server = createServer(async (request, response) => {
     if (!preferences.has(token)) return sendJson(response, {}, 401);
     if (url.pathname === "/api/v1/auth/me") return sendJson(response, { user });
     if (url.pathname === "/api/v1/devices") return sendJson(response, {
-      devices: [{ device_id: deviceId, name: "Nemo", ownership_version: 1, online: true }],
+      devices: [{ device_id: deviceId, name: "Nemo", ownership_version: 1, online: true, quick_start_enabled: true }],
     });
     if (url.pathname === `/api/v1/devices/${deviceId}/quick-start`) {
       if (request.method === "PATCH") {

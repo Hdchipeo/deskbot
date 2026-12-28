@@ -81,8 +81,7 @@ void main() {
     ], child: const MaterialApp(home: NemoShellScreen())));
     await tester.pump();
     final action = find.text('Kịch bản ngẫu nhiên');
-    expect(tester.getTopLeft(action).dy,
-        lessThan(tester.getTopLeft(find.text('Khám phá Nemo')).dy));
+    expect(find.text('Khám phá Nemo'), findsNothing);
     await tester.ensureVisible(action);
     await tester.tap(action);
     await tester.pump();

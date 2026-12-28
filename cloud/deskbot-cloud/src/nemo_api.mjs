@@ -1,6 +1,14 @@
+import { isQuickStartBetaDevice, quickStartBetaScope, quickStartBetaUnavailable } from "./quick_start_beta_gate.mjs";
 import { readQuickStart, recordQuickStartWifi, setQuickStartHidden } from "./nemo_quick_start.mjs";
 import { handleDeviceStudioConfig, handleStudioCatalog } from "./voice_studio.mjs";
 import { handleOwnerStudioPreview } from "./voice_studio_preview.mjs";
+import {
+  graphicsV2DisabledResp,
+  isDeviceAllowedForVoiceStudio,
+  isGraphicsV2ApiEnabled,
+  isOwnerAllowedForVoiceStudio,
+  voiceStudioUnavailableResp,
+} from "./voice_studio_beta_gate.mjs";
 // Multi-user Auth, Device Pairing/Claim, and Ownership-Checked Device APIs for App Nemo.
 // Uses Web Crypto API via nemo_auth.mjs and Cloudflare D1 (env.NEMO_DB).
 
@@ -549,7 +557,8 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
             // Keep offline fallback when DO status lookup fails.
           }
         }
-        return { ...dev, online, last_seen_at: lastSeenAt };
+        const quickStart = isQuickStartBetaDevice(env, { ...dev, owner_user_id: auth.userId });
+        return { ...dev, online, last_seen_at: lastSeenAt, ...(quickStart && { quick_start_enabled: true }) };
       }),
     );
     return jsonResp({ ok: true, devices: enriched });
@@ -640,6 +649,9 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   }
 
   if (path === "/api/v1/voice/presets") {
+    if (!await isOwnerAllowedForVoiceStudio(env, env.NEMO_DB, auth.userId)) {
+      return voiceStudioUnavailableResp();
+    }
     return handleStudioCatalog(request, env);
   }
 
@@ -647,6 +659,9 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   if (studioMatch) {
     const owned = await requireOwnedDevice(env, auth.userId, studioMatch[1]);
     if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    if (!isDeviceAllowedForVoiceStudio(env, owned)) {
+      return voiceStudioUnavailableResp();
+    }
     return studioMatch[2] ? handleOwnerStudioPreview(request, env, owned) : handleDeviceStudioConfig(request, env, owned);
   }
 
@@ -667,6 +682,9 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
 
   const graphicsV2Match = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})(\/graphics-v2\/.+)$/);
   if (graphicsV2Match) {
+    if (!isGraphicsV2ApiEnabled(env)) {
+      return graphicsV2DisabledResp();
+    }
     const [, deviceId, subPath] = graphicsV2Match;
     const owned = await requireOwnedDevice(env, auth.userId, deviceId);
     if (!owned) return jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
@@ -678,16 +696,18 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
 
   const quickStartMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/quick-start$/);
   if (quickStartMatch) {
+    const id = quickStartMatch[1];
+    const scope = quickStartBetaScope(env, id);
+    if (!scope || scope.owner !== auth.userId) return quickStartBetaUnavailable();
+    const device = await requireOwnedDevice(env, auth.userId, id);
+    if (!isQuickStartBetaDevice(env, device)) return quickStartBetaUnavailable();
     if (!["GET", "PATCH"].includes(request.method)) {
       return jsonResp({ ok: false, error: "Method not allowed" }, 405);
     }
-    const device = await requireOwnedDevice(env, auth.userId, quickStartMatch[1]);
-    const forbidden = () => jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
-    if (!device) return forbidden();
     const db = env.NEMO_DB;
     const hub = env.DESKBOT_DO?.getByName(device.device_id);
     let progress = await readQuickStart(db, device);
-    if (!progress) return forbidden();
+    if (!progress) return quickStartBetaUnavailable();
     if (request.method === "PATCH") {
       const body = await readJsonBody(request);
       if (typeof body?.hidden !== "boolean" || body.ownership_version !== device.ownership_version) {
@@ -695,7 +715,7 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
       }
       await setQuickStartHidden(db, device, body.hidden);
       progress = await readQuickStart(db, device);
-      if (!progress) return forbidden();
+      if (!progress) return quickStartBetaUnavailable();
       try { await hub?.notifyQuickStartChanged(device.ownership_version); } catch { /* Next read syncs. */ }
     } else if (!progress.steps.wifi && hub) {
       let connected = false;
@@ -703,7 +723,7 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
       if (connected) await recordQuickStartWifi(db, device);
       progress = await readQuickStart(db, device);
     }
-    return progress ? jsonResp(progress) : forbidden();
+    return progress ? jsonResp(progress) : quickStartBetaUnavailable();
   }
 
   const voiceCfgMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);
