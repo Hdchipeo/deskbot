@@ -342,6 +342,48 @@ void TestCancelPreemptionSharedLifetimeAndStandbyState() {
     assert(pick_mode(false, true) == kListeningModeAutoStop);
 }
 
+void TestWakeEarlySpeechTracker() {
+    deskbot_fw::WakeEarlySpeechTracker t;
+    constexpr int64_t kT0 = 10000000LL;
+    t.Reset(kT0);
+
+    // 1. Wake-word tail and wake_ack chime bleed inside [0, 550ms] must NOT suppress.
+    t.OnVadSample(kT0 + 50000LL, true);
+    t.OnVadSample(kT0 + 300000LL, true);
+    t.OnVadSample(kT0 + 540000LL, true);
+    assert(!t.confirmed());
+    t.OnVadSample(kT0 + 560000LL, false);
+    assert(!t.IsEarlySpeechConfirmed(kT0 + 600000LL, false));
+
+    // 2. Brief transient VAD spikes (<240ms) after guard must NOT suppress.
+    t.OnVadSample(kT0 + 700000LL, true);
+    t.OnVadSample(kT0 + 880000LL, true);
+    assert(!t.confirmed());
+    t.OnVadSample(kT0 + 900000LL, false);
+    assert(!t.confirmed());
+
+    // 3. Sustained speech starting before 550ms and continuing >=240ms past 550ms suppresses.
+    t.Reset(kT0);
+    t.OnVadSample(kT0 + 200000LL, true);
+    t.OnVadSample(kT0 + 550000LL, true);
+    assert(!t.confirmed());
+    t.OnVadSample(kT0 + 780000LL, true);
+    assert(!t.confirmed());
+    assert(t.IsEarlySpeechConfirmed(kT0 + 790000LL, true));
+
+    // 4. Sustained speech starting at 700ms for 240ms suppresses.
+    t.Reset(kT0);
+    t.OnVadSample(kT0 + 700000LL, true);
+    assert(!t.confirmed());
+    t.OnVadSample(kT0 + 940000LL, true);
+    assert(t.confirmed());
+
+    // 5. Reset on next wake clears prior latched confirmation.
+    t.Reset(kT0 + 5000000LL);
+    assert(!t.confirmed());
+    assert(!t.IsEarlySpeechConfirmed(kT0 + 5050000LL, true));
+}
+
 }  // namespace
 
 int main() {
@@ -351,6 +393,7 @@ int main() {
     TestVoiceNetQueueOwnershipAndPreemption();
     TestVoiceGatewayConfigBinaryCompat();
     TestCancelPreemptionSharedLifetimeAndStandbyState();
+    TestWakeEarlySpeechTracker();
     std::puts("voice_wake_latency_tests: PASS");
     return 0;
 }

@@ -86,6 +86,7 @@ struct Application {
     std::atomic<uint32_t> wake_seq_{0};
     std::mutex wake_sample_mutex_;
     deskbot_fw::WakeLatencySample wake_sample_;
+    deskbot_fw::WakeEarlySpeechTracker wake_early_speech_;
     deskbot_fw::VoiceNetQueue voice_net_queue_;
     Application(){network.audio=&audio_service_;}
     bool SetDeviceState(DeviceState next){if(!transition)return false;state=next;return true;}

@@ -140,8 +140,17 @@ void Application::Initialize() {
         xEventGroupSetBits(event_group_, MAIN_EVENT_WAKE_WORD_DETECTED);
     };
     callbacks.on_vad_change = [this](bool speaking) {
-        if (speaking && GetDeviceState() == kDeviceStateConnecting) {
-            voice_wake_speech_detected_.store(true, std::memory_order_release);
+        if (GetDeviceState() == kDeviceStateConnecting) {
+            bool confirmed = false;
+            const int64_t now_us = esp_timer_get_time();
+            {
+                std::lock_guard<std::mutex> lock(wake_sample_mutex_);
+                wake_early_speech_.OnVadSample(now_us, speaking);
+                confirmed = wake_early_speech_.confirmed();
+            }
+            if (confirmed) {
+                voice_wake_speech_detected_.store(true, std::memory_order_release);
+            }
         }
         xEventGroupSetBits(event_group_, MAIN_EVENT_VAD_CHANGE);
     };
@@ -380,8 +389,16 @@ void Application::Run() {
                         wake_sample_.t_first_capture_us = now_us;
                     }
                 }
-                if (cur_state == kDeviceStateConnecting && audio_service_.IsVoiceDetected()) {
-                    voice_wake_speech_detected_.store(true, std::memory_order_release);
+                if (cur_state == kDeviceStateConnecting) {
+                    bool confirmed = false;
+                    {
+                        std::lock_guard<std::mutex> lock(wake_sample_mutex_);
+                        wake_early_speech_.OnVadSample(now_us, audio_service_.IsVoiceDetected());
+                        confirmed = wake_early_speech_.confirmed();
+                    }
+                    if (confirmed) {
+                        voice_wake_speech_detected_.store(true, std::memory_order_release);
+                    }
                 }
                 if (voice_io_running_.load(std::memory_order_acquire) && cur_gen != 0U) {
                     // Off-loop transfer preserves first syllables while Connecting and keeps
@@ -1465,6 +1482,7 @@ void Application::BeginWakeWordInvoke(const std::string& wake_word) {
         wake_sample_.Reset(wake_id_buf, t_wake_us,
                            !has_opened_voice_once_.load(std::memory_order_acquire),
                            greeting_cfg);
+        wake_early_speech_.Reset(t_wake_us);
     }
     voice_wake_speech_detected_.store(false, std::memory_order_release);
 
@@ -1527,11 +1545,12 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
         cmd.listen_mode = GetDefaultListeningMode();
         cmd.greeting_enabled = greeting_cfg;
         cmd.created_us = esp_timer_get_time();
+        const std::string wake_id_log = wake_id;
         cmd.wake_id = std::move(wake_id);
         cmd.wake_word = wake_word;
         voice_net_queue_.PushControl(std::move(cmd));
         ESP_LOGI(TAG, "Queued async voice open (gen=%lu, wake_id=%s, greet_cfg=%d)",
-                 static_cast<unsigned long>(gen), cmd.wake_id.c_str(), greeting_cfg ? 1 : 0);
+                 static_cast<unsigned long>(gen), wake_id_log.c_str(), greeting_cfg ? 1 : 0);
         return;
     }
 #endif
@@ -2062,7 +2081,7 @@ void Application::VoiceNetWorkerLoop() {
                     bool opened = false;
                     if (proto->IsAudioChannelOpened()) {
                         if (was_standby) {
-                            if (proto->ResumeWarmSession(cmd.wake_id, 2500)) {
+                            if (proto->ResumeWarmSession(cmd.wake_id, 4500)) {
                                 already_open = true;
                                 opened = true;
                             } else {
@@ -2121,17 +2140,31 @@ void Application::VoiceNetWorkerLoop() {
                                                    : cmd.greeting_enabled;
                     bool greet_sent = false;
                     bool greet_suppressed = false;
-                    if (!cmd.wake_id.empty() && greet_enabled) {
-                        const bool user_spoke =
-                            voice_wake_speech_detected_.load(std::memory_order_acquire) ||
-                            audio_service_.IsVoiceDetected();
-                        if (user_spoke) {
-                            greet_suppressed = true;
-                        } else if (last_greeting_wake_id_ != cmd.wake_id) {
+                    if (!cmd.wake_id.empty()) {
+                        bool early_vad = false;
+                        const int64_t check_us = esp_timer_get_time();
+                        const bool vad_now = audio_service_.IsVoiceDetected();
+                        {
+                            std::lock_guard<std::mutex> lock(wake_sample_mutex_);
+                            early_vad =
+                                wake_early_speech_.IsEarlySpeechConfirmed(check_us, vad_now);
+                        }
+                        early_vad = early_vad ||
+                                    voice_wake_speech_detected_.load(std::memory_order_acquire);
+                        // Do not suppress listen.detect locally on uncalibrated WebRTC VAD_MODE_1;
+                        // Gateway performs authoritative post-AEC PCM RMS suppression + barge-in
+                        // while preserving all buffered Connecting speech frames.
+                        if (greet_enabled && last_greeting_wake_id_ != cmd.wake_id) {
                             last_greeting_wake_id_ = cmd.wake_id;
                             proto->SendWakeWordDetectedEx(cmd.wake_word, cmd.wake_id, true);
                             greet_sent = true;
                         }
+                        ESP_LOGI(TAG,
+                                 "Wake greeting check (wake_id=%s, srv_known=%d, enabled=%d, "
+                                 "early_vad=%d, sent=%d, sup=%d)",
+                                 cmd.wake_id.c_str(), server_flag_known ? 1 : 0,
+                                 greet_enabled ? 1 : 0, early_vad ? 1 : 0, greet_sent ? 1 : 0,
+                                 greet_suppressed ? 1 : 0);
                     }
                     const std::string sess_id = proto->session_id();
                     const bool is_nemo = deskbot_fw::IsNemoPilotTransportActive();
