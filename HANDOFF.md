@@ -118,3 +118,9 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 - Customize dùng một Studio PATCH theo version cho giọng, vai trò, ngôn ngữ và tính cách. Giữ API cũ cho client legacy và bảo vệ trường đang do Studio quản lý. UI chờ ACK revision/hash/epoch, chỉ hiện DSP theo ACK khớp.
 - Hai cặp Gemini Live thật đã xuất thành WAV và manifest. Chỉ import vào Workerd/R2 cục bộ. Tệp có provenance, SHA-256 và số mẫu clipping. Khi có cửa sổ staging được duyệt, nhập bằng endpoint Admin preview-pair với active revision, rồi kiểm lại cache và phát từ bộ nhớ qua Web/iOS/Android.
 - Staging từ xa, điện thoại thật và DB-001 vẫn cần nghiệm thu. Giữ gate beta allowlist và kế hoạch Graphics/soak. Rollback cache bằng cách gỡ manifest đúng preset trong môi trường được phép.
+
+## Voice UX · RC2 review
+
+- [Draft PR #8](https://github.com/Hdchipeo/deskbot/pull/8) into `release/nemo-unified-rc2`. Base `6b44ecb`, reconciled code `956eb0e`, tested PR merge `ddbc47f`. [Unified RC coordination in PR #7](https://github.com/Hdchipeo/deskbot/pull/7#issuecomment-8141409060)
+- [RC review report](Nemo_Voice_UX_RC_Review_Report.md) links the owner ZIP, screens, recording, existing WAVs and staging procedure. Cloud 175/175, Flutter 56/56, targeted Gateway 5/5. Unified CI 4/4. Greeting and conversation share Studio CAS with preset selection. Quick Start and migrations 0013/0014 match RC2.
+- **HOLD** for owner audio/UI approval and remote publication. The isolated RC2 D1 has neither curated preset, so it has no matching active revisions. The local import rehearsal passed. Coordinate the two published preset definitions and verify target revision, provenance and checksum before any later staging import. Keep M4 soak and production untouched.
