@@ -1,5 +1,5 @@
-import { handleDeviceStudioConfig, handleStudioCatalog } from "./voice_studio.mjs";
-import { handleOwnerStudioPreview } from "./voice_studio_preview.mjs";
+import { handleDeviceStudioConfig } from "./voice_studio.mjs";
+import { handleOwnerStudioPreview, handleStudioCatalog } from "./voice_studio_preview.mjs";
 import {
   graphicsV2DisabledResp,
   isDeviceAllowedForVoiceStudio,

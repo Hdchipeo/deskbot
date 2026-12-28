@@ -1,3 +1,4 @@
+import { MAX_CUSTOM_PROMPT_CHARS, sanitizeCustomPrompt } from "./voice_conversation.mjs";
 // The P2A control plane. Only published revisions can reach an owner or a live session.
 export const ZEPHYR_PROFILE = "zephyr-38-8-p2-f103-v1";
 export const STUDIO_PERSONA = "nemo_youthful_v1";
@@ -149,17 +150,6 @@ export function handleAdminStudioPresets(request, env, path) {
   return env.NEMO_DB ? adminPresets(request, env.NEMO_DB, path) : studioError("database_unavailable", 503);
 }
 
-export async function handleStudioCatalog(request, env) {
-  if (request.method !== "GET") return studioError("method_not_allowed", 405);
-  if (!env.NEMO_DB) return studioError("database_unavailable", 503);
-  const result = await env.NEMO_DB.prepare(`SELECT r.preset_id,r.revision,r.config_json,(r.raw_key IS NOT NULL) AS has_preview
-    FROM voice_studio_presets p JOIN voice_studio_revisions r ON r.preset_id=p.id AND r.revision=p.active_revision
-    ORDER BY r.preset_id`).all();
-  return studioJson({ ok: true, presets: result.results.map(row => ({
-    id: row.preset_id, revision: row.revision, has_preview: Boolean(row.has_preview), ...JSON.parse(row.config_json),
-  })) });
-}
-
 export function findOwnedDesired(db, device) {
   return db.prepare(`SELECT * FROM voice_studio_desired
     WHERE device_id=? AND owner_user_id=? AND ownership_epoch=?`)
@@ -175,8 +165,15 @@ export async function handleDeviceStudioConfig(request, env, device) {
   if (request.method !== "PATCH") return studioError("method_not_allowed", 405);
   const body = await objectBody(request);
   if (!body || !positiveInt(body.expected_config_version) ||
-      Object.keys(body).some(k => !["expected_config_version","sound_preset_id","pinned_revision","dsp_override"].includes(k))) {
+      Object.keys(body).some(k => !["expected_config_version","sound_preset_id","pinned_revision","dsp_override","conversation"].includes(k))) {
     return studioError("invalid_override", 400);
+  }
+  const conversation = body.conversation;
+  if (own(body, "conversation") && (!conversation ||
+      !["vi_general", "english_practice"].includes(conversation.role) ||
+      !CATALOG.locales.includes(conversation.language) ||
+      typeof conversation.personality !== "string" || conversation.personality.length > MAX_CUSTOM_PROMPT_CHARS)) {
+    return studioError("invalid_conversation", 400);
   }
   const preset = own(body, "sound_preset_id") ? body.sound_preset_id : row.sound_preset_id;
   const pin = own(body, "pinned_revision") ? body.pinned_revision
@@ -192,8 +189,9 @@ export async function handleDeviceStudioConfig(request, env, device) {
   const scope = [device.device_id, device.owner_user_id, device.ownership_version];
   // Both the owner epoch and the shared configuration version are checked in the write.
   const saved = await db.prepare(`INSERT INTO device_voice_configs
-    (device_id,sound_preset_id,pinned_revision,dsp_override,config_version,updated_at)
-    SELECT device_id,?,?,?,config_version+1,unixepoch()
+    (device_id,sound_preset_id,pinned_revision,dsp_override,preset,language,custom_prompt,config_version,updated_at)
+    SELECT device_id,?,?,?,COALESCE(?,preset,'vi_general'),COALESCE(?,language,'vi-VN'),
+      COALESCE(?,custom_prompt,''),config_version+1,unixepoch()
     FROM voice_studio_desired
     WHERE device_id=? AND owner_user_id=? AND ownership_epoch=? AND config_version=?
       AND (? IS NULL OR EXISTS (
@@ -203,9 +201,12 @@ export async function handleDeviceStudioConfig(request, env, device) {
       ))
     ON CONFLICT(device_id) DO UPDATE SET sound_preset_id=excluded.sound_preset_id,
       pinned_revision=excluded.pinned_revision,dsp_override=excluded.dsp_override,
+      preset=excluded.preset,language=excluded.language,custom_prompt=excluded.custom_prompt,
       config_version=excluded.config_version,updated_at=excluded.updated_at
     RETURNING config_version,sound_preset_id,pinned_revision,dsp_override`)
-    .bind(preset, pin, dsp, ...scope, body.expected_config_version, preset, pin, preset).first();
+    .bind(preset, pin, dsp, conversation?.role ?? null, conversation?.language ?? null,
+      conversation ? sanitizeCustomPrompt(conversation.personality) : null,
+      ...scope, body.expected_config_version, preset, pin, preset).first();
   if (!saved) {
     const current = await findOwnedDesired(db, device);
     if (!current) return studioError("device_forbidden", 403);
@@ -235,7 +236,7 @@ export async function handleAdminStudioDevice(request, env, deviceId) {
 
 async function readStudioDevice(db, row, device) {
   const { snapshot } = await makeSnapshot(row);
-  const applied = await db.prepare(`SELECT status,actual_dsp,config_version,preset_id,revision,snapshot_hash,applied_at
+  const applied = await db.prepare(`SELECT status,actual_dsp,config_version,preset_id,revision,snapshot_hash,applied_at,ownership_epoch
     FROM voice_studio_applied WHERE device_id=? AND ownership_epoch=?`)
     .bind(row.device_id, row.ownership_epoch).first();
   const current = await db.prepare("SELECT ownership_version FROM devices WHERE device_id=?").bind(row.device_id).first();
@@ -244,7 +245,10 @@ async function readStudioDevice(db, row, device) {
   }
   return studioJson({ ok: true, config_version: row.config_version, mode: row.mode,
     sound_preset_id: row.sound_preset_id, pinned_revision: row.pinned_revision,
-    dsp_override: row.dsp_override, desired: snapshot, applied: applied && {
+    dsp_override: row.dsp_override, desired: snapshot, provider: row.provider ?? "gemini",
+    conversation: { role: row.preset ?? "vi_general", language: row.language ?? "vi-VN",
+      personality: row.custom_prompt ?? "" },
+    applied: applied && {
       ...applied, preset_id: applied.preset_id || null, revision: applied.revision || null,
       is_current: applied.snapshot_hash === snapshot.snapshot_hash && row.mode === "nemo_pilot",
     } });

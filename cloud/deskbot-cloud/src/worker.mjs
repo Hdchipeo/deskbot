@@ -1305,7 +1305,7 @@ export default {
         if (!isVoiceStudioEnabled(env)) {
           return voiceStudioUnavailableResp();
         }
-        const preview = path.match(/^\/api\/admin\/voice-gateway\/presets\/([^/]+)\/(draft-raw|draft-preview)$/);
+        const preview = path.match(/^\/api\/admin\/voice-gateway\/presets\/([^/]+)\/(draft-raw|draft-preview|preview-pair)$/);
         return preview
           ? handleAdminStudioPreview(request, env, preview[1], preview[2])
           : handleAdminStudioPresets(request, env, path);

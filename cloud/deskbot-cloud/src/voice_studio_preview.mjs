@@ -1,3 +1,4 @@
+import { cachedStudioPair, importStudioPair, readVerifiedPreview, studioPreviewBucket } from "./voice_studio_cache.mjs";
 import {
   studioJson, studioError, findOwnedDesired, objectBody, digestFields, digestHex, ZEPHYR_PROFILE,
 } from "./voice_studio.mjs";
@@ -80,6 +81,7 @@ export async function handleAdminStudioPreview(request, env, presetId, action, d
   if (!db || !bucket) return studioError("preview_unavailable", 503);
   const row = await db.prepare("SELECT * FROM voice_studio_presets WHERE id=?").bind(presetId).first();
   if (!row) return studioError("not_found", 404);
+  if (action === "preview-pair") return importStudioPair(request, env, presetId, row);
   if (action === "draft-raw" && request.method === "PUT") {
     const version = Number(request.headers.get("If-Match"));
     const sampleVersion = request.headers.get("X-Voice-Sample-Version") ?? "";
@@ -103,16 +105,39 @@ export async function handleAdminStudioPreview(request, env, presetId, action, d
   return studioPreview(env, bucket, row.draft_raw_key, JSON.parse(row.draft_json), body, "admin:processed", 120, deps);
 }
 
-export async function handleOwnerStudioPreview(request, env, device, deps = {}) {
+export async function handleStudioCatalog(request, env) {
+  if (request.method !== "GET") return studioError("method_not_allowed", 405);
+  if (!env.NEMO_DB) return studioError("database_unavailable", 503);
+  const result = await env.NEMO_DB.prepare(`SELECT r.preset_id,r.revision,r.config_json
+    FROM voice_studio_presets p JOIN voice_studio_revisions r ON r.preset_id=p.id AND r.revision=p.active_revision
+    ORDER BY r.preset_id`).all();
+  const bucket = studioPreviewBucket(env);
+  const presets = await Promise.all(result.results.map(async row => {
+    const spec = JSON.parse(row.config_json);
+    let pair;
+    try { pair = await cachedStudioPair(bucket, row.preset_id, spec); } catch { /* Cache unavailable */ }
+    return {
+      id: row.preset_id, revision: row.revision, ...spec,
+      has_preview: Boolean(pair), preview_version: pair?.version ?? null,
+    };
+  }));
+  return studioJson({ ok: true, presets });
+}
+
+export async function handleOwnerStudioPreview(request, env, device) {
   if (request.method !== "POST") return studioError("method_not_allowed", 405);
   const db = env.NEMO_DB, bucket = env.VOICE_STUDIO_PREVIEWS ?? env.SD_STAGING;
   if (!db || !bucket) return studioError("preview_unavailable", 503);
   const body = await objectBody(request);
-  if (!body || Object.keys(body).some(key => !["pitch", "formant", "preset_id", "revision"].includes(key))) {
+  if (!body || Object.keys(body).some(key => !["pitch", "formant", "preset_id", "revision", "variant", "sample_version"].includes(key))) {
     return studioError("invalid_preview", 400);
   }
   const selected = Object.hasOwn(body, "preset_id") || Object.hasOwn(body, "revision");
   if (selected && (typeof body.preset_id !== "string" || !PRESET_ID.test(body.preset_id) || !validVersion(body.revision))) {
+    return studioError("invalid_preview", 400);
+  }
+  if (Object.hasOwn(body, "sample_version") &&
+      (!selected || !/^[a-f0-9]{64}$/.test(body.sample_version ?? ""))) {
     return studioError("invalid_preview", 400);
   }
   const desired = await findOwnedDesired(db, device);
@@ -123,18 +148,24 @@ export async function handleOwnerStudioPreview(request, env, device, deps = {}) 
   const source = selected ? await lookup() : desired;
   if (!source?.config_json) return studioError(selected ? "preview_conflict" : "preview_not_ready", selected ? 409 : 404);
   const spec = JSON.parse(source.config_json);
-  if (!selected) {
-    spec.dsp_profile = desired.dsp_override ?? spec.dsp_profile;
-    if (desired.preset === "english_practice" || (desired.language && desired.language !== "vi-VN")) {
-      return studioError("preview_not_ready", 404);
-    }
+  const explicitVariant = Object.hasOwn(body, "variant");
+  const legacyRaw = body.pitch === 0 && body.formant === 1;
+  const hasAdjustment = Object.hasOwn(body, "pitch") || Object.hasOwn(body, "formant");
+  if ((explicitVariant && (!["raw", "processed"].includes(body.variant) || hasAdjustment)) ||
+      (hasAdjustment && !legacyRaw)) return studioError("invalid_preview_adjustment", 400);
+  if (!selected && (desired.preset === "english_practice" ||
+      (desired.language && desired.language !== spec.language) ||
+      (desired.model && desired.model !== spec.model))) return studioError("preview_not_ready", 404);
+  let response;
+  try {
+    const pair = await cachedStudioPair(bucket, source.preset_id, spec);
+    const raw = legacyRaw || body.variant === "raw" || (!selected && desired.dsp_override === "bypass");
+    response = pair && body.sample_version && pair.version !== body.sample_version
+      ? studioError("preview_conflict", 409)
+      : await readVerifiedPreview(bucket, pair, raw);
+  } catch {
+    response = studioError("preview_not_ready", 404);
   }
-  if (selected && !(body.pitch === 0 && body.formant === 1) &&
-      (Object.hasOwn(body, "pitch") || Object.hasOwn(body, "formant"))) {
-    return studioError("invalid_preview_adjustment", 400);
-  }
-  const response = await studioPreview(env, bucket, source.raw_key, spec, body,
-    `owner:${device.owner_user_id}`, 60, deps, [source.preset_id, source.revision]);
   const current = await findOwnedDesired(db, device);
   if (!current) return studioError("device_forbidden", 403);
   if (selected ? !(await lookup()) : ["config_version", "preset_id", "revision", "publication_epoch", "default_epoch", "raw_key"]

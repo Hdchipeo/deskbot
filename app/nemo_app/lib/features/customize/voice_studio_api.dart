@@ -13,12 +13,30 @@ class VoiceStudioPreset {
         language = json['language'] as String,
         profile = json['dsp_profile'] as String? ?? 'bypass',
         description = json['description'] as String?,
+        previewVersion = json['preview_version'] as String?,
         hasPreview = json['has_preview'] == true;
 
   final String id, label, voice, language, profile;
-  final String? description;
+  final String? description, previewVersion;
   final int revision;
   final bool hasPreview;
+}
+
+typedef VoiceConversation = ({
+  String role,
+  String language,
+  String personality
+});
+
+VoiceConversation _conversation(Object? json) {
+  final values = json is Map ? json : const {};
+  return (
+    role: values['role'] == 'english_practice'
+        ? 'english_practice'
+        : 'vi_general',
+    language: values['language'] == 'en-US' ? 'en-US' : 'vi-VN',
+    personality: values['personality'] as String? ?? '',
+  );
 }
 
 class VoiceStudioConfig {
@@ -27,13 +45,16 @@ class VoiceStudioConfig {
         presetId = json['sound_preset_id'] as String?,
         pinnedRevision = json['pinned_revision'] as int?,
         override = json['dsp_override'] as String?,
+        provider = json['provider'] as String?,
+        conversation = _conversation(json['conversation']),
         desired = Map<String, dynamic>.from(json['desired'] as Map),
         applied = json['applied'] is Map
             ? Map<String, dynamic>.from(json['applied'] as Map)
             : null;
 
   final int version;
-  final String? presetId, override;
+  final String? presetId, override, provider;
+  final VoiceConversation conversation;
   final int? pinnedRevision;
   final Map<String, dynamic> desired;
   final Map<String, dynamic>? applied;
@@ -42,6 +63,7 @@ class VoiceStudioConfig {
 
   bool get matchingAck =>
       applied?['is_current'] == true &&
+      applied?['ownership_epoch'] == epoch &&
       applied?['revision'] == desired['revision'] &&
       applied?['preset_id'] == desired['preset_id'] &&
       desired['snapshot_hash'] is String &&
@@ -107,7 +129,9 @@ class VoiceStudioApi {
       data: {
         'preset_id': preset.id,
         'revision': preset.revision,
-        if (raw) ...{'pitch': 0, 'formant': 1},
+        'variant': raw ? 'raw' : 'processed',
+        if (preset.previewVersion != null)
+          'sample_version': preset.previewVersion,
       },
       options: Options(
         responseType: ResponseType.bytes,
