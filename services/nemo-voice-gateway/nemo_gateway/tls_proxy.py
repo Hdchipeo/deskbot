@@ -115,6 +115,7 @@ class ProxyConfig:
     rate_limit_per_min: int = 0
     idle_timeout_s: float = 0.0
     expiry_file: str = ''
+    bind_retry_s: float = 0.0
 
     @staticmethod
     def from_env() -> 'ProxyConfig':
@@ -133,6 +134,7 @@ class ProxyConfig:
             rate_limit_per_min=max(0, min(600, int(os.environ.get('NEMO_PROXY_RATE_LIMIT_PER_MIN', '0')))),
             idle_timeout_s=max(0.0, float(os.environ.get('NEMO_PROXY_IDLE_TIMEOUT_S', '0'))),
             expiry_file=os.environ.get('NEMO_PROXY_EXPIRY_FILE', '').strip(),
+            bind_retry_s=max(0.0, min(300.0, float(os.environ.get('NEMO_PROXY_BIND_RETRY_S', '0')))),
         )
 
 
@@ -292,15 +294,24 @@ class TlsWebSocketProxy:
                 raise RuntimeError('pilot_expiry_elapsed')
             self._expires_at = expires_at
 
-        self._server = await asyncio.start_server(
-            self._handle_client,
-            host=self.cfg.host,
-            port=self.cfg.port,
-            ssl=self.ssl_ctx,
-            reuse_address=True,
-            backlog=16,
-            ssl_handshake_timeout=self.cfg.header_timeout_s,
-        )
+        deadline = time.monotonic() + max(0.0, self.cfg.bind_retry_s)
+        while True:
+            try:
+                self._server = await asyncio.start_server(
+                    self._handle_client,
+                    host=self.cfg.host,
+                    port=self.cfg.port,
+                    ssl=self.ssl_ctx,
+                    reuse_address=True,
+                    backlog=16,
+                    ssl_handshake_timeout=self.cfg.header_timeout_s,
+                )
+                break
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise
+                log.warning('bind %s:%d failed (%s); retrying in 1.0s', self.cfg.host, self.cfg.port, exc)
+                await asyncio.sleep(1.0)
         if self._expires_at is not None:
             self._expiry_task = asyncio.create_task(self._expiry_watchdog())
         addrs = [str(s.getsockname()) for s in (self._server.sockets or [])]
@@ -582,11 +593,14 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument('--init-expiry', default='', help='Write persistent pilot expiry JSON file and exit')
     ap.add_argument('--hours', type=float, default=48.0, help='Expiry window in hours (0 < hours <= 48)')
     ap.add_argument('--hostname', default='', help='Hostname recorded in expiry metadata')
+    ap.add_argument('--bind-retry-s', type=float, default=None, help='Retry bind for N seconds on post-boot interface delay')
     args = ap.parse_args(argv)
     if args.init_expiry:
         rec = write_expiry_file(args.init_expiry, args.hours, args.hostname)
         print(json.dumps(rec))
         return
+    if args.bind_retry_s is not None:
+        os.environ['NEMO_PROXY_BIND_RETRY_S'] = str(args.bind_retry_s)
     asyncio.run(_amain())
 
 

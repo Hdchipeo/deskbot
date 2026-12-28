@@ -3012,7 +3012,9 @@ private:
             }
             cJSON_AddBoolToObject(obj, "ok", true);
             cJSON_AddStringToObject(obj, "mode", mode_name);
+            const auto route_cfg = deskbot_fw::LoadVoiceRouteSecondary();
             cJSON_AddStringToObject(obj, "url", cfg.ws_url);
+            cJSON_AddStringToObject(obj, "secondary_url", route_cfg.secondary_ws_url);
             cJSON_AddNumberToObject(obj, "protocol_version", cfg.protocol_version);
             cJSON_AddBoolToObject(obj, "fallback_to_xiaozhi", cfg.fallback_to_xiaozhi != 0U);
             cJSON_AddNumberToObject(obj, "hello_timeout_ms", cfg.hello_timeout_ms);
@@ -3022,7 +3024,9 @@ private:
             // Never expose token contents via RPC or telemetry.
             cJSON_AddBoolToObject(obj, "has_token", cfg.token[0] != '\0');
             cJSON_AddStringToObject(obj, "active_transport", stats.active_transport);
+            cJSON_AddStringToObject(obj, "active_route", stats.active_route);
             cJSON_AddNumberToObject(obj, "fallback_count", stats.fallback_count);
+            cJSON_AddNumberToObject(obj, "secondary_failover_count", stats.secondary_failover_count);
             cJSON_AddNumberToObject(obj, "primary_fail_streak", stats.primary_fail_streak);
             cJSON_AddBoolToObject(obj, "in_cooldown", stats.in_cooldown);
             char* body = cJSON_PrintUnformatted(obj);
@@ -3119,6 +3123,35 @@ private:
             if (!deskbot_fw::SaveVoiceGatewayConfig(cfg, &val_err)) {
                 out_err = val_err ? val_err : "Invalid voice gateway config";
                 return false;
+            }
+            const cJSON* sec_j = cJSON_GetObjectItemCaseSensitive(params, "secondary_url");
+            const cJSON* thr_j = cJSON_GetObjectItemCaseSensitive(params, "failover_threshold");
+            const cJSON* prb_j = cJSON_GetObjectItemCaseSensitive(params, "recovery_probe_sec");
+            const cJSON* hld_j = cJSON_GetObjectItemCaseSensitive(params, "stable_hold_sec");
+            if (cJSON_IsString(sec_j) || cJSON_IsNumber(thr_j) || cJSON_IsNumber(prb_j) || cJSON_IsNumber(hld_j)) {
+                auto route_cfg = deskbot_fw::LoadVoiceRouteSecondary();
+                if (cJSON_IsString(sec_j)) {
+                    if (std::strlen(sec_j->valuestring) >= sizeof(route_cfg.secondary_ws_url)) {
+                        out_err = "secondary_url too long";
+                        return false;
+                    }
+                    std::snprintf(route_cfg.secondary_ws_url, sizeof(route_cfg.secondary_ws_url), "%s", sec_j->valuestring);
+                }
+                if (cJSON_IsNumber(thr_j) && thr_j->valueint >= 1 && thr_j->valueint <= 5) {
+                    route_cfg.failover_threshold = static_cast<uint8_t>(thr_j->valueint);
+                }
+                if (cJSON_IsNumber(prb_j) && prb_j->valueint >= 30 && prb_j->valueint <= 1800) {
+                    route_cfg.recovery_probe_sec = static_cast<uint16_t>(prb_j->valueint);
+                }
+                if (cJSON_IsNumber(hld_j) && hld_j->valueint >= 10 && hld_j->valueint <= 600) {
+                    route_cfg.stable_hold_sec = static_cast<uint16_t>(hld_j->valueint);
+                }
+                if (route_cfg.secondary_ws_url[0] == '\0') {
+                    deskbot_fw::ResetVoiceRouteSecondary();
+                } else if (!deskbot_fw::SaveVoiceRouteSecondary(route_cfg, cfg.ws_url, &val_err)) {
+                    out_err = val_err ? val_err : "Invalid secondary route config";
+                    return false;
+                }
             }
             Application::GetInstance().ReloadProtocol();
             if (!append_status(cfg)) {

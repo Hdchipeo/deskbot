@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.deskbot.nemo-direct-proxy</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/dangminhtam/.config/nemo-voice-gateway/direct-prod/run_direct_prod_proxy.sh</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+        <key>NetworkState</key>
+        <true/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>StandardOutPath</key>
+    <string>/Users/dangminhtam/Library/Logs/nemo-direct-proxy.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/dangminhtam/Library/Logs/nemo-direct-proxy.err.log</string>
+</dict>
+</plist>

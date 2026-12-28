@@ -21,6 +21,7 @@ namespace {
 constexpr const char* kTag = "VoiceGw";
 constexpr const char* kNvsNs = "nemo_voice";
 constexpr const char* kNvsKey = "cfg_v1";
+constexpr const char* kRouteNvsKey = "route_v1";
 
 std::mutex g_state_mutex;
 char g_logical_device_id[24]{};
@@ -34,6 +35,13 @@ void UpdateRuntimeStats(const VoiceFallbackPolicy& policy, int64_t now_us) {
     g_runtime_stats.primary_fail_streak = policy.primary_fail_streak();
     g_runtime_stats.in_cooldown = policy.IsInCooldown(now_us);
     g_runtime_stats.active_transport = VoiceFallbackPolicy::TransportName(policy.active());
+}
+
+void UpdateRouteStats(const VoiceRouteSelector& selector, int64_t now_us) {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    g_runtime_stats.secondary_failover_count = selector.secondary_failover_count();
+    g_runtime_stats.active_route = VoiceRouteSelector::TierName(selector.active());
+    g_runtime_stats.in_cooldown = !selector.ShouldAttemptPrimary(now_us);
 }
 
 void ResetRuntimeStats(const char* active_name) {
@@ -57,16 +65,28 @@ std::unique_ptr<Protocol> CreateXiaozhiProtocol(bool ota_has_mqtt, bool ota_has_
 class FallbackVoiceProtocol : public Protocol {
 public:
     FallbackVoiceProtocol(std::unique_ptr<Protocol> primary,
+                          std::unique_ptr<Protocol> secondary,
                           std::unique_ptr<Protocol> fallback,
-                          VoiceGatewayConfigNvs cfg)
+                          VoiceGatewayConfigNvs cfg,
+                          VoiceRouteSecondaryNvs route_cfg)
         : primary_(std::move(primary)),
+          secondary_(std::move(secondary)),
           fallback_(std::move(fallback)),
           cfg_(cfg) {
+        route_selector_.Configure(secondary_ != nullptr,
+                                  route_cfg.failover_threshold,
+                                  60U,
+                                  route_cfg.recovery_probe_sec,
+                                  route_cfg.stable_hold_sec);
         WireChildCallbacks(primary_.get(), true);
+        if (secondary_ != nullptr) {
+            WireChildCallbacks(secondary_.get(), false);
+        }
         if (fallback_ != nullptr) {
             WireChildCallbacks(fallback_.get(), false);
         }
         UpdateRuntimeStats(policy_, esp_timer_get_time());
+        UpdateRouteStats(route_selector_, esp_timer_get_time());
     }
 
     ~FallbackVoiceProtocol() override {
@@ -76,6 +96,9 @@ public:
     void PreloadSettings() override {
         if (primary_ != nullptr) {
             primary_->PreloadSettings();
+        }
+        if (secondary_ != nullptr) {
+            secondary_->PreloadSettings();
         }
         if (fallback_ != nullptr) {
             // Preload XiaoZhi MQTT/WS NVS on the main internal-SRAM task so a
@@ -89,6 +112,9 @@ public:
         if (primary_ != nullptr) {
             primary_->CancelPendingIo();
         }
+        if (secondary_ != nullptr) {
+            secondary_->CancelPendingIo();
+        }
         if (fallback_ != nullptr) {
             fallback_->CancelPendingIo();
         }
@@ -98,6 +124,9 @@ public:
         cancel_requested_.store(false, std::memory_order_release);
         if (primary_ != nullptr) {
             primary_->ClearCancelPendingIo();
+        }
+        if (secondary_ != nullptr) {
+            secondary_->ClearCancelPendingIo();
         }
         if (fallback_ != nullptr) {
             fallback_->ClearCancelPendingIo();
@@ -125,34 +154,67 @@ public:
         return primary_ ? primary_->Start() : false;
     }
 
+    // Strict single-active-socket invariant: tear down peers before/after route switch
+    // so duplicate standby sockets or duplicate billing never occur.
+    void ReleasePeersExcept(Protocol* keep) {
+        for (Protocol* child : {primary_.get(), secondary_.get(), fallback_.get()}) {
+            if (child != nullptr && child != keep) {
+                child->CloseAudioChannel(false);
+                child->ReleaseIdleResources();
+            }
+        }
+    }
+
     bool OpenPreconnectChannel() override {
-        // Preconnect only the primary Nemo Gateway control channel; never open XiaoZhi during idle.
-        if (primary_ == nullptr || !policy_.ShouldAttemptPrimary(esp_timer_get_time())) {
-            return false;
-        }
-        opening_primary_.store(true, std::memory_order_release);
-        pending_primary_error_.clear();
-        const bool opened = primary_->OpenPreconnectChannel();
-        opening_primary_.store(false, std::memory_order_release);
-        if (opened) {
-            {
-                std::lock_guard<std::mutex> lock(channel_mutex_);
-                active_ = primary_.get();
-                SyncMetadataFromLocked(active_);
-                last_open_metrics_ = primary_->GetLastOpenMetrics();
-                last_open_metrics_.used_fallback = false;
-                last_open_metrics_.fallback_ms = -1;
+        const int64_t now_us = esp_timer_get_time();
+        const bool try_primary = (primary_ != nullptr &&
+                                  (route_selector_.ShouldAttemptPrimary(now_us) ||
+                                   route_selector_.ShouldProbePrimary(now_us, true)));
+        if (try_primary) {
+            ReleasePeersExcept(primary_.get());
+            opening_primary_.store(true, std::memory_order_release);
+            pending_primary_error_.clear();
+            const bool opened = primary_->OpenPreconnectChannel();
+            opening_primary_.store(false, std::memory_order_release);
+            if (opened) {
+                {
+                    std::lock_guard<std::mutex> lock(channel_mutex_);
+                    active_ = primary_.get();
+                    SyncMetadataFromLocked(active_);
+                    last_open_metrics_ = primary_->GetLastOpenMetrics();
+                    last_open_metrics_.used_fallback = false;
+                    last_open_metrics_.fallback_ms = -1;
+                }
+                policy_.OnPrimarySuccess();
+                route_selector_.OnPrimarySuccess();
+                UpdateRuntimeStats(policy_, esp_timer_get_time());
+                UpdateRouteStats(route_selector_, esp_timer_get_time());
+                return true;
             }
-            if (fallback_ != nullptr) {
-                fallback_->ReleaseIdleResources();
+            if (!cancel_requested_.load(std::memory_order_acquire)) {
+                const int64_t fail_us = esp_timer_get_time();
+                route_selector_.OnPrimaryFailure(fail_us);
+                policy_.OnPrimaryFailure(fail_us, cfg_.cooldown_sec);
+                UpdateRuntimeStats(policy_, fail_us);
+                UpdateRouteStats(route_selector_, fail_us);
             }
-            policy_.OnPrimarySuccess();
-            UpdateRuntimeStats(policy_, esp_timer_get_time());
-            return true;
         }
-        if (!cancel_requested_.load(std::memory_order_acquire)) {
-            policy_.OnPrimaryFailure(esp_timer_get_time(), cfg_.cooldown_sec);
-            UpdateRuntimeStats(policy_, esp_timer_get_time());
+        // Fail over standby cleanly to Secondary (Tunnel) when Primary is in cooldown.
+        if (secondary_ != nullptr && !cancel_requested_.load(std::memory_order_acquire)) {
+            ReleasePeersExcept(secondary_.get());
+            if (secondary_->OpenPreconnectChannel()) {
+                {
+                    std::lock_guard<std::mutex> lock(channel_mutex_);
+                    active_ = secondary_.get();
+                    SyncMetadataFromLocked(active_);
+                    last_open_metrics_ = secondary_->GetLastOpenMetrics();
+                    last_open_metrics_.used_fallback = true;
+                }
+                const int64_t ok_us = esp_timer_get_time();
+                route_selector_.OnSecondarySuccess(ok_us);
+                UpdateRouteStats(route_selector_, ok_us);
+                return true;
+            }
         }
         return false;
     }
@@ -178,7 +240,8 @@ public:
         error_occurred_ = false;
         ClearCancelPendingIo();
 
-        if (primary_ != nullptr && policy_.ShouldAttemptPrimary(now_us)) {
+        if (primary_ != nullptr && route_selector_.ShouldAttemptPrimary(now_us)) {
+            ReleasePeersExcept(primary_.get());
             opening_primary_.store(true, std::memory_order_release);
             pending_primary_error_.clear();
             const bool opened = primary_->OpenAudioChannel();
@@ -192,37 +255,61 @@ public:
                     last_open_metrics_.used_fallback = false;
                     last_open_metrics_.fallback_ms = -1;
                 }
-                if (fallback_ != nullptr) {
-                    fallback_->ReleaseIdleResources();
-                }
                 policy_.OnPrimarySuccess();
+                route_selector_.OnPrimarySuccess();
                 UpdateRuntimeStats(policy_, esp_timer_get_time());
-                ESP_LOGI(kTag, "Opened Nemo Voice Gateway channel (open_ms=%ld)",
+                UpdateRouteStats(route_selector_, esp_timer_get_time());
+                ESP_LOGI(kTag, "Opened Nemo Primary Direct channel (open_ms=%ld)",
                          static_cast<long>((esp_timer_get_time() - open_t0_us) / 1000LL));
                 return true;
             }
             if (cancel_requested_.load(std::memory_order_acquire)) {
-                ESP_LOGI(kTag, "Primary open cancelled; skipping XiaoZhi fallback");
+                ESP_LOGI(kTag, "Primary open cancelled; skipping fallback");
                 return false;
             }
-            policy_.OnPrimaryFailure(esp_timer_get_time(), cfg_.cooldown_sec);
-            UpdateRuntimeStats(policy_, esp_timer_get_time());
-            ESP_LOGW(kTag, "Nemo Voice Gateway unavailable (streak=%lu, fallback=%d)",
-                     static_cast<unsigned long>(policy_.primary_fail_streak()),
+            const int64_t fail_us = esp_timer_get_time();
+            route_selector_.OnPrimaryFailure(fail_us);
+            policy_.OnPrimaryFailure(fail_us, cfg_.cooldown_sec);
+            UpdateRuntimeStats(policy_, fail_us);
+            UpdateRouteStats(route_selector_, fail_us);
+            ESP_LOGW(kTag, "Nemo Primary unavailable (streak=%lu, secondary=%d, xiaozhi=%d)",
+                     static_cast<unsigned long>(route_selector_.primary_fail_streak()),
+                     secondary_ != nullptr ? 1 : 0,
                      cfg_.fallback_to_xiaozhi ? 1 : 0);
-            if (!cfg_.fallback_to_xiaozhi || fallback_ == nullptr) {
-                if (!pending_primary_error_.empty()) {
-                    SetError(pending_primary_error_);
-                }
-                return false;
-            }
-        } else if (!cfg_.fallback_to_xiaozhi || fallback_ == nullptr) {
-            return false;
         }
 
-        if (fallback_ == nullptr) {
+        if (secondary_ != nullptr && !cancel_requested_.load(std::memory_order_acquire)) {
+            ReleasePeersExcept(secondary_.get());
+            const int64_t sec_t0_us = esp_timer_get_time();
+            const bool opened = secondary_->OpenAudioChannel();
+            const int64_t sec_done_us = esp_timer_get_time();
+            if (opened) {
+                {
+                    std::lock_guard<std::mutex> lock(channel_mutex_);
+                    active_ = secondary_.get();
+                    SyncMetadataFromLocked(active_);
+                    last_open_metrics_ = secondary_->GetLastOpenMetrics();
+                    last_open_metrics_.used_fallback = true;
+                    last_open_metrics_.fallback_ms =
+                        static_cast<int32_t>((sec_done_us - sec_t0_us) / 1000LL);
+                }
+                route_selector_.OnSecondarySuccess(sec_done_us);
+                UpdateRouteStats(route_selector_, sec_done_us);
+                ESP_LOGI(kTag, "Opened Nemo Secondary Tunnel channel (open_ms=%ld)",
+                         static_cast<long>((sec_done_us - sec_t0_us) / 1000LL));
+                return true;
+            }
+            ESP_LOGW(kTag, "Nemo Secondary Tunnel unavailable (fallback=%d)",
+                     cfg_.fallback_to_xiaozhi ? 1 : 0);
+        }
+
+        if (!cfg_.fallback_to_xiaozhi || fallback_ == nullptr) {
+            if (!pending_primary_error_.empty()) {
+                SetError(pending_primary_error_);
+            }
             return false;
         }
+        ReleasePeersExcept(fallback_.get());
         ESP_LOGI(kTag, "Opening direct XiaoZhi fallback channel");
         const int64_t fb_t0_us = esp_timer_get_time();
         const bool opened = fallback_->OpenAudioChannel();
@@ -496,9 +583,11 @@ private:
     }
 
     std::unique_ptr<Protocol> primary_;
+    std::unique_ptr<Protocol> secondary_;
     std::unique_ptr<Protocol> fallback_;
     VoiceGatewayConfigNvs cfg_{};
     VoiceFallbackPolicy policy_{};
+    VoiceRouteSelector route_selector_{};
     mutable std::mutex channel_mutex_;
     Protocol* active_ = nullptr;
     std::atomic<bool> opening_primary_{false};
@@ -547,6 +636,7 @@ bool ResetVoiceGatewayConfig() {
         return true;
     }
     const esp_err_t err = nvs_erase_key(handle, kNvsKey);
+    nvs_erase_key(handle, kRouteNvsKey);
     if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) {
         const esp_err_t commit_err = nvs_commit(handle);
         nvs_close(handle);
@@ -558,6 +648,46 @@ bool ResetVoiceGatewayConfig() {
     }
     nvs_close(handle);
     return false;
+}
+
+VoiceRouteSecondaryNvs LoadVoiceRouteSecondary() {
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNs, NVS_READONLY, &handle) != ESP_OK) {
+        return MakeDefaultVoiceRouteSecondary();
+    }
+    VoiceRouteSecondaryNvs stored{};
+    size_t len = sizeof(stored);
+    const esp_err_t err = nvs_get_blob(handle, kRouteNvsKey, &stored, &len);
+    nvs_close(handle);
+    if (err != ESP_OK || len != sizeof(stored) || !ValidateVoiceRouteSecondary(stored)) {
+        return MakeDefaultVoiceRouteSecondary();
+    }
+    return stored;
+}
+
+bool SaveVoiceRouteSecondary(VoiceRouteSecondaryNvs route, const char* primary_ws_url, const char** out_err) {
+    FinalizeVoiceRouteSecondary(route);
+    if (!ValidateVoiceRouteSecondary(route, primary_ws_url, out_err)) {
+        return false;
+    }
+    if (!SaveVerifiedNvsBlob(kNvsNs, kRouteNvsKey, route)) {
+        if (out_err != nullptr) {
+            *out_err = "Route NVS write/verify failed";
+        }
+        return false;
+    }
+    return true;
+}
+
+bool ResetVoiceRouteSecondary() {
+    nvs_handle_t handle = 0;
+    if (nvs_open(kNvsNs, NVS_READWRITE, &handle) != ESP_OK) {
+        return true;
+    }
+    const esp_err_t err = nvs_erase_key(handle, kRouteNvsKey);
+    const esp_err_t commit_err = (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) ? nvs_commit(handle) : err;
+    nvs_close(handle);
+    return commit_err == ESP_OK;
 }
 
 void SetDeskbotLogicalDeviceId(const char* device_id) {
@@ -611,13 +741,29 @@ std::unique_ptr<Protocol> CreateDeskbotVoiceProtocol(bool ota_has_mqtt, bool ota
     override_cfg.hello_timeout_ms = cfg.hello_timeout_ms;
     override_cfg.extra_device_id = GetDeskbotLogicalDeviceId();
 
-    ESP_LOGI(kTag, "Voice transport: Nemo pilot (v%u, timeout=%ums, fallback=%u)",
+    const auto route_cfg = LoadVoiceRouteSecondary();
+    std::unique_ptr<Protocol> secondary;
+    if (route_cfg.secondary_ws_url[0] != '\0' &&
+        ValidateVoiceRouteSecondary(route_cfg, cfg.ws_url)) {
+        WebsocketOverrideConfig sec_cfg{};
+        sec_cfg.enabled = true;
+        sec_cfg.url = route_cfg.secondary_ws_url;
+        sec_cfg.token = cfg.token;
+        sec_cfg.version = cfg.protocol_version;
+        sec_cfg.hello_timeout_ms = cfg.hello_timeout_ms;
+        sec_cfg.extra_device_id = GetDeskbotLogicalDeviceId();
+        secondary = std::make_unique<WebsocketProtocol>(std::move(sec_cfg));
+    }
+
+    ESP_LOGI(kTag, "Voice transport: Nemo (v%u, timeout=%ums, secondary=%d, fallback=%u)",
              static_cast<unsigned>(cfg.protocol_version),
              static_cast<unsigned>(cfg.hello_timeout_ms),
+             secondary != nullptr ? 1 : 0,
              static_cast<unsigned>(cfg.fallback_to_xiaozhi));
     auto primary = std::make_unique<WebsocketProtocol>(std::move(override_cfg));
     auto fallback = CreateXiaozhiProtocol(ota_has_mqtt, ota_has_websocket);
-    return std::make_unique<FallbackVoiceProtocol>(std::move(primary), std::move(fallback), cfg);
+    return std::make_unique<FallbackVoiceProtocol>(
+        std::move(primary), std::move(secondary), std::move(fallback), cfg, route_cfg);
 }
 
 }  // namespace deskbot_fw

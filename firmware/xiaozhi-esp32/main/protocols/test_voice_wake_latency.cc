@@ -472,6 +472,69 @@ void TestInstantConnectPolicyAndQueuePreemption() {
     assert(resume_timed_out(true, kT0, kT0 + 1000000LL, kT0 + 5000000LL, 4000000LL));
 }
 
+void TestDirectProdRouteHysteresisAndSecondaryNvs() {
+    using deskbot_fw::FinalizeVoiceRouteSecondary;
+    using deskbot_fw::MakeDefaultVoiceRouteSecondary;
+    using deskbot_fw::ValidateVoiceRouteSecondary;
+    using deskbot_fw::VoiceRouteSecondaryNvs;
+    using deskbot_fw::VoiceRouteSelector;
+
+    // 1. Companion NVS validation (leaves cfg_v1 binary-unchanged).
+    VoiceRouteSecondaryNvs def = MakeDefaultVoiceRouteSecondary();
+    assert(ValidateVoiceRouteSecondary(def, "wss://voice-direct.chotdiy.store:8444/voice"));
+
+    VoiceRouteSecondaryNvs sec = def;
+    std::snprintf(sec.secondary_ws_url, sizeof(sec.secondary_ws_url), "wss://voice.chotdiy.store/voice");
+    FinalizeVoiceRouteSecondary(sec);
+    assert(ValidateVoiceRouteSecondary(sec, "wss://voice-direct.chotdiy.store:8444/voice"));
+    // Duplicate primary == secondary rejected.
+    assert(!ValidateVoiceRouteSecondary(sec, "wss://voice.chotdiy.store/voice"));
+    // Plaintext public URL rejected.
+    VoiceRouteSecondaryNvs bad = def;
+    std::snprintf(bad.secondary_ws_url, sizeof(bad.secondary_ws_url), "ws://voice.chotdiy.store/voice");
+    FinalizeVoiceRouteSecondary(bad);
+    assert(!ValidateVoiceRouteSecondary(bad, "wss://voice-direct.chotdiy.store:8444/voice"));
+    // Bad CRC rejected.
+    VoiceRouteSecondaryNvs corrupt = sec;
+    corrupt.crc32 ^= 0x01U;
+    assert(!ValidateVoiceRouteSecondary(corrupt, "wss://voice-direct.chotdiy.store:8444/voice"));
+
+    // 2. Hysteresis failover & exponential backoff recovery probes.
+    VoiceRouteSelector sel;
+    sel.Configure(/*has_secondary=*/true, /*threshold=*/2, /*base_cd_s=*/60, /*probe_s=*/180, /*hold_s=*/60);
+    constexpr int64_t kSec = 1000000LL;
+    int64_t t = 100 * kSec;
+    assert(sel.ShouldAttemptPrimary(t));
+
+    // Single transient failure does NOT demote Primary (hysteresis threshold = 2).
+    assert(!sel.OnPrimaryFailure(t));
+    assert(sel.ShouldAttemptPrimary(t));
+
+    // Second consecutive failure demotes Primary into 60s cooldown.
+    assert(sel.OnPrimaryFailure(t + 1 * kSec));
+    assert(!sel.ShouldAttemptPrimary(t + 30 * kSec));
+
+    // Secondary takes over; held during active turn & during stable_hold_sec.
+    sel.OnSecondarySuccess(t + 2 * kSec);
+    assert(sel.active() == VoiceRouteSelector::RouteTier::kSecondary);
+    assert(sel.secondary_failover_count() == 1U);
+    assert(!sel.ShouldProbePrimary(t + 65 * kSec, /*in_idle=*/false));
+    assert(!sel.ShouldProbePrimary(t + 50 * kSec, /*in_idle=*/true));
+    assert(sel.ShouldProbePrimary(t + 65 * kSec, /*in_idle=*/true));
+
+    // Failed probe doubles/extends cooldown (180s recovery_probe_sec) and keeps Secondary.
+    assert(sel.OnPrimaryFailure(t + 65 * kSec));
+    sel.OnSecondarySuccess(t + 66 * kSec);
+    assert(!sel.ShouldAttemptPrimary(t + 200 * kSec));
+    assert(sel.ShouldProbePrimary(t + 250 * kSec, /*in_idle=*/true));
+
+    // Successful probe resets streak & cooldown and restores Primary Direct.
+    sel.OnPrimarySuccess();
+    assert(sel.active() == VoiceRouteSelector::RouteTier::kPrimary);
+    assert(sel.primary_fail_streak() == 0U);
+    assert(sel.ShouldAttemptPrimary(t + 251 * kSec));
+}
+
 }  // namespace
 
 int main() {
@@ -483,6 +546,7 @@ int main() {
     TestCancelPreemptionSharedLifetimeAndStandbyState();
     TestWakeEarlySpeechTracker();
     TestInstantConnectPolicyAndQueuePreemption();
+    TestDirectProdRouteHysteresisAndSecondaryNvs();
     std::puts("voice_wake_latency_tests: PASS");
     return 0;
 }

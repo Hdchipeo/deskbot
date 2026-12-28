@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.deskbot.nemo-direct-logrotate</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/dangminhtam/.gemini/antigravity/worktrees/Deskbot-2/nemo_direct_prod_v1/services/nemo-voice-gateway/ops/nemo_log_rotate.sh</string>
+    </array>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StartInterval</key>
+    <integer>21600</integer>
+    <key>StandardOutPath</key>
+    <string>/Users/dangminhtam/Library/Logs/nemo-direct-logrotate.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/dangminhtam/Library/Logs/nemo-direct-logrotate.log</string>
+</dict>
+</plist>

@@ -1,3 +1,26 @@
+# Nemo Direct Gateway Production v1.0 (Mac mini M4) — Handoff
+
+- **Branch / Base SHA:** `feat/nemo-direct-prod-v1` (branched from frozen RC1 `0b2ba004b3a5dfa6fd33c1ce597384d196edaf35`, NOT merged, NOT pushed to `release/nemo-wave1-rc1-freeze`)
+- **Primary Route (Proposed, NOT published):** `wss://voice-direct.chotdiy.store:8444/voice` (DNS-only `A`, TTL `120`, DDNS-maintained, Mac mini M4 — no VPS)
+- **Secondary Fallback (Production Default Unchanged):** `wss://voice.chotdiy.store/voice` (Cloudflare Tunnel -> `127.0.0.1:8080`)
+- **Full Report & Runbook:** [Nemo_Direct_Gateway_Prod_v1_Implementation_and_Runbook.md](docs/release/Nemo_Direct_Gateway_Prod_v1_Implementation_and_Runbook.md)
+- **Verification Summary (Zero raw IPs/secrets):**
+  - Cloud D1 (`0015_voice_direct_route.sql` additive `ws_url_override` / `secondary_ws_url`, default `NULL`, admin-only): **32/32 PASS**
+  - Firmware 3-tier failover (`VoiceRouteSecondaryNvs` `route_v1` CRC32, `VoiceRouteSelector` hysteresis, `ReleasePeersExcept()` single-active-socket invariant, `cfg_v1` unchanged): host C++ ASan/UBSan **PASS** (ESP-IDF binary `nemo.26` not yet built)
+  - Gateway standby dedup (`supersede_idle_for_device()`, `1000 superseded`), TLS proxy (`bind_retry_s`, non-expiring prod mode), & Mac mini M4 ops suite (`ddns`, `tls_renew`, `health`, `log_rotate`, `launchd` plists `plutil -lint` OK): **76/76 PASS** (`75/76` batch + `1/1` fixed `test_single_device_standby_deduplication_on_failover`)
+  - Live local security & failure-mode validation (`192.168.1.7:8444 -> 127.0.0.1:8083`, torn down): **14/14 assertions PASS** (TLSv1.3, TLS 1.1 rejected, `/healthz` & `/internal/voice-dsp-preview` & wrong `Host` `404`, missing auth `401`, disallowed device `403`, forged token `1008:invalid_token`, 4th conn/IP `429`, `SIGHUP` zero-downtime cert reload, upstream down `502`, health script outage detection)
+- **Public Pilot Closure (`direct-db001.chotdiy.store:8444`):** Stopped `:8444`/`:8082`, removed `pilot_public_expiry.json`, deleted Cloudflare DNS record (`NXDOMAIN`), ports `:8444`/`:8082`/`:8083` CLOSED (`lsof` shows ONLY `:8080`, `:8081`, `:8443`).
+- **Frozen RC1 `2.6.0-nemo.25` (`0b2ba00`) Soak & CI:**
+  - DB-001 24h mixed-load soak (`task-724`, Tunnel `:8080`): **Checkpoint 0 READY & CONVERGED** (`2026-12-29T02:10:14+07:00`, `12` turns / `11` woken, `p0_idle_5m` `300 s`: `usage_delta_sec=0`, `usage_delta_sessions=0`, `idle_pings=11`, `0` resets/`1006`/`ping_timeout`, `faults=[]`, `largest_dma_t1=t12=12,800 B`, `largest_dma_floor=11,264 B`). 24h soak continuing.
+  - GH Actions (`origin/release/nemo-wave1-rc1-freeze`): Unified CI `52363588051` **success**, Android `52363588131` **success** (`18078309491`), iOS `52363587991` **queued**.
+- **`EAGAIN` (`errno=11`) 8,192 B OTA Stall Root Cause:** `deskbot_sd_http.h:22,24,90` (`timeout_ms=20000`, `buffer_size=1024`, collapses negative reads to `ESP_FAIL`) + `deskbot_nemo_ota.cc:176` (single-shot abort, no retry) + `esp32-s3-touch-amoled-1.75-deskbot.cc:3605` (Instant Connect standby WS stays active during `kDeviceStateUpgrading`). Plan fix in `2.6.0-nemo.26`.
+- **Tóm tắt tiếng Việt & Pending Gates:**
+  - Code, unit test (Cloud 32/32, FW ASan/UBSan PASS, Gateway/TLS/Ops 76/76) và kiểm thử bảo mật cục bộ (14/14 PASS) đã sẵn sàng trên `feat/nemo-direct-prod-v1`. **Chưa** mở DNS, **chưa** bật port-forward, **chưa** nạp `launchd` công khai. Fleet OTA vẫn **tắt** (`enabled=0`), DB-002/003/004 không đổi, Graphics V2 **OFF**, XiaoZhi selectable.
+  - **Cần chủ thiết bị xác nhận/cung cấp trước cutover:** (1) Phê duyệt ingress cố định `voice-direct.chotdiy.store:8444` (`TCP 8444 -> 192.168.1.7:8444`, chỉ DB-001 canary); (2) Tắt/xóa rule pilot cũ `NemoDB01-Pilot` trên router ZTE ZXHN F670Y; (3) Khuyến nghị cắm dây Ethernet `en0` (`d0:11:e5:82:76:0d`) hoặc xác nhận `en1` `Private Wi-Fi Address = Fixed` (`f6:14:f2:b0:26:a8`); (4) Cấp token Cloudflare `DNS:Edit` tối thiểu quyền vào `~/.config/nemo-voice-gateway/direct-prod/cf_dns.env`.
+  - **Hạng mục kỹ thuật trước khi bật chạy tự động dài hạn:** Nối client Python `acme_dns01.py` (đã kiểm chứng ở P2) vào `ops/nemo_tls_renew.py` (máy chưa cài `certbot`/`acme.sh`/`lego`), và cập nhật `com.deskbot.nemo-voice-gateway.plist` (`:8080`) sang code Direct Prod v1.0 để kích hoạt `supersede_idle_for_device()`.
+
+---
+
 # Nemo RC3 Overview & UI/UX Standard v1.0 — Handoff
 
 - **Branch / PR:** `nemo_ui_ux_standards` → [Draft PR #9](https://github.com/Hdchipeo/deskbot/pull/9) (`release/nemo-unified-rc3-db001`), code commit **`263d5c3`** (RC3 `4329c3a` + UI/UX v1.0 + wake-greeting hotfix `c7fcd36`, 0 conflicts)

@@ -392,4 +392,199 @@ private:
     int64_t cooldown_until_us_ = 0;
 };
 
+// Companion NVS config (nemo_voice/route_v1). Keeps cfg_v1 100% binary-unchanged.
+constexpr uint32_t kVoiceRouteSecondaryMagic = 0x4E565231U;  // "NVR1"
+constexpr uint16_t kVoiceRouteSecondaryVersion = 1U;
+constexpr uint8_t kVoiceRouteDefaultFailoverThreshold = 2U;
+constexpr uint16_t kVoiceRouteDefaultRecoveryProbeSec = 180U;
+constexpr uint16_t kVoiceRouteDefaultStableHoldSec = 60U;
+
+struct VoiceRouteSecondaryNvs {
+    uint32_t magic = kVoiceRouteSecondaryMagic;
+    uint16_t version = kVoiceRouteSecondaryVersion;
+    uint8_t failover_threshold = kVoiceRouteDefaultFailoverThreshold;
+    uint8_t reserved = 0U;
+    uint16_t recovery_probe_sec = kVoiceRouteDefaultRecoveryProbeSec;
+    uint16_t stable_hold_sec = kVoiceRouteDefaultStableHoldSec;
+    char secondary_ws_url[128]{};
+    uint32_t crc32 = 0U;
+};
+
+static_assert(sizeof(VoiceRouteSecondaryNvs) <= 160U,
+              "VoiceRouteSecondaryNvs must remain compact for NVS and ESP32 stack frames");
+
+inline uint32_t ComputeVoiceRouteSecondaryCrc(const VoiceRouteSecondaryNvs& r) {
+    return VoiceGatewayCrc32(&r, offsetof(VoiceRouteSecondaryNvs, crc32));
+}
+
+inline void FinalizeVoiceRouteSecondary(VoiceRouteSecondaryNvs& r) {
+    r.magic = kVoiceRouteSecondaryMagic;
+    r.version = kVoiceRouteSecondaryVersion;
+    r.reserved = 0U;
+    r.secondary_ws_url[sizeof(r.secondary_ws_url) - 1U] = '\0';
+    r.crc32 = ComputeVoiceRouteSecondaryCrc(r);
+}
+
+inline VoiceRouteSecondaryNvs MakeDefaultVoiceRouteSecondary() {
+    VoiceRouteSecondaryNvs r{};
+    FinalizeVoiceRouteSecondary(r);
+    return r;
+}
+
+inline bool ValidateVoiceRouteSecondary(const VoiceRouteSecondaryNvs& r,
+                                        const char* primary_ws_url = nullptr,
+                                        const char** out_err = nullptr) {
+    auto fail = [&](const char* msg) {
+        if (out_err != nullptr) {
+            *out_err = msg;
+        }
+        return false;
+    };
+    if (r.magic != kVoiceRouteSecondaryMagic || r.version != kVoiceRouteSecondaryVersion) {
+        return fail("Invalid secondary route header");
+    }
+    if (r.crc32 != ComputeVoiceRouteSecondaryCrc(r)) {
+        return fail("Secondary route CRC mismatch");
+    }
+    if (r.failover_threshold < 1U || r.failover_threshold > 5U) {
+        return fail("failover_threshold must be 1..5");
+    }
+    if (r.recovery_probe_sec < 30U || r.recovery_probe_sec > 1800U) {
+        return fail("recovery_probe_sec must be 30..1800");
+    }
+    if (r.stable_hold_sec < 10U || r.stable_hold_sec > 600U) {
+        return fail("stable_hold_sec must be 10..600");
+    }
+    if (std::memchr(r.secondary_ws_url, '\0', sizeof(r.secondary_ws_url)) == nullptr) {
+        return fail("Unterminated secondary_ws_url");
+    }
+    if (r.secondary_ws_url[0] != '\0') {
+        if (!ValidateVoiceWsUrl(r.secondary_ws_url, out_err)) {
+            return false;
+        }
+        if (primary_ws_url != nullptr && primary_ws_url[0] != '\0' &&
+            std::strcmp(r.secondary_ws_url, primary_ws_url) == 0) {
+            return fail("secondary_ws_url matches primary ws_url");
+        }
+    }
+    return true;
+}
+
+// Pure host-testable 3-tier route selector with hysteresis (Primary Direct -> Secondary Tunnel -> Tertiary XiaoZhi).
+// Never switches mid-turn and guarantees single active socket ownership.
+class VoiceRouteSelector {
+public:
+    enum class RouteTier : uint8_t {
+        kNone = 0,
+        kPrimary = 1,
+        kSecondary = 2,
+        kTertiary = 3,
+    };
+
+    void Configure(bool has_secondary,
+                   uint8_t failover_threshold = kVoiceRouteDefaultFailoverThreshold,
+                   uint16_t base_cooldown_sec = 60U,
+                   uint16_t recovery_probe_sec = kVoiceRouteDefaultRecoveryProbeSec,
+                   uint16_t stable_hold_sec = kVoiceRouteDefaultStableHoldSec) {
+        has_secondary_ = has_secondary;
+        failover_threshold_ = failover_threshold < 1U ? 1U : failover_threshold;
+        base_cooldown_sec_ = base_cooldown_sec < 5U ? 5U : base_cooldown_sec;
+        recovery_probe_sec_ = recovery_probe_sec < 30U ? 30U : recovery_probe_sec;
+        stable_hold_sec_ = stable_hold_sec < 10U ? 10U : stable_hold_sec;
+    }
+
+    bool ShouldAttemptPrimary(int64_t now_us) const {
+        return now_us >= primary_cooldown_until_us_;
+    }
+
+    bool ShouldProbePrimary(int64_t now_us, bool in_idle) const {
+        if (!in_idle || !has_secondary_ || active_ != RouteTier::kSecondary) {
+            return false;
+        }
+        const int64_t hold_us = static_cast<int64_t>(stable_hold_sec_) * 1000000LL;
+        if (now_us < secondary_since_us_ + hold_us) {
+            return false;
+        }
+        return now_us >= primary_cooldown_until_us_;
+    }
+
+    void OnPrimarySuccess() {
+        primary_fail_streak_ = 0U;
+        demote_count_ = 0U;
+        primary_cooldown_until_us_ = 0;
+        active_ = RouteTier::kPrimary;
+    }
+
+    // Returns true when Primary is newly demoted into cooldown (hysteresis threshold reached).
+    bool OnPrimaryFailure(int64_t now_us) {
+        ++primary_fail_streak_;
+        if (active_ == RouteTier::kPrimary) {
+            active_ = RouteTier::kNone;
+        }
+        if (primary_fail_streak_ < failover_threshold_) {
+            return false;
+        }
+        // Exponential backoff capped at 300s (60s -> 120s -> 240s -> 300s).
+        uint32_t cd_s = base_cooldown_sec_;
+        for (uint32_t i = 0; i < demote_count_ && cd_s < 300U; ++i) {
+            cd_s = cd_s * 2U;
+        }
+        if (cd_s > 300U) {
+            cd_s = 300U;
+        }
+        if (cd_s < recovery_probe_sec_ && demote_count_ > 0U) {
+            cd_s = recovery_probe_sec_ > 300U ? 300U : recovery_probe_sec_;
+        }
+        ++demote_count_;
+        primary_cooldown_until_us_ = now_us + static_cast<int64_t>(cd_s) * 1000000LL;
+        return true;
+    }
+
+    void OnSecondarySuccess(int64_t now_us) {
+        if (active_ != RouteTier::kSecondary) {
+            ++secondary_failover_count_;
+            secondary_since_us_ = now_us;
+        }
+        active_ = RouteTier::kSecondary;
+    }
+
+    void OnTertiarySuccess() {
+        ++tertiary_fallback_count_;
+        active_ = RouteTier::kTertiary;
+    }
+
+    void OnChannelClosed() {
+        active_ = RouteTier::kNone;
+    }
+
+    RouteTier active() const { return active_; }
+    uint32_t primary_fail_streak() const { return primary_fail_streak_; }
+    uint32_t secondary_failover_count() const { return secondary_failover_count_; }
+    uint32_t tertiary_fallback_count() const { return tertiary_fallback_count_; }
+    int64_t primary_cooldown_until_us() const { return primary_cooldown_until_us_; }
+
+    static const char* TierName(RouteTier t) {
+        switch (t) {
+            case RouteTier::kPrimary: return "primary_direct";
+            case RouteTier::kSecondary: return "secondary_tunnel";
+            case RouteTier::kTertiary: return "xiaozhi";
+            default: return "idle";
+        }
+    }
+
+private:
+    bool has_secondary_ = false;
+    uint8_t failover_threshold_ = kVoiceRouteDefaultFailoverThreshold;
+    uint16_t base_cooldown_sec_ = 60U;
+    uint16_t recovery_probe_sec_ = kVoiceRouteDefaultRecoveryProbeSec;
+    uint16_t stable_hold_sec_ = kVoiceRouteDefaultStableHoldSec;
+    RouteTier active_ = RouteTier::kNone;
+    uint32_t primary_fail_streak_ = 0U;
+    uint32_t demote_count_ = 0U;
+    uint32_t secondary_failover_count_ = 0U;
+    uint32_t tertiary_fallback_count_ = 0U;
+    int64_t primary_cooldown_until_us_ = 0;
+    int64_t secondary_since_us_ = 0;
+};
+
 }  // namespace deskbot_fw

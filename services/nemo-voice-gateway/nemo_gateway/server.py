@@ -458,6 +458,7 @@ class Gateway:
         self.cfg = cfg
         self._active_sessions = set()
         self._idle_connections = set()
+        self._idle_device_ws = {}  # device_id -> (session_id, ws) for failover standby dedup
         self._active_previews = 0
         self.factory = provider_factory
         self._control_client = control_client
@@ -1351,24 +1352,48 @@ class Gateway:
                     await ws.close(1008, 'unsupported hello')
                     return
 
+                async def supersede_idle_for_device(dev_id):
+                    if not dev_id:
+                        return
+                    prev = self._idle_device_ws.get(dev_id)
+                    if prev is None:
+                        return
+                    prev_sid, prev_ws = prev
+                    if prev_sid == session_id:
+                        return
+                    self._idle_device_ws.pop(dev_id, None)
+                    self._idle_connections.discard(prev_sid)
+                    log.info('session=%s superseded idle standby=%s for device=%s', session_id, prev_sid, dev_id)
+                    try:
+                        await asyncio.wait_for(prev_ws.close(1000, 'superseded'), timeout=0.5)
+                    except Exception:
+                        pass
+
                 def try_acquire_active_slot():
                     if session_id in self._active_sessions:
                         return True
                     if len(self._active_sessions) >= self.cfg.max_concurrent_sessions:
                         return False
                     self._idle_connections.discard(session_id)
+                    if authorized_device_id and (self._idle_device_ws.get(authorized_device_id) or (None,))[0] == session_id:
+                        self._idle_device_ws.pop(authorized_device_id, None)
                     self._active_sessions.add(session_id)
                     return True
 
                 def move_to_idle_slot():
                     self._active_sessions.discard(session_id)
                     if session_id in self._idle_connections:
+                        if authorized_device_id:
+                            self._idle_device_ws[authorized_device_id] = (session_id, ws)
                         return True
                     if len(self._idle_connections) >= self.cfg.max_idle_connections:
                         return False
                     self._idle_connections.add(session_id)
+                    if authorized_device_id:
+                        self._idle_device_ws[authorized_device_id] = (session_id, ws)
                     return True
 
+                await supersede_idle_for_device(authorized_device_id)
                 if preconnect_requested:
                     if not move_to_idle_slot():
                         close_reason = 'idle_capacity_full'
@@ -2722,6 +2747,8 @@ class Gateway:
             duration_sec = max(0, int(round(duration_s)))
             self._active_sessions.discard(session_id)
             self._idle_connections.discard(session_id)
+            if authorized_device_id and (self._idle_device_ws.get(authorized_device_id) or (None,))[0] == session_id:
+                self._idle_device_ws.pop(authorized_device_id, None)
             if session_instant_connect:
                 await report_active_usage_segment(close_reason)
             elif close_reason == 'hello_timeout' and counters['provider_sessions'] == 0:

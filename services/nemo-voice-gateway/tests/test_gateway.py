@@ -3545,6 +3545,70 @@ class InstantConnectTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_single_device_standby_deduplication_on_failover(self):
+        from websockets.exceptions import ConnectionClosed
+
+        secret = 's' * 32
+        tok = derive_device_token(secret, 'deskbot-01', 1)
+        usage_posts = []
+        created = 0
+
+        class CountingProvider(MockProvider):
+            def __init__(self, *args, **kwargs):
+                nonlocal created
+                created += 1
+                super().__init__(*args, **kwargs)
+
+        async def control_post(path, payload, timeout=4.0):
+            if path == '/api/internal/voice-gateway/authorize':
+                return 200, {
+                    'ok': True, 'allowed': True, 'device_id': 'deskbot-01',
+                    'remaining_device_sec': 3600, 'remaining_fleet_sec': 3600,
+                    'config': {'model': 'gemini-live-1', 'language': 'vi-VN', 'voice': '', 'preset': 'vi_general', 'idle_seconds': 20, 'max_seconds': 300},
+                }
+            if path == '/api/internal/voice-gateway/usage':
+                usage_posts.append(payload)
+            return 200, {'ok': True}
+
+        cfg = Config(
+            TOKEN, port=0, idle_seconds=20, max_seconds=300,
+            provider_idle_seconds=2, warm_standby_seconds=15,
+            instant_connect=True, instant_connect_devices=('deskbot-01',),
+            heartbeat_seconds=5, max_concurrent_sessions=2, max_idle_connections=2,
+            device_allowlist=('deskbot-01',),
+            control_url='http://127.0.0.1:9', control_secret=secret,
+        )
+        gw, srv, url = await self._start(cfg, factory=CountingProvider, control_post=control_post)
+        hdrs = {'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'}
+        hello = json.dumps({
+            'type': 'hello', 'version': 2, 'transport': 'websocket', 'preconnect': True,
+            'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+        })
+        try:
+            async with connect(url, additional_headers=hdrs) as ws1:
+                await ws1.send(hello)
+                r1 = json.loads(await asyncio.wait_for(ws1.recv(), 2))
+                self.assertEqual(r1['type'], 'hello')
+                self.assertEqual(gw.idle_count, 1)
+                # Simulate failover reconnect on a second socket while ws1 is still lingering in standby.
+                async with connect(url, additional_headers=hdrs) as ws2:
+                    await ws2.send(hello)
+                    r2 = json.loads(await asyncio.wait_for(ws2.recv(), 2))
+                    self.assertEqual(r2['type'], 'hello')
+                    await asyncio.sleep(0.1)
+                    # Only ONE idle standby socket may exist for deskbot-01; ws1 must be closed (1000 superseded).
+                    self.assertEqual(gw.idle_count, 1)
+                    with self.assertRaises(ConnectionClosed) as ctx:
+                        await asyncio.wait_for(ws1.recv(), 2)
+                    self.assertEqual(ctx.exception.code, 1000)
+                    self.assertEqual(ctx.exception.reason, 'superseded')
+            await asyncio.sleep(0.1)
+            self.assertEqual(created, 0)
+            self.assertEqual(usage_posts, [])
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
 
 if __name__ == '__main__':
     unittest.main()

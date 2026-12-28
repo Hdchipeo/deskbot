@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.deskbot.nemo-direct-tls-renew</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>/Users/dangminhtam/.gemini/antigravity/worktrees/Deskbot-2/nemo_direct_prod_v1/services/nemo-voice-gateway/ops/nemo_tls_renew.py</string>
+    </array>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StartInterval</key>
+    <integer>43200</integer>
+    <key>StandardOutPath</key>
+    <string>/Users/dangminhtam/Library/Logs/nemo-direct-tls-renew.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/dangminhtam/Library/Logs/nemo-direct-tls-renew.log</string>
+</dict>
+</plist>
