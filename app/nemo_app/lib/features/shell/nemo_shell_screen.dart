@@ -274,6 +274,8 @@ class _AppleStyleTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.nemoColors;
+    const labelSize = 10.5;
+    final scaledLabel = MediaQuery.textScalerOf(context).scale(labelSize);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: c.surface,
@@ -282,7 +284,7 @@ class _AppleStyleTabBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 60,
+          height: 60 + (scaledLabel - labelSize).clamp(0.0, double.infinity) * 3,
           child: Row(
             children: List.generate(tabs.length, (idx) {
               final tab = tabs[idx];
@@ -293,6 +295,8 @@ class _AppleStyleTabBar extends StatelessWidget {
                   button: true,
                   selected: selected,
                   label: tab.label,
+                  onTap: () => onSelected(idx),
+                  excludeSemantics: true,
                   child: InkWell(
                     onTap: () => onSelected(idx),
                     splashColor: Colors.transparent,
@@ -308,10 +312,11 @@ class _AppleStyleTabBar extends StatelessWidget {
                         const SizedBox(height: 3),
                         Text(
                           tab.label,
-                          maxLines: 1,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: labelSize,
                             fontWeight:
                                 selected ? FontWeight.w600 : FontWeight.w500,
                             letterSpacing: -0.1,

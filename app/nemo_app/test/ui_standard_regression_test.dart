@@ -100,7 +100,7 @@ void main() {
       isNull,
     );
     final usb = NemoPowerStatus.fromTelemetry(
-      const {'batt': 0, 'external_power_good': true},
+      const {'batt': 0, 'ext_pwr': true},
       online: true,
     );
     expect(usb?.label, 'Nguồn USB');
@@ -142,7 +142,8 @@ void main() {
               authControllerProvider.overrideWith((_) => _Auth(api)),
               deviceControllerProvider.overrideWith(
                 (_) => _Device(api, ws, telemetry: const {
-                  'voice_state': 'listening',
+                  'voice_state': 'idle',
+                  'scenario': 'act_painting',
                   'batt': 0,
                   'external_power_good': true,
                   'sd_mounted': true,
@@ -159,7 +160,9 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(tester.takeException(), isNull);
-          expect(find.text('Đang lắng nghe'), findsOneWidget);
+          expect(find.text('Hội thoại đang nghỉ'), findsOneWidget);
+          expect(find.text('Kịch bản đang chạy'), findsOneWidget);
+          expect(find.text('Vẽ tranh trên giá vẽ'), findsOneWidget);
           expect(find.text('Nguồn USB'), findsOneWidget);
           expect(find.text('0%'), findsNothing);
           expect(find.text('Khám phá Nemo'), findsOneWidget);
@@ -177,6 +180,27 @@ void main() {
           expect(find.text('Thông báo & nhạc'), findsOneWidget);
           expect(find.text('Cập nhật firmware'), findsOneWidget);
           expect(tester.takeException(), isNull);
+
+          if (width == 390 && brightness == Brightness.dark) {
+            await tester.tapAt(const Offset(10, 400));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Tùy chỉnh'));
+            await tester.pumpAndSettle();
+            final soundHeading = find.text('Âm thanh & Chuyển động');
+            await tester.scrollUntilVisible(
+              soundHeading,
+              300,
+              scrollable: find.descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              ).first,
+            );
+            final textColor = tester.widget<Text>(soundHeading).style!.color!;
+            final contrast = (textColor.computeLuminance() + 0.05) /
+                (NemoColors.dark.surface.computeLuminance() + 0.05);
+            expect(contrast, greaterThanOrEqualTo(4.5));
+            expect(tester.takeException(), isNull);
+          }
         },
       );
     }
@@ -200,7 +224,7 @@ void main() {
         wsClientProvider.overrideWithValue(ws),
         authControllerProvider.overrideWith((_) => _Auth(api)),
         deviceControllerProvider.overrideWith(
-          (_) => _Device(api, ws, telemetry: const {'voice_state': 'idle'}),
+          (_) => _Device(api, ws, telemetry: const {'voice_state': 'unknown'}),
         ),
       ],
       child: MaterialApp(
@@ -216,6 +240,8 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expect(find.text('Chưa rõ trạng thái hội thoại'), findsOneWidget);
+    expect(find.text('Hội thoại đang nghỉ'), findsNothing);
     expect(find.text('Khám phá Nemo'), findsOneWidget);
     expect(find.text('Chạy kịch bản'), findsOneWidget);
   });

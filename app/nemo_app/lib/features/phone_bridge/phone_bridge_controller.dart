@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -69,10 +70,12 @@ class PhoneBridgeController extends StateNotifier<PhoneBridgeState> {
         super(const PhoneBridgeState()) {
     _restoreNativeSettings();
     _wsEventSub = _ws.events.listen(_onWsEvent);
-    _nativeEventSub = _nativeEventChannel.receiveBroadcastStream().listen(
-          _onNativeEvent,
-          onError: (_) {},
-        );
+    if (!kIsWeb) {
+      _nativeEventSub = _nativeEventChannel.receiveBroadcastStream().listen(
+            _onNativeEvent,
+            onError: (_) {},
+          );
+    }
   }
 
   static const MethodChannel _methodChannel =

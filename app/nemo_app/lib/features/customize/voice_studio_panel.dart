@@ -52,6 +52,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   VoiceConversation _conversation =
       (role: 'vi_general', language: 'vi-VN', personality: '');
   int? _editVersion, _lastSavedVersion, _playing, _paused;
+  int _connectionGeneration = 0;
+  bool _ackFresh = false;
   int _playGeneration = 0;
   final Map<String, Map<bool, Uint8List>> _previewCache = {};
   final Set<String> _previewAttempted = {}, _previewLoading = {};
@@ -79,10 +81,28 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     _connection = widget.ws.connectionStates.listen((state) {
       if (state == WsConnectionState.connected) unawaited(_refresh());
       if (state != WsConnectionState.connected) {
+        _invalidateAck();
         _clearAudio();
         if (mounted && !_accessLost) setState(() {});
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant VoiceStudioPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.online == oldWidget.online) return;
+    _invalidateAck();
+    if (widget.online) {
+      unawaited(_refresh());
+    } else {
+      _clearAudio();
+    }
+  }
+
+  void _invalidateAck() {
+    _connectionGeneration++;
+    _ackFresh = false;
   }
 
   @override
@@ -185,6 +205,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       return;
     }
     if (!fromSave) setState(() => _busy = true);
+    final connectionGeneration = _connectionGeneration;
     try {
       final results = await Future.wait<Object>([
         widget.api.read(widget.deviceId, _scope),
@@ -207,6 +228,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
         _accessLost = false;
         _legacy = false;
         _readError = null;
+        _ackFresh =
+            widget.online && connectionGeneration == _connectionGeneration;
         _config = config;
         _catalog = presets;
         _savedAwaitingRead = null;
@@ -229,6 +252,10 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
             }
           }
           if (!_wakeGreetingEdited) _wakeGreeting = config.wakeGreetingEnabled;
+          _modeEdited = _mode != config.mode;
+          _presetEdited = _presetId != config.presetId;
+          _overrideEdited = _override != config.override;
+          _wakeGreetingEdited = _wakeGreeting != config.wakeGreetingEnabled;
           if (conflict) _editVersion = config.version;
         }
         if (previous?.desired['snapshot_hash'] !=
@@ -238,7 +265,9 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           _clearAudio();
         }
         if (conflict && hadEdits) {
-          _notice = 'Cấu hình đã đổi ở nơi khác. Kiểm tra rồi bấm Áp dụng lại.';
+          _notice = _dirty
+              ? 'Cấu hình đã đổi ở nơi khác. Kiểm tra rồi bấm Áp dụng lại.'
+              : 'Đã tải cấu hình mới nhất.';
         }
       });
       unawaited(_prefetch(presets));
@@ -488,7 +517,10 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
         ? _findPreset(
             desiredId, awaiting == null ? config.desired['revision'] : null)
         : null;
-    final status = config.status(online: widget.online);
+    final status = config.status(
+      online: widget.online && _ackFresh && _readError == null,
+    );
+    final confirmed = status != VoiceStudioStatus.pending && awaiting == null;
     final pending = awaiting != null ||
         (activeMode == 'nemo_pilot' &&
             status == VoiceStudioStatus.pending &&
@@ -499,30 +531,36 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
         status == VoiceStudioStatus.original ? status.label : 'Đang dùng';
 
     final statuses = <String, String>{
-      if (widget.online && activeMode == 'nemo_pilot' && desired != null && pending)
+      if (widget.online && desired != null && pending)
         desired.id: 'Chờ áp dụng',
-      if (widget.online &&
-          activeMode == 'nemo_pilot' &&
-          desired != null &&
-          !pending &&
-          config.matchingAck)
+      if (desired != null && confirmed)
         desired.id: currentLabel,
     };
 
     // Single concise truthful sync summary line below the list.
+    final lastConfirmed = awaiting == null &&
+            config.status(online: true) == VoiceStudioStatus.applied
+        ? (desired == null
+            ? (desiredId == null ? 'Giọng mặc định' : null)
+            : _friendlyName(desired))
+        : null;
     final String? syncLine = !widget.online
-        ? 'Ngoại tuyến · Đang hiển thị cấu hình đã lưu'
+        ? lastConfirmed == null
+            ? 'Ngoại tuyến · Đang hiển thị cấu hình đã lưu'
+            : 'Ngoại tuyến · Xác nhận gần nhất: $lastConfirmed'
         : activeMode == 'xiaozhi'
             ? 'Đã chọn XiaoZhi · Áp dụng ở phiên kế tiếp'
             : desired == null && pending
                 ? (desiredId == null
                     ? 'Chờ áp dụng · Giọng mặc định'
                     : 'Chờ áp dụng')
-                : desired == null && config.matchingAck
+                : desired == null && confirmed
                     ? (desiredId == null
                         ? 'Giọng mặc định · $currentLabel'
                         : currentLabel)
-                    : null;
+                    : desiredId == null && !confirmed
+                        ? 'Giọng mặc định · Chưa xác nhận'
+                        : null;
 
     final presets = _choices(_catalog);
     final xiaoZhiActive = activeMode == 'xiaozhi';
@@ -541,10 +579,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
               preset,
               sync: statuses[preset.id],
               activeConfirmed: !xiaoZhiActive &&
-                  !_modeEdited &&
-                  !_presetEdited &&
                   desired?.id == preset.id &&
-                  config.matchingAck,
+                  confirmed,
             ),
           ],
           if (presets.isNotEmpty)
@@ -552,7 +588,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           _xiaoZhiRow(
             context,
             selected: xiaoZhiDraftSelected,
-            active: xiaoZhiActive && !xiaoZhiDraftSelected,
+            active: xiaoZhiActive && !xiaoZhiDraftSelected && awaiting == null,
           ),
         ]),
       ),
@@ -580,14 +616,11 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     required String? sync,
     required bool activeConfirmed,
   }) {
-    final c = context.nemoColors;
-    final textTheme = Theme.of(context).textTheme;
-    final draftSelected =
-        (_presetEdited || _modeEdited) &&
+    final config = _config!;
+    final colors = context.nemoColors;
+    final draftSelected = (_presetEdited || _modeEdited) &&
         _mode == 'nemo_pilot' &&
-        preset.id == _presetId;
-    final inUse =
-        sync == 'Đang dùng' || sync == VoiceStudioStatus.original.label;
+        preset.id == (_presetId ?? config.desired['preset_id']);
     final listening = _audition?.id == preset.id;
     final sampleKey = _sampleKey(preset);
     final matchesConversation = _previewMatchesConversation(preset);
@@ -596,253 +629,203 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     final playing = listening && _playing != null;
     final name = _friendlyName(preset);
 
-    final VoidCallback? select = !_canEdit
-        ? null
-        : () => setState(() {
-              _clearAudio();
-              _mode = 'nemo_pilot';
-              _modeEdited = _mode != _config?.mode;
-              _presetId = preset.id;
-              _presetEdited = _presetId != _config?.presetId ||
-                  _config?.pinnedRevision != null;
-            });
+    return _choiceRow(
+      context,
+      id: preset.id,
+      name: name,
+      draftSelected: draftSelected,
+      confirmed: activeConfirmed,
+      sync: sync,
+      previewUnavailable: !ready && !loading,
+      onSelect: () {
+        _clearAudio();
+        _mode = 'nemo_pilot';
+        _modeEdited = _mode != config.mode;
+        final savedChoice = config.presetId ?? config.desired['preset_id'];
+        _presetId = preset.id == savedChoice ? config.presetId : preset.id;
+        _presetEdited = _presetId != config.presetId;
+      },
+      preview: IconButton(
+        key: ValueKey('voice-listen-${preset.id}'),
+        tooltip: loading
+            ? 'Đang tải mẫu $name'
+            : !ready
+                ? 'Chưa có mẫu nghe thử'
+                : playing
+                    ? 'Tạm dừng $name'
+                    : listening && _paused != null
+                        ? 'Phát tiếp $name'
+                        : 'Nghe thử $name',
+        style: _previewButtonStyle(colors.accentText),
+        onPressed: ready && !loading ? () => _listen(preset) : null,
+        icon: loading
+            ? SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: colors.accentText,
+                ),
+              )
+            : Icon(
+                playing
+                    ? Icons.pause_circle_outline_rounded
+                    : Icons.play_circle_outline_rounded,
+                size: 24,
+              ),
+      ),
+    );
+  }
+
+  /// Explicit legacy engine selection. Published Gemini previews belong only
+  /// to the presets that supplied them.
+  Widget _xiaoZhiRow(
+    BuildContext context, {
+    required bool selected,
+    required bool active,
+  }) {
+    return _choiceRow(
+      context,
+      id: 'xiaozhi',
+      name: 'XiaoZhi (DeepSeek)',
+      draftSelected: selected,
+      confirmed: active,
+      sync: active ? 'Đã chọn' : null,
+      previewUnavailable: true,
+      onSelect: () {
+        _clearAudio();
+        _mode = 'xiaozhi';
+        _modeEdited = _mode != _config!.mode;
+        _presetId = _config!.presetId;
+        _presetEdited = false;
+      },
+      preview: IconButton(
+        key: const ValueKey('voice-listen-xiaozhi'),
+        tooltip: 'Chưa hỗ trợ nghe thử',
+        style: _previewButtonStyle(context.nemoColors.accentText),
+        onPressed: null,
+        icon: const Icon(Icons.play_disabled_rounded, size: 24),
+      ),
+    );
+  }
+
+  ButtonStyle _previewButtonStyle(Color foreground) => IconButton.styleFrom(
+        foregroundColor: foreground,
+        minimumSize: const Size.square(NemoTheme.minTouchTarget),
+        tapTargetSize: MaterialTapTargetSize.padded,
+      );
+
+  Widget _choiceRow(
+    BuildContext context, {
+    required String id,
+    required String name,
+    required bool draftSelected,
+    required bool confirmed,
+    required String? sync,
+    required bool previewUnavailable,
+    required VoidCallback onSelect,
+    required Widget preview,
+  }) {
+    final colors = context.nemoColors;
+    final textTheme = Theme.of(context).textTheme;
+    final select = _canEdit ? () => setState(onSelect) : null;
+    final title = Text(
+      name,
+      style: textTheme.titleSmall?.copyWith(
+        fontSize: 16,
+        color: colors.textPrimary,
+      ),
+    );
+    final indicator = sync != null
+        ? DecoratedBox(
+            key: ValueKey('voice-row-badge-$id'),
+            decoration: BoxDecoration(
+              color: confirmed ? colors.accentWash : colors.subtleSurface,
+              borderRadius: BorderRadius.circular(NemoTheme.radiusControl),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Text(
+                sync,
+                key: ValueKey('voice-row-sync-$id'),
+                style: textTheme.labelSmall?.copyWith(
+                  color: confirmed ? colors.accentText : colors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          )
+        : draftSelected
+            ? Icon(
+                Icons.check_rounded,
+                key: ValueKey('voice-row-draft-$id'),
+                size: 20,
+                color: colors.accentText,
+              )
+            : null;
 
     return Material(
-      color: draftSelected ? c.accentWash : Colors.transparent,
+      color: draftSelected ? colors.accentWash : Colors.transparent,
       borderRadius: BorderRadius.circular(NemoTheme.radiusControl),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Semantics(
               button: true,
               enabled: select != null,
-              selected: draftSelected || activeConfirmed,
+              selected: draftSelected || confirmed,
               label: [
                 name,
                 if (draftSelected) 'Đã chọn, chưa lưu',
-                if (!ready && !loading) 'Chưa có mẫu nghe thử',
+                if (previewUnavailable) 'Chưa có mẫu nghe thử',
                 if (sync != null) sync,
               ].join('. '),
               liveRegion: sync != null,
               onTap: select,
               excludeSemantics: true,
               child: InkWell(
-                key: ValueKey('voice-preset-${preset.id}'),
+                key: ValueKey('voice-preset-$id'),
                 onTap: select,
+                focusColor: colors.accentText.withValues(alpha: 0.18),
                 borderRadius: BorderRadius.circular(NemoTheme.radiusControl),
                 child: Container(
+                  alignment: Alignment.centerLeft,
                   constraints: const BoxConstraints(
                     minHeight: NemoTheme.minRowHeight,
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall?.copyWith(
-                            fontSize: 15.5,
-                            color: c.textPrimary,
-                          ),
-                        ),
-                      ),
-                      if (draftSelected) ...[
-                        const SizedBox(width: 6),
-                        Icon(
-                          Icons.check_rounded,
-                          key: ValueKey('voice-row-draft-${preset.id}'),
-                          size: 20,
-                          color: c.accentText,
-                        ),
-                      ],
-                      if (sync != null) ...[
-                        const SizedBox(width: 6),
-                        DecoratedBox(
-                          key: ValueKey('voice-row-badge-${preset.id}'),
-                          decoration: BoxDecoration(
-                            color: inUse ? c.accentWash : c.subtleSurface,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            child: Text(
-                              sync,
-                              key: ValueKey('voice-row-sync-${preset.id}'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall?.copyWith(
-                                fontSize: 11.5,
-                                color: inUse ? c.accentText : c.textSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 8,
                   ),
+                  child: indicator == null
+                      ? title
+                      : LayoutBuilder(builder: (context, constraints) {
+                          final textScale =
+                              MediaQuery.textScalerOf(context).scale(16) / 16;
+                          if (sync != null &&
+                              constraints.maxWidth < 200 * textScale) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                title,
+                                const SizedBox(height: 4),
+                                indicator,
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: title),
+                              const SizedBox(width: 12),
+                              indicator,
+                            ],
+                          );
+                        }),
                 ),
               ),
             ),
           ),
-          IconButton(
-            key: ValueKey('voice-listen-${preset.id}'),
-            tooltip: loading
-                ? 'Đang tải mẫu $name'
-                : !ready
-                    ? 'Chưa có mẫu nghe thử'
-                    : playing
-                        ? 'Tạm dừng $name'
-                        : listening && _paused != null
-                            ? 'Phát tiếp $name'
-                            : 'Nghe thử $name',
-            style: IconButton.styleFrom(
-              foregroundColor: c.accent,
-              minimumSize: const Size.square(NemoTheme.minTouchTarget),
-              tapTargetSize: MaterialTapTargetSize.padded,
-            ),
-            onPressed: ready && !loading ? () => _listen(preset) : null,
-            icon: loading
-                ? SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: c.accent,
-                    ),
-                  )
-                : Icon(
-                    playing
-                        ? Icons.pause_circle_outline_rounded
-                        : Icons.play_circle_outline_rounded,
-                    size: 26,
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Explicit legacy XiaoZhi (DeepSeek) engine choice — independent of fallback.
-  /// Never plays unrelated TTS or Gemini preview samples.
-  Widget _xiaoZhiRow(
-    BuildContext context, {
-    required bool selected,
-    required bool active,
-  }) {
-    final c = context.nemoColors;
-    final textTheme = Theme.of(context).textTheme;
-    final VoidCallback? onTap = !_canEdit
-        ? null
-        : () => setState(() {
-              _clearAudio();
-              _mode = 'xiaozhi';
-              _modeEdited = _mode != _config?.mode;
-            });
-
-    return Material(
-      color: selected ? c.accentWash : Colors.transparent,
-      borderRadius: BorderRadius.circular(NemoTheme.radiusControl),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Semantics(
-              button: true,
-              enabled: onTap != null,
-              selected: selected || active,
-              label: [
-                'XiaoZhi (DeepSeek)',
-                if (selected) 'Đã chọn, chưa lưu',
-                if (active) 'Đã chọn',
-                'Chưa hỗ trợ nghe thử',
-              ].join('. '),
-              onTap: onTap,
-              excludeSemantics: true,
-              child: InkWell(
-                key: const ValueKey('voice-preset-xiaozhi'),
-                onTap: onTap,
-                borderRadius: BorderRadius.circular(NemoTheme.radiusControl),
-                child: Container(
-                  constraints: const BoxConstraints(
-                    minHeight: NemoTheme.minRowHeight,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'XiaoZhi (DeepSeek)',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall?.copyWith(
-                            fontSize: 15.5,
-                            color: c.textPrimary,
-                          ),
-                        ),
-                      ),
-                      if (selected) ...[
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.check_rounded,
-                          key: const ValueKey('voice-row-draft-xiaozhi'),
-                          size: 20,
-                          color: c.accentText,
-                        ),
-                      ],
-                      if (active) ...[
-                        const SizedBox(width: 8),
-                        DecoratedBox(
-                          key: const ValueKey('voice-row-badge-xiaozhi'),
-                          decoration: BoxDecoration(
-                            color: c.subtleSurface,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            child: Text(
-                              'Đã chọn',
-                              key: const ValueKey('voice-row-sync-xiaozhi'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: c.textSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          IconButton(
-            key: const ValueKey('voice-listen-xiaozhi'),
-            tooltip: 'Chưa hỗ trợ nghe thử',
-            style: IconButton.styleFrom(
-              minimumSize: const Size.square(NemoTheme.minTouchTarget),
-              tapTargetSize: MaterialTapTargetSize.padded,
-            ),
-            onPressed: null,
-            icon: Icon(
-              Icons.play_disabled_rounded,
-              size: 22,
-              color: c.textMuted,
-            ),
-          ),
+          const SizedBox(width: 12),
+          preview,
         ],
       ),
     );

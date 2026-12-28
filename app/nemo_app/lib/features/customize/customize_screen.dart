@@ -283,6 +283,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.nemoColors;
     final device = ref.watch(deviceControllerProvider);
     ref.listen<bool>(
       deviceControllerProvider.select((s) => s.ready),
@@ -300,8 +301,10 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
         : null;
     final activeTheme = NemoTheme.eyeThemeByKey(_selectedEye);
 
+    final width = MediaQuery.sizeOf(context).width.clamp(0.0, 1280.0);
+    final gutter = ((width - 760) / 2).clamp(16.0, 260.0);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 24),
       children: [
         // 1. Đôi mắt
         Card(
@@ -447,7 +450,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
           VoiceStudioPanel(
             key: ValueKey((
               ref.watch(authControllerProvider).user?.id,
-              device.activeDeviceId
+              device.activeDeviceId,
+              device.activeDevice?.ownershipVersion,
             )),
             deviceId: device.activeDeviceId!,
             api: VoiceStudioApi(ref.read(apiClientProvider)),
@@ -539,21 +543,21 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   childrenPadding: const EdgeInsets.only(bottom: 12),
                   shape: const Border(),
                   collapsedShape: const Border(),
-                  title: const Text(
+                  title: Text(
                     'Tùy chỉnh chi tiết',
                     style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
-                        color: NemoTheme.accentDeep),
+                        color: colors.accentText),
                   ),
                   children: [
-                    const Align(
+                    Align(
                       alignment: Alignment.centerLeft,
                       child: Text('Dynamic Island',
                           style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: NemoTheme.inkMuted)),
+                              color: colors.textSecondary)),
                     ),
                     const SizedBox(height: 8),
                     SizedBox(
@@ -605,7 +609,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                         const Text('Tự ẩn thông báo'),
                         Text('${_islandDurationSec.round()}s',
                             style: NemoTheme.monoStyle(
-                                color: NemoTheme.accentDeep)),
+                                color: colors.accentText)),
                       ],
                     ),
                     Slider(
@@ -618,13 +622,13 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                           'Đã lưu ${_islandDurationSec.round()}s'),
                     ),
                     const Divider(height: 20),
-                    const Align(
+                    Align(
                       alignment: Alignment.centerLeft,
                       child: Text('Phụ đề hội thoại',
                           style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: NemoTheme.inkMuted)),
+                              color: colors.textSecondary)),
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -706,7 +710,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                         const Text('Độ đậm nền'),
                         Text('${((_subBgOpacity / 255) * 100).round()}%',
                             style: NemoTheme.monoStyle(
-                                color: NemoTheme.accentDeep)),
+                                color: colors.accentText)),
                       ],
                     ),
                     Slider(
@@ -724,7 +728,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                         const Text('Tự ẩn phụ đề'),
                         Text('${_subAutoHideSec.round()}s',
                             style: NemoTheme.monoStyle(
-                                color: NemoTheme.accentDeep)),
+                                color: colors.accentText)),
                       ],
                     ),
                     Slider(
@@ -758,20 +762,22 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Âm thanh & Chuyển động',
+                Text('Âm thanh & Chuyển động',
                     style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
-                        color: NemoTheme.ink)),
+                        color: colors.textPrimary)),
                 const SizedBox(height: 12),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Âm lượng loa',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Expanded(
+                      child: Text('Âm lượng loa',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                    ),
+                    const SizedBox(width: 12),
                     Text('${_volumePct.round()}%',
                         style:
-                            NemoTheme.monoStyle(color: NemoTheme.accentDeep)),
+                            NemoTheme.monoStyle(color: colors.accentText)),
                   ],
                 ),
                 Slider(
@@ -790,6 +796,9 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 DropdownButtonFormField<String>(
                   key: ValueKey((selectedPack, _changingPack)),
                   initialValue: selectedPack,
+                  isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
                   decoration: const InputDecoration(
                     labelText: 'Hiệu ứng âm thanh',
                     isDense: true,
@@ -854,9 +863,9 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                           '${_sfxProgress!.done}/${_sfxProgress!.total} · ${_sfxProgress!.currentLabel}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: NemoTheme.inkMuted,
+                            color: colors.textSecondary,
                           ),
                         ),
                       ),
@@ -900,6 +909,9 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
                     initialValue: _selectedDance,
+                    isExpanded: true,
+                    isDense: false,
+                    itemHeight: null,
                     decoration: const InputDecoration(
                       labelText: 'Điệu nhảy',
                       isDense: true,
@@ -932,7 +944,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                       const Text('Độ sôi động'),
                       Text('${_danceIntensity.round()}%',
                           style:
-                              NemoTheme.monoStyle(color: NemoTheme.accentDeep)),
+                              NemoTheme.monoStyle(color: colors.accentText)),
                     ],
                   ),
                   Slider(
@@ -966,11 +978,11 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             shape: const Border(),
             collapsedShape: const Border(),
             leading:
-                const Icon(CupertinoIcons.wrench, color: NemoTheme.inkMuted),
+                Icon(CupertinoIcons.wrench, color: colors.textSecondary),
             title: const Text('Bảo trì & Hiệu chuẩn',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-            subtitle: const Text('Hiệu chuẩn IMU và kiểm tra servo',
-                style: TextStyle(fontSize: 12, color: NemoTheme.inkMuted)),
+            subtitle: Text('Hiệu chuẩn IMU và kiểm tra servo',
+                style: TextStyle(fontSize: 12, color: colors.textSecondary)),
             children: [
               CalibrationCard(
                 key: ValueKey(device.activeDeviceId),

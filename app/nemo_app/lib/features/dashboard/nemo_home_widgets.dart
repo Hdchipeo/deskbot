@@ -27,7 +27,7 @@ class NemoPowerStatus {
     final raw = t['batt'] ?? t['battery_pct'];
     final charging = t['chg'] == true || t['charging'] == true;
     final discharging = t['discharging'] == true;
-    final usbGood = t['external_power_good'] == true;
+    final usbGood = t['ext_pwr'] == true || t['external_power_good'] == true;
 
     if (raw is num && raw > 0 && raw <= 100) {
       final pct = raw.toInt();
@@ -112,7 +112,7 @@ class NemoHomeHeroCard extends StatelessWidget {
 
     final content = SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -256,6 +256,7 @@ class NemoHomeHeroCard extends StatelessWidget {
                     DeskbotMedia.heroPhoto,
                     fit: BoxFit.cover,
                     alignment: const Alignment(0.0, -0.05),
+                    excludeFromSemantics: true,
                   ),
                   Positioned(
                     left: 0,
@@ -388,13 +389,11 @@ class NemoHomeHeroCard extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'Đang chạy',
+                              'Kịch bản đang chạy',
                               style: textTheme.bodySmall,
                             ),
                             Text(
                               scenarioTitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                               style: textTheme.titleSmall,
                             ),
                           ],
@@ -424,8 +423,6 @@ class NemoHomeHeroCard extends StatelessWidget {
                               : const Icon(CupertinoIcons.play_fill, size: 16),
                           label: Text(
                             busy ? 'Đang gửi…' : 'Chạy kịch bản',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ),
@@ -530,8 +527,8 @@ class _DetailRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return SizedBox(
-      height: 52,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
       child: Row(
         children: [
           SizedBox(
@@ -547,8 +544,6 @@ class _DetailRow extends StatelessWidget {
           Flexible(
             child: Text(
               value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),

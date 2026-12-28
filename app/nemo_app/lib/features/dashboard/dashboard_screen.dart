@@ -131,19 +131,22 @@ class _QuickStartDashboardState extends ConsumerState<_QuickStartDashboard> {
                 : 'Ngoại tuyến';
 
     final activityLabel = !online
-        ? (connecting ? 'Đang kết nối lại…' : 'Ngoại tuyến · Chưa có dữ liệu mới')
+        ? (connecting ? 'Đang kết nối lại…' : 'Chưa có dữ liệu mới')
         : switch (t['voice_state']) {
-            'speaking' => 'Đang nói',
-            'listening' => 'Đang lắng nghe',
+            'speaking' => 'Nemo đang nói',
+            'listening' => 'Nemo đang lắng nghe',
             'connecting' => 'Đang mở hội thoại',
-            'sleeping' => 'Đang nghỉ',
-            _ => 'Đang nghỉ',
+            'idle' || 'sleeping' => 'Hội thoại đang nghỉ',
+            _ => 'Chưa rõ trạng thái hội thoại',
           };
 
     final power = NemoPowerStatus.fromTelemetry(t, online: online);
-    final rawScenario = t['scenario'];
+    final rawScenario = switch (t['scenario']) {
+      final String name => name.trim(),
+      _ => null,
+    };
     final runningScenario = online &&
-            rawScenario is String &&
+            rawScenario != null &&
             rawScenario.isNotEmpty &&
             !const {'idle', 'none'}.contains(rawScenario)
         ? rawScenario
