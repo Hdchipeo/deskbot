@@ -64,3 +64,10 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 - Dry-run với `integration/nemo-voice-graphics-v2` tại `4c212aa`: Flutter 43/43, Cloud 151/151. Staging loopback chạy migration 0001–0012, auth riêng, hai owner/hai robot giả lập, 10 lượt mỗi chiều và 20/20 ACK. Rollback preset, R2 cache, 409, đổi chủ và bypass có bằng chứng local.
 - U3 Attempt 3 đang giữ phần cứng trong lúc P4.2 review. Yêu cầu bàn giao đã xếp hàng, chờ SHA đang chạy, teardown V2/bench mode và xác nhận nhả khóa. Sau duyệt mới mở PR vào integration và chạy lại trên HEAD lúc đó.
 - APK arm64 debug từ merge tree `898a1b5` đã xác thực chữ ký Android Debug v2 và trỏ fixture cổng 53742. Release/P5 **HOLD** cho staging từ xa, iOS có ký, nghiệm thu điện thoại, lượt Voice DB-001 sau U3 và rollback thực tế. Kiểm quota Gemini trước Live. Pilot giới hạn 3–5 người sau khi các gate đã đạt.
+
+## Voice Studio · UX và Preview Fidelity
+
+- Worktree `feat/nemo-voice-ux-preview-fidelity` tách từ beta DB-001 `b521185`. Code `689a834`. Xem [báo cáo và bảng kiểm thử](Nemo_Voice_UX_Preview_Fidelity_Report.md). Nhánh này dành riêng cho UX và preview.
+- Customize dùng một Studio PATCH theo version cho giọng, vai trò, ngôn ngữ và tính cách. Giữ API cũ cho client legacy và bảo vệ trường đang do Studio quản lý. UI chờ ACK revision/hash/epoch, chỉ hiện DSP theo ACK khớp.
+- Hai cặp Gemini Live thật đã xuất thành WAV và manifest. Chỉ import vào Workerd/R2 cục bộ. Tệp có provenance, SHA-256 và số mẫu clipping. Khi có cửa sổ staging được duyệt, nhập bằng endpoint Admin preview-pair với active revision, rồi kiểm lại cache và phát từ bộ nhớ qua Web/iOS/Android.
+- Staging từ xa, điện thoại thật và DB-001 vẫn cần nghiệm thu. Giữ gate beta allowlist và kế hoạch Graphics/soak. Rollback cache bằng cách gỡ manifest đúng preset trong môi trường được phép.
