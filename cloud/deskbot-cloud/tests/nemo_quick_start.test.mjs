@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { signAccessJwt } from "../src/nemo_auth.mjs";
@@ -31,12 +33,17 @@ function socket(attachment, role = "client") {
   };
 }
 
-function fixture(t) {
+const migrations = new URL("../migrations/", import.meta.url);
+const quickStartMigration = "0013_nemo_quick_start.sql";
+const migrationSql = name => readFileSync(new URL(name, migrations), "utf8");
+
+function fixture(t, { beforeQuickStart = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
-  const migrations = new URL("../migrations/", import.meta.url);
-  for (const migration of readdirSync(migrations).filter(x => x.endsWith(".sql")).sort()) {
-    sqlite.exec(readFileSync(new URL(migration, migrations), "utf8"));
+  const migrationFiles = readdirSync(migrations).filter(name => name.endsWith(".sql")).sort();
+  for (const migration of migrationFiles) {
+    if (beforeQuickStart && migration >= quickStartMigration) break;
+    sqlite.exec(migrationSql(migration));
   }
   sqlite.exec(`
     INSERT INTO users(id,email,password_hash,created_at,updated_at) VALUES
@@ -118,6 +125,42 @@ function fixture(t) {
   }
   return { sqlite, db, app, web, admin, api, trial, transcript, telemetry, robot, meta, hub, env, tasks };
 }
+
+test("0013 preserves existing owner data and a pre-migration backup restores in isolation", async t => {
+  const f = fixture(t, { beforeQuickStart: true });
+  const backupDir = mkdtempSync(join(tmpdir(), "nemo-quick-start-backup-"));
+  const backupPath = join(backupDir, "staging-before-0013.sqlite");
+  t.after(() => rmSync(backupDir, { recursive: true, force: true }));
+  f.sqlite.prepare(`
+    INSERT INTO schedules (id,device_id,kind,title,payload_json,updated_at,user_id)
+    VALUES ('fixture-alarm',?,'alarm','Fixture alarm','{}',1,?)
+  `).run(robotId, ownerId);
+  const legacyRows = db => ({
+    devices: db.prepare("SELECT device_id,owner_user_id,ownership_version FROM devices ORDER BY device_id").all(),
+    schedules: db.prepare("SELECT device_id,user_id,title FROM schedules").all(),
+  });
+  const before = legacyRows(f.sqlite);
+  const quickStartTable = db => db.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='nemo_quick_start'",
+  ).get();
+  assert.equal(quickStartTable(f.sqlite), undefined);
+  f.sqlite.prepare("VACUUM INTO ?").run(backupPath);
+  f.sqlite.exec(migrationSql(quickStartMigration));
+  assert.deepEqual(legacyRows(f.sqlite), before);
+  assert.equal((await f.api(ownerId, robotId, "PATCH", { hidden: true, ownership_version: 1 })).status, 200);
+  assert.equal((await (await f.api(ownerId, robotId)).json()).hidden, true);
+  assert.equal((await f.api("owner-b", robotId)).status, 403);
+  assert.deepEqual(legacyRows(f.sqlite), before);
+
+  const restored = new DatabaseSync(backupPath, { readOnly: true });
+  try {
+    assert.equal(restored.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+    assert.equal(quickStartTable(restored), undefined);
+    assert.deepEqual(legacyRows(restored), before);
+  } finally {
+    restored.close();
+  }
+});
 
 test("Web and App share persisted steps and preferences; transfer and account deletion clear old scope", async t => {
   const f = fixture(t);

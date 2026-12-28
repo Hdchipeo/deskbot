@@ -5,10 +5,15 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 
-const root = fileURLToPath(new URL("../../../../app/nemo_app/build/web/", import.meta.url));
+const root = resolve(process.env.NEMO_PREVIEW_WEB_ROOT ??
+  fileURLToPath(new URL("../../../../app/nemo_app/build/web/", import.meta.url)));
 const port = 18783;
 const deviceId = "fixture-nemo-a";
 const accessToken = "quick-start-preview-only";
+const hiddenAccessToken = "quick-start-preview-hidden";
+const completedAccessToken = "quick-start-preview-completed";
+const preferences = new Map([[accessToken, false], [hiddenAccessToken, true], [completedAccessToken, false]]);
+const readToken = request => request.headers.authorization?.replace(/^Bearer /, "");
 const user = { id: "preview-owner", email: "preview@fixture.test", display_name: "Preview" };
 const progress = {
   device_id: deviceId, ownership_version: 1, profile: "deskbot", hidden: false,
@@ -27,18 +32,38 @@ function sendJson(response, body, status = 200) {
   response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   response.end(JSON.stringify(body));
 }
+async function readBody(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  try { return JSON.parse(Buffer.concat(chunks)); } catch { return {}; }
+}
 const server = createServer(async (request, response) => {
   const url = new URL(request.url, `http://127.0.0.1:${port}`);
   if (url.pathname === "/api/v1/auth/google/exchange") {
-    return sendJson(response, { access_token: accessToken, refresh_token: "preview-refresh", user });
+    const { code } = await readBody(request);
+    const token = code === "preview-hidden" ? hiddenAccessToken :
+      code === "preview-completed" ? completedAccessToken : accessToken;
+    preferences.set(token, code === "preview-hidden");
+    return sendJson(response, { access_token: token, refresh_token: "preview-refresh", user });
   }
   if (url.pathname.startsWith("/api/")) {
-    if (request.headers.authorization !== `Bearer ${accessToken}`) return sendJson(response, {}, 401);
+    const token = readToken(request);
+    if (!preferences.has(token)) return sendJson(response, {}, 401);
     if (url.pathname === "/api/v1/auth/me") return sendJson(response, { user });
     if (url.pathname === "/api/v1/devices") return sendJson(response, {
       devices: [{ device_id: deviceId, name: "Nemo", ownership_version: 1, online: true }],
     });
-    if (url.pathname === `/api/v1/devices/${deviceId}/quick-start`) return sendJson(response, progress);
+    if (url.pathname === `/api/v1/devices/${deviceId}/quick-start`) {
+      if (request.method === "PATCH") {
+        const body = await readBody(request);
+        if (typeof body.hidden !== "boolean") return sendJson(response, {}, 400);
+        preferences.set(token, body.hidden);
+      }
+      const steps = token === completedAccessToken
+        ? Object.fromEntries(Object.keys(progress.steps).map(step => [step, true]))
+        : progress.steps;
+      return sendJson(response, { ...progress, hidden: preferences.get(token), steps });
+    }
     return sendJson(response, {}, 404);
   }
   const filename = resolve(root, `.${url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname)}`);
@@ -55,8 +80,8 @@ const server = createServer(async (request, response) => {
   }
 });
 server.on("upgrade", (request, socket, head) => {
-  if (request.url !== `/ws/client?device=${deviceId}` ||
-      request.headers["sec-websocket-protocol"] !== `bearer.${accessToken}`) {
+  const token = request.headers["sec-websocket-protocol"]?.replace(/^bearer\./, "");
+  if (request.url !== `/ws/client?device=${deviceId}` || !preferences.has(token)) {
     socket.destroy();
     return;
   }

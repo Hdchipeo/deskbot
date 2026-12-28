@@ -1,18 +1,19 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/media/deskbot_media.dart';
-import '../../core/theme/nemo_theme.dart';
+import '../../core/providers/app_providers.dart';
 import 'quick_start_controller.dart';
+import 'quick_start_illustration.dart';
 
-const _stepLabels = {
+const _compactTarget = Size(48, 48);
+const _steps = QuickStartStep.values;
+const _stepTitles = {
   QuickStartStep.paired: 'Kết nối robot',
-  QuickStartStep.wifi: 'Wi-Fi',
+  QuickStartStep.wifi: 'Kết nối Wi-Fi',
   QuickStartStep.conversation: 'Hội thoại đầu tiên',
   QuickStartStep.voice: 'Nemo nghe giọng bạn',
-  QuickStartStep.explored: 'Thử một tương tác',
+  QuickStartStep.explored: 'Tương tác với Nemo',
 };
 
 class QuickStartSection extends ConsumerStatefulWidget {
@@ -26,359 +27,527 @@ class QuickStartSection extends ConsumerStatefulWidget {
 }
 
 class _QuickStartSectionState extends ConsumerState<QuickStartSection>
-    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
-  static const _examples = [
-    'Chào Nemo!',
-    'Kể mình một chuyện ngắn.',
-    'Vì sao bầu trời có màu xanh?',
-  ];
-
-  late final _animation = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2600),
-  );
-  _Interaction _interaction = _Interaction.voice;
-  String? _example;
-  bool _showHint = false;
-
+    with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
 
-  void _animate() {
-    if (!MediaQuery.disableAnimationsOf(context)) _animation.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _animation.dispose();
-    super.dispose();
+  Future<void> _open(QuickStartProgress? progress) async {
+    final scope = widget.scope;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final panel = _GuidePanel(
+      scope: scope,
+      hasDevices: widget.hasDevices,
+      initialStep: _steps.firstWhere(
+        (step) => progress?.completed.contains(step) != true,
+        orElse: () => QuickStartStep.explored,
+      ),
+    );
+    if (MediaQuery.sizeOf(context).width < 600) {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        constraints:
+            BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.93),
+        sheetAnimationStyle: reducedMotion ? AnimationStyle.noAnimation : null,
+        builder: (_) => panel,
+      );
+    } else {
+      await showDialog<void>(
+        context: context,
+        animationStyle: reducedMotion ? AnimationStyle.noAnimation : null,
+        builder: (_) => Dialog(
+          insetPadding: const EdgeInsets.all(16),
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: panel,
+        ),
+      );
+    }
+    if (!mounted || scope == null || scope != widget.scope) return;
+    final provider = quickStartProvider(scope);
+    if (ref.exists(provider) && _trialActive(ref.read(provider).trial)) {
+      ref.read(provider.notifier).cancelTrial();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final scope = widget.scope;
-    final value = scope == null ? null : ref.watch(quickStartProvider(scope));
+    final state = scope == null ? null : ref.watch(quickStartProvider(scope));
     final controller =
         scope == null ? null : ref.read(quickStartProvider(scope).notifier);
-    final progress = value?.progress;
-    final completed = progress?.completed ?? const <QuickStartStep>{};
-    final busy = value?.trial == TrialStatus.starting ||
-        value?.trial == TrialStatus.listening;
-    final hidden = progress?.hidden == true;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Panel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  children: [
-                    Text('Làm quen với Nemo',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    if (progress != null)
-                      TextButton(
-                        onPressed: value?.saving == true
-                            ? null
-                            : () => controller?.setHidden(!hidden),
-                        child: Text(hidden ? 'Mở lại hướng dẫn' : 'Ẩn'),
-                      ),
-                  ],
-                ),
+    final progress = state?.progress;
+    final count = progress?.completed.length;
+    final colors = Theme.of(context).colorScheme;
+    if (progress?.hidden == true || count == _steps.length) {
+      final hidden = progress?.hidden == true;
+      return Card(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              minTileHeight: 52,
+              leading: Icon(
+                  hidden ? Icons.explore_outlined : Icons.check_circle_outline),
+              title: const Text('Hướng dẫn nhanh'),
+              trailing: hidden
+                  ? TextButton(
+                      style: TextButton.styleFrom(minimumSize: _compactTarget),
+                      onPressed: state?.saving == true
+                          ? null
+                          : () => controller?.setHidden(false),
+                      child: const Text('Mở lại'),
+                    )
+                  : const Icon(Icons.chevron_right),
+              onTap: hidden ? null : () => _open(progress),
+            ),
+            if (state?.error == true)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Text('Chưa đồng bộ được. Hãy thử lại.'),
               ),
-              if (!hidden) ...[
-                if (scope != null && progress == null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(value?.error == true
-                        ? 'Chưa tải được hướng dẫn.'
-                        : 'Đang tải tiến độ…'),
-                  )
-                else ...[
-                  Semantics(
-                    label:
-                        '${completed.length} trên ${_stepLabels.length} bước',
-                    child: ExcludeSemantics(
-                      child: LinearProgressIndicator(
-                        value: completed.length / _stepLabels.length,
-                        minHeight: 4,
-                        backgroundColor: NemoTheme.border,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 14,
-                    runSpacing: 4,
-                    children: [
-                      for (final step in QuickStartStep.values)
-                        _Step(
-                          label: _stepLabels[step]!,
-                          complete: completed.contains(step),
-                        ),
-                    ],
-                  ),
-                  if (scope == null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(widget.hasDevices
-                          ? 'Chọn một robot để xem tiến độ.'
-                          : 'Ghép nối robot để bắt đầu.'),
-                    ),
-                ],
-              ],
-              if (value?.error == true)
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (progress != null) const Text('Chưa đồng bộ được.'),
-                    TextButton(
-                        onPressed: controller?.refresh,
-                        child: const Text('Tải lại')),
-                  ],
-                ),
-            ],
-          ),
+          ],
         ),
-        if (!hidden && progress?.deskbot == true) ...[
-          const SizedBox(height: 8),
-          _Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      );
+    }
+
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Text('Tương tác với Nemo',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 2,
-                  children: [
-                    for (final item in _Interaction.values)
-                      ChoiceChip(
-                        label: Text(item.label),
-                        selected: _interaction == item,
-                        showCheckmark: false,
-                        onSelected: (selected) {
-                          if (!selected) return;
-                          controller?.cancelTrial();
-                          setState(() {
-                            _interaction = item;
-                            _showHint = false;
-                          });
-                          _animate();
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Demo(interaction: _interaction, animation: _animation),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Khám phá Nemo',
+                          style: theme.textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 8),
+                      Row(
                         children: [
-                          Text(_interaction.instruction),
-                          const SizedBox(height: 4),
-                          OutlinedButton(
-                            onPressed: busy
-                                ? null
-                                : () {
-                                    _animate();
-                                    if (_interaction == _Interaction.voice &&
-                                        value?.online == true) {
-                                      controller?.startTrial();
-                                    } else {
-                                      setState(() => _showHint = true);
-                                    }
-                                  },
-                            child: const Text('Thử ngay'),
+                          _ProgressBadge(
+                              count: count ?? (scope == null ? 0 : null)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: LinearProgressIndicator(
+                              value: (count ?? 0) / _steps.length,
+                              minHeight: 4,
+                              borderRadius: BorderRadius.circular(4),
+                              backgroundColor: colors.surfaceContainerHighest,
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                if (_interaction == _Interaction.voice)
-                  _TrialFeedback(
-                    trial: value!.trial,
-                    online: value.online,
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
+                const SizedBox(width: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 132),
+                  child: FilledButton(
+                    onPressed: scope != null && progress == null
+                        ? (state?.error == true ? controller?.refresh : null)
+                        : () => _open(progress),
                     child: Text(
-                      _showHint ? _interaction.hint : 'Hướng dẫn trên robot',
-                      style: Theme.of(context).textTheme.bodySmall,
+                      progress == null && state?.error == true
+                          ? 'Tải lại'
+                          : 'Tiếp tục',
+                      textAlign: TextAlign.center,
                     ),
                   ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          _Panel(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Thử nói với Nemo',
-                    style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 4),
-                if (_example == null) const Text('Chọn một câu để tập nói.'),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final phrase in _examples)
-                      ChoiceChip(
-                        label: Text(phrase),
-                        selected: _example == phrase,
-                        showCheckmark: false,
-                        onSelected: (selected) =>
-                            setState(() => _example = selected ? phrase : null),
-                      ),
-                  ],
                 ),
-                if (_example != null)
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                        'Gọi “Nemo”, đợi robot lắng nghe rồi nói “$_example”'),
-                  ),
               ],
             ),
-          ),
-        ],
-      ],
+            if (state?.error == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Chưa đồng bộ được.',
+                    style: theme.textTheme.bodySmall),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _Panel extends StatelessWidget {
-  const _Panel({required this.child});
+bool _trialActive(TrialStatus trial) =>
+    trial == TrialStatus.starting || trial == TrialStatus.listening;
 
-  final Widget child;
+class _ProgressBadge extends StatelessWidget {
+  const _ProgressBadge({required this.count});
 
-  @override
-  Widget build(BuildContext context) => Card(
-        margin: EdgeInsets.zero,
-        child: Padding(padding: const EdgeInsets.all(14), child: child),
-      );
-}
-
-class _Step extends StatelessWidget {
-  const _Step({required this.label, required this.complete});
-
-  final String label;
-  final bool complete;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        label: label,
-        value: complete ? 'Đã xong' : 'Chưa xong',
-        excludeSemantics: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(complete ? Icons.check_circle : Icons.radio_button_unchecked,
-                size: 16,
-                color: complete
-                    ? NemoTheme.accent
-                    : Theme.of(context).colorScheme.outline),
-            const SizedBox(width: 5),
-            Flexible(
-                child:
-                    Text(label, style: Theme.of(context).textTheme.bodySmall)),
-          ],
-        ),
-      );
-}
-
-enum _Interaction {
-  voice('Gọi Nemo', 'Gọi “Nemo”. Khi robot lắng nghe, nói “Chào Nemo!”.',
-      Icons.graphic_eq, ''),
-  tap('Chạm', 'Chạm nhẹ một lần vào mắt Nemo.', Icons.touch_app_outlined,
-      'Khi rảnh, Nemo phản ứng ở phía bạn chạm. Nếu đang ngủ nhẹ, chạm để đánh thức.'),
-  doubleTap('Chạm hai lần', 'Chạm nhanh hai lần vào màn hình.', Icons.touch_app,
-      'Nemo bật hội thoại hoặc dừng âm thanh, kịch bản đang chạy.'),
-  swipe('Vuốt ngang', 'Vuốt sang trái khi Nemo đang rảnh.', Icons.swipe,
-      'Nemo liếc trái và có thể chuyển kịch bản hoặc bài nhạc.'),
-  pet('Vuốt trán', 'Vuốt chậm phần trên màn hình.', Icons.gesture,
-      'Khi rảnh, Nemo có thể phát tiếng rừ rừ.'),
-  button(
-      'Nút BOOT',
-      'Bấm nút BOOT một lần khi Nemo đang rảnh.',
-      Icons.radio_button_checked,
-      'Nút mở hội thoại, hoặc dừng nhạc và báo thức đang phát.');
-
-  const _Interaction(this.label, this.instruction, this.icon, this.hint);
-  final String label;
-  final String instruction;
-  final IconData icon;
-  final String hint;
-}
-
-class _Demo extends StatelessWidget {
-  const _Demo({required this.interaction, required this.animation});
-
-  final _Interaction interaction;
-  final Animation<double> animation;
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    return ExcludeSemantics(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox.square(
-          dimension: 76,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.asset(DeskbotMedia.closeupPhoto, fit: BoxFit.cover),
-              Positioned(
-                bottom: 5,
-                right: 5,
-                child: AnimatedBuilder(
-                  animation: animation,
-                  builder: (context, child) {
-                    final phase = reducedMotion ? 0.0 : animation.value;
-                    final slide = interaction == _Interaction.swipe ||
-                        interaction == _Interaction.pet;
-                    final envelope = math.sin(phase * math.pi);
-                    final pulse = switch (interaction) {
-                      _Interaction.voice =>
-                        math.sin(phase * 6 * math.pi) * envelope,
-                      _Interaction.doubleTap =>
-                        math.sin(phase * 2 * math.pi).abs(),
-                      _ => envelope,
-                    };
-                    return Transform.translate(
-                      offset: Offset(slide ? -22 * pulse.abs() : 0, 0),
-                      child: Transform.scale(
-                          scale: slide ? 1 : 1 + 0.15 * pulse, child: child),
-                    );
-                  },
-                  child: DecoratedBox(
-                    decoration: const BoxDecoration(
-                        color: NemoTheme.obsidian, shape: BoxShape.circle),
-                    child: Padding(
-                      padding: const EdgeInsets.all(5),
-                      child:
-                          Icon(interaction.icon, size: 17, color: Colors.white),
-                    ),
+    final count = this.count;
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      label: count == null
+          ? 'Chưa có tiến độ'
+          : 'Đã xong $count trên ${_steps.length} bước',
+      excludeSemantics: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Text(
+            count == null ? '–/${_steps.length}' : '$count/${_steps.length}',
+            style: Theme.of(context)
+                .textTheme
+                .labelLarge
+                ?.copyWith(color: colors.onSurface),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GuidePanel extends ConsumerStatefulWidget {
+  const _GuidePanel({
+    required this.scope,
+    required this.hasDevices,
+    required this.initialStep,
+  });
+
+  final QuickStartScope? scope;
+  final bool hasDevices;
+  final QuickStartStep initialStep;
+
+  @override
+  ConsumerState<_GuidePanel> createState() => _GuidePanelState();
+}
+
+class _GuidePanelState extends ConsumerState<_GuidePanel> {
+  static const _phrases = ['Chào Nemo!', 'Kể chuyện nhé.', 'Vì sao trời xanh?'];
+  late QuickStartStep _step = widget.initialStep;
+  QuickStartGesture _gesture = QuickStartGesture.voice;
+  int _sample = 0;
+  int _play = 0;
+  bool _copied = false;
+  bool _copyFailed = false;
+  bool _showReaction = false;
+
+  void _cancelTrial() {
+    final scope = widget.scope;
+    if (scope == null) return;
+    final provider = quickStartProvider(scope);
+    if (ref.read(provider).trial != TrialStatus.idle) {
+      ref.read(provider.notifier).cancelTrial();
+    }
+  }
+
+  void _stepTo(int index) {
+    _cancelTrial();
+    setState(() {
+      _step = _steps[index];
+      _copied = false;
+      _copyFailed = false;
+      _showReaction = false;
+    });
+  }
+
+  void _closeIfCurrent() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final route = ModalRoute.of(context);
+      if (route == null || !route.isActive) return;
+      final navigator = Navigator.of(context);
+      if (!route.isCurrent) {
+        navigator.popUntil((current) => identical(current, route));
+      }
+      navigator.pop();
+    });
+  }
+
+  Future<void> _copy() async {
+    final index = _sample;
+    var copied = false;
+    try {
+      await Clipboard.setData(ClipboardData(text: _phrases[index]));
+      copied = true;
+    } on PlatformException {
+      // The phrase can still be selected if the clipboard is unavailable.
+    }
+    if (mounted && _step == QuickStartStep.conversation && index == _sample) {
+      setState(() {
+        _copied = copied;
+        _copyFailed = !copied;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = widget.scope;
+    final provider = scope == null ? null : quickStartProvider(scope);
+    final state = provider == null ? null : ref.watch(provider);
+    final controller = provider == null ? null : ref.read(provider.notifier);
+    final progress = state?.progress;
+    final complete = progress?.completed.contains(_step) == true;
+    final position = _step.index;
+    final gesture =
+        _step == QuickStartStep.explored ? _gesture : QuickStartGesture.voice;
+    final gestureStep = position >= QuickStartStep.conversation.index;
+    final hasGuide = gestureStep && progress?.deskbot == true;
+    final canTry =
+        hasGuide && gesture == QuickStartGesture.voice && state?.online == true;
+    final trial = state?.trial ?? TrialStatus.idle;
+    final theme = Theme.of(context);
+    if (scope != null && provider != null) {
+      ref.listen(provider, (previous, next) {
+        if (next.progress?.hidden == true) _closeIfCurrent();
+      });
+      ref.listen(deviceControllerProvider, (_, next) {
+        if (next.activeDeviceId != scope.deviceId ||
+            (next.activeDevice?.ownershipVersion ?? scope.ownershipVersion) !=
+                scope.ownershipVersion) {
+          _closeIfCurrent();
+        }
+      });
+      ref.listen(deviceControllerProvider.notifier, (_, next) {
+        if (next.userId != scope.userId) _closeIfCurrent();
+      });
+    }
+
+    final instruction = switch (_step) {
+      QuickStartStep.paired => widget.hasDevices
+          ? 'Chọn robot của bạn ở đầu màn hình Tổng quan.'
+          : 'Mở Ghép nối Deskbot trên Tổng quan và nhập mã trên robot.',
+      QuickStartStep.wifi =>
+        'Chọn Wi-Fi trên robot. Tiến độ cập nhật khi Nemo kết nối.',
+      QuickStartStep.conversation =>
+        'Gọi “Nemo”. Khi robot lắng nghe, nói câu mẫu rồi chờ Nemo trả lời.',
+      QuickStartStep.voice => 'Ở gần Nemo và nói rõ khi robot đang lắng nghe.',
+      QuickStartStep.explored => gesture.instruction,
+    };
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(_stepTitles[_step]!,
+                        style: theme.textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700)),
                   ),
                 ),
+                const SizedBox(width: 8),
+                _ProgressBadge(
+                    count: progress?.completed.length ??
+                        (scope == null ? 0 : null)),
+                if (progress != null)
+                  PopupMenuButton<void>(
+                    tooltip: 'Tùy chọn hướng dẫn',
+                    icon: const Icon(Icons.more_horiz),
+                    enabled: state?.saving != true,
+                    itemBuilder: (_) => [
+                      PopupMenuItem<void>(
+                        height: 48,
+                        onTap: () => controller?.setHidden(true),
+                        child: const Text('Ẩn hướng dẫn'),
+                      ),
+                    ],
+                  ),
+                IconButton(
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  tooltip: 'Đóng hướng dẫn',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            Divider(height: 1, color: theme.dividerColor),
+            Flexible(
+              child: SingleChildScrollView(
+                key: ValueKey(_step),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (hasGuide && _step == QuickStartStep.explored) ...[
+                      DropdownButtonFormField<QuickStartGesture>(
+                        key: const ValueKey('quick-start-gesture'),
+                        initialValue: _gesture,
+                        isExpanded: true,
+                        decoration:
+                            const InputDecoration(labelText: 'Thao tác'),
+                        items: [
+                          for (final choice in QuickStartGesture.values)
+                            DropdownMenuItem(
+                                value: choice, child: Text(choice.label)),
+                        ],
+                        onChanged: (choice) {
+                          if (choice == null) return;
+                          _cancelTrial();
+                          setState(() {
+                            _gesture = choice;
+                            _showReaction = false;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (hasGuide) ...[
+                      QuickStartIllustration(
+                        key: ValueKey((_step, gesture)),
+                        gesture: gesture,
+                        play: _play,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    Text(
+                      gestureStep && !hasGuide
+                          ? 'Mở bước này khi robot đã kết nối và gửi thông tin tương tác.'
+                          : instruction,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    if (hasGuide && _step == QuickStartStep.conversation) ...[
+                      const SizedBox(height: 8),
+                      _SamplePhrase(
+                        phrase: _phrases[_sample],
+                        copied: _copied,
+                        onCopy: _copy,
+                        onNext: () => setState(() {
+                          _sample = (_sample + 1) % _phrases.length;
+                          _copied = false;
+                          _copyFailed = false;
+                        }),
+                      ),
+                      if (_copyFailed)
+                        Semantics(
+                          liveRegion: true,
+                          child: const Text('Chọn văn bản để sao chép.'),
+                        ),
+                    ],
+                    if (hasGuide) ...[
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: _trialActive(trial)
+                            ? null
+                            : () {
+                                setState(() {
+                                  _play++;
+                                  _showReaction = !canTry;
+                                });
+                                if (canTry) controller?.startTrial();
+                              },
+                        child: Text(canTry ? 'Thử ngay' : 'Xem cách làm'),
+                      ),
+                      if (_showReaction && !canTry) ...[
+                        const SizedBox(height: 8),
+                        Semantics(
+                            liveRegion: true, child: Text(gesture.reaction)),
+                      ],
+                      if (gesture == QuickStartGesture.voice) ...[
+                        const SizedBox(height: 8),
+                        _TrialFeedback(
+                            trial: trial, online: state?.online == true),
+                      ],
+                    ],
+                  ],
+                ),
               ),
-            ],
-          ),
+            ),
+            Divider(height: 1, color: theme.dividerColor),
+            Row(
+              children: [
+                IconButton(
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  tooltip: 'Bước trước',
+                  onPressed: position > 0 ? () => _stepTo(position - 1) : null,
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: Text(
+                    'Bước ${position + 1}/${_steps.length}${complete ? ' · Đã xong' : ''}',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ),
+                IconButton(
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  tooltip: 'Bước sau',
+                  onPressed: position + 1 < _steps.length
+                      ? () => _stepTo(position + 1)
+                      : null,
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SamplePhrase extends StatelessWidget {
+  const _SamplePhrase({
+    required this.phrase,
+    required this.copied,
+    required this.onCopy,
+    required this.onNext,
+  });
+
+  final String phrase;
+  final bool copied;
+  final VoidCallback onCopy;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 12),
+        child: Row(
+          children: [
+            Expanded(
+                child: SelectableText(phrase,
+                    style: Theme.of(context).textTheme.bodyMedium)),
+            IconButton(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              tooltip: 'Câu mẫu khác',
+              onPressed: onNext,
+              icon: const Icon(Icons.shuffle, size: 20),
+            ),
+            Semantics(
+              liveRegion: copied,
+              child: IconButton(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                tooltip: copied ? 'Đã sao chép' : 'Sao chép câu mẫu',
+                onPressed: onCopy,
+                icon: Icon(copied ? Icons.check : Icons.content_copy, size: 20),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -397,32 +566,25 @@ class _TrialFeedback extends StatelessWidget {
         ? 'Nemo đang ngoại tuyến.'
         : switch (trial) {
             TrialStatus.idle => null,
-            TrialStatus.starting => 'Đang chuẩn bị lượt thử…',
-            TrialStatus.listening => 'Nói câu mẫu trong 20 giây.',
+            TrialStatus.starting => 'Đang mở lượt thử…',
+            TrialStatus.listening => 'Nói với Nemo trong 20 giây.',
             TrialStatus.confirmed => 'Nemo đã nghe thấy bạn.',
-            TrialStatus.timedOut =>
-              'Chưa nhận được giọng nói. Bạn có thể thử lại.',
-            TrialStatus.offline =>
-              'Đã kết nối lại. Bấm Thử ngay để bắt đầu lượt mới.',
-            TrialStatus.unavailable =>
-              'Chưa bắt đầu được lượt thử. Bạn có thể thử lại.',
+            TrialStatus.timedOut => 'Chưa nhận được giọng nói. Hãy thử lại.',
+            TrialStatus.offline => 'Đã kết nối lại. Bạn có thể thử lượt mới.',
+            TrialStatus.unavailable => 'Chưa mở được lượt thử. Hãy thử lại.',
           };
     if (message == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Semantics(
-        liveRegion: true,
-        child: Row(
-          children: [
-            if (online && trial == TrialStatus.confirmed) ...[
-              const Icon(Icons.check_circle, size: 18, color: NemoTheme.accent),
-              const SizedBox(width: 6),
-            ],
-            Expanded(
-                child: Text(message,
-                    style: Theme.of(context).textTheme.bodySmall)),
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        children: [
+          if (online && trial == TrialStatus.confirmed) ...[
+            Icon(Icons.check_circle,
+                size: 18, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 8),
           ],
-        ),
+          Expanded(child: Text(message)),
+        ],
       ),
     );
   }
