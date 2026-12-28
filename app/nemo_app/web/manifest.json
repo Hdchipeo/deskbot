@@ -1,8 +1,8 @@
 {
     "name": "Deskbot Nemo",
     "short_name": "Nemo",
-    "start_url": "/app/",
-    "scope": "/app/",
+    "start_url": "./",
+    "scope": "./",
     "display": "standalone",
     "background_color": "#FFFFFF",
     "theme_color": "#FF5500",

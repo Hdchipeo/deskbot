@@ -375,3 +375,28 @@ test("serveNemoWebApp redirects /app, serves SPA fallback, and leaves non-/app p
   assert.equal(missAsset.status, 404);
   assert.ok(seen.includes("/app/index.html"));
 });
+
+test("DB-001 beta PWA has an independent mount and stays unavailable in staging", async () => {
+  const origin = "https://nemo.chotdiy.store";
+  const stable = "/app/index.html";
+  const beta = "/app/db001-beta/index.html";
+  const request = path => new Request(new URL(path, origin));
+  const assets = deployed => ({
+    fetch: async req => {
+      const path = new URL(req.url).pathname;
+      return new Response(path, { status: path === stable || (deployed && path === beta) ? 200 : 404 });
+    },
+  });
+
+  assert.equal(sanitizeReturnTo("/app/db001-beta/"), "/app/db001-beta/");
+  const redirect = await serveNemoWebApp(request("/app/db001-beta?oauth_code=fixture"), {});
+  assert.equal(redirect.headers.get("Location"), origin + "/app/db001-beta/?oauth_code=fixture");
+  const env = { ASSETS: assets(true) };
+  const betaApp = await serveNemoWebApp(request("/app/db001-beta/pair"), env);
+  assert.equal(await betaApp.text(), beta);
+  assert.equal(betaApp.headers.get("Cache-Control"), "no-cache");
+  assert.equal(await (await serveNemoWebApp(request("/app/pair"), env)).text(), stable);
+  assert.equal((await serveNemoWebApp(request("/app/db001-beta/missing.js"), env)).status, 404);
+  assert.equal((await serveNemoWebApp(request("/app/db001-beta/"), { ASSETS: assets(false) })).status, 404);
+  assert.equal((await serveNemoWebApp(request("/app/db001-beta/"), { ...env, FLEET_ENV: "staging" })).status, 404);
+});

@@ -9,16 +9,53 @@ import '../../core/media/deskbot_media.dart';
 import '../../core/network/ws_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
+import '../quick_start/quick_start_controller.dart';
 import '../quick_start/quick_start_section.dart';
 import '../scenarios/scenario_catalog.dart';
+import 'standard_dashboard_screen.dart';
 
-class DashboardScreen extends ConsumerStatefulWidget {
+class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
+
   @override
-  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final active = ref.watch(
+      deviceControllerProvider.select((state) => state.activeDevice),
+    );
+    final userId = ref.watch(
+      authControllerProvider.select((auth) => auth.user?.id),
+    );
+    final epoch = active?.ownershipVersion;
+    if (active == null ||
+        !active.quickStartEnabled ||
+        userId == null ||
+        epoch == null) {
+      return const StandardDashboardScreen();
+    }
+    final scope = (
+      userId: userId,
+      deviceId: active.deviceId,
+      ownershipVersion: epoch,
+    );
+    final revoked = ref.watch(
+      quickStartProvider(scope).select((value) => value.unavailable),
+    );
+    if (revoked) return const StandardDashboardScreen();
+    return _QuickStartDashboard(key: ValueKey(scope), scope: scope);
+  }
 }
 
-class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+class _QuickStartDashboard extends ConsumerStatefulWidget {
+  const _QuickStartDashboard({super.key, required this.scope});
+
+  final QuickStartScope scope;
+
+  @override
+  ConsumerState<_QuickStartDashboard> createState() =>
+      _QuickStartDashboardState();
+}
+
+class _QuickStartDashboardState extends ConsumerState<_QuickStartDashboard> {
   bool _busy = false;
   String? _lastScenario;
   int _runGeneration = 0;
@@ -47,8 +84,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             .where((name) => name.isNotEmpty)
             .toSet()
             .toList();
-        final choices =
-            available.where((name) => name != _lastScenario).toList();
+        final choices = available
+            .where((name) => name != _lastScenario)
+            .toList();
         final options = choices.isEmpty ? available : choices;
         if (options.isEmpty) throw StateError('No scenarios');
         final name = options[Random().nextInt(options.length)];
@@ -59,7 +97,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     } catch (_) {
       if (current()) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Chưa thực hiện được kịch bản')));
+          const SnackBar(content: Text('Chưa thực hiện được kịch bản')),
+        );
       }
     } finally {
       if (current()) setState(() => _busy = false);
@@ -70,36 +109,28 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Widget build(BuildContext context) {
     final device = ref.watch(deviceControllerProvider);
     ref.listen(
-        deviceControllerProvider.select((state) => (
-              state.activeDeviceId,
-              state.activeDevice?.ownershipVersion
-            )), (_, __) {
-      setState(() {
-        _runGeneration++;
-        _busy = false;
-        _lastScenario = null;
-      });
-    });
+      deviceControllerProvider.select(
+        (state) => (state.activeDeviceId, state.activeDevice?.ownershipVersion),
+      ),
+      (_, __) {
+        setState(() {
+          _runGeneration++;
+          _busy = false;
+          _lastScenario = null;
+        });
+      },
+    );
     final t = device.telemetry;
     final active = device.activeDevice;
-    final userId =
-        ref.watch(authControllerProvider.select((auth) => auth.user?.id));
-    final ownershipVersion = active?.ownershipVersion;
-    final scope = userId != null && active != null && ownershipVersion != null
-        ? (
-            userId: userId,
-            deviceId: active.deviceId,
-            ownershipVersion: ownershipVersion
-          )
-        : null;
+    final scope = widget.scope;
     final online = device.ready;
     final status = online
         ? 'Trực tuyến'
         : device.wsState == WsConnectionState.connecting
-            ? 'Đang kết nối'
-            : active == null
-                ? 'Chưa kết nối'
-                : 'Ngoại tuyến';
+        ? 'Đang kết nối'
+        : active == null
+        ? 'Chưa kết nối'
+        : 'Ngoại tuyến';
     final voice = switch (t['voice_state']) {
       'speaking' => 'Đang trò chuyện',
       'listening' => 'Đang lắng nghe',
@@ -113,12 +144,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final scenario = !online
         ? null
         : currentScenario is String &&
-                currentScenario.isNotEmpty &&
-                !['idle', 'none'].contains(currentScenario)
-            ? ScenarioCatalog.displayTitle(currentScenario)
-            : _lastScenario == null
-                ? null
-                : 'Vừa chọn: ${ScenarioCatalog.displayTitle(_lastScenario!)}';
+              currentScenario.isNotEmpty &&
+              !['idle', 'none'].contains(currentScenario)
+        ? ScenarioCatalog.displayTitle(currentScenario)
+        : _lastScenario == null
+        ? null
+        : 'Vừa chọn: ${ScenarioCatalog.displayTitle(_lastScenario!)}';
     return RefreshIndicator(
       onRefresh: () => active == null
           ? ref.read(deviceControllerProvider.notifier).loadDevices()
@@ -155,9 +186,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               children: [
                                 Text(
                                   active?.name ?? 'Nemo',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleLarge
+                                  style: Theme.of(context).textTheme.titleLarge
                                       ?.copyWith(fontWeight: FontWeight.w700),
                                 ),
                                 const SizedBox(height: 8),
@@ -197,8 +226,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           children: [
                             if (voice != null)
                               _RobotDetail(
-                                  icon: CupertinoIcons.waveform_path,
-                                  label: voice),
+                                icon: CupertinoIcons.waveform_path,
+                                label: voice,
+                              ),
                             if (t['sd_mounted'] is bool)
                               _RobotDetail(
                                 icon: Icons.sd_card_outlined,
@@ -216,8 +246,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               ),
                             if (t['ble_ios_connected'] == true)
                               const _RobotDetail(
-                                  icon: CupertinoIcons.bluetooth,
-                                  label: 'iPhone'),
+                                icon: CupertinoIcons.bluetooth,
+                                label: 'iPhone',
+                              ),
                           ],
                         ),
                       ],
@@ -247,8 +278,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     title: Text(_busy ? 'Đang gửi…' : 'Kịch bản ngẫu nhiên'),
                     subtitle: scenario == null ? null : Text(scenario),
                     trailing: IconButton.outlined(
-                      constraints:
-                          const BoxConstraints(minHeight: 48, minWidth: 48),
+                      constraints: const BoxConstraints(
+                        minHeight: 48,
+                        minWidth: 48,
+                      ),
                       tooltip: 'Dừng kịch bản',
                       onPressed: online && !_busy ? () => _run(true) : null,
                       icon: const Icon(CupertinoIcons.stop_fill, size: 18),
@@ -274,8 +307,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     minTileHeight: 52,
                     minLeadingWidth: 32,
                     horizontalTitleGap: 12,
-                    leading:
-                        const _SettingsGlyph(icon: CupertinoIcons.music_note_2),
+                    leading: const _SettingsGlyph(
+                      icon: CupertinoIcons.music_note_2,
+                    ),
                     title: const Text('Thông báo & nhạc'),
                     trailing: const Icon(CupertinoIcons.chevron_right),
                     onTap: () => context.push('/bridge'),
@@ -286,11 +320,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     minLeadingWidth: 32,
                     horizontalTitleGap: 12,
                     leading: const _SettingsGlyph(
-                        icon: CupertinoIcons.arrow_down_circle),
+                      icon: CupertinoIcons.arrow_down_circle,
+                    ),
                     title: const Text('Cập nhật firmware'),
                     trailing: const Icon(CupertinoIcons.chevron_right),
-                    onTap: () => context
-                        .push('/ota/${Uri.encodeComponent(active.deviceId)}'),
+                    onTap: () => context.push(
+                      '/ota/${Uri.encodeComponent(active.deviceId)}',
+                    ),
                   ),
                 ],
               ),
@@ -307,10 +343,11 @@ class _SettingsDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Divider(
-      height: 1,
-      indent: 16,
-      endIndent: 16,
-      color: Theme.of(context).dividerColor);
+    height: 1,
+    indent: 16,
+    endIndent: 16,
+    color: Theme.of(context).dividerColor,
+  );
 }
 
 class _SettingsGlyph extends StatelessWidget {
@@ -359,9 +396,7 @@ class _StatusBadge extends StatelessWidget {
             Flexible(
               child: Text(
                 label,
-                style: Theme.of(context)
-                    .textTheme
-                    .labelMedium
+                style: Theme.of(context).textTheme.labelMedium
                     ?.copyWith(color: foreground),
               ),
             ),
@@ -373,8 +408,11 @@ class _StatusBadge extends StatelessWidget {
 }
 
 class _RobotDetail extends StatelessWidget {
-  const _RobotDetail(
-      {required this.icon, required this.label, this.semanticsLabel});
+  const _RobotDetail({
+    required this.icon,
+    required this.label,
+    this.semanticsLabel,
+  });
 
   final IconData icon;
   final String label;
@@ -389,12 +427,12 @@ class _RobotDetail extends StatelessWidget {
         Icon(icon, size: 16, color: color),
         const SizedBox(width: 4),
         Flexible(
-          child: Text(label,
-              semanticsLabel: semanticsLabel,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: color)),
+          child: Text(
+            label,
+            semanticsLabel: semanticsLabel,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: color),
+          ),
         ),
       ],
     );

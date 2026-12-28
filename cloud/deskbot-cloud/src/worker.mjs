@@ -1,3 +1,4 @@
+import { isQuickStartBetaDevice, quickStartBetaScope } from "./quick_start_beta_gate.mjs";
 import {
   isQuickStartDeskbot, matchesQuickStartTrial, quickStartOwner, quickStartVoiceEvidence,
   QUICK_START_TRIAL_MS, recordQuickStartVoice,
@@ -386,6 +387,7 @@ export class DeskbotSessionDO extends DurableObject {
   }
 
   async broadcastClientEvent(event) {
+    if (typeof event?.type === "string" && event.type.startsWith("quick_start_")) return { ok: false };
     if (Number.isInteger(event.ownership_epoch)) {
       const current = await this.env.NEMO_DB.prepare("SELECT ownership_version FROM devices WHERE device_id=?")
         .bind(event.device_id).first();
@@ -403,6 +405,7 @@ export class DeskbotSessionDO extends DurableObject {
   }
 
   async quickStartDeskbotOnline() {
+    if (!quickStartBetaScope(this.env, this._getMeta("device_id"))) return false;
     const session = this._getMeta("session");
     const socket = this._activeDeviceSockets().at(-1);
     return Boolean(socket && this._getMeta("quick_start_profile_session") === session &&
@@ -411,9 +414,12 @@ export class DeskbotSessionDO extends DurableObject {
 
   async notifyQuickStartChanged(epoch) {
     const id = this._getMeta("device_id");
+    const scope = quickStartBetaScope(this.env, id);
+    if (!scope || scope.epoch !== epoch) return;
     for (const client of this._clientSockets()) {
       const proof = client.deserializeAttachment();
-      if (proof?.user && proof.epoch === epoch && await this._authorizedClient(client)) {
+      if (proof?.user === scope.owner && proof.id === id && !proof.studioKeyVersion &&
+          proof.epoch === epoch && await this._authorizedClient(client)) {
         try {
           client.send(JSON.stringify({ type: "quick_start_changed", device_id: id, ownership_version: epoch }));
         } catch { /* Socket closed. */ }
@@ -423,10 +429,12 @@ export class DeskbotSessionDO extends DurableObject {
 
   async quickStartRobotVoice(evidence, source) {
     const id = this._getMeta("device_id");
+    if (!quickStartBetaScope(this.env, id)) return;
     const session = this._getMeta("session");
     const db = this.env.NEMO_DB;
     const device = await quickStartOwner(db, id);
-    if (!device || (source.robotSession ? source.robotSession !== this._getMeta("session") :
+    if (!isQuickStartBetaDevice(this.env, device) ||
+        (source.robotSession ? source.robotSession !== this._getMeta("session") :
       source.epoch !== device.ownership_version)) return;
     if (device.claimed_at != null && evidence.at < (device.claimed_at + 1) * 1000) return;
 
@@ -434,8 +442,8 @@ export class DeskbotSessionDO extends DurableObject {
     if (evidence.role === "user" && await this.quickStartDeskbotOnline() && session === this._getMeta("session")) {
       for (const client of this._clientSockets()) {
         const proof = client.deserializeAttachment();
-        if (proof?.user === device.owner_user_id && proof.epoch === device.ownership_version &&
-            proof.expires > Date.now() / 1000 && client.readyState === 1 &&
+        if (proof?.user === device.owner_user_id && proof.id === id && !proof.studioKeyVersion &&
+            proof.epoch === device.ownership_version && proof.expires > Date.now() / 1000 && client.readyState === 1 &&
             matchesQuickStartTrial(proof.quickStart, evidence, session, Date.now())) {
           matches.push([client, proof.quickStart.id]);
         }
@@ -903,11 +911,13 @@ export class DeskbotSessionDO extends DurableObject {
     }
 
     if (!parsed || typeof parsed !== "object" ||
+        (typeof parsed.type === "string" && parsed.type.startsWith("quick_start_")) ||
         (parsed.device_id !== undefined && parsed.device_id !== this._getMeta("device_id"))) return;
     if (role === "device") {
       const receivedAt = Date.now();
       if (!(await this._authorizedSocket(ws))) return;
       const session = this._getMeta("session");
+      const quickStart = quickStartBetaScope(this.env, this._getMeta("device_id"));
       const seen = new Date().toISOString();
       const firstHeartbeat = !this._getMeta("studio_heartbeat");
       this._setMeta("device_key_version", ws.deserializeAttachment().version);
@@ -930,7 +940,7 @@ export class DeskbotSessionDO extends DurableObject {
           parsed.params,
           (ev) => {
             const evidence = quickStartVoiceEvidence(ev.message, parsed.params?.created_at, receivedAt);
-            if (evidence) {
+            if (quickStart && evidence) {
               // Xiaozhi transcript session IDs are day buckets. Scope the two turns
               // to this authenticated robot WebSocket as well.
               evidence.voiceSession = session;
@@ -962,7 +972,7 @@ export class DeskbotSessionDO extends DurableObject {
       }
       if (parsed.type === "telemetry" || parsed.type === "hello") {
         this._setMeta("last_telemetry", JSON.stringify(parsed));
-        if (parsed.type === "telemetry") {
+        if (quickStart && parsed.type === "telemetry") {
           this._setMeta("quick_start_profile_session", isQuickStartDeskbot(parsed) ? session : "");
         }
         // Only firmware advertising support receives this internal RPC.
@@ -1009,9 +1019,14 @@ export class DeskbotSessionDO extends DurableObject {
     const reject = error => ws.send(JSON.stringify({type:"rpc_reply",req_id:parsed.req_id,
       device_id:id,ok:false,error}));
     if (parsed.cmd === "quick_start_trial") {
+      const scope = quickStartBetaScope(this.env, id);
       const proof = ws.deserializeAttachment();
+      if (!scope || proof?.id !== id || proof.user !== scope.owner ||
+          proof.studioKeyVersion || proof.epoch !== scope.epoch) {
+        return reject("Quick Start unavailable");
+      }
       const { trial_id: trialId, action, ownership_version: epoch } = parsed.params ?? {};
-      if (!proof?.user || proof.studioKeyVersion || epoch !== proof.epoch ||
+      if (epoch !== scope.epoch ||
           typeof trialId !== "string" || !/^[a-z0-9]{1,40}$/.test(trialId)) {
         return reject("Invalid Quick Start trial");
       }
@@ -1244,7 +1259,8 @@ export default {
       return handleInternalGatewayTranscript(request, env, (ev, sourceTimestamp) => {
         const hub = env.DESKBOT_DO?.getByName(ev.device_id);
         const evidence = quickStartVoiceEvidence(ev.message, sourceTimestamp, receivedAt);
-        if (hub && evidence && Number.isInteger(ev.ownership_epoch)) {
+        const quickStart = quickStartBetaScope(env, ev.device_id);
+        if (hub && evidence && quickStart && ev.ownership_epoch === quickStart.epoch) {
           ctx.waitUntil(hub.quickStartRobotVoice(evidence, { epoch: ev.ownership_epoch })
             .catch(() => logEvent("warn", "quick_start_voice_write_failed")));
         }

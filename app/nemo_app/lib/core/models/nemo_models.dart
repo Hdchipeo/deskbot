@@ -29,6 +29,7 @@ class NemoDevice {
     required this.name,
     this.online = false,
     this.ownershipVersion,
+    this.quickStartEnabled = false,
     this.mcpDeviceId,
     this.batteryPct,
     this.wifiRssi,
@@ -41,6 +42,7 @@ class NemoDevice {
   final String name;
   final bool online;
   final int? ownershipVersion;
+  final bool quickStartEnabled;
   final String? mcpDeviceId;
   final int? batteryPct;
   final int? wifiRssi;
@@ -53,6 +55,7 @@ class NemoDevice {
         name: json['name'] as String? ?? 'Nemo',
         online: json['online'] as bool? ?? false,
         ownershipVersion: json['ownership_version'] as int?,
+    quickStartEnabled: json['quick_start_enabled'] == true,
         mcpDeviceId: json['mcp_device_id'] as String?,
         batteryPct: json['battery_pct'] as int?,
         wifiRssi: json['wifi_rssi'] as int?,

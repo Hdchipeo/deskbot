@@ -58,13 +58,14 @@ class _Device extends DeviceController {
   final commands = <String>[];
   String? trialId;
 
-  void select(QuickStartScope scope, bool online) {
+  void select(QuickStartScope scope, bool online, {bool quickStart = true}) {
     state = DeviceState(
       devices: [
         NemoDevice(
             deviceId: scope.deviceId,
             name: 'Nemo',
             ownershipVersion: scope.ownershipVersion,
+            quickStartEnabled: quickStart,
             online: online)
       ],
       activeDeviceId: scope.deviceId,
@@ -94,6 +95,15 @@ class _Fixture {
   _Fixture() {
     device = _Device(api, socket);
     api.raw.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+      quickStartRequests++;
+      if (revoked) {
+        handler.reject(DioException.badResponse(
+          statusCode: 404,
+          requestOptions: options,
+          response: Response(requestOptions: options, statusCode: 404),
+        ));
+        return;
+      }
       final id = options.path.split('/')[4];
       if (options.method == 'PATCH')
         hidden[id] = options.data['hidden'] == true;
@@ -119,6 +129,8 @@ class _Fixture {
     refreshAccessToken: () async => null,
   );
   final socket = _Socket();
+  bool revoked = false;
+  int quickStartRequests = 0;
   final hidden = <String, bool>{};
   final profiles = <String, String>{
     _first.deviceId: 'deskbot',
@@ -202,6 +214,33 @@ Widget _screen(ValueNotifier<QuickStartScope?> scope,
     );
 
 void main() {
+  testWidgets('Default off skips Quick Start and revocation closes its panel',
+      (tester) async {
+    final f = _Fixture();
+    final scope = ValueNotifier<QuickStartScope?>(_first);
+    _viewport(tester, const Size(390, 844));
+    f.device.select(_first, true, quickStart: false);
+    await tester.pumpWidget(ProviderScope(
+      overrides: f.overrides,
+      child: _screen(scope, reduceMotion: true, dashboard: true),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Khám phá Nemo'), findsNothing);
+    expect(f.quickStartRequests, 0);
+
+    f.device.select(_first, true);
+    await tester.pumpAndSettle();
+    await _open(tester);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    f.revoked = true;
+    f.event('quick_start_changed');
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('Khám phá Nemo'), findsNothing);
+    expect(f.device.commands, isEmpty);
+    await _dispose(tester, f, scope);
+  });
+
   for (final (width, height) in [
     (320.0, 720.0),
     (390.0, 844.0),

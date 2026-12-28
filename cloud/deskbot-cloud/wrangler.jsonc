@@ -50,6 +50,7 @@
     "CF_ACCESS_AUD": "25f6b8db19dc07e5868d235226f38c5a58fbd44af2acbc4089f96f450b1efd62",
     "CF_ACCESS_TEAM_DOMAIN": "cold-hall-c217.cloudflareaccess.com",
     "VOICE_STUDIO_ENABLED": "false",
+    "QUICK_START_BETA_ENABLE": "false",
     "GRAPHICS_V2_ENABLED": "false",
     "VOICE_STUDIO_PREVIEW_URL": "wss://voice.chotdiy.store"
   },

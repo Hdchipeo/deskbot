@@ -309,7 +309,9 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
     final theme = Theme.of(context);
     if (scope != null && provider != null) {
       ref.listen(provider, (previous, next) {
-        if (next.progress?.hidden == true) _closeIfCurrent();
+        if (next.unavailable || next.progress?.hidden == true) {
+          _closeIfCurrent();
+        }
       });
       ref.listen(deviceControllerProvider, (_, next) {
         if (next.activeDeviceId != scope.deviceId ||

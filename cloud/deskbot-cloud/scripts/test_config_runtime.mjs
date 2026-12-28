@@ -20,6 +20,11 @@ const hub=http.createServer((req,res)=>{
   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify([{id:'fake-a',endpoint_url:'fixture-endpoint'}]));
 });
 await new Promise(resolve=>hub.listen(0,'127.0.0.1',resolve));
+config.vars.QUICK_START_BETA_ENABLE='true';
+config.vars.QUICK_START_BETA_ALLOWLIST='local-quick-owner:deskbot-01:1';
+config.vars.VOICE_STUDIO_BETA_ENABLE='true';
+config.vars.VOICE_STUDIO_BETA_ALLOWLIST='local-quick-owner:deskbot-01:1';
+config.vars.GRAPHICS_V2_ENABLED='false';
 config.vars.MCP_HUB_API_KEY='local-hub-fixture';
 config.vars.MCP_HUB_BASE_URL='http://127.0.0.1:'+hub.address().port;
 const configFile=path.join(temporary,'wrangler.json');await fs.writeFile(configFile,JSON.stringify(config));
@@ -29,10 +34,16 @@ try{
   const migrationDir=path.join(root,'migrations');
   const migrationNames=(await fs.readdir(migrationDir)).filter(name=>name.endsWith('.sql')).sort();
   const schema=await Promise.all(migrationNames.map(name=>fs.readFile(path.join(migrationDir,name),'utf8')));
-  const inserts=['local-config-flow','local-b'].map((id,i)=>{
+  const inserts=['local-config-flow','local-b','deskbot-01'].map((id,i)=>{
     const hash=createHash('sha256').update(String(i).repeat(43)).digest('hex');
     return `INSERT INTO device_credentials(device_id,hardware_id,key_hash,key_version,state) VALUES('${id}','00000000000${i}','${hash}',1,'active');`;
   });
+  inserts.push(`
+    INSERT INTO users(id,email,password_hash,created_at,updated_at)
+      VALUES('local-quick-owner','quick@fixture.test','unused',0,0);
+    INSERT INTO devices(device_id,owner_user_id,device_secret_hash,claimed_at,created_at)
+      VALUES('deskbot-01','local-quick-owner','unused',0,0);
+  `);
   await fs.writeFile(seed,[...schema,...inserts].join('\n'));
   execFileSync('npx',['--yes','wrangler@4.173.1','d1','execute','test-db','--config',configFile,'--local','--persist-to',path.join(temporary,'state'),'--file',seed],{cwd:temporary});
   worker=spawn('npx',['--yes','wrangler@4.173.1','dev','--config',configFile,'--local','--persist-to',path.join(temporary,'state'),'--ip','127.0.0.1','--port',String(port),'--inspector-port',String(inspector),'--log-level','error'],{cwd:temporary,detached:true,stdio:['ignore','pipe','pipe']});
@@ -44,7 +55,7 @@ try{
     if(Date.now()-start>30000)throw Error('Local Worker did not start: '+log.slice(-3000));
     await pause(100);
   }
-  const child=spawn(process.execPath,[path.join(root,'tests/runtime/config-flow.mjs')],{cwd:root,env:{...process.env,LOCAL_CONFIG_ORIGIN:origin},stdio:'inherit'});
+  const child=spawn(process.execPath,[path.join(root,'tests/runtime/config-flow.mjs')],{cwd:root,env:{...process.env,LOCAL_CONFIG_ORIGIN:origin,LOCAL_CONFIG_JWT_SECRET:config.vars.NEMO_JWT_SECRET},stdio:'inherit'});
   const code=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve)});
   if(code!==0)throw Error('Local config flow failed with exit '+code);
 }finally{
