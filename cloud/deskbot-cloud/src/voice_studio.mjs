@@ -156,7 +156,7 @@ export function findOwnedDesired(db, device) {
     .bind(device.device_id, device.owner_user_id, device.ownership_version).first();
 }
 
-export async function handleDeviceStudioConfig(request, env, device, pushDeviceRpc = null) {
+export async function handleDeviceStudioConfig(request, env, device, pushDeviceRpc = null, buildRpcParams = null) {
   const db = env.NEMO_DB;
   if (!db) return studioError("database_unavailable", 503);
   const row = await findOwnedDesired(db, device);
@@ -165,8 +165,13 @@ export async function handleDeviceStudioConfig(request, env, device, pushDeviceR
   if (request.method !== "PATCH") return studioError("method_not_allowed", 405);
   const body = await objectBody(request);
   if (!body || !positiveInt(body.expected_config_version) ||
-      Object.keys(body).some(k => !["expected_config_version","sound_preset_id","pinned_revision","dsp_override","conversation","wake_greeting_enabled"].includes(k))) {
+      Object.keys(body).some(k => !["expected_config_version","mode","sound_preset_id","pinned_revision","dsp_override","conversation","wake_greeting_enabled"].includes(k))) {
     return studioError("invalid_override", 400);
+  }
+  const currentMode = row.mode === "xiaozhi" ? "xiaozhi" : "nemo_pilot";
+  const nextMode = own(body, "mode") ? body.mode : currentMode;
+  if (!["nemo_pilot", "xiaozhi"].includes(nextMode)) {
+    return studioError("invalid_mode", 400);
   }
   const conversation = body.conversation;
   if (own(body, "conversation") && (!conversation ||
@@ -195,8 +200,8 @@ export async function handleDeviceStudioConfig(request, env, device, pushDeviceR
   const scope = [device.device_id, device.owner_user_id, device.ownership_version];
   // Both the owner epoch and the shared configuration version are checked in the write.
   const saved = await db.prepare(`INSERT INTO device_voice_configs
-    (device_id,sound_preset_id,pinned_revision,dsp_override,preset,language,custom_prompt,wake_greeting_enabled,config_version,updated_at)
-    SELECT device_id,?,?,?,COALESCE(?,preset,'vi_general'),COALESCE(?,language,'vi-VN'),
+    (device_id,mode,sound_preset_id,pinned_revision,dsp_override,preset,language,custom_prompt,wake_greeting_enabled,config_version,updated_at)
+    SELECT device_id,?,?,?,?,COALESCE(?,preset,'vi_general'),COALESCE(?,language,'vi-VN'),
       COALESCE(?,custom_prompt,''),?,config_version+1,unixepoch()
     FROM voice_studio_desired
     WHERE device_id=? AND owner_user_id=? AND ownership_epoch=? AND config_version=?
@@ -205,13 +210,14 @@ export async function handleDeviceStudioConfig(request, env, device, pushDeviceR
           ON r.preset_id=p.id AND r.revision=COALESCE(?,p.active_revision)
         WHERE p.id=? AND p.active_revision IS NOT NULL
       ))
-    ON CONFLICT(device_id) DO UPDATE SET sound_preset_id=excluded.sound_preset_id,
+    ON CONFLICT(device_id) DO UPDATE SET mode=excluded.mode,
+      sound_preset_id=excluded.sound_preset_id,
       pinned_revision=excluded.pinned_revision,dsp_override=excluded.dsp_override,
       preset=excluded.preset,language=excluded.language,custom_prompt=excluded.custom_prompt,
       wake_greeting_enabled=excluded.wake_greeting_enabled,
       config_version=excluded.config_version,updated_at=excluded.updated_at
-    RETURNING config_version,sound_preset_id,pinned_revision,dsp_override,wake_greeting_enabled`)
-    .bind(preset, pin, dsp, conversation?.role ?? null, conversation?.language ?? null,
+    RETURNING config_version,mode,sound_preset_id,pinned_revision,dsp_override,wake_greeting_enabled,token_version`)
+    .bind(nextMode, preset, pin, dsp, conversation?.role ?? null, conversation?.language ?? null,
       conversation ? sanitizeCustomPrompt(conversation.personality) : null,
       wakeGreetingInt, ...scope, body.expected_config_version, preset, pin, preset).first();
   if (!saved) {
@@ -219,19 +225,34 @@ export async function handleDeviceStudioConfig(request, env, device, pushDeviceR
     if (!current) return studioError("device_forbidden", 403);
     return studioError("preset_or_config_conflict", 409, { config_version: current.config_version });
   }
+  const modeChanged = currentMode !== saved.mode;
   const greetingChanged = Boolean(row.wake_greeting_enabled) !== Boolean(saved.wake_greeting_enabled);
-  if (greetingChanged && typeof pushDeviceRpc === "function") {
+  if ((modeChanged || greetingChanged) && typeof pushDeviceRpc === "function") {
     try {
-      await pushDeviceRpc("voice_gateway_config", {
+      let rpcParams = {
         action: "set",
+        ...(modeChanged ? { mode: saved.mode } : {}),
         wake_greeting_enabled: Boolean(saved.wake_greeting_enabled),
-      });
+      };
+      if (modeChanged && typeof buildRpcParams === "function") {
+        const built = await buildRpcParams(env, db, device.device_id, saved);
+        rpcParams = built?.rpcParams ?? null;
+      }
+      if (rpcParams) await pushDeviceRpc("voice_gateway_config", rpcParams);
     } catch {
       // Committed in D1; device syncs on next online poll/reconnect.
     }
   }
   await notifyVoiceConfig(env, device.device_id, device.ownership_version);
-  return studioJson({ ok: true, ...saved, wake_greeting_enabled: Boolean(saved.wake_greeting_enabled) });
+  return studioJson({
+    ok: true,
+    config_version: saved.config_version,
+    mode: saved.mode === "xiaozhi" ? "xiaozhi" : "nemo_pilot",
+    sound_preset_id: saved.sound_preset_id,
+    pinned_revision: saved.pinned_revision,
+    dsp_override: saved.dsp_override,
+    wake_greeting_enabled: Boolean(saved.wake_greeting_enabled),
+  });
 }
 
 export async function notifyVoiceConfig(env, deviceId, epoch) {
@@ -261,7 +282,8 @@ async function readStudioDevice(db, row, device) {
   if (current?.ownership_version !== row.ownership_epoch || (device && !await findOwnedDesired(db, device))) {
     return studioError(device ? "device_forbidden" : "device_changed", device ? 403 : 409);
   }
-  return studioJson({ ok: true, config_version: row.config_version, mode: row.mode,
+  return studioJson({ ok: true, config_version: row.config_version,
+    mode: row.mode === "xiaozhi" ? "xiaozhi" : "nemo_pilot",
     sound_preset_id: row.sound_preset_id, pinned_revision: row.pinned_revision,
     dsp_override: row.dsp_override, desired: snapshot, provider: row.provider ?? "gemini",
     conversation: { role: row.preset ?? "vi_general", language: row.language ?? "vi-VN",

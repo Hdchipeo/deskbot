@@ -27,6 +27,7 @@ import { handleOwnerOta } from "./nemo_ota_api.mjs";
 import { handleAudioCatalogManifest, handleAudioCatalogStage } from "./audio_catalog.mjs";
 import { handleOwnerGraphicsV2 } from "./nemo_graphics_v2_api.mjs";
 import {
+  buildVoiceGatewayRpcParams,
   handleOwnerVoiceConfig,
   handleOwnerVoiceUsage,
   handleOwnerVoicePreview,
@@ -667,7 +668,7 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
       : null;
     return studioMatch[2]
       ? handleOwnerStudioPreview(request, env, owned)
-      : handleDeviceStudioConfig(request, env, owned, pushRpc);
+      : handleDeviceStudioConfig(request, env, owned, pushRpc, buildVoiceGatewayRpcParams);
   }
 
   if (path === "/api/v1/voice/preview") {

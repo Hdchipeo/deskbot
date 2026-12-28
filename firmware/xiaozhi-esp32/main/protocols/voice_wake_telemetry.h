@@ -129,6 +129,58 @@ inline int32_t DeltaMs(int64_t start_us, int64_t end_us) noexcept {
     return static_cast<int32_t>((end_us - start_us) / 1000LL);
 }
 
+// Filters wake-word tail and local wake_ack chime bleed from early-speech suppression.
+// Audio capture and uplink queueing are untouched so first user syllables are preserved.
+class WakeEarlySpeechTracker {
+public:
+    static constexpr int64_t kPostWakeGuardUs = 550000LL;       // 550 ms wake tail + chime settle
+    static constexpr int64_t kEarlySpeechConfirmUs = 240000LL;  // 240 ms sustained post-guard VAD
+
+    void Reset(int64_t wake_detect_us) noexcept {
+        wake_detect_us_ = wake_detect_us;
+        speech_start_us_ = 0;
+        confirmed_ = false;
+        vad_active_ = false;
+    }
+
+    void OnVadSample(int64_t now_us, bool speaking) noexcept {
+        if (wake_detect_us_ <= 0) {
+            return;
+        }
+        vad_active_ = speaking;
+        if (!speaking) {
+            speech_start_us_ = 0;
+            return;
+        }
+        if (confirmed_) {
+            return;
+        }
+        if (now_us < wake_detect_us_ + kPostWakeGuardUs) {
+            speech_start_us_ = 0;
+            return;
+        }
+        if (speech_start_us_ == 0) {
+            speech_start_us_ = now_us;
+        }
+        if ((now_us - speech_start_us_) >= kEarlySpeechConfirmUs) {
+            confirmed_ = true;
+        }
+    }
+
+    bool IsEarlySpeechConfirmed(int64_t now_us, bool current_vad) noexcept {
+        OnVadSample(now_us, current_vad);
+        return confirmed_;
+    }
+
+    bool confirmed() const noexcept { return confirmed_; }
+
+private:
+    int64_t wake_detect_us_ = 0;
+    int64_t speech_start_us_ = 0;
+    bool confirmed_ = false;
+    bool vad_active_ = false;
+};
+
 struct WakeLatencySample {
     char wake_id[32]{};
     char session_id[40]{};

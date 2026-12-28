@@ -70,15 +70,15 @@ class _QuickStartIllustrationState extends State<QuickStartIllustration>
 
   @override
   Widget build(BuildContext context) {
-    final border = Theme.of(context).dividerColor;
+    final c = context.nemoColors;
     return Semantics(
       image: true,
       label: 'Minh họa ${widget.gesture.label.toLowerCase()}',
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xFFF2F1EF),
+          color: c.subtleSurface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: border),
+          border: Border.all(color: c.border),
         ),
         child: SizedBox(
           height: 192,

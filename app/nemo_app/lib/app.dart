@@ -81,6 +81,8 @@ class _NemoAppState extends ConsumerState<NemoApp> with WidgetsBindingObserver {
     if (auth.status == AuthStatus.unknown) {
       return MaterialApp(
           theme: NemoTheme.studio(),
+          darkTheme: NemoTheme.studioDark(),
+          themeMode: ThemeMode.system,
           home: Scaffold(
               body: Center(
             child: auth.error == null
@@ -102,6 +104,8 @@ class _NemoAppState extends ConsumerState<NemoApp> with WidgetsBindingObserver {
       title: 'Nemo',
       debugShowCheckedModeBanner: false,
       theme: NemoTheme.studio(),
+      darkTheme: NemoTheme.studioDark(),
+      themeMode: ThemeMode.system,
       routerConfig: router,
       builder: (context, child) {
         if (!kIsWeb || child == null) {
@@ -120,41 +124,20 @@ class _WebResponsiveShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.nemoColors;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Mobile browsers / installed PWA run edge-to-edge without any frame.
-        if (constraints.maxWidth <= 600) {
+        // Mobile, tablet, and desktop Web run on a real fluid app canvas
+        // (no simulated phone frame). Individual views cap readable content width.
+        if (constraints.maxWidth < NemoTheme.maxContentWidth + 64) {
           return child;
         }
-        // Desktop browsers show a clean Studio soft-canvas card without fake bezels.
-        final cardHeight = (constraints.maxHeight - 24).clamp(520.0, 960.0);
-        return Container(
-          color: NemoTheme.surfaceSoft,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: SizedBox(
-              width: double.infinity,
-              height: cardHeight,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: NemoTheme.canvas,
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: NemoTheme.border),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x14000000),
-                      blurRadius: 32,
-                      offset: Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(27),
-                  child: child,
-                ),
-              ),
+        return ColoredBox(
+          color: c.canvas,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1280),
+              child: child,
             ),
           ),
         );

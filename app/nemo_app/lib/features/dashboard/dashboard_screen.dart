@@ -1,17 +1,14 @@
 import 'dart:math';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../core/media/deskbot_media.dart';
 import '../../core/network/ws_client.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
 import '../quick_start/quick_start_controller.dart';
 import '../quick_start/quick_start_section.dart';
-import '../scenarios/scenario_catalog.dart';
+import 'nemo_home_widgets.dart';
 import 'standard_dashboard_screen.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -57,7 +54,7 @@ class _QuickStartDashboard extends ConsumerStatefulWidget {
 
 class _QuickStartDashboardState extends ConsumerState<_QuickStartDashboard> {
   bool _busy = false;
-  String? _lastScenario;
+  String? _lastPlayed;
   int _runGeneration = 0;
 
   Future<void> _run(bool stop) async {
@@ -73,7 +70,7 @@ class _QuickStartDashboardState extends ConsumerState<_QuickStartDashboard> {
       if (stop) {
         final ok = await scenariosCtrl.stop();
         if (!ok) throw StateError('Stop failed');
-        if (current()) setState(() => _lastScenario = null);
+        if (current()) setState(() => _lastPlayed = null);
       } else {
         await scenariosCtrl.ensureLoaded();
         if (!current()) return;
@@ -84,15 +81,14 @@ class _QuickStartDashboardState extends ConsumerState<_QuickStartDashboard> {
             .where((name) => name.isNotEmpty)
             .toSet()
             .toList();
-        final choices = available
-            .where((name) => name != _lastScenario)
-            .toList();
+        final choices =
+            available.where((name) => name != _lastPlayed).toList();
         final options = choices.isEmpty ? available : choices;
         if (options.isEmpty) throw StateError('No scenarios');
         final name = options[Random().nextInt(options.length)];
         final ok = await scenariosCtrl.play(name);
         if (!ok) throw StateError('Play failed');
-        if (current()) setState(() => _lastScenario = name);
+        if (current()) setState(() => _lastPlayed = name);
       }
     } catch (_) {
       if (current()) {
@@ -116,325 +112,108 @@ class _QuickStartDashboardState extends ConsumerState<_QuickStartDashboard> {
         setState(() {
           _runGeneration++;
           _busy = false;
-          _lastScenario = null;
+          _lastPlayed = null;
         });
       },
     );
+
     final t = device.telemetry;
     final active = device.activeDevice;
     final scope = widget.scope;
     final online = device.ready;
-    final status = online
+    final connecting = !online && device.wsState == WsConnectionState.connecting;
+    final statusLabel = online
         ? 'Trực tuyến'
-        : device.wsState == WsConnectionState.connecting
-        ? 'Đang kết nối'
-        : active == null
-        ? 'Chưa kết nối'
-        : 'Ngoại tuyến';
-    final voice = switch (t['voice_state']) {
-      'speaking' => 'Đang trò chuyện',
-      'listening' => 'Đang lắng nghe',
-      'connecting' => 'Đang mở hội thoại',
-      'sleeping' => 'Đang ngủ',
+        : connecting
+            ? 'Đang kết nối'
+            : active == null
+                ? 'Chưa kết nối'
+                : 'Ngoại tuyến';
+
+    final activityLabel = !online
+        ? (connecting ? 'Đang kết nối lại…' : 'Chưa có dữ liệu mới')
+        : switch (t['voice_state']) {
+            'speaking' => 'Nemo đang nói',
+            'listening' => 'Nemo đang lắng nghe',
+            'connecting' => 'Đang mở hội thoại',
+            'idle' || 'sleeping' => 'Hội thoại đang nghỉ',
+            _ => 'Chưa rõ trạng thái hội thoại',
+          };
+
+    final power = NemoPowerStatus.fromTelemetry(t, online: online);
+    final rawScenario = switch (t['scenario']) {
+      final String name => name.trim(),
       _ => null,
     };
-    final battery = t['batt'] ?? t['battery_pct'];
-    final theme = t['theme'] ?? t['eye_theme'];
-    final currentScenario = t['scenario'];
-    final scenario = !online
-        ? null
-        : currentScenario is String &&
-              currentScenario.isNotEmpty &&
-              !['idle', 'none'].contains(currentScenario)
-        ? ScenarioCatalog.displayTitle(currentScenario)
-        : _lastScenario == null
-        ? null
-        : 'Vừa chọn: ${ScenarioCatalog.displayTitle(_lastScenario!)}';
+    final runningScenario = online &&
+            rawScenario != null &&
+            rawScenario.isNotEmpty &&
+            !const {'idle', 'none'}.contains(rawScenario)
+        ? rawScenario
+        : null;
+
     return RefreshIndicator(
       onRefresh: () => active == null
           ? ref.read(deviceControllerProvider.notifier).loadDevices()
           : ref.read(deviceControllerProvider.notifier).refreshStatus(),
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.asset(
-                              DeskbotMedia.closeupPhoto,
-                              width: 52,
-                              height: 52,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  active?.name ?? 'Nemo',
-                                  style: Theme.of(context).textTheme.titleLarge
-                                      ?.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    _StatusBadge(label: status, online: online),
-                                    if (online &&
-                                        battery is num &&
-                                        battery >= 0 &&
-                                        battery <= 100)
-                                      _RobotDetail(
-                                        icon: Icons.battery_std_rounded,
-                                        label: '${battery.toInt()}%',
-                                        semanticsLabel:
-                                            'Pin ${battery.toInt()}%',
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (online &&
-                          (voice != null ||
-                              t['sd_mounted'] is bool ||
-                              NemoTheme.eyeThemeLabels.containsKey(theme) ||
-                              t['ble_ios_connected'] == true)) ...[
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (voice != null)
-                              _RobotDetail(
-                                icon: CupertinoIcons.waveform_path,
-                                label: voice,
-                              ),
-                            if (t['sd_mounted'] is bool)
-                              _RobotDetail(
-                                icon: Icons.sd_card_outlined,
-                                label: t['sd_mounted'] == true
-                                    ? 'Có thẻ SD'
-                                    : 'Chưa có thẻ SD',
-                              ),
-                            if (theme is String &&
-                                NemoTheme.eyeThemeLabels.containsKey(theme))
-                              _RobotDetail(
-                                icon: Icons.visibility_outlined,
-                                label: NemoTheme.eyeThemeLabels[theme]!,
-                                semanticsLabel:
-                                    'Kiểu mắt ${NemoTheme.eyeThemeLabels[theme]!}',
-                              ),
-                            if (t['ble_ios_connected'] == true)
-                              const _RobotDetail(
-                                icon: CupertinoIcons.bluetooth,
-                                label: 'iPhone',
-                              ),
-                          ],
-                        ),
-                      ],
-                      if (active == null) ...[
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.icon(
-                            onPressed: () => context.push('/pair'),
-                            icon: const Icon(CupertinoIcons.qrcode_viewfinder),
-                            label: const Text('Ghép nối Deskbot'),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (active != null) ...[
-                  const _SettingsDivider(),
-                  ListTile(
-                    minTileHeight: 56,
-                    minLeadingWidth: 32,
-                    horizontalTitleGap: 12,
-                    enabled: online && !_busy,
-                    onTap: online && !_busy ? () => _run(false) : null,
-                    leading: const _SettingsGlyph(icon: CupertinoIcons.shuffle),
-                    title: Text(_busy ? 'Đang gửi…' : 'Kịch bản ngẫu nhiên'),
-                    subtitle: scenario == null ? null : Text(scenario),
-                    trailing: IconButton.outlined(
-                      constraints: const BoxConstraints(
-                        minHeight: 48,
-                        minWidth: 48,
-                      ),
-                      tooltip: 'Dừng kịch bản',
-                      onPressed: online && !_busy ? () => _run(true) : null,
-                      icon: const Icon(CupertinoIcons.stop_fill, size: 18),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          QuickStartSection(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final twoColumn = width >= 840;
+          final pad = width >= 700 ? 24.0 : 16.0;
+
+          final hero = NemoHomeHeroCard(
+            name: active?.name ?? 'Nemo',
+            statusLabel: statusLabel,
+            online: online,
+            connecting: connecting,
+            activityLabel: activityLabel,
+            power: power,
+            runningScenario: runningScenario,
+            telemetry: t,
+            busy: _busy,
+            hasDevice: active != null,
+            imageHeight: width >= 600 ? 256 : 196,
+            onPlay: () => _run(false),
+            onStop: () => _run(true),
+          );
+
+          final discover = QuickStartSection(
             key: ValueKey(scope),
             scope: scope,
             hasDevices: device.devices.isNotEmpty,
-          ),
-          if (active != null) ...[
-            const SizedBox(height: 12),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  ListTile(
-                    minTileHeight: 52,
-                    minLeadingWidth: 32,
-                    horizontalTitleGap: 12,
-                    leading: const _SettingsGlyph(
-                      icon: CupertinoIcons.music_note_2,
-                    ),
-                    title: const Text('Thông báo & nhạc'),
-                    trailing: const Icon(CupertinoIcons.chevron_right),
-                    onTap: () => context.push('/bridge'),
-                  ),
-                  const _SettingsDivider(),
-                  ListTile(
-                    minTileHeight: 52,
-                    minLeadingWidth: 32,
-                    horizontalTitleGap: 12,
-                    leading: const _SettingsGlyph(
-                      icon: CupertinoIcons.arrow_down_circle,
-                    ),
-                    title: const Text('Cập nhật firmware'),
-                    trailing: const Icon(CupertinoIcons.chevron_right),
-                    onTap: () => context.push(
-                      '/ota/${Uri.encodeComponent(active.deviceId)}',
-                    ),
-                  ),
-                ],
+          );
+
+          return SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.all(pad),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: twoColumn ? NemoTheme.maxContentWidth : 680,
+                ),
+                child: twoColumn
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 5, child: hero),
+                          const SizedBox(width: 24),
+                          Expanded(flex: 7, child: discover),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          hero,
+                          const SizedBox(height: 24),
+                          discover,
+                        ],
+                      ),
               ),
             ),
-          ],
-        ],
+          );
+        },
       ),
-    );
-  }
-}
-
-class _SettingsDivider extends StatelessWidget {
-  const _SettingsDivider();
-
-  @override
-  Widget build(BuildContext context) => Divider(
-    height: 1,
-    indent: 16,
-    endIndent: 16,
-    color: Theme.of(context).dividerColor,
-  );
-}
-
-class _SettingsGlyph extends StatelessWidget {
-  const _SettingsGlyph({required this.icon});
-
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      width: 32,
-      height: 32,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Icon(icon, size: 18, color: colors.onSurfaceVariant),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.label, required this.online});
-
-  final String label;
-  final bool online;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final foreground = online ? NemoTheme.good : colors.onSurfaceVariant;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: online ? NemoTheme.goodSoft : colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.circle, size: 7, color: foreground),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                style: Theme.of(context).textTheme.labelMedium
-                    ?.copyWith(color: foreground),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RobotDetail extends StatelessWidget {
-  const _RobotDetail({
-    required this.icon,
-    required this.label,
-    this.semanticsLabel,
-  });
-
-  final IconData icon;
-  final String label;
-  final String? semanticsLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: color),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            label,
-            semanticsLabel: semanticsLabel,
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: color),
-          ),
-        ),
-      ],
     );
   }
 }

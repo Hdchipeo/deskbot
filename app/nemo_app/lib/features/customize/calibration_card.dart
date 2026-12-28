@@ -115,17 +115,18 @@ class _CalibrationCardState extends State<CalibrationCard>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final colors = context.nemoColors;
     final canStop = _running && _session != null && !_stopping;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Hiệu chuẩn IMU và kiểm tra servo',
+          Text('Hiệu chuẩn IMU và kiểm tra servo',
               style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: NemoTheme.ink)),
+                  color: colors.textPrimary)),
           const SizedBox(height: 8),
           Text(
               !widget.connected
@@ -134,7 +135,7 @@ class _CalibrationCardState extends State<CalibrationCard>
                       'Đặt Nemo trên bàn phẳng, để đầu xoay tự do. Nemo sẽ đếm ngược 3 giây trước khi đo.',
               style: TextStyle(
                   height: 1.4,
-                  color: _passed ? NemoTheme.good : NemoTheme.inkMuted)),
+                  color: _passed ? colors.successInk : colors.textSecondary)),
           const SizedBox(height: 14),
           FilledButton.icon(
             onPressed: !widget.connected || (_running && !canStop)

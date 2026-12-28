@@ -1,3 +1,20 @@
+# Nemo RC3 Overview & UI/UX Standard v1.0 — Handoff
+
+- **Branch / PR:** `nemo_ui_ux_standards` → [Draft PR #9](https://github.com/Hdchipeo/deskbot/pull/9) (`release/nemo-unified-rc3-db001`), code commit **`263d5c3`** (RC3 `4329c3a` + UI/UX v1.0 + wake-greeting hotfix `c7fcd36`, 0 conflicts)
+- **Canonical Standard:** [`docs/design/NEMO_UI_UX_STANDARD.md`](docs/design/NEMO_UI_UX_STANDARD.md) (**v1.0**, referenced from `Agent.md` and `app/nemo_app/AGENTS.md`)
+- **Native Fonts:** Official OFL-1.1 **Inter v4.1 TTF** (`Regular/Medium/SemiBold/Bold`, **102/102 Vietnamese glyphs**) bundled in `app/nemo_app/assets/fonts/` + `pubspec.yaml` (confirmed inside `NemoApp-unsigned.ipa`) + self-hosted `.woff2` on Web
+- **All 3 CI Runs GREEN:**
+  - Unified CI Gates: [`52284276296`](https://github.com/Hdchipeo/deskbot/actions/runs/52284276296) (**PASS**)
+  - Android APK/AAB unsigned: [`52284282911`](https://github.com/Hdchipeo/deskbot/actions/runs/52284282911) (Artifact `18046495785`, APK `0fae5b27...`, AAB `662e917e...`)
+  - iOS IPA unsigned: [`52284276703`](https://github.com/Hdchipeo/deskbot/actions/runs/52284276703) (Artifact `18046462263`, IPA `e5ba93dc...`)
+- **Live DB-001 Private Beta DEPLOYED:** **`https://nemo.chotdiy.store/app/db001-beta/`** · Worker **`718af499-05d2-4da2-a401-220ca735d91e`** (rollback pin: **`39c2e397-c74e-4a58-8ff4-59ddcdd34d0a`**, D1 backup `56f8d4d3...`, stable `/app/` unchanged byte-for-byte `f8e762b6...`, `DB002_003_004_EXACT_MATCH=True`, Graphics V2 **OFF**)
+- **Live Authenticated Web Verification (Read-Only):** HTTP `200`, 0/27 failed requests; DB-001 renders live (`Trực tuyến`, `Đang nghỉ`, `Vẽ tranh trên giá vẽ`, `Khám phá Nemo 4/5`); Voice Studio shows all 3 choices (`Nemo Thân Thiện`, `Nemo Điềm Tĩnh`, `XiaoZhi (DeepSeek)`) with `Giọng mặc định · Đang dùng` and HTTP `200` on `/voice/presets`, `/voice-config/studio`, and 3× `/preview`.
+- **Pending Owner Action:** Sideload `NemoApp-unsigned.ipa` onto physical iPhone, interactively verify switching between both Nemo voices and `XiaoZhi (DeepSeek)` + next-session ACK on DB-001.
+- **Decision:** **`GO`** for DB-001 private beta live Web/Cloud · **`HOLD`** for owner iPhone + live XiaoZhi/ACK test · **NO fleet approval.**
+- **Full Report:** [Nemo_RC3_Overview_UI_UX_Implementation_Report.md](Nemo_RC3_Overview_UI_UX_Implementation_Report.md)
+
+---
+
 # Nemo Unified RC2 & Staging Integration — Handoff
 
 - **Review PR (OPEN, NOT merged):** [PR #7](https://github.com/Hdchipeo/deskbot/pull/7) (`fix/nemo-wake-latency-reliability` → `integration/nemo-voice-graphics-v2` at `46c64c5`, untouched)
@@ -142,3 +159,14 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 - [Draft PR #8](https://github.com/Hdchipeo/deskbot/pull/8) into `release/nemo-unified-rc2`. Base `6b44ecb`, reconciled code `956eb0e`, tested PR merge `ddbc47f`. [Unified RC coordination in PR #7](https://github.com/Hdchipeo/deskbot/pull/7#issuecomment-8141409060)
 - [RC review report](Nemo_Voice_UX_RC_Review_Report.md) links the owner ZIP, screens, recording, existing WAVs and staging procedure. Cloud 175/175, Flutter 56/56, targeted Gateway 5/5. Unified CI 4/4. Greeting and conversation share Studio CAS with preset selection. Quick Start and migrations 0013/0014 match RC2.
 - **HOLD** for owner audio/UI approval and remote publication. The isolated RC2 D1 has neither curated preset, so it has no matching active revisions. The local import rehearsal passed. Coordinate the two published preset definitions and verify target revision, provenance and checksum before any later staging import. Keep M4 soak and production untouched.
+
+---
+
+## 2026-12-28 · Agent 2 · Nemo UI polish and Wave 1 release readiness
+
+- [Draft PR #10](https://github.com/Hdchipeo/deskbot/pull/10) targets RC3 `4329c3a`. App/test inputs are pinned at `3d817d74f8d669d3f575a2a4146ac909784b35ba`, based on [Draft PR #9](https://github.com/Hdchipeo/deskbot/pull/9) at `1d5accc`. The design baseline is [Nemo UI/UX Standard v1.0](docs/design/NEMO_UI_UX_STANDARD.md).
+- Local Flutter **72/72**, unified CI **4/4**, both themes and five Web widths, 200% text and reduced-motion fixtures passed. Unsigned iOS and Android builds passed at the app SHA. [UI report, browser evidence and native provenance](docs/release/Nemo_UI_Final_Polish_Report.md).
+- [Wave 1 release packet](docs/release/Nemo_Wave1_Release_Readiness.md) records source pins, a clean provisional UI + Instant Connect merge tree, OTA/signing gates, independent rollback and release notes.
+- **GO** review. **HOLD** final integration and production. Physical iPhone/Android, DB-001 acoustic/usage soak, signed firmware/OTA rollback and owner release approval remain gates.
+
+**Tiếp tục cho người tích hợp.** Đối chiếu lại SHA của PR #9, PR #10 và Instant Connect. Chốt một ứng viên riêng sau khi phần firmware/Gateway được review, giữ Graphics V2 OFF và giới hạn nghiệm thu ở DB-001. Chạy lại CI và build từ đúng SHA ứng viên. Bổ sung kết quả kiểm thử trên iPhone, Android, DB-001 và bằng chứng quay lui vào hồ sơ trước khi xin duyệt phát hành.

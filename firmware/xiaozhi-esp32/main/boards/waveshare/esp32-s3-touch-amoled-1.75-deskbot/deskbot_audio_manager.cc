@@ -572,13 +572,13 @@ bool DeskbotAudioManager::PlayWakeAck() {
         // Wakeup acknowledgement stays concise & warm right after wake-word fires
         if (engine_.GetDeviceState() != deskbot::DeviceUiState::kListening &&
             engine_.GetDeviceState() != deskbot::DeviceUiState::kSpeaking) {
-            if (TryStartSdCueLocked(deskbot::SoundCueId::kWakeAck, 96U, false, 28U)) {
+            if (TryStartSdCueLocked(deskbot::SoundCueId::kWakeAck, 58U, false, 28U)) {
                 queued = true;
             } else {
                 sd_audio_.Stop();
                 sd_playing_.store(false, std::memory_order_release);
                 v2_sfx_owner_gen_.store(0U, std::memory_order_release);
-                queued = engine_.PlayCue(deskbot::SoundCueId::kWakeAck, 96U, 0, false, 28U);
+                queued = engine_.PlayCue(deskbot::SoundCueId::kWakeAck, 58U, 0, false, 28U);
             }
         }
         xSemaphoreGive(api_mutex_);

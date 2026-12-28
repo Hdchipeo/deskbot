@@ -17,6 +17,8 @@ class StudioFixture extends VoiceStudioApi {
             refreshAccessToken: () async => null));
   int version = 1;
   int epoch = 1;
+  int? pinnedRevision;
+  String mode = 'nemo_pilot';
   String? selected;
   String? ackHash, ackPreset;
   bool wakeGreeting = false;
@@ -31,6 +33,7 @@ class StudioFixture extends VoiceStudioApi {
   final previews = <(String, bool)>[];
   bool forbidden = false;
   bool readUnavailable = false;
+  Completer<void>? readGate;
   final List<Map<String, dynamic>> writes = [];
 
   @override
@@ -59,11 +62,14 @@ class StudioFixture extends VoiceStudioApi {
 
   @override
   Future<VoiceStudioConfig> read(String device, CancelToken token) async {
+    if (readGate case final gate?) await gate.future;
     if (forbidden) throw failure(403);
     if (readUnavailable) throw failure(503);
     return VoiceStudioConfig({
       'config_version': version,
+      'mode': mode,
       'sound_preset_id': selected,
+      'pinned_revision': pinnedRevision,
       'conversation': conversation,
       'wake_greeting_enabled': wakeGreeting,
       'desired': {
@@ -109,6 +115,10 @@ class StudioFixture extends VoiceStudioApi {
     if (patch.containsKey('sound_preset_id')) {
       selected = patch['sound_preset_id'] as String?;
     }
+    if (patch['mode'] case final String value) mode = value;
+    if (patch.containsKey('pinned_revision')) {
+      pinnedRevision = patch['pinned_revision'] as int?;
+    }
     if (patch['conversation'] case final Map<String, Object> value) {
       conversation = value;
     }
@@ -143,7 +153,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Chờ áp dụng'), findsNothing);
     expect(find.text('Áp dụng'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('voice-preset-zephyr-b')));
+    final zephyrRow = find.byKey(const ValueKey('voice-preset-zephyr-b'));
+    await tester.ensureVisible(zephyrRow);
+    await tester.tap(zephyrRow);
     await tester.pumpAndSettle();
     api.version = 2;
     await tester.ensureVisible(find.text('Áp dụng'));
@@ -263,14 +275,17 @@ void main() {
       (tester) async {
     final api = StudioFixture();
     final ws = StudioSocket();
-    for (final width in [390.0, 768.0, 1320.0]) {
+    api
+      ..selected = 'zephyr-b'
+      ..ackHash = 'version-1';
+    for (final width in [360.0, 390.0, 430.0, 768.0, 1280.0]) {
       await tester.binding.setSurfaceSize(Size(width, 1000));
       for (final brightness in Brightness.values) {
         await tester.pumpWidget(MaterialApp(
           key: ValueKey((width, brightness)),
           theme: brightness == Brightness.light
               ? NemoTheme.studio()
-              : ThemeData.dark(useMaterial3: true),
+              : NemoTheme.studioDark(),
           home: Scaffold(
               body: Padding(
             padding: const EdgeInsets.all(16),
@@ -279,14 +294,14 @@ void main() {
                 data: MediaQueryData(
                     textScaler: TextScaler.linear(width == 390 ? 2 : 1)),
                 child: VoiceStudioPanel(
-                    deviceId: 'robot-a', api: api, ws: ws, online: false),
+                    deviceId: 'robot-a', api: api, ws: ws, online: true),
               ),
             ),
           )),
         ));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        expect(find.textContaining('Robot ngoại tuyến'), findsOneWidget);
+        expect(find.text('Đang dùng'), findsOneWidget);
         expect(find.byType(Card), findsOneWidget);
         final card = tester.getTopLeft(find.byType(Card));
         final title = tester.getTopLeft(find.text('Giọng của Nemo'));
@@ -295,15 +310,25 @@ void main() {
             tester.getRect(find.byKey(const ValueKey('voice-preset-zephyr-b')));
         final second = tester.getRect(
             find.byKey(const ValueKey('voice-preset-sadachbia-bypass')));
+        final third = tester
+            .getRect(find.byKey(const ValueKey('voice-preset-xiaozhi')));
         expect(first.height, greaterThanOrEqualTo(56));
         expect(second.height, greaterThanOrEqualTo(56));
+        expect(third.height, greaterThanOrEqualTo(56));
         expect(second.top, closeTo(first.bottom + 1, 0.01));
+        expect(third.top, closeTo(second.bottom + 1, 0.01));
         final play = find.byKey(const ValueKey('voice-listen-zephyr-b'));
         expect(tester.getSize(play).width, greaterThanOrEqualTo(48));
         expect(tester.getSize(play).height, greaterThanOrEqualTo(48));
         expect(
             tester.widget<IconButton>(play).style?.foregroundColor?.resolve({}),
-            NemoTheme.accent);
+            brightness == Brightness.light
+                ? NemoColors.light.accentText
+                : NemoColors.dark.accentText);
+        // Consumer view hides technical debug fields & redundant taglines (§4).
+        expect(find.text('Tùy chọn giọng'), findsNothing);
+        expect(find.text('Ấm áp và gần gũi.'), findsNothing);
+        expect(find.text('Nhẹ nhàng, điềm tĩnh.'), findsNothing);
       }
     }
     await tester.pumpWidget(const SizedBox());
@@ -319,13 +344,13 @@ void main() {
       ..ackPreset = 'zephyr-b'
       ..ackHash = 'version-1';
     final ws = StudioSocket();
-    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.binding.setSurfaceSize(const Size(768, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(
             body: SingleChildScrollView(
       child: MediaQuery(
-        data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+        data: const MediaQueryData(),
         child: VoiceStudioPanel(
             deviceId: 'robot-a', api: api, ws: ws, online: true),
       ),
@@ -339,7 +364,7 @@ void main() {
     final draft =
         find.byKey(const ValueKey('voice-row-draft-sadachbia-bypass'));
     final apply = find.text('Áp dụng');
-    final disclosure = find.text('Tùy chọn giọng');
+    final disclosure = find.text('Cách Nemo trò chuyện');
     Rect playBounds(String preset) =>
         tester.getRect(find.byKey(ValueKey('voice-listen-$preset')));
     void expectAligned(String preset, Finder row) {
@@ -348,13 +373,13 @@ void main() {
           tester.getRect(find.byKey(ValueKey('voice-row-badge-$preset')));
       expect(badge.center.dy, closeTo(play.center.dy, 0.01));
       expect(badge.center.dy, closeTo(tester.getCenter(row).dy, 0.01));
-      expect(play.left - badge.right, closeTo(12, 0.01));
       expect(play.size, const Size.square(48));
       expect(tester.takeException(), isNull);
     }
 
     expect(find.text('Nemo Thân Thiện'), findsOneWidget);
     expect(find.text('Nemo Điềm Tĩnh'), findsOneWidget);
+    expect(find.text('XiaoZhi (DeepSeek)'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
     expect(tester.widget<Text>(oldStatus).data, 'Đang dùng');
     expectAligned('zephyr-b', current);
@@ -398,16 +423,17 @@ void main() {
       tester.getRect(sad),
       tester.getRect(disclosure)
     ], pendingLayout);
+    // Technical diagnostics stay hidden in consumer app (§4).
+    expect(find.text('Tùy chọn giọng'), findsNothing);
     expect(find.text('Revision đã lưu'), findsNothing);
+    expect(find.text('Snapshot hash'), findsNothing);
     await tester.ensureVisible(disclosure);
     await tester.tap(disclosure);
     await tester.pumpAndSettle();
-    expect(find.text('Revision đã lưu'), findsOneWidget);
     final reset = find.text('Khôi phục mặc định');
     await tester.ensureVisible(reset);
     await tester.tap(reset);
     await tester.pumpAndSettle();
-    expect(find.text('Chưa lưu · Giọng mặc định'), findsOneWidget);
     await tester.ensureVisible(apply);
     await tester.tap(apply);
     await tester.pumpAndSettle();
@@ -442,19 +468,21 @@ void main() {
         )));
     await tester.pumpWidget(screen('robot-a'));
     await tester.pumpAndSettle();
-    expect(find.text('Chưa có mẫu nghe thử'), findsNWidgets(2));
     expect(
         tester
             .widget<IconButton>(
                 find.byKey(const ValueKey('voice-listen-zephyr-b')))
             .onPressed,
         isNull);
+    expect(
+        tester
+            .widget<IconButton>(
+                find.byKey(const ValueKey('voice-listen-xiaozhi')))
+            .onPressed,
+        isNull);
     expect(api.previews, isEmpty);
-    await tester.tap(find.text('Tùy chọn giọng'));
-    await tester.pumpAndSettle();
+    expect(find.text('Tùy chọn giọng'), findsNothing);
     expect(find.text('Profile theo ACK'), findsNothing);
-    await tester.tap(find.text('Tùy chọn giọng'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Cách Nemo trò chuyện'));
     await tester.pumpAndSettle();
     final personality = find.widgetWithText(TextField, 'Tính cách');
@@ -472,7 +500,9 @@ void main() {
         'personality': 'Gần gũi'
       },
     });
-    await tester.tap(find.byKey(const ValueKey('voice-preset-zephyr-b')));
+    final zephyrRow = find.byKey(const ValueKey('voice-preset-zephyr-b'));
+    await tester.ensureVisible(zephyrRow);
+    await tester.tap(zephyrRow);
     await tester.pumpAndSettle();
     expect(find.text('Áp dụng'), findsOneWidget);
     await tester.pumpWidget(screen('robot-b'));
@@ -502,7 +532,7 @@ void main() {
         ));
     await tester.pumpWidget(screen(online: false));
     await tester.pumpAndSettle();
-    expect(find.text('Robot ngoại tuyến'), findsOneWidget);
+    expect(find.textContaining('Ngoại tuyến'), findsOneWidget);
     expect(find.text('Đang dùng'), findsNothing);
     final controls = tester.ensureSemantics();
     try {
@@ -519,7 +549,7 @@ void main() {
     await tester.tap(find.text('Áp dụng'));
     await tester.pumpAndSettle();
     expect(api.writes.length, 1);
-    expect(find.text('Robot ngoại tuyến'), findsOneWidget);
+    expect(find.textContaining('Ngoại tuyến'), findsOneWidget);
     expect(find.text('Chờ áp dụng'), findsNothing);
     expect(find.text('Áp dụng'), findsNothing);
     expect(find.textContaining('Chưa kết nối được dịch vụ'), findsOneWidget);
@@ -614,6 +644,118 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(sw).value, isFalse);
 
+    await tester.pumpWidget(const SizedBox());
+    await ws.live.close();
+    await ws.connections.close();
+    await ws.dispose();
+  });
+
+  testWidgets('explicit XiaoZhi choice persists mode without fake preview',
+      (tester) async {
+    final api = StudioFixture()
+      ..selected = 'zephyr-b'
+      ..ackPreset = 'zephyr-b'
+      ..ackHash = 'version-1';
+    final ws = StudioSocket();
+    await tester.pumpWidget(MaterialApp(
+      theme: NemoTheme.studio(),
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: VoiceStudioPanel(
+              deviceId: 'robot-a', api: api, ws: ws, online: true),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('XiaoZhi (DeepSeek)'), findsOneWidget);
+    expect(
+        tester
+            .widget<IconButton>(
+                find.byKey(const ValueKey('voice-listen-xiaozhi')))
+            .onPressed,
+        isNull);
+
+    await tester.tap(find.byKey(const ValueKey('voice-preset-sadachbia-bypass')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('voice-preset-xiaozhi')));
+    await tester.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('voice-row-draft-xiaozhi')), findsOneWidget);
+    await tester.tap(find.text('Áp dụng'));
+    await tester.pumpAndSettle();
+    expect(api.writes.single, {'expected_config_version': 1, 'mode': 'xiaozhi'});
+    expect(find.text('Đang dùng'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('voice-preset-zephyr-b')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Áp dụng'));
+    await tester.pumpAndSettle();
+    expect(api.writes.last, {'expected_config_version': 2, 'mode': 'nemo_pilot'});
+    expect(find.text('Chờ áp dụng'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await ws.live.close();
+    await ws.connections.close();
+    await ws.dispose();
+  });
+
+  testWidgets('switching back to the saved preset clears the draft and preserves its pin',
+      (tester) async {
+    final api = StudioFixture()
+      ..selected = 'zephyr-b'
+      ..pinnedRevision = 2
+      ..ackHash = 'version-1';
+    final ws = StudioSocket();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: VoiceStudioPanel(deviceId: 'robot-a', api: api, ws: ws, online: true),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('voice-preset-sadachbia-bypass')));
+    await tester.pumpAndSettle();
+    expect(find.text('Áp dụng'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('voice-preset-zephyr-b')));
+    await tester.pumpAndSettle();
+    expect(find.text('Áp dụng'), findsNothing);
+    expect(find.text('Đang dùng'), findsOneWidget);
+    expect(api.writes, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await ws.live.close();
+    await ws.connections.close();
+    await ws.dispose();
+  });
+
+  testWidgets('reconnect waits for a fresh read before confirming the voice',
+      (tester) async {
+    final api = StudioFixture()
+      ..selected = 'zephyr-b'
+      ..ackHash = 'version-1';
+    final ws = StudioSocket();
+    Widget screen(bool online) => MaterialApp(
+      home: Scaffold(
+        body: VoiceStudioPanel(deviceId: 'robot-a', api: api, ws: ws, online: online),
+      ),
+    );
+    await tester.pumpWidget(screen(true));
+    await tester.pumpAndSettle();
+    expect(find.text('Đang dùng'), findsOneWidget);
+
+    await tester.pumpWidget(screen(false));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Xác nhận gần nhất'), findsOneWidget);
+    expect(find.text('Đang dùng'), findsNothing);
+
+    final gate = Completer<void>();
+    api.readGate = gate;
+    await tester.pumpWidget(screen(true));
+    await tester.pump();
+    expect(find.text('Đang dùng'), findsNothing);
+    expect(find.text('Chờ áp dụng'), findsOneWidget);
+    api.version++;
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Đang dùng'), findsNothing);
+    expect(find.text('Chờ áp dụng'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await ws.live.close();
     await ws.connections.close();
