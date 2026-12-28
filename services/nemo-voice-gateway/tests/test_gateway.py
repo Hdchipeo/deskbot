@@ -3480,6 +3480,71 @@ class InstantConnectTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_device_allowlist_enforced_under_control_plane(self):
+        from nemo_gateway.server import derive_device_token
+
+        auth_calls = []
+        providers_created = []
+
+        async def control_fn(path, payload, timeout=4.0):
+            auth_calls.append(path)
+            return 200, {'ok': True, 'allowed': True, 'device_id': payload.get('device_id')}
+
+        def make_provider(*args, **kwargs):
+            providers_created.append(1)
+            raise AssertionError('provider must not be created for disallowed device')
+
+        secret = 's' * 32
+        cfg = Config(
+            host='127.0.0.1', port=0, token='unused', key='unused', provider='mock',
+            control_url='http://127.0.0.1:9', control_secret=secret,
+            device_allowlist=('deskbot-01',),
+            instant_connect=True, instant_connect_devices=('deskbot-01',),
+        )
+        gw = Gateway(cfg, provider_factory=make_provider, control_client=control_fn)
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        tok_db04 = derive_device_token(secret, 'deskbot-04', 1)
+        try:
+            # 1. Explicit X-Nemo-Device-Id: deskbot-04 -> HTTP 403 before WS upgrade
+            with self.assertRaises(Exception) as ctx1:
+                async with connect(
+                    url,
+                    additional_headers={
+                        'Authorization': f'Bearer {tok_db04}',
+                        'X-Nemo-Device-Id': 'deskbot-04',
+                        'Device-Id': '00:00:00:00:00:04',
+                        'Client-Id': 'c4',
+                        'Protocol-Version': '2',
+                    },
+                ):
+                    pass
+            self.assertIn('403', str(ctx1.exception))
+
+            # 2. Omitted X-Nemo-Device-Id with valid HMAC token for deskbot-04 -> 1008 device_not_allowed
+            async with connect(
+                url,
+                additional_headers={
+                    'Authorization': f'Bearer {tok_db04}',
+                    'Device-Id': '00:00:00:00:00:04',
+                    'Client-Id': 'c4',
+                    'Protocol-Version': '2',
+                },
+            ) as ws:
+                with self.assertRaises(ConnectionClosed) as ctx2:
+                    await asyncio.wait_for(ws.recv(), 2.0)
+                self.assertEqual(ctx2.exception.rcvd.code if ctx2.exception.rcvd else 0, 1008)
+                self.assertEqual(ctx2.exception.rcvd.reason if ctx2.exception.rcvd else '', 'device_not_allowed')
+
+            self.assertEqual(auth_calls, [])
+            self.assertEqual(providers_created, [])
+            await asyncio.sleep(0.05)
+            self.assertEqual(gw.recent_metrics[-1]['reason'], 'device_not_allowed')
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
 
 if __name__ == '__main__':
     unittest.main()

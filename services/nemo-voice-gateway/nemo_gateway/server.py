@@ -849,6 +849,10 @@ class Gateway:
         if self.cfg.control_url:
             if not auth_header.startswith('Bearer ') or len(auth_header) < 31:
                 return conn.respond(HTTPStatus.UNAUTHORIZED, 'unauthorized\n')
+            if self.cfg.device_allowlist:
+                logical_id = request.headers.get('X-Nemo-Device-Id', '').strip()
+                if logical_id and logical_id not in self.cfg.device_allowlist:
+                    return conn.respond(HTTPStatus.FORBIDDEN, 'device not allowed\n')
         else:
             if not hmac.compare_digest(auth_header, 'Bearer ' + self.cfg.token):
                 return conn.respond(HTTPStatus.UNAUTHORIZED, 'unauthorized\n')
@@ -1230,6 +1234,11 @@ class Gateway:
                     close_reason = 'device_mismatch'
                     counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
                     await ws.close(1008, 'device_mismatch')
+                    return
+                if self.cfg.device_allowlist and verified_device_id not in self.cfg.device_allowlist:
+                    close_reason = 'device_not_allowed'
+                    counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
+                    await ws.close(1008, 'device_not_allowed')
                     return
 
                 async def revalidate_in_bg():
