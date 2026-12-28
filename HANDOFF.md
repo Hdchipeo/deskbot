@@ -1,34 +1,38 @@
-# Nemo Wake Latency, Greeting & Reliability — Handoff
+# Nemo Wake Latency, Greeting & Reliability — Handoff (Phase 2 QA Audit)
 
-- **Branch:** `fix/nemo-wake-latency-reliability` (branched from `1251f72`, preserving `8162343` recovery protections)
-- **Commits:**
-  - `307d229` — `feat(fw): async voice_io worker, wake telemetry and greeting sync`
-  - `ea39cca` — `feat(gateway): wake greeting, warm standby and stall hardening`
-  - `43f8736` — `feat(cloud): add wake_greeting_enabled migration and ACK sync`
-  - `b842aa2` — `feat(app): add wake greeting toggle with revision/ACK sync`
-- **Build Artifact:** `firmware/xiaozhi-esp32/build/xiaozhi.bin` (`4,711,184 B`, SHA-256 `1dc83e5db4b8f6565741aa8b9aabb739e86ff10412155c4e06fe3a42da347f16`, ESP-IDF `v6.0.2`, unsigned, **Graphics V2 OFF**)
-- **Full Report:** [Nemo_Wake_Latency_Greeting_Reliability_Report.md](Nemo_Wake_Latency_Greeting_Reliability_Report.md)
+- **Branch:** `fix/nemo-wake-latency-reliability` (branched from `1251f72`, preserving `8162343` recovery protections; published for review, **NOT merged**)
+- **Phase 1 Commits:** `307d229` (fw), `ea39cca` (gateway), `43f8736` (cloud), `b842aa2` (app), `8e5a42c` (docs)
+- **Phase 2 QA Audit Commits:**
+  - `dec9cbc` — `fix(cloud): rename wake-greeting migration to 0014 and verify both orders`
+  - `a01c480` — `fix(fw): PSRAM flash-safety preload, shared protocol lifetime, cancel preemption and warm standby`
+  - `ca11258` — `fix(gateway): warm standby sync re-auth, concurrency safety and fair latency benchmark`
+- **Integration Dry-Run Base:** `origin/integration/nemo-voice-graphics-v2` at `46c64c5` (automatic merge: **0 conflicts**, temp worktree removed)
+- **Build Artifact:** `firmware/xiaozhi-esp32/build/xiaozhi.bin` (`4,722,368 B`, headroom `1,044,800 B` / `18.12%` vs `ota_0`/`ota_1` `5,767,168 B`, SHA-256 `68ff051ec380a25984dedfb931e3c3d96f0ec0a5abb06887487cf757dd7be512`, ESP-IDF `v6.0.2`, unsigned, **Graphics V2 OFF**)
+- **Reports:** [Nemo_Wake_Integration_QA_Report.md](Nemo_Wake_Integration_QA_Report.md) (Phase 2 QA) · [Nemo_Wake_Latency_Greeting_Reliability_Report.md](Nemo_Wake_Latency_Greeting_Reliability_Report.md) (Phase 1 baseline)
 
-## Verified Results
+## Verified Results (Phase 2 QA Audit)
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Firmware host tests (`test_voice_stall_guard.cc`, `test_voice_wake_latency.cc`, `test_local_wake.py`, `test_boot_wifi_offline_and_wake.py`, `test_verified_nvs.py`) | **PASS** | ASan/UBSan + `-Wall -Wextra -Wpedantic`, zero warnings |
-| ESP-IDF v6.0.2 build & size | **PASS** | DIRAM `176,319 / 341,760 B` (`51.59%`, `165,441 B` free); `voice_io` stack in PSRAM (6,144 B) |
-| Gateway unittest suite | **PARTIAL** | 44/44 runnable PASS (9 native-DSP tests skipped: `NEMO_DSP_TEST_WORKER` unset) |
-| 100 instrumented mock turns benchmark | **PASS** | WAN sim `mean_all_ready_ms`: `646.8 ms` → `26.7 ms` (loopback `0.39 ms`); 0 dup TTS, 0 stale Speaking, 0 lost utterance |
-| Cloud build + tests (`0013_wake_greeting.sql`) | **PASS** | 167/167 PASS (default OFF, revision/ACK snapshot hash, 409 conflict, RPC sync, owner-transfer reset) |
-| Flutter Web Nemo / iOS / Android | **PASS** | `flutter analyze --no-fatal-infos` exit 0; 47/47 tests PASS |
-| Physical DB-001 & real acoustic latency | **NOT_RUN** | Blocked by `1251f72` USB/VBUS power HOLD (`/dev/cu.usbmodem21201` re-enumerated at `12:40` during build; untouched) |
-| Live Gemini Live calls / DB-004 / fleet OTA | **NOT_RUN** | Prohibited without approved budget / explicit authorization |
+| Firmware host tests (`test_voice_stall_guard.cc`, `test_voice_wake_latency.cc`, `test_local_wake.py`, `test_boot_wifi_offline_and_wake.py`, `test_verified_nvs.py`) | **PASS** | ASan/UBSan + `-Wall -Wextra -Wpedantic`, zero warnings; PSRAM NVS preload, `shared_ptr<Protocol>`, cancel preemption & standby covered |
+| ESP-IDF v6.0.2 build, size & partition headroom | **PASS** | `xiaozhi.bin` `4,722,368 B` (`1,044,800 B` / `18.12%` free in `ota_0`/`ota_1`); DIRAM `176,335 / 341,760 B` (`165,425 B` free) |
+| Gateway + **all 9 native DSP tests** (`nemo-voice-dsp`) | **PASS** | **55/55 OK**, 0 fail, 0 skipped on both branch and merged integration tree (`gateway_barge_in clean=20/20 mock_stop_p95_ms=2.891`) |
+| Fair cold/cold & warm/warm benchmark (100 mixed turns) | **PASS** | Same WAN sim (`dns_tls=240`, `auth=180`, `setup=160`): cold `transport_ready_ms` p50 `426.16 → 242.77 ms`; warm `424.53 → 181.39 ms` w/ sync re-auth; `first_speaker_ms` p50 `610.44 → 364.60 ms`; 0 dup TTS / stale Speaking / lost utterance; `acoustic_latency_ms: NOT_RUN` |
+| Cloud CI gates (merged tree: build/drift, validator, rollback drill, Wrangler dry-run, tests) | **PASS** | **173/173 PASS** (`0013_nemo_quick_start.sql` + `0014_wake_greeting.sql` fresh DB, `0012` upgrade, both orders, owner transfer, independent rollback; `GRAPHICS_V2_ENABLED="false"`) |
+| Flutter analyze + test (merged tree) | **PASS** | `flutter analyze --no-fatal-infos` exit 0; **55/55 PASS** (Quick Start, Voice Studio, Voice Chat) |
+| `test_u3_bench_eval.py` + isolated staging loopback smoke | **PASS** | 9/9 OK; loopback `auth_calls=4, providers_created=3`, fail-closed `1008` on revoked resume, greeting ON/OFF verified |
+| Native LVGL/SDL2 host simulator | **NOT_RUN** | No graphics changes; Graphics V2 OFF |
+| Physical DB-001 & real acoustic latency | **NOT_RUN** | Blocked by `1251f72` USB/VBUS power HOLD (`/dev/cu.usbmodem21201` untouched) |
+| Live Gemini Live calls / DB-004 / fleet OTA | **NOT_RUN** | Prohibited without approved budget / explicit authorization; zero idle billing NOT claimed without live usage evidence |
 
-## Open Gates Before Merge / Pilot
+## Decision & Open Gates
 
-1. Stabilize DB-001 USB/VBUS power and confirm 10+ min uninterrupted uptime (zero `rst:0x15` drops).
-2. Confirm rollback binary integrity (`ota1_u2_3_verified_4673968.bin` SHA `80f2e3ff...` / `8162343`).
-3. Approve bounded live Gemini budget and measure real acoustic wake-to-ready & local feedback latency on DB-001.
-4. Apply D1 migration `0013_wake_greeting.sql` + Gateway env (`NEMO_WARM_STANDBY_SECONDS=25`) in isolated staging first.
-5. Sign release binary with `NEMO_RELEASE_KEY` and run native DSP QA tests before any pilot expansion.
+- **GO** for review PR & isolated staging deployment (`0014_wake_greeting.sql`, mock provider, `GRAPHICS_V2_ENABLED="false"`).
+- **HOLD** for physical DB-001 flash / pilot / production until:
+  1. DB-001 USB/VBUS power is stable (10+ min zero `rst:0x15` drops).
+  2. Rollback binary integrity is verified (`ota1_u2_3_verified_4673968.bin` SHA `80f2e3ff...` / `8162343`).
+  3. Bounded live Gemini budget is approved to measure real acoustic wake-to-ready, local ack, and actual idle usage.
+  4. Remote staging `CF_ACCESS_AUD` is approved and release binary is signed with `NEMO_RELEASE_KEY`.
 
 ---
 
