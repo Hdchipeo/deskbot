@@ -1,3 +1,17 @@
+# Nemo RC3 Overview & UI/UX Standard v1.0 — Handoff
+
+- **Branch:** `nemo_ui_ux_standards` (isolated worktree from verified RC3 DB-001 baseline **`4329c3a6aa91f51b5eb0119e51d178a9f5636593`**)
+- **Canonical Standard:** [`docs/design/NEMO_UI_UX_STANDARD.md`](docs/design/NEMO_UI_UX_STANDARD.md) (**v1.0**, referenced from `Agent.md` and `app/nemo_app/AGENTS.md`)
+- **Scope:** DB-001 private beta (`/app/db001-beta/`). Stable `/app/`, `StandardDashboardScreen` (`DB-002/003/004`), Graphics V2 **OFF**, firmware, and M4 monitoring untouched.
+- **Verified Automated Gates:** Cloud **178/178 PASS** · Cloud runtime config **22/22 PASS** · Flutter **70/70 PASS** (incl. `ui_standard_regression_test.dart` 12/12 across 360/390/430/768/1280 Light/Dark + 200% text scale) · `flutter analyze --no-fatal-infos`: 0 errors.
+- **Visual Evidence:** 13 real headless Chrome screenshots inspected in [`docs/fleet/nemo-rc3-overview-ui-ux/screenshots/`](docs/fleet/nemo-rc3-overview-ui-ux/screenshots/) (Overview 360/390/430/768/1280 Light & Dark, 5/5 completed, gesture guide, overflow menu, Voice Studio Light & Dark with `Nemo Thân Thiện`, `Nemo Điềm Tĩnh`, `XiaoZhi (DeepSeek)`).
+- **DB-001 Beta Web Artifact (`cloud/deskbot-cloud/public/app/db001-beta/`, 42 MB, Inter bundled):** `index.html` `52201136...` · `main.dart.js` `c41a7ec8...` · `flutter_bootstrap.js` `174a2d4c...` · `manifest.json` `1dc2a0b1...`
+- **HOLD / NOT_RUN:** Local iOS unsigned (`Application not configured for iOS`), local Android APK (SDK absent), local `wrangler deploy --dry-run` (binary absent), live production deploy, real iPhone install, physical DB-001 smoke.
+- **Decision:** **`GO`** for DB-001 beta review/CI handoff · **`HOLD`** for live deploy & real device acceptance · **NO fleet approval.**
+- **Full Report:** [Nemo_RC3_Overview_UI_UX_Implementation_Report.md](Nemo_RC3_Overview_UI_UX_Implementation_Report.md)
+
+---
+
 # Nemo Unified RC2 & Staging Integration — Handoff
 
 - **Review PR (OPEN, NOT merged):** [PR #7](https://github.com/Hdchipeo/deskbot/pull/7) (`fix/nemo-wake-latency-reliability` → `integration/nemo-voice-graphics-v2` at `46c64c5`, untouched)
