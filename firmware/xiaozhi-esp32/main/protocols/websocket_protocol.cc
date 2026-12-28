@@ -113,6 +113,22 @@ void WebsocketProtocol::ClearCancelPendingIo() {
     }
 }
 
+bool WebsocketProtocol::OpenPreconnectChannel() {
+    preconnect_request_.store(true, std::memory_order_release);
+    const bool ok = OpenAudioChannel();
+    preconnect_request_.store(false, std::memory_order_release);
+    return ok;
+}
+
+bool WebsocketProtocol::SendHeartbeat() {
+    if (!IsAudioChannelOpened() || session_id_.empty()) {
+        return false;
+    }
+    const std::string msg =
+        "{\"session_id\":\"" + session_id_ + "\",\"type\":\"session\",\"state\":\"ping\"}";
+    return SendText(msg);
+}
+
 bool WebsocketProtocol::ResumeWarmSession(const std::string& wake_id, int timeout_ms) {
     if (!IsAudioChannelOpened() || session_id_.empty()) {
         return false;
@@ -404,6 +420,8 @@ bool WebsocketProtocol::OpenAudioChannel() {
                         }
                         xEventGroupSetBits(event_group_handle_,
                                            WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT);
+                    } else if (cJSON_IsString(state) && strcmp(state->valuestring, "pong") == 0) {
+                        // Keepalive reply refreshes last_incoming_time_ below without disturbing Idle UI.
                     } else if (on_incoming_json_ != nullptr) {
                         on_incoming_json_(root);
                     }
@@ -526,6 +544,9 @@ std::string WebsocketProtocol::GetHelloMessage() {
     cJSON_AddNumberToObject(root, "version", version_);
     AddClientCapabilities(root);
     cJSON_AddStringToObject(root, "transport", "websocket");
+    if (preconnect_request_.load(std::memory_order_acquire)) {
+        cJSON_AddBoolToObject(root, "preconnect", true);
+    }
     {
         std::lock_guard<std::mutex> lock(trace_mutex_);
         if (!active_wake_id_.empty()) {
@@ -590,6 +611,14 @@ void WebsocketProtocol::ParseServerHello(const cJSON* root) {
         server_provider_idle_sec_ = prov_idle->valueint;
     } else {
         server_provider_idle_sec_ = 12;
+    }
+    auto instant = cJSON_GetObjectItem(root, "instant_connect");
+    server_instant_connect_ = cJSON_IsBool(instant) && cJSON_IsTrue(instant);
+    auto hb = cJSON_GetObjectItem(root, "heartbeat_sec");
+    if (cJSON_IsNumber(hb) && hb->valueint >= 5 && hb->valueint <= 60) {
+        server_heartbeat_sec_ = hb->valueint;
+    } else {
+        server_heartbeat_sec_ = 25;
     }
 
     xEventGroupSetBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);

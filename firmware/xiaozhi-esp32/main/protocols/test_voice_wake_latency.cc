@@ -384,6 +384,75 @@ void TestWakeEarlySpeechTracker() {
     assert(!t.IsEarlySpeechConfirmed(kT0 + 5050000LL, true));
 }
 
+void TestInstantConnectPolicyAndQueuePreemption() {
+    deskbot_fw::InstantConnectPolicy policy;
+    constexpr int64_t kT0 = 100000000LL;
+    assert(!policy.ShouldPreconnectNow(kT0));
+    assert(!policy.ShouldHeartbeatNow(kT0));
+
+    // Wi-Fi connect allows immediate preconnect and resets backoff.
+    policy.OnWifiConnected(kT0);
+    assert(policy.ShouldPreconnectNow(kT0));
+    policy.OnPreconnectStarted();
+    assert(!policy.ShouldPreconnectNow(kT0));
+
+    // Bounded exponential backoff: 2, 4, 8, 16, 30, 60, 60.
+    constexpr int64_t kExpectedSec[7] = {2, 4, 8, 16, 30, 60, 60};
+    int64_t now = kT0;
+    for (int i = 0; i < 7; ++i) {
+        policy.OnPreconnectFailure(now);
+        assert(!policy.ShouldPreconnectNow(now + (kExpectedSec[i] - 1) * 1000000LL));
+        assert(policy.ShouldPreconnectNow(now + kExpectedSec[i] * 1000000LL));
+        now += kExpectedSec[i] * 1000000LL;
+    }
+
+    // Success resets streak and arms heartbeat interval.
+    policy.OnPreconnectSuccess(now, 25);
+    assert(policy.in_standby());
+    assert(policy.fail_streak() == 0U);
+    assert(!policy.ShouldHeartbeatNow(now + 24LL * 1000000LL));
+    assert(policy.ShouldHeartbeatNow(now + 25LL * 1000000LL));
+    policy.MarkHeartbeatSent(now + 25LL * 1000000LL);
+    assert(!policy.ShouldHeartbeatNow(now + 49LL * 1000000LL));
+
+    // Channel close clears standby and schedules bounded reconnect.
+    policy.OnChannelClosed(now + 30LL * 1000000LL);
+    assert(!policy.in_standby());
+    assert(!policy.ShouldPreconnectNow(now + 31LL * 1000000LL));
+    assert(policy.ShouldPreconnectNow(now + 32LL * 1000000LL));
+
+    // Wi-Fi reconnect resets backoff immediately.
+    policy.OnWifiDisconnected();
+    assert(!policy.ShouldPreconnectNow(now + 100LL * 1000000LL));
+    policy.OnWifiConnected(now + 101LL * 1000000LL);
+    assert(policy.fail_streak() == 0U);
+    assert(policy.ShouldPreconnectNow(now + 101LL * 1000000LL));
+
+    // VoiceNetQueue deduplicates kPreconnect/kHeartbeat and purges both on kOpen.
+    VoiceNetQueue q;
+    VoiceNetControlCmd pc1{};
+    pc1.type = VoiceNetCmdType::kPreconnect;
+    VoiceNetControlCmd pc2{};
+    pc2.type = VoiceNetCmdType::kPreconnect;
+    VoiceNetControlCmd hb1{};
+    hb1.type = VoiceNetCmdType::kHeartbeat;
+    VoiceNetControlCmd hb2{};
+    hb2.type = VoiceNetCmdType::kHeartbeat;
+    assert(q.PushControl(pc1));
+    assert(q.PushControl(pc2));
+    assert(q.PushControl(hb1));
+    assert(q.PushControl(hb2));
+    assert(q.control_depth() == 2U);
+
+    VoiceNetControlCmd open{};
+    open.type = VoiceNetCmdType::kOpen;
+    open.generation = q.BeginGeneration();
+    assert(q.PushControl(open));
+    assert(q.control_depth() == 1U);
+    VoiceNetWorkItem out{};
+    assert(q.WaitPop(out) && out.is_control && out.control.type == VoiceNetCmdType::kOpen);
+}
+
 }  // namespace
 
 int main() {
@@ -394,6 +463,7 @@ int main() {
     TestVoiceGatewayConfigBinaryCompat();
     TestCancelPreemptionSharedLifetimeAndStandbyState();
     TestWakeEarlySpeechTracker();
+    TestInstantConnectPolicyAndQueuePreemption();
     std::puts("voice_wake_latency_tests: PASS");
     return 0;
 }

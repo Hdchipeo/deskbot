@@ -186,6 +186,8 @@ private:
     int listening_silence_ticks_ = 0;
     deskbot_fw::SpeakingStallWatchdog speaking_watchdog_;
     deskbot_fw::VoiceNetQueue voice_net_queue_;
+    deskbot_fw::InstantConnectPolicy instant_connect_policy_;
+    std::mutex instant_connect_mutex_;
     deskbot_fw::WakeLatencySample wake_sample_;
     deskbot_fw::WakeEarlySpeechTracker wake_early_speech_;
     std::mutex wake_sample_mutex_;
@@ -197,6 +199,7 @@ private:
     std::atomic<bool> voice_io_running_{false};
     std::atomic<bool> voice_io_stack_in_psram_{false};
     std::atomic<bool> ws_in_standby_{false};
+    std::atomic<bool> preconnect_in_flight_{false};
     std::string last_greeting_wake_id_;
     TaskHandle_t voice_io_task_handle_ = nullptr;
     TaskHandle_t activation_task_handle_ = nullptr;
@@ -221,6 +224,8 @@ private:
     void StopVoiceNetWorker();
     void VoiceNetWorkerLoop();
     void EnqueueCloseChannel(bool send_goodbye = true);
+    void EnqueuePreconnect();
+    void EnqueueHeartbeat();
     void LogWakeSummaryIfReady(const char* reason);
     void StartListeningAudio();
     void ConfigureWakeWordForListening();

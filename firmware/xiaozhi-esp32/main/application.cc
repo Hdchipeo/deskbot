@@ -477,6 +477,10 @@ void Application::Run() {
                              listening_silence_ticks_);
                     listening_silence_ticks_ = 0;
                     ws_in_standby_.store(true, std::memory_order_release);
+                    {
+                        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                        instant_connect_policy_.OnEnteredStandby(esp_timer_get_time());
+                    }
                     if (voice_io_running_.load(std::memory_order_acquire)) {
                         deskbot_fw::VoiceNetControlCmd cmd{};
                         cmd.type = deskbot_fw::VoiceNetCmdType::kStandby;
@@ -496,7 +500,52 @@ void Application::Run() {
                 listening_silence_ticks_ = 0;
             }
 
+            // Lightweight Instant Connect idle control channel maintenance (zero paid provider).
+            if (GetDeviceState() == kDeviceStateIdle &&
+                ota_activated_.load(std::memory_order_acquire) &&
+                deskbot_fw::IsNemoPilotTransportActive() &&
+                voice_io_running_.load(std::memory_order_acquire)) {
+                auto proto_copy = GetProtocolCopy();
+                const int64_t now_us = esp_timer_get_time();
+                if (proto_copy && proto_copy->IsAudioChannelOpened() &&
+                    ws_in_standby_.load(std::memory_order_acquire)) {
+                    bool need_hb = false;
+                    {
+                        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                        if (instant_connect_policy_.ShouldHeartbeatNow(now_us)) {
+                            instant_connect_policy_.MarkHeartbeatSent(now_us);
+                            need_hb = true;
+                        }
+                    }
+                    if (need_hb) {
+                        EnqueueHeartbeat();
+                    }
+                } else if (proto_copy && !proto_copy->IsAudioChannelOpened() &&
+                           !ws_in_standby_.load(std::memory_order_acquire)) {
+                    bool need_pc = false;
+                    {
+                        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                        need_pc = instant_connect_policy_.ShouldPreconnectNow(now_us);
+                    }
+                    if (need_pc) {
+                        EnqueuePreconnect();
+                    }
+                }
+            }
+
             CheckSpeakingStallWatchdog();
+            if (clock_ticks_ % 30 == 0) {
+                auto proto_copy = GetProtocolCopy();
+                ESP_LOGI(TAG,
+                         "MEM_TELEM free_sram=%lu min_sram=%lu free_dma=%lu largest_dma=%lu free_psram=%lu standby=%d ws=%d",
+                         static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                         static_cast<unsigned long>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+                         static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_DMA)),
+                         static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)),
+                         static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+                         ws_in_standby_.load(std::memory_order_acquire) ? 1 : 0,
+                         (proto_copy && proto_copy->IsAudioChannelOpened()) ? 1 : 0);
+            }
 #endif
 
             // Print debug info every 10 seconds
@@ -541,6 +590,16 @@ void Application::HandleNetworkConnectedEvent() {
     captive_portal_detected_.store(false, std::memory_order_release);
     offline_notice_shown_ = false;
     auto state = GetDeviceState();
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    {
+        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+        instant_connect_policy_.OnWifiConnected(esp_timer_get_time());
+    }
+    if (state == kDeviceStateIdle && ota_activated_.load(std::memory_order_acquire) &&
+        protocol_ != nullptr && deskbot_fw::IsNemoPilotTransportActive()) {
+        EnqueuePreconnect();
+    }
+#endif
 
     const bool should_activate =
         (state == kDeviceStateStarting || state == kDeviceStateWifiConfiguring ||
@@ -582,6 +641,17 @@ void Application::HandleNetworkDisconnectedEvent() {
     CancelPendingActivation();
     captive_portal_detected_.store(false, std::memory_order_release);
     offline_notice_shown_ = false;
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    {
+        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+        instant_connect_policy_.OnWifiDisconnected();
+    }
+    ws_in_standby_.store(false, std::memory_order_release);
+    preconnect_in_flight_.store(false, std::memory_order_release);
+    if (auto proto = GetProtocolCopy()) {
+        proto->CancelPendingIo();
+    }
+#endif
     // Close current conversation when network disconnected
     auto state = GetDeviceState();
     if (state == kDeviceStateNotifying) {
@@ -965,7 +1035,10 @@ void Application::ConfigureProtocolCallbacks() {
     });
 
     protocol_->OnAudioChannelOpened([this, codec, &board]() {
-        board.SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
+        if (!preconnect_in_flight_.load(std::memory_order_acquire) &&
+            !ws_in_standby_.load(std::memory_order_acquire)) {
+            board.SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
+        }
         if (protocol_->server_sample_rate() != codec->output_sample_rate()) {
             ESP_LOGW(TAG,
                      "Server sample rate %d does not match device output sample rate %d, "
@@ -976,9 +1049,17 @@ void Application::ConfigureProtocolCallbacks() {
 
     protocol_->OnAudioChannelClosed([this, &board]() {
         const uint32_t closed_gen = active_channel_gen_.load(std::memory_order_acquire);
-        ws_in_standby_.store(false, std::memory_order_release);
+        const bool was_idle_standby = ws_in_standby_.exchange(false, std::memory_order_acq_rel);
         board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
-        Schedule([this, closed_gen]() {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+        {
+            std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+            if (instant_connect_policy_.wifi_connected()) {
+                instant_connect_policy_.OnChannelClosed(esp_timer_get_time());
+            }
+        }
+#endif
+        Schedule([this, closed_gen, was_idle_standby]() {
             const uint32_t cur_gen = active_voice_gen_.load(std::memory_order_acquire);
             // Ignore late close callbacks belonging to a superseded generation so a fresh
             // Connecting/Listening wake is never clobbered back to Idle.
@@ -988,6 +1069,9 @@ void Application::ConfigureProtocolCallbacks() {
                 ESP_LOGI(TAG, "Ignoring stale channel close (closed_gen=%lu, cur_gen=%lu)",
                          static_cast<unsigned long>(closed_gen),
                          static_cast<unsigned long>(cur_gen));
+                return;
+            }
+            if (was_idle_standby && GetDeviceState() == kDeviceStateIdle) {
                 return;
             }
             ClearPendingTtsStop();
@@ -1530,6 +1614,12 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
 
 #if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
     if (voice_io_running_.load(std::memory_order_acquire)) {
+        // Never block wake behind an obsolete slow preconnect handshake.
+        if (preconnect_in_flight_.load(std::memory_order_acquire)) {
+            if (auto proto = GetProtocolCopy()) {
+                proto->CancelPendingIo();
+            }
+        }
         std::string wake_id;
         bool greeting_cfg = false;
         {
@@ -1958,6 +2048,51 @@ void Application::LogWakeSummaryIfReady(const char* reason) {
     ESP_LOGI(TAG, "%s trigger=%s", line, reason != nullptr ? reason : "-");
 }
 
+void Application::EnqueuePreconnect() {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    if (!voice_io_running_.load(std::memory_order_acquire) ||
+        GetDeviceState() != kDeviceStateIdle ||
+        ws_in_standby_.load(std::memory_order_acquire) ||
+        preconnect_in_flight_.load(std::memory_order_acquire)) {
+        return;
+    }
+    auto proto = GetProtocolCopy();
+    if (proto == nullptr || proto->IsAudioChannelOpened()) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+        if (!instant_connect_policy_.wifi_connected()) {
+            return;
+        }
+        instant_connect_policy_.OnPreconnectStarted();
+    }
+    preconnect_in_flight_.store(true, std::memory_order_release);
+    deskbot_fw::VoiceNetControlCmd cmd{};
+    cmd.type = deskbot_fw::VoiceNetCmdType::kPreconnect;
+    cmd.created_us = esp_timer_get_time();
+    if (!voice_net_queue_.PushControl(std::move(cmd))) {
+        preconnect_in_flight_.store(false, std::memory_order_release);
+        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+        instant_connect_policy_.OnPreconnectFailure(esp_timer_get_time());
+    }
+#endif
+}
+
+void Application::EnqueueHeartbeat() {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    if (!voice_io_running_.load(std::memory_order_acquire) ||
+        GetDeviceState() != kDeviceStateIdle ||
+        !ws_in_standby_.load(std::memory_order_acquire)) {
+        return;
+    }
+    deskbot_fw::VoiceNetControlCmd cmd{};
+    cmd.type = deskbot_fw::VoiceNetCmdType::kHeartbeat;
+    cmd.created_us = esp_timer_get_time();
+    voice_net_queue_.PushControl(std::move(cmd));
+#endif
+}
+
 void Application::RequestProtocolClose(bool send_goodbye) {
     EnqueueCloseChannel(send_goodbye);
 }
@@ -2025,6 +2160,16 @@ void Application::StartVoiceNetWorker() {
     } else {
         ESP_LOGI(TAG, "Started voice_io worker (stack=%s, core=0)",
                  voice_io_stack_in_psram_.load(std::memory_order_acquire) ? "psram" : "sram");
+        if (ota_activated_.load(std::memory_order_acquire) &&
+            deskbot_fw::IsNemoPilotTransportActive()) {
+            {
+                std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                instant_connect_policy_.OnWifiConnected(esp_timer_get_time());
+            }
+            if (GetDeviceState() == kDeviceStateIdle) {
+                EnqueuePreconnect();
+            }
+        }
     }
 #endif
 }
@@ -2077,11 +2222,19 @@ void Application::VoiceNetWorkerLoop() {
                     proto->ClearCancelPendingIo();
                     proto->SetWakeTraceId(cmd.wake_id);
                     const bool was_standby = ws_in_standby_.exchange(false, std::memory_order_acq_rel);
+                    bool used_preconnect = false;
                     bool already_open = false;
                     bool opened = false;
+                    {
+                        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                        instant_connect_policy_.OnExitedStandby();
+                    }
                     if (proto->IsAudioChannelOpened()) {
                         if (was_standby) {
-                            if (proto->ResumeWarmSession(cmd.wake_id, 4500)) {
+                            const int resume_timeout =
+                                proto->server_instant_connect() ? 2500 : 4500;
+                            if (proto->ResumeWarmSession(cmd.wake_id, resume_timeout)) {
+                                used_preconnect = proto->server_instant_connect();
                                 already_open = true;
                                 opened = true;
                             } else {
@@ -2169,7 +2322,8 @@ void Application::VoiceNetWorkerLoop() {
                     const std::string sess_id = proto->session_id();
                     const bool is_nemo = deskbot_fw::IsNemoPilotTransportActive();
                     Schedule([this, gen = cmd.generation, eff_mode, sess_id, metrics,
-                              already_open, greet_enabled, greet_sent, greet_suppressed, is_nemo]() {
+                              already_open, used_preconnect, greet_enabled, greet_sent,
+                              greet_suppressed, is_nemo]() {
                         if (active_voice_gen_.load(std::memory_order_acquire) != gen ||
                             GetDeviceState() != kDeviceStateConnecting) {
                             return;
@@ -2186,6 +2340,7 @@ void Application::VoiceNetWorkerLoop() {
                                           metrics.used_fallback ? "xiaozhi_fallback"
                                           : is_nemo             ? "nemo_pilot"
                                                                 : "xiaozhi");
+                            wake_sample_.preconnected = used_preconnect;
                             wake_sample_.warm_session_reused = already_open || metrics.reused;
                             wake_sample_.dns_cache_hit = metrics.dns_hit;
                             wake_sample_.open_dns_ms = metrics.dns_ms;
@@ -2215,6 +2370,66 @@ void Application::VoiceNetWorkerLoop() {
                 case deskbot_fw::VoiceNetCmdType::kStandby:
                     if (proto->IsAudioChannelOpened()) {
                         proto->SendStandby();
+                    }
+                    break;
+                case deskbot_fw::VoiceNetCmdType::kPreconnect: {
+                    const bool skip = (GetDeviceState() != kDeviceStateIdle ||
+                                       proto->IsAudioChannelOpened());
+                    if (skip) {
+                        preconnect_in_flight_.store(false, std::memory_order_release);
+                        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                        if (proto->IsAudioChannelOpened()) {
+                            instant_connect_policy_.OnPreconnectSuccess(
+                                esp_timer_get_time(), proto->server_heartbeat_sec());
+                        } else {
+                            instant_connect_policy_.OnPreconnectFailure(esp_timer_get_time());
+                        }
+                        break;
+                    }
+                    proto->ClearCancelPendingIo();
+                    const bool ok = proto->OpenPreconnectChannel();
+                    const auto m = proto->GetLastOpenMetrics();
+                    preconnect_in_flight_.store(false, std::memory_order_release);
+                    const int64_t now_us = esp_timer_get_time();
+                    if (ok && GetDeviceState() == kDeviceStateIdle) {
+                        ws_in_standby_.store(true, std::memory_order_release);
+                        {
+                            std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                            instant_connect_policy_.OnPreconnectSuccess(
+                                now_us, proto->server_heartbeat_sec());
+                        }
+                        Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+                        ESP_LOGI(TAG,
+                                 "Preconnected idle control channel (instant=%d, hb_s=%d, dns_ms=%ld, dns_hit=%d, ws_ms=%ld, hello_ms=%ld)",
+                                 proto->server_instant_connect() ? 1 : 0,
+                                 proto->server_heartbeat_sec(),
+                                 static_cast<long>(m.dns_ms), m.dns_hit ? 1 : 0,
+                                 static_cast<long>(m.ws_connect_ms),
+                                 static_cast<long>(m.hello_ms));
+                    } else if (ok) {
+                        // Device left Idle during preconnect handshake; keep socket for active wake or close cleanly.
+                        if (GetDeviceState() == kDeviceStateConnecting) {
+                            ws_in_standby_.store(true, std::memory_order_release);
+                        } else {
+                            proto->CloseAudioChannel(false);
+                        }
+                        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                        instant_connect_policy_.OnExitedStandby();
+                    } else {
+                        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                        instant_connect_policy_.OnPreconnectFailure(now_us);
+                    }
+                    break;
+                }
+                case deskbot_fw::VoiceNetCmdType::kHeartbeat:
+                    if (GetDeviceState() == kDeviceStateIdle &&
+                        ws_in_standby_.load(std::memory_order_acquire) &&
+                        proto->IsAudioChannelOpened()) {
+                        if (!proto->SendHeartbeat()) {
+                            ws_in_standby_.store(false, std::memory_order_release);
+                            std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                            instant_connect_policy_.OnChannelClosed(esp_timer_get_time());
+                        }
                     }
                     break;
                 case deskbot_fw::VoiceNetCmdType::kClose:

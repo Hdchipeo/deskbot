@@ -40,6 +40,8 @@ public:
     bool ResumeWarmSession(const std::string& wake_id, int timeout_ms = 2500) override;
     bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
     bool OpenAudioChannel() override;
+    bool OpenPreconnectChannel() override;
+    bool SendHeartbeat() override;
     void CloseAudioChannel(bool send_goodbye = true) override;
     bool IsAudioChannelOpened() const override;
 
@@ -66,6 +68,7 @@ private:
     deskbot_fw::SendFailureTracker audio_send_failures_;
     deskbot_fw::IdempotentCloseGate close_gate_;
     std::atomic<bool> cancel_requested_{false};
+    std::atomic<bool> preconnect_request_{false};
     std::atomic<TaskHandle_t> owner_task_{nullptr};
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
 

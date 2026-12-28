@@ -39,6 +39,8 @@ enum class VoiceNetCmdType : uint8_t {
     kMcp = 7,
     kShutdown = 8,
     kStandby = 9,
+    kPreconnect = 10,
+    kHeartbeat = 11,
 };
 
 struct VoiceNetControlCmd {
@@ -112,6 +114,26 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         if (stopped_) {
             return false;
+        }
+        // Wake/open preempts queued background preconnect/heartbeat so user speech never waits.
+        if (cmd.type == VoiceNetCmdType::kOpen) {
+            for (auto it = control_queue_.begin(); it != control_queue_.end();) {
+                if (it->type == VoiceNetCmdType::kPreconnect ||
+                    it->type == VoiceNetCmdType::kHeartbeat) {
+                    it = control_queue_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        // Deduplicate queued background preconnect/heartbeat commands.
+        if (cmd.type == VoiceNetCmdType::kPreconnect ||
+            cmd.type == VoiceNetCmdType::kHeartbeat) {
+            for (const auto& existing : control_queue_) {
+                if (existing.type == cmd.type) {
+                    return true;
+                }
+            }
         }
         // High-priority preemption: abort/close/shutdown never fail silently when queue is full.
         const bool is_urgent = (cmd.type == VoiceNetCmdType::kAbort ||
@@ -267,6 +289,101 @@ private:
     int64_t first_upload_us_ = 0;
     uint32_t uploaded_packets_ = 0U;
     bool stopped_ = false;
+};
+
+// Pure host-testable policy governing asynchronous idle control-channel preconnect,
+// keepalive heartbeat, and bounded exponential reconnect backoff (2s -> 4s -> 8s -> 16s -> 30s -> 60s).
+class InstantConnectPolicy {
+public:
+    static constexpr int64_t kDefaultHeartbeatUs = 25LL * 1000000LL;
+    static constexpr int64_t kBackoffStepsUs[6] = {
+        2LL * 1000000LL, 4LL * 1000000LL, 8LL * 1000000LL,
+        16LL * 1000000LL, 30LL * 1000000LL, 60LL * 1000000LL,
+    };
+
+    void OnWifiConnected(int64_t now_us) noexcept {
+        wifi_connected_ = true;
+        fail_streak_ = 0U;
+        next_retry_us_ = now_us;
+    }
+
+    void OnWifiDisconnected() noexcept {
+        wifi_connected_ = false;
+        in_standby_ = false;
+        preconnect_in_flight_ = false;
+        next_retry_us_ = 0;
+        last_heartbeat_us_ = 0;
+    }
+
+    void OnPreconnectStarted() noexcept { preconnect_in_flight_ = true; }
+
+    void OnPreconnectSuccess(int64_t now_us, int heartbeat_sec = 25) noexcept {
+        preconnect_in_flight_ = false;
+        in_standby_ = true;
+        fail_streak_ = 0U;
+        next_retry_us_ = 0;
+        last_heartbeat_us_ = now_us;
+        if (heartbeat_sec >= 5 && heartbeat_sec <= 60) {
+            heartbeat_interval_us_ = static_cast<int64_t>(heartbeat_sec) * 1000000LL;
+        }
+    }
+
+    void OnPreconnectFailure(int64_t now_us) noexcept {
+        preconnect_in_flight_ = false;
+        in_standby_ = false;
+        const size_t idx = (fail_streak_ < 6U) ? fail_streak_ : 5U;
+        if (fail_streak_ < 6U) {
+            ++fail_streak_;
+        }
+        next_retry_us_ = now_us + kBackoffStepsUs[idx];
+    }
+
+    void OnChannelClosed(int64_t now_us) noexcept {
+        in_standby_ = false;
+        preconnect_in_flight_ = false;
+        OnPreconnectFailure(now_us);
+    }
+
+    void OnEnteredStandby(int64_t now_us) noexcept {
+        in_standby_ = true;
+        preconnect_in_flight_ = false;
+        fail_streak_ = 0U;
+        next_retry_us_ = 0;
+        last_heartbeat_us_ = now_us;
+    }
+
+    void OnExitedStandby() noexcept { in_standby_ = false; }
+
+    bool ShouldPreconnectNow(int64_t now_us) const noexcept {
+        if (!wifi_connected_ || in_standby_ || preconnect_in_flight_) {
+            return false;
+        }
+        return now_us >= next_retry_us_;
+    }
+
+    bool ShouldHeartbeatNow(int64_t now_us) const noexcept {
+        if (!wifi_connected_ || !in_standby_) {
+            return false;
+        }
+        return (now_us - last_heartbeat_us_) >= heartbeat_interval_us_;
+    }
+
+    void MarkHeartbeatSent(int64_t now_us) noexcept { last_heartbeat_us_ = now_us; }
+
+    bool wifi_connected() const noexcept { return wifi_connected_; }
+    bool in_standby() const noexcept { return in_standby_; }
+    bool preconnect_in_flight() const noexcept { return preconnect_in_flight_; }
+    uint32_t fail_streak() const noexcept { return fail_streak_; }
+    int64_t next_retry_us() const noexcept { return next_retry_us_; }
+
+private:
+    bool wifi_connected_ = false;
+    bool in_standby_ = false;
+    bool preconnect_in_flight_ = false;
+    uint32_t fail_streak_ = 0U;
+    int64_t next_retry_us_ = 0;
+    int64_t last_heartbeat_us_ = 0;
+    int64_t heartbeat_interval_us_ = kDefaultHeartbeatUs;
 };
 
 }  // namespace deskbot_fw

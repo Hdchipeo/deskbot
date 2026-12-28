@@ -2562,5 +2562,221 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
             await srv.wait_closed()
 
 
+class InstantConnectTest(unittest.IsolatedAsyncioTestCase):
+    async def _start(self, cfg, factory=MockProvider, control_post=None):
+        gw = Gateway(cfg, provider_factory=factory)
+        if control_post is not None:
+            gw._control_post = control_post
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        return gw, srv, f'ws://127.0.0.1:{port}/voice'
+
+    async def test_preconnect_idle_zero_provider_zero_billing_and_heartbeat_survives_max_duration(self):
+        created = 0
+        usage_posts = []
+
+        class CountingProvider(MockProvider):
+            def __init__(self, *args, **kwargs):
+                nonlocal created
+                created += 1
+                super().__init__(*args, **kwargs)
+
+        secret = 's' * 32
+        tok = derive_device_token(secret, 'deskbot-01', 1)
+
+        async def control_post(path, payload, timeout=4.0):
+            if path == '/api/internal/voice-gateway/authorize':
+                return 200, {
+                    'ok': True, 'allowed': True, 'device_id': 'deskbot-01',
+                    'remaining_device_sec': 300, 'remaining_fleet_sec': 300,
+                    'config': {'voice': 'Zephyr', 'model': 'gemini-live-1', 'language': 'vi-VN', 'idle_seconds': 5, 'max_seconds': 10},
+                }
+            if path == '/api/internal/voice-gateway/usage':
+                usage_posts.append(payload)
+            return 200, {'ok': True}
+
+        cfg = Config(
+            TOKEN, port=0, idle_seconds=5, max_seconds=10,
+            provider_idle_seconds=2, warm_standby_seconds=15,
+            instant_connect=True, heartbeat_seconds=5,
+            control_url='http://127.0.0.1:9', control_secret=secret,
+        )
+        gw, srv, url = await self._start(cfg, factory=CountingProvider, control_post=control_post)
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2, 'preconnect': True,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                hello = json.loads(await asyncio.wait_for(ws.recv(), 2))
+                self.assertTrue(hello.get('instant_connect'))
+                self.assertTrue(hello.get('preconnect'))
+                self.assertEqual(hello.get('heartbeat_sec'), 5)
+                sid = hello['session_id']
+                await ws.send(json.dumps({'session_id': sid, 'type': 'session', 'state': 'ping'}))
+                pong = json.loads(await asyncio.wait_for(ws.recv(), 2))
+                self.assertEqual((pong.get('type'), pong.get('state')), ('session', 'pong'))
+                await asyncio.sleep(0.5)
+                self.assertEqual(created, 0)
+            await asyncio.sleep(0.1)
+            self.assertEqual(usage_posts, [])
+            m = gw.recent_metrics[-1]
+            self.assertTrue(m['preconnect_mode'])
+            self.assertEqual(m['provider_sessions'], 0)
+            self.assertEqual(m['billed_active_sec'], 0)
+            self.assertEqual(m['idle_pings_rx'], 1)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_instant_resume_fast_transport_concurrent_reauth_and_preroll_preserved(self):
+        received_audio = []
+        usage_posts = []
+        auth_calls = 0
+
+        class CaptureProvider(MockProvider):
+            async def start(self):
+                await asyncio.sleep(0.12)
+
+            async def audio(self, pcm):
+                received_audio.append(len(pcm))
+                if not self._auto_triggered and len(received_audio) >= 2:
+                    self._auto_triggered = True
+                    await self.queue.put(('text', 'Chào bạn'))
+                    await self.queue.put(('audio', bytes(24000 * 120 // 1000 * 2)))
+                    await self.queue.put(('done', None))
+
+        secret = 's' * 32
+        tok = derive_device_token(secret, 'deskbot-01', 1)
+
+        async def control_post(path, payload, timeout=4.0):
+            nonlocal auth_calls
+            if path == '/api/internal/voice-gateway/authorize':
+                auth_calls += 1
+                if auth_calls >= 2:
+                    await asyncio.sleep(0.35)
+                return 200, {
+                    'ok': True, 'allowed': True, 'device_id': 'deskbot-01',
+                    'remaining_device_sec': 300, 'remaining_fleet_sec': 300,
+                    'config': {'voice': 'Zephyr', 'model': 'gemini-live-1', 'language': 'vi-VN', 'idle_seconds': 5, 'max_seconds': 30},
+                }
+            if path == '/api/internal/voice-gateway/usage':
+                usage_posts.append(payload)
+            return 200, {'ok': True}
+
+        cfg = Config(
+            TOKEN, port=0, idle_seconds=5, max_seconds=30,
+            provider_idle_seconds=2, warm_standby_seconds=30,
+            instant_connect=True, tts_start_lead_ms=10,
+            control_url='http://127.0.0.1:9', control_secret=secret,
+        )
+        gw, srv, url = await self._start(cfg, factory=CaptureProvider, control_post=control_post)
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2, 'preconnect': True,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                sid = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await asyncio.sleep(0.1)
+                t0 = time.monotonic()
+                await ws.send(json.dumps({'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_ic_1'}))
+                resumed = json.loads(await asyncio.wait_for(ws.recv(), 1))
+                resume_rtt_ms = (time.monotonic() - t0) * 1000
+                self.assertEqual((resumed.get('type'), resumed.get('state')), ('session', 'resumed'))
+                self.assertLess(resume_rtt_ms, 80.0)
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
+                with Codec(16000, True) as enc:
+                    pkt = enc.encode(bytes(1920))
+                    await ws.send(pack_frame(2, pkt, 0))
+                    await ws.send(pack_frame(2, pkt, 60))
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'stop'}))
+                saw_audio = False
+                for _ in range(25):
+                    msg = await asyncio.wait_for(ws.recv(), 2.0)
+                    if isinstance(msg, bytes):
+                        saw_audio = True
+                        break
+                self.assertTrue(saw_audio)
+                self.assertGreaterEqual(len(received_audio), 2)
+                # Return to standby and verify active segment billing only (not idle).
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'standby'}))
+                await asyncio.sleep(0.2)
+            await asyncio.sleep(0.1)
+            self.assertEqual(auth_calls, 2)
+            self.assertGreaterEqual(len(usage_posts), 1)
+            self.assertTrue(usage_posts[0]['session_id'].endswith('_s1'))
+            self.assertGreaterEqual(usage_posts[0]['duration_sec'], 1)
+            m = gw.recent_metrics[-1]
+            self.assertLess(m['transport_ready_ms'], 50.0)
+            self.assertGreaterEqual(m['reauth_ms'], 300.0)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_instant_resume_revocation_blocks_audio_and_tts(self):
+        provider_audio_calls = 0
+        auth_calls = 0
+
+        class SpyProvider(MockProvider):
+            async def start(self):
+                await asyncio.sleep(0.05)
+
+            async def audio(self, pcm):
+                nonlocal provider_audio_calls
+                provider_audio_calls += 1
+                await self.queue.put(('audio', bytes(24000 * 60 // 1000 * 2)))
+                await self.queue.put(('done', None))
+
+        secret = 's' * 32
+        tok = derive_device_token(secret, 'deskbot-01', 1)
+
+        async def control_post(path, payload, timeout=4.0):
+            nonlocal auth_calls
+            if path == '/api/internal/voice-gateway/authorize':
+                auth_calls += 1
+                if auth_calls == 1:
+                    return 200, {
+                        'ok': True, 'allowed': True, 'device_id': 'deskbot-01',
+                        'remaining_device_sec': 300, 'remaining_fleet_sec': 300,
+                        'config': {'voice': 'Zephyr', 'model': 'gemini-live-1', 'language': 'vi-VN'},
+                    }
+                await asyncio.sleep(0.15)
+                return 403, {'ok': False, 'allowed': False, 'reason': 'revoked'}
+            return 200, {'ok': True}
+
+        cfg = Config(
+            TOKEN, port=0, idle_seconds=5, max_seconds=30,
+            provider_idle_seconds=2, warm_standby_seconds=30,
+            instant_connect=True,
+            control_url='http://127.0.0.1:9', control_secret=secret,
+        )
+        gw, srv, url = await self._start(cfg, factory=SpyProvider, control_post=control_post)
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2, 'preconnect': True,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                sid = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_rev_1'}))
+                _ = json.loads(await asyncio.wait_for(ws.recv(), 1))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(2, enc.encode(bytes(1920)), 0))
+                saw_binary = False
+                try:
+                    while True:
+                        msg = await asyncio.wait_for(ws.recv(), 2.0)
+                        if isinstance(msg, bytes):
+                            saw_binary = True
+                except ConnectionClosed as exc:
+                    self.assertEqual(exc.rcvd.code if exc.rcvd else 0, 1008)
+                self.assertFalse(saw_binary)
+                self.assertEqual(provider_audio_calls, 0)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+
 if __name__ == '__main__':
     unittest.main()

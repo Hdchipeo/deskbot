@@ -124,6 +124,50 @@ public:
         return primary_ ? primary_->Start() : false;
     }
 
+    bool OpenPreconnectChannel() override {
+        // Preconnect only the primary Nemo Gateway control channel; never open XiaoZhi during idle.
+        if (primary_ == nullptr || !policy_.ShouldAttemptPrimary(esp_timer_get_time())) {
+            return false;
+        }
+        opening_primary_.store(true, std::memory_order_release);
+        pending_primary_error_.clear();
+        const bool opened = primary_->OpenPreconnectChannel();
+        opening_primary_.store(false, std::memory_order_release);
+        if (opened) {
+            {
+                std::lock_guard<std::mutex> lock(channel_mutex_);
+                active_ = primary_.get();
+                SyncMetadataFromLocked(active_);
+                last_open_metrics_ = primary_->GetLastOpenMetrics();
+                last_open_metrics_.used_fallback = false;
+                last_open_metrics_.fallback_ms = -1;
+            }
+            policy_.OnPrimarySuccess();
+            UpdateRuntimeStats(policy_, esp_timer_get_time());
+            return true;
+        }
+        if (!cancel_requested_.load(std::memory_order_acquire)) {
+            policy_.OnPrimaryFailure(esp_timer_get_time(), cfg_.cooldown_sec);
+            UpdateRuntimeStats(policy_, esp_timer_get_time());
+        }
+        return false;
+    }
+
+    bool SendHeartbeat() override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->SendHeartbeat();
+    }
+
+    bool server_instant_connect() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->server_instant_connect();
+    }
+
+    int server_heartbeat_sec() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr ? target->server_heartbeat_sec() : 25;
+    }
+
     bool OpenAudioChannel() override {
         const int64_t open_t0_us = esp_timer_get_time();
         const int64_t now_us = open_t0_us;
@@ -358,6 +402,8 @@ private:
         server_frame_duration_ = child->server_frame_duration();
         server_warm_standby_sec_ = child->server_warm_standby_sec();
         server_provider_idle_sec_ = child->server_provider_idle_sec();
+        server_instant_connect_ = child->server_instant_connect();
+        server_heartbeat_sec_ = child->server_heartbeat_sec();
         session_id_ = child->session_id();
     }
 
