@@ -1,3 +1,14 @@
+# Nemo Unified Release — P0 Hotfix Recovery Validation **`HOLD` (Repeat USB/VBUS Drop `04:03:17Z`)** · Rollback U2.3 Verified (`80f2e3ff…`)
+
+- **Latest Validation Report:** `docs/graphics/Nemo_P0_Hotfix_Recovery_Validation_Report.md` (`m5_72h_pin.json` = `HOLD_USB_DROP_REPEAT_040317Z`)
+  - **Rollback Discrepancy Resolved:** `~/.nemo_bench_backups/p0_hotfix_pilot/ota1_u2_3_verified_4673968.bin` (`4,673,968 B`, SHA-256 `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`, **`BYTE_IDENTICAL`** to canonical `xiaozhi_u2_3_80f2e3ff.bin`; original `4,674,720 B` backup had `752 B` trailing erased `0xFF` bytes).
+  - **Repeat USB/VBUS Drop Evidence:** Attempt #2 10-min smoke reached `321.2 s` (`5m21s`) clean (`0` panic/WDT/brownout, `DMAFree=34,599 B`, `PSRAMLargest=540,672 B`), then dropped at `04:03:17.320Z` (`[Errno 6]`, preserved: `scenarios/dist/p0_hotfix_pilot/evidence_drop2_040317z_serial.log`). Auto-re-enumerated `5m40s` later (`04:08:57Z`, `rst:0x15`, `Saved PC: 0x40388a1e`, **`T=32.9°C` vs `~53°C` steady-state** — confirms physical power/VBUS cut on USB-only `batt=0` port `02120000`, separate from `09:40 ICT` Wi-Fi stall; same `rst:0x15` occurred `6×` on U2.3).
+  - **Resume Suites:** `run_p0_hotfix_resume_suites.py` prepared with hard `ok-bench-mock` anti-Gemini guard, **`NOT_RUN`** (held per stop rule). No reflash, no power cycle, no fresh 72h PASS clock.
+  - **Live State:** Single-owner logger `task-7614` (`PID=56219`, `lsof` verified) connected on `/dev/cu.usbmodem21201`; Gateway `PID=61392` (`200 ok` local & public); `DB004_IDENTICAL=True`; `V2=OFF`; `sc=50`; RC1 `STAGING_GW=200`; M4 48h dwell `task-6571` **`232/576`** (`ok=true`, `failures_total=2`).
+  - **Next Actions:** Bro stabilizes USB cable/dedicated port (or battery buffer) -> rerun 10-min smoke + `run_p0_hotfix_resume_suites.py` -> start fresh 72h M5 clock -> Bro tests IPA `99ccb2df…`, speaker/acoustic barge-in, actual preset **`applied` ACK**, and approves Gemini budget before live soak.
+
+---
+
 # Nemo Unified Release — P0 Mid-Speech Hotfix Pilot **`8162343` FLASHED (`ota_1`)** · Fault/Fallback Verified · Smoke **`PARTIAL`** (DB-001 USB Drop `03:46:53Z`)
 
 - **Active Hotfix Branch:** `hotfix/p0-gemini-midspeech-stall` @ **`8162343d1071460e1dab0e7a295f6709a0d98372`** (`origin/main` `a00e56b`, `release/nemo-unified-rc1` `149e405`, `beta/db001-private-prod` `b521185` untouched)
