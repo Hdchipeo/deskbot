@@ -3,6 +3,7 @@ import asyncio
 import base64
 import json
 import math
+import random
 import struct
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
@@ -196,6 +197,14 @@ VOICE_PERSONAS = {
 }
 
 
+WAKE_LINES = {
+    'Zephyr': ('Hí! Nemo đây nè!', 'Ơi, Nemo nghe nè!', 'Nemo đây! Chiến thôi!'),
+    'Sadachbia': ('Ơi, Nemo nghe nè!', 'Có mặt! Kêu Nemo chi đó?', 'Mình đây, bạn nói đi.'),
+}
+DEFAULT_WAKE_LINES = ('Ơi, Nemo nghe nè!', 'Nemo đây nè!', 'Mình đây, bạn nói đi.')
+ENGLISH_WAKE_LINES = ('Nemo here!', 'I’m listening!', 'Hey, I’m here!')
+
+
 def audio_generation_config(model, voice, language):
     speech = {}
     if voice:
@@ -211,6 +220,7 @@ def audio_generation_config(model, voice, language):
 async def synthesize_voice_preview(
     api_key: str, model: str, voice: str = '', language: str = 'vi-VN', persona: str = '',
     sample_text: str = '', output_transcript: list[str] | None = None,
+    *, system_instruction: str | None = None,
 ) -> bytes:
     """Synthesize a short one-sentence Gemini voice preview sample as 24kHz mono WAV."""
     uri = (
@@ -228,6 +238,8 @@ async def synthesize_voice_preview(
     )
     if persona in VOICE_PERSONAS:
         instruction += '\n\n' + VOICE_PERSONAS[persona]
+    if system_instruction is not None:
+        instruction = system_instruction
     pcm = bytearray()
     max_bytes = 24000 * 2 * 8
     try:
@@ -313,6 +325,7 @@ class GeminiProvider:
         self.custom_prompt = (custom_prompt or '').strip()[:500]
         self.persona = persona
         self.ssl_ctx = ssl_ctx
+        self._wake_line_index = random.randrange(3)
         self.ws = None
 
     def set_listen_mode(self, mode):
@@ -383,15 +396,20 @@ class GeminiProvider:
 
     async def trigger_wake_greeting(self, wake_word='Nemo', wake_id=''):
         _ = (wake_word, wake_id)
-        if self.language.startswith('en'):
+        if self.language.startswith(('vi', 'en')):
+            lines = (ENGLISH_WAKE_LINES if self.language.startswith('en')
+                     else WAKE_LINES.get(self.voice, DEFAULT_WAKE_LINES))
+            line = lines[self._wake_line_index % len(lines)]
+            self._wake_line_index += 1
+            accent = (' Use natural Southern Vietnamese.' if self.language.startswith('vi') else '')
             prompt = (
-                '[WAKE_EVENT] User just woke you up. Reply with one very brief, warm, '
-                'persona-consistent greeting (2-6 words), then listen.'
+                '[WAKE_EVENT] You are Nemo, the desk companion. The user is not Nemo. '
+                f'Say only this exact line, naturally in your persona, then listen:{accent} “{line}”'
             )
         else:
             prompt = (
-                '[WAKE_EVENT] Người dùng vừa đánh thức bạn. Hãy chào cực ngắn gọn, tự nhiên '
-                'đúng tính cách (2-6 từ), sau đó lắng nghe.'
+                f'[WAKE_EVENT] You are Nemo, the desk companion. In {self.language}, '
+                'say one short greeting in your persona, then listen. Never call the user Nemo.'
             )
         await self._send({
             'clientContent': {
