@@ -20,6 +20,7 @@ class StudioFixture extends VoiceStudioApi {
   int epoch = 1;
   String? selected;
   String? ackHash, ackPreset;
+  bool wakeGreeting = false;
   bool degraded = false;
   final previews = <(String, bool)>[];
   bool forbidden = false;
@@ -55,10 +56,12 @@ class StudioFixture extends VoiceStudioApi {
     return VoiceStudioConfig({
       'config_version': version,
       'sound_preset_id': selected,
+      'wake_greeting_enabled': wakeGreeting,
       'desired': {
         'ownership_epoch': epoch,
         'preset_id': selected,
         'revision': selected == null ? null : 2,
+        'wake_greeting_enabled': wakeGreeting,
         'snapshot_hash': 'version-$version'
       },
       'applied': ackHash == null
@@ -93,7 +96,12 @@ class StudioFixture extends VoiceStudioApi {
       String device, Map<String, dynamic> patch, CancelToken token) async {
     writes.add(patch);
     if (patch['expected_config_version'] != version) throw failure(409);
-    selected = patch['sound_preset_id'] as String?;
+    if (patch.containsKey('sound_preset_id')) {
+      selected = patch['sound_preset_id'] as String?;
+    }
+    if (patch.containsKey('wake_greeting_enabled')) {
+      wakeGreeting = patch['wake_greeting_enabled'] == true;
+    }
     version++;
   }
 }
@@ -457,6 +465,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Đang dùng'), findsOneWidget);
     expect(find.byKey(const ValueKey('voice-studio-status')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await ws.live.close();
+    await ws.connections.close();
+    await ws.dispose();
+  });
+
+  testWidgets('wake greeting defaults OFF, patches with version, and awaits ACK',
+      (tester) async {
+    final api = StudioFixture()
+      ..selected = 'zephyr-b'
+      ..ackPreset = 'zephyr-b'
+      ..ackHash = 'version-1';
+    final ws = StudioSocket();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: VoiceStudioPanel(
+              deviceId: 'robot-a', api: api, ws: ws, online: true),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final sw = find.byKey(const ValueKey('voice-wake-greeting-switch'));
+    expect(sw, findsOneWidget);
+    expect(find.text('Lời chào khi đánh thức'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(sw).value, isFalse);
+    expect(find.text('Áp dụng'), findsNothing);
+
+    await tester.tap(sw);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(sw).value, isTrue);
+    expect(find.text('Áp dụng'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Áp dụng'));
+    await tester.tap(find.text('Áp dụng'));
+    await tester.pumpAndSettle();
+
+    expect(api.writes.single,
+        {'expected_config_version': 1, 'wake_greeting_enabled': true});
+    expect(find.text('Chờ áp dụng'), findsOneWidget);
+
+    api.ackHash = 'version-2';
+    ws.live.add({
+      'type': 'voice_config_updated',
+      'device_id': 'robot-a',
+      'ownership_epoch': 1
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Đang dùng'), findsOneWidget);
+
+    // Switching device resets state cleanly.
+    api.wakeGreeting = false;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: VoiceStudioPanel(
+              key: const ValueKey('robot-b'),
+              deviceId: 'robot-b',
+              api: api,
+              ws: ws,
+              online: true),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(sw).value, isFalse);
+
     await tester.pumpWidget(const SizedBox());
     await ws.live.close();
     await ws.connections.close();

@@ -28,6 +28,9 @@ class VoiceStudioConfig {
         pinnedRevision = json['pinned_revision'] as int?,
         override = json['dsp_override'] as String?,
         desired = Map<String, dynamic>.from(json['desired'] as Map),
+        wakeGreetingEnabled = json['wake_greeting_enabled'] == true ||
+            (json['desired'] is Map &&
+                (json['desired'] as Map)['wake_greeting_enabled'] == true),
         applied = json['applied'] is Map
             ? Map<String, dynamic>.from(json['applied'] as Map)
             : null;
@@ -35,6 +38,7 @@ class VoiceStudioConfig {
   final int version;
   final String? presetId, override;
   final int? pinnedRevision;
+  final bool wakeGreetingEnabled;
   final Map<String, dynamic> desired;
   final Map<String, dynamic>? applied;
 

@@ -285,6 +285,7 @@ class VoiceAssistantConfig {
     this.customPrompt = '',
     this.idleSeconds = 20,
     this.maxSeconds = 300,
+    this.wakeGreetingEnabled = false,
     this.dailyMinutesLimit = 30,
     this.configVersion = 1,
     this.gatewayEnabled = true,
@@ -301,6 +302,7 @@ class VoiceAssistantConfig {
   final String customPrompt;
   final int idleSeconds;
   final int maxSeconds;
+  final bool wakeGreetingEnabled;
   final int dailyMinutesLimit;
   final int configVersion;
   final bool gatewayEnabled;
@@ -324,6 +326,7 @@ class VoiceAssistantConfig {
       customPrompt: json['custom_prompt'] as String? ?? '',
       idleSeconds: (json['idle_seconds'] as num?)?.toInt() ?? 20,
       maxSeconds: (json['max_seconds'] as num?)?.toInt() ?? 300,
+      wakeGreetingEnabled: json['wake_greeting_enabled'] == true,
       dailyMinutesLimit: (json['daily_minutes_limit'] as num?)?.toInt() ?? 30,
       configVersion: (json['config_version'] as num?)?.toInt() ?? 1,
       gatewayEnabled: json['gateway_enabled'] != false,
@@ -341,6 +344,7 @@ class VoiceAssistantConfig {
     String? customPrompt,
     int? idleSeconds,
     int? maxSeconds,
+    bool? wakeGreetingEnabled,
     bool? gatewayEnabled,
     VoiceUsageToday? usageToday,
   }) =>
@@ -355,6 +359,7 @@ class VoiceAssistantConfig {
         customPrompt: customPrompt ?? this.customPrompt,
         idleSeconds: idleSeconds ?? this.idleSeconds,
         maxSeconds: maxSeconds ?? this.maxSeconds,
+        wakeGreetingEnabled: wakeGreetingEnabled ?? this.wakeGreetingEnabled,
         dailyMinutesLimit: dailyMinutesLimit,
         configVersion: configVersion,
         gatewayEnabled: gatewayEnabled ?? this.gatewayEnabled,
