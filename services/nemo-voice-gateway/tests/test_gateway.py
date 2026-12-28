@@ -1458,6 +1458,196 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_mid_speech_provider_stall_recovers_to_listening_without_repeating(self):
+        posted_transcripts = []
+
+        class StallingProvider(MockProvider):
+            async def audio(self, pcm):
+                if not self._auto_triggered:
+                    self._auto_triggered = True
+                    sample_count = 24000 * 180 // 1000
+                    tone = bytes(sample_count * 2)
+                    await self.queue.put(('text', 'Đang trả lời giữa câu'))
+                    await self.queue.put(('audio', tone))
+                    # Deliberately omit ('done', None) to simulate Gemini Live stall.
+
+        gw = Gateway(
+            Config(
+                TOKEN,
+                port=0,
+                idle_seconds=5,
+                max_seconds=12,
+                speaking_stall_seconds=1.0,
+                tts_start_lead_ms=10,
+                control_url='http://127.0.0.1:9',
+                control_secret='x' * 32,
+            ),
+            provider_factory=StallingProvider,
+        )
+        tok = derive_device_token(gw.cfg.control_secret, 'deskbot-01', 1)
+
+        async def fake_control_post(path, payload, timeout=4.0):
+            if path == '/api/internal/voice-gateway/authorize':
+                return 200, {'ok': True, 'allowed': True, 'device_id': 'deskbot-01', 'config': {}}
+            if path == '/api/internal/voice-gateway/transcript':
+                posted_transcripts.append(payload)
+                return 200, {'ok': True}
+            return 200, {'ok': True}
+
+        gw._control_post = fake_control_post
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    opus_pkt = enc.encode(bytes(1920))
+                await ws.send(pack_frame(2, opus_pkt, 0))
+                saw_start = False
+                saw_stop_interrupted = False
+                audio_pkts = 0
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline and not saw_stop_interrupted:
+                    msg = await asyncio.wait_for(ws.recv(), 2.5)
+                    if isinstance(msg, bytes):
+                        audio_pkts += 1
+                    else:
+                        data = json.loads(msg)
+                        if data.get('type') == 'tts' and data.get('state') == 'start':
+                            saw_start = True
+                        if data.get('type') == 'tts' and data.get('state') == 'stop' and data.get('interrupted') is True:
+                            saw_stop_interrupted = True
+                self.assertTrue(saw_start)
+                self.assertTrue(saw_stop_interrupted)
+                # Ensure no repeated audio arrives after recovery.
+                count_at_stop = audio_pkts
+                await asyncio.sleep(0.3)
+                self.assertEqual(audio_pkts, count_at_stop)
+            await asyncio.sleep(0.15)
+            finals = [t for t in posted_transcripts if t.get('role') == 'assistant' and t.get('final') is True]
+            self.assertTrue(finals, f'Expected final interrupted transcript, got {posted_transcripts}')
+            self.assertTrue(finals[-1]['interrupted'])
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_mid_speech_provider_disconnect_flushes_interrupted_terminal_events(self):
+        posted_transcripts = []
+
+        class CrashingProvider(MockProvider):
+            async def audio(self, pcm):
+                if not self._auto_triggered:
+                    self._auto_triggered = True
+                    await self.queue.put(('text', 'Câu bị ngắt kết nối'))
+                    await self.queue.put(('audio', bytes(24000 * 180 // 1000 * 2)))
+                    await asyncio.sleep(0.25)
+                    raise ProviderError('provider_closed_1006')
+
+            async def events(self):
+                while True:
+                    ev = await self.queue.get()
+                    yield ev
+
+        gw = Gateway(
+            Config(
+                TOKEN,
+                port=0,
+                idle_seconds=5,
+                max_seconds=10,
+                speaking_stall_seconds=5.0,
+                tts_start_lead_ms=10,
+                control_url='http://127.0.0.1:9',
+                control_secret='x' * 32,
+            ),
+            provider_factory=CrashingProvider,
+        )
+        tok = derive_device_token(gw.cfg.control_secret, 'deskbot-01', 1)
+
+        async def fake_control_post(path, payload, timeout=4.0):
+            if path == '/api/internal/voice-gateway/authorize':
+                return 200, {'ok': True, 'allowed': True, 'device_id': 'deskbot-01', 'config': {}}
+            if path == '/api/internal/voice-gateway/transcript':
+                posted_transcripts.append(payload)
+                return 200, {'ok': True}
+            return 200, {'ok': True}
+
+        gw._control_post = fake_control_post
+        srv = await gw.serve()
+        port = srv.sockets[0].getsockname()[1]
+        url = f'ws://127.0.0.1:{port}/voice'
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    opus_pkt = enc.encode(bytes(1920))
+                await ws.send(pack_frame(2, opus_pkt, 0))
+                saw_interrupted_stop = False
+                try:
+                    for _ in range(30):
+                        msg = await asyncio.wait_for(ws.recv(), 2.0)
+                        if isinstance(msg, str):
+                            data = json.loads(msg)
+                            if data.get('type') == 'tts' and data.get('state') == 'stop' and data.get('interrupted') is True:
+                                saw_interrupted_stop = True
+                except Exception:
+                    pass
+                self.assertTrue(saw_interrupted_stop)
+            await asyncio.sleep(0.15)
+            finals = [t for t in posted_transcripts if t.get('role') == 'assistant' and t.get('final') is True]
+            self.assertTrue(finals)
+            self.assertTrue(finals[-1]['interrupted'])
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_half_open_client_send_timeout_closes_cleanly(self):
+        cfg = Config(TOKEN, port=0, idle_seconds=5, max_seconds=10, ws_send_timeout_s=0.5)
+        self.assertEqual(cfg.ws_send_timeout_s, 0.5)
+        closed = False
+
+        class SlowWs:
+            def __init__(self):
+                self.request = type('R', (), {'path': '/voice', 'headers': {'Authorization': f'Bearer {TOKEN}'}})()
+                self.remote_address = ('127.0.0.1', 12345)
+                self._sent_hello = False
+
+            async def send(self, _data):
+                await asyncio.sleep(5.0)
+
+            async def close(self, *_args):
+                nonlocal closed
+                closed = True
+
+            async def recv(self):
+                if not self._sent_hello:
+                    self._sent_hello = True
+                    return json.dumps({
+                        'type': 'hello', 'transport': 'websocket', 'version': 2,
+                        'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                    })
+                await asyncio.sleep(5.0)
+
+        gw = Gateway(cfg)
+        t0 = time.monotonic()
+        await asyncio.wait_for(gw.handler(SlowWs()), timeout=2.5)
+        self.assertTrue(closed)
+        self.assertLess(time.monotonic() - t0, 2.0)
+
 
 if __name__ == '__main__':
     unittest.main()

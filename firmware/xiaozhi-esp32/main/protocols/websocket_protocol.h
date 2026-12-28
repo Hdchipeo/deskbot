@@ -36,6 +36,7 @@ private:
     std::shared_ptr<WebSocket> websocket_;
     WebsocketOverrideConfig override_cfg_{};
     int version_ = 1;
+    int audio_send_fail_streak_ = 0;
 
     void ParseServerHello(const cJSON* root);
     bool SendText(const std::string& text) override;

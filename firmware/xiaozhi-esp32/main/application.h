@@ -178,6 +178,7 @@ private:
     std::atomic<bool> captive_portal_detected_{false};
     int clock_ticks_ = 0;
     int listening_silence_ticks_ = 0;
+    std::atomic<int> speaking_stall_ticks_{0};
     TaskHandle_t activation_task_handle_ = nullptr;
 
 

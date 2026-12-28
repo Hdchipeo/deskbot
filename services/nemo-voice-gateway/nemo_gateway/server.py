@@ -89,6 +89,8 @@ class Config:
     port: int = 8080
     max_seconds: int = 300
     idle_seconds: int = 20
+    speaking_stall_seconds: float = 12.0
+    ws_send_timeout_s: float = 4.0
     language: str = 'vi-VN'
     device_allowlist: tuple[str, ...] = ()
     pacing_enabled: bool = True
@@ -120,6 +122,8 @@ class Config:
             port=int(os.environ.get('NEMO_PORT', '8080')),
             max_seconds=int(os.environ.get('NEMO_MAX_SECONDS', '300')),
             idle_seconds=int(os.environ.get('NEMO_IDLE_SECONDS', '20')),
+            speaking_stall_seconds=float(os.environ.get('NEMO_SPEAKING_STALL_SECONDS', '12.0')),
+            ws_send_timeout_s=float(os.environ.get('NEMO_WS_SEND_TIMEOUT_S', '4.0')),
             language=os.environ.get('NEMO_LANGUAGE', 'vi-VN'),
             device_allowlist=allowlist,
             pacing_enabled=_env_bool('NEMO_PACING', True),
@@ -156,6 +160,10 @@ class Config:
             raise SystemExit('Live mode requires GEMINI_API_KEY and explicit NEMO_LIVE_CONFIRM=YES')
         if not 10 <= cfg.max_seconds <= 300 or not 5 <= cfg.idle_seconds <= 60:
             raise SystemExit('Pilot session/idle limits exceed allowed range')
+        if not 1.0 <= cfg.speaking_stall_seconds <= 60.0:
+            raise SystemExit('NEMO_SPEAKING_STALL_SECONDS must be 1.0..60.0')
+        if not 0.5 <= cfg.ws_send_timeout_s <= 30.0:
+            raise SystemExit('NEMO_WS_SEND_TIMEOUT_S must be 0.5..30.0')
         if not 1 <= cfg.max_concurrent_sessions <= 50:
             raise SystemExit('NEMO_MAX_CONCURRENT_SESSIONS must be 1..50')
         if not 0 <= cfg.auth_cache_ttl_s <= 300:
@@ -545,6 +553,8 @@ class Gateway:
         self._active_sessions.add(session_id)
         started = time.monotonic()
         last_activity = started
+        last_output_activity = started
+        speaking = False
         close_reason = 'client_close'
         authorized_device_id = ''
         control_authorized = False
@@ -571,6 +581,7 @@ class Gateway:
             'downlink_queue_peak': 0,
             'downlink_underruns': 0,
             'barge_in_count': 0,
+            'mid_speech_stalls': 0,
             'setup_ms': None,
             'auth_ms': None,
             'auth_cache_hit': False,
@@ -708,15 +719,21 @@ class Gateway:
                 item = await transcript_queue.get()
                 if item is None:
                     break
-                try:
-                    await self._control_post(
-                        '/api/internal/voice-gateway/transcript',
-                        item,
-                        timeout=3.0,
-                    )
-                except Exception:
-                    # Never log transcript contents.
-                    log.warning('transcript sync failed session=%s', session_id)
+                attempts = 3 if item.get('final') else 1
+                for attempt in range(attempts):
+                    try:
+                        await self._control_post(
+                            '/api/internal/voice-gateway/transcript',
+                            item,
+                            timeout=3.0,
+                        )
+                        break
+                    except Exception:
+                        if attempt + 1 < attempts:
+                            await asyncio.sleep(0.3)
+                            continue
+                        # Never log transcript contents.
+                        log.warning('transcript sync failed session=%s final=%s', session_id, bool(item.get('final')))
 
         def fold_provider_usage():
             nonlocal session_input_tokens, session_output_tokens, cur_prov_in, cur_prov_out
@@ -930,6 +947,20 @@ class Gateway:
                     ack_tasks.add(task)
                     task.add_done_callback(ack_tasks.discard)
 
+                async def _ws_send_bounded(payload):
+                    try:
+                        await asyncio.wait_for(ws.send(payload), timeout=self.cfg.ws_send_timeout_s)
+                    except TimeoutError as exc:
+                        nonlocal close_reason
+                        close_reason = 'downlink_send_timeout'
+                        log.warning('session=%s downlink ws.send timeout after %.1fs; closing socket',
+                                    session_id, self.cfg.ws_send_timeout_s)
+                        try:
+                            await asyncio.wait_for(ws.close(1011, 'downlink send timeout'), timeout=0.5)
+                        except Exception:
+                            pass
+                        raise ConnectionClosedError(None, None) from exc
+
                 async def send_json(typ, generation=None, **kw):
                     nonlocal speaking
                     async with send_lock:
@@ -937,14 +968,14 @@ class Gateway:
                             return False
                         if typ == 'tts' and kw['state'] in ('start', 'stop'):
                             speaking = kw['state'] == 'start'
-                        await ws.send(json.dumps(dict(type=typ, session_id=session_id, **kw), ensure_ascii=False))
+                        await _ws_send_bounded(json.dumps(dict(type=typ, session_id=session_id, **kw), ensure_ascii=False))
                         return True
 
                 async def send_binary(frame, generation):
                     async with send_lock:
                         if generation != active_generation:
                             return False
-                        await ws.send(frame)
+                        await _ws_send_bounded(frame)
                         return True
 
                 await send_json(
@@ -1024,7 +1055,7 @@ class Gateway:
                         _drain_queue(upstream_queue)
 
                 async def run_reader(prov, turn_gen):
-                    nonlocal last_activity, cur_prov_in, cur_prov_out
+                    nonlocal last_activity, last_output_activity, cur_prov_in, cur_prov_out
                     drop_turn = False
                     async for kind, value in prov.events():
                         if turn_gen != active_generation:
@@ -1039,6 +1070,8 @@ class Gateway:
                                 )
                             continue
                         last_activity = time.monotonic()
+                        if kind in ('audio', 'text', 'done', 'interrupted'):
+                            last_output_activity = last_activity
                         if drop_turn and kind in ('audio', 'text', 'done'):
                             if kind == 'done':
                                 drop_turn = False
@@ -1205,7 +1238,7 @@ class Gateway:
                         await upstream_queue.put(('end', None))
 
                 async def downlink_sender():
-                    nonlocal speaking, timestamp, last_activity
+                    nonlocal speaking, timestamp, last_activity, last_output_activity
                     next_send = None
                     last_sent_at = None
                     frame_s = duration / 1000.0
@@ -1247,6 +1280,7 @@ class Gateway:
                             sent_at = time.monotonic()
                             last_sent_at = sent_at
                             last_activity = sent_at
+                            last_output_activity = sent_at
                             if self.cfg.pacing_enabled:
                                 next_send = (next_send if next_send is not None else sent_at) + frame_s
                             counters['output_bytes'] += frame_bytes
@@ -1278,10 +1312,53 @@ class Gateway:
                                 bg.result()
                         if provider_error is not None and listen_started:
                             raise provider_error
+                        now_loop = time.monotonic()
+                        if (
+                            speaking
+                            and downlink_queue.empty()
+                            and (now_loop - last_output_activity) > self.cfg.speaking_stall_seconds
+                        ):
+                            counters['mid_speech_stalls'] += 1
+                            stalled_for = now_loop - last_output_activity
+                            log.warning(
+                                'session=%s mid-speech provider stall after %.1fs without turn_complete (count=%d); recovering',
+                                session_id,
+                                stalled_for,
+                                counters['mid_speech_stalls'],
+                            )
+                            flush_transcript('user')
+                            flush_transcript('assistant', interrupted=True)
+                            await clear_turn_output(emit_stop=True, interrupted=True)
+                            last_output_activity = time.monotonic()
+                            last_activity = last_output_activity
+                            pending_end = False
+                            preroll.clear()
+                            _drain_queue(upstream_queue)
+                            if counters['mid_speech_stalls'] >= 2:
+                                close_reason = 'provider_stall'
+                                await ws.close(1011, 'provider stalled')
+                                break
+                            if provider is not None:
+                                if getattr(provider, 'recreate_on_cancel', False):
+                                    fold_provider_usage()
+                                    old_prov = provider
+                                    provider = None
+                                    await stop_provider_tasks(cancel_upstream_queue=True)
+                                    await close_provider_instance(old_prov)
+                                    ensure_provider_starting()
+                                else:
+                                    if hasattr(provider, 'cancel_turn'):
+                                        await provider.cancel_turn()
+                                    if reader_task is not None:
+                                        reader_task.cancel()
+                                        await asyncio.gather(reader_task, return_exceptions=True)
+                                        reader_task = asyncio.create_task(
+                                            run_reader(provider, active_generation)
+                                        )
                         if (
                             not speaking
                             and downlink_queue.empty()
-                            and time.monotonic() - last_activity > eff_idle_seconds
+                            and now_loop - last_activity > eff_idle_seconds
                         ):
                             close_reason = 'idle_timeout'
                             log.info(
@@ -1376,6 +1453,15 @@ class Gateway:
         except ProviderError as exc:
             close_reason = exc.code
             log.warning('session %s provider error: %s', session_id, exc.code)
+            if speaking:
+                try:
+                    await asyncio.wait_for(
+                        ws.send(json.dumps({'type': 'tts', 'session_id': session_id, 'state': 'stop', 'interrupted': True})),
+                        timeout=0.5,
+                    )
+                except Exception:
+                    pass
+                speaking = False
             await ws.close(1011, exc.code[:48])
         except ConnectionClosedOK:
             pass
@@ -1394,8 +1480,18 @@ class Gateway:
             log.warning('session %s failed: %s', session_id, type(exc).__name__)
             await ws.close(1011, 'gateway error')
         finally:
+            abnormal_exit = bool(speaking or close_reason not in ('client_close', 'idle_timeout'))
             flush_transcript('user')
-            flush_transcript('assistant', interrupted=False)
+            flush_transcript('assistant', interrupted=abnormal_exit)
+            if speaking and close_reason != 'downlink_send_timeout':
+                try:
+                    await asyncio.wait_for(
+                        ws.send(json.dumps({'type': 'tts', 'session_id': session_id, 'state': 'stop', 'interrupted': True})),
+                        timeout=0.5,
+                    )
+                except Exception:
+                    pass
+                speaking = False
             for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task):
                 if t is not None:
                     t.cancel()
@@ -1420,7 +1516,7 @@ class Gateway:
                 except asyncio.QueueFull:
                     pass
                 try:
-                    await asyncio.wait_for(transcript_task, timeout=2.0)
+                    await asyncio.wait_for(transcript_task, timeout=3.5)
                 except Exception:
                     transcript_task.cancel()
                     await asyncio.gather(transcript_task, return_exceptions=True)

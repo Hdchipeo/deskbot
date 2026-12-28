@@ -389,6 +389,25 @@ void Application::Run() {
             } else {
                 listening_silence_ticks_ = 0;
             }
+
+            if (GetDeviceState() == kDeviceStateSpeaking &&
+                deskbot_fw::IsNemoPilotTransportActive()) {
+                if (!audio_service_.IsPlaybackIdle()) {
+                    speaking_stall_ticks_.store(0, std::memory_order_release);
+                } else if (speaking_stall_ticks_.fetch_add(1, std::memory_order_acq_rel) + 1 >= 12) {
+                    ESP_LOGW(TAG, "Speaking stall safety timeout (12s), closing audio channel");
+                    speaking_stall_ticks_.store(0, std::memory_order_release);
+                    ClearPendingTtsStop();
+                    audio_service_.ResetDecoder();
+                    if (protocol_) {
+                        protocol_->CloseAudioChannel();
+                    } else {
+                        SetDeviceState(kDeviceStateIdle);
+                    }
+                }
+            } else {
+                speaking_stall_ticks_.store(0, std::memory_order_release);
+            }
 #endif
 
             // Print debug info every 10 seconds
@@ -839,6 +858,7 @@ void Application::ConfigureProtocolCallbacks() {
 
     protocol_->OnIncomingAudio([this](std::unique_ptr<AudioStreamPacket> packet) {
         if (GetDeviceState() == kDeviceStateSpeaking && !aborted_) {
+            speaking_stall_ticks_.store(0, std::memory_order_release);
             if (!audio_service_.PushPacketToDecodeQueue(std::move(packet))) {
                 static std::atomic<int64_t> last_drop_log_us{0};
                 const int64_t now_us = esp_timer_get_time();
@@ -919,6 +939,7 @@ void Application::ConfigureProtocolCallbacks() {
             if (strcmp(state->valuestring, "start") == 0) {
                 Schedule([this]() {
                     ClearPendingTtsStop();
+                    speaking_stall_ticks_.store(0, std::memory_order_release);
                     aborted_ = false;
                     SetDeviceState(kDeviceStateSpeaking);
                 });
@@ -955,6 +976,7 @@ void Application::ConfigureProtocolCallbacks() {
                     }
                 });
             } else if (strcmp(state->valuestring, "sentence_start") == 0) {
+                speaking_stall_ticks_.store(0, std::memory_order_release);
                 auto text = cJSON_GetObjectItem(root, "text");
                 if (cJSON_IsString(text)) {
                     std::vector<TextGlyph> glyphs;
@@ -1659,10 +1681,15 @@ void Application::AbortSpeaking(AbortReason reason) {
              static_cast<int>(reason), static_cast<int>(GetDeviceState()));
     aborted_ = true;
     ClearPendingTtsStop();
+    speaking_stall_ticks_.store(0, std::memory_order_release);
     // Immediately flush queued Opus/PCM so tap and wake-word barge-in silence speaker fast.
     audio_service_.ResetDecoder();
     if (protocol_) {
         protocol_->SendAbortSpeaking(reason);
+    }
+    if ((!protocol_ || !protocol_->IsAudioChannelOpened()) &&
+        GetDeviceState() == kDeviceStateSpeaking) {
+        SetDeviceState(kDeviceStateIdle);
     }
 }
 

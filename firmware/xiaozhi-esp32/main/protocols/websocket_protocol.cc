@@ -32,6 +32,7 @@ bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
         return false;
     }
 
+    bool sent = false;
     if (version_ == 2) {
         std::string serialized;
         serialized.resize(sizeof(BinaryProtocol2) + packet->payload.size());
@@ -43,7 +44,7 @@ bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
         bp2->payload_size = htonl(packet->payload.size());
         memcpy(bp2->payload, packet->payload.data(), packet->payload.size());
 
-        return websocket_->Send(serialized.data(), serialized.size(), true);
+        sent = websocket_->Send(serialized.data(), serialized.size(), true);
     } else if (version_ == 3) {
         std::string serialized;
         serialized.resize(sizeof(BinaryProtocol3) + packet->payload.size());
@@ -53,10 +54,23 @@ bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
         bp3->payload_size = htons(packet->payload.size());
         memcpy(bp3->payload, packet->payload.data(), packet->payload.size());
 
-        return websocket_->Send(serialized.data(), serialized.size(), true);
+        sent = websocket_->Send(serialized.data(), serialized.size(), true);
     } else {
-        return websocket_->Send(packet->payload.data(), packet->payload.size(), true);
+        sent = websocket_->Send(packet->payload.data(), packet->payload.size(), true);
     }
+
+    if (sent) {
+        audio_send_fail_streak_ = 0;
+        return true;
+    }
+    if (++audio_send_fail_streak_ >= 2) {
+        ESP_LOGE(TAG, "Consecutive audio send failures (%d), closing stalled WebSocket",
+                 audio_send_fail_streak_);
+        audio_send_fail_streak_ = 0;
+        error_occurred_ = true;
+        CloseAudioChannel(false);
+    }
+    return false;
 }
 
 bool WebsocketProtocol::SendText(const std::string& text) {
@@ -67,6 +81,7 @@ bool WebsocketProtocol::SendText(const std::string& text) {
     if (!websocket_->Send(text)) {
         ESP_LOGE(TAG, "Failed to send text: %s", text.c_str());
         SetError(Lang::Strings::SERVER_ERROR);
+        CloseAudioChannel(false);
         return false;
     }
 
@@ -110,6 +125,7 @@ bool WebsocketProtocol::OpenAudioChannel() {
     }
 
     error_occurred_ = false;
+    audio_send_fail_streak_ = 0;
     xEventGroupClearBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);
 
     auto network = Board::GetInstance().GetNetwork();
@@ -205,6 +221,7 @@ bool WebsocketProtocol::OpenAudioChannel() {
             }
             cJSON_Delete(root);
         }
+        audio_send_fail_streak_ = 0;
         last_incoming_time_ = std::chrono::steady_clock::now();
     });
 
