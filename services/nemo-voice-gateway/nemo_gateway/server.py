@@ -863,6 +863,11 @@ class Gateway:
         last_output_activity = started
         speaking = False
         emit_tts_stop_once = None
+        async def _ws_close_bounded(code, reason, timeout_s=1.0):
+            try:
+                await asyncio.wait_for(ws.close(code, reason), timeout=timeout_s)
+            except Exception:
+                pass
         speaking_turn_id = 0
         stop_sent_turns = set()
         stop_sent_order = deque()
@@ -1396,12 +1401,6 @@ class Gateway:
                     task = asyncio.create_task(send_ack())
                     ack_tasks.add(task)
                     task.add_done_callback(ack_tasks.discard)
-
-                async def _ws_close_bounded(code, reason, timeout_s=1.0):
-                    try:
-                        await asyncio.wait_for(ws.close(code, reason), timeout=timeout_s)
-                    except Exception:
-                        pass
 
                 async def _ws_send_bounded(payload):
                     try:
