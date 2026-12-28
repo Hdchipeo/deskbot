@@ -9,6 +9,7 @@ import 'package:nemo_app/features/shell/nemo_shell_screen.dart';
 
 class Fixture extends DeviceController {
   int calls = 0;
+  int stops = 0;
   final played = <String>[];
   Fixture(Ref ref)
       : super(
@@ -34,6 +35,7 @@ class Fixture extends DeviceController {
       {Map<String, dynamic> params = const {}, Duration? timeout}) async {
     if (cmd == 'list_scenarios') calls++;
     if (cmd == 'play_scenario') played.add(params['name'] as String);
+    if (cmd == 'stop_scenario') stops++;
     return {
       'ok': true,
       'data': {
@@ -79,6 +81,8 @@ void main() {
     ], child: const MaterialApp(home: NemoShellScreen())));
     await tester.pump();
     final action = find.text('Kịch bản ngẫu nhiên');
+    expect(tester.getTopLeft(action).dy,
+        lessThan(tester.getTopLeft(find.text('Khám phá Nemo')).dy));
     await tester.ensureVisible(action);
     await tester.tap(action);
     await tester.pump();
@@ -89,5 +93,8 @@ void main() {
     expect(device.played.length, 2);
     expect(device.played[0], isNot(device.played[1]));
     expect(device.calls, 1);
+    await tester.tap(find.byTooltip('Dừng kịch bản'));
+    await tester.pumpAndSettle();
+    expect(device.stops, 1);
   });
 }

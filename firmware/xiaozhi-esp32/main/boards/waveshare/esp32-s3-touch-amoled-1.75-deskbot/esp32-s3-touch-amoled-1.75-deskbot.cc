@@ -3017,6 +3017,8 @@ private:
             cJSON_AddBoolToObject(obj, "fallback_to_xiaozhi", cfg.fallback_to_xiaozhi != 0U);
             cJSON_AddNumberToObject(obj, "hello_timeout_ms", cfg.hello_timeout_ms);
             cJSON_AddNumberToObject(obj, "cooldown_sec", cfg.cooldown_sec);
+            cJSON_AddBoolToObject(obj, "wake_greeting_enabled",
+                                  cfg.wake_greeting_enabled != 0U);
             // Never expose token contents via RPC or telemetry.
             cJSON_AddBoolToObject(obj, "has_token", cfg.token[0] != '\0');
             cJSON_AddStringToObject(obj, "active_transport", stats.active_transport);
@@ -3108,6 +3110,10 @@ private:
                     return false;
                 }
                 cfg.cooldown_sec = static_cast<uint16_t>(cd_j->valueint);
+            }
+            const cJSON* wg_j = cJSON_GetObjectItemCaseSensitive(params, "wake_greeting_enabled");
+            if (cJSON_IsBool(wg_j)) {
+                cfg.wake_greeting_enabled = cJSON_IsTrue(wg_j) ? 1U : 0U;
             }
             const char* val_err = nullptr;
             if (!deskbot_fw::SaveVoiceGatewayConfig(cfg, &val_err)) {
@@ -5598,6 +5604,13 @@ public:
         requested_wifi_ps_level_.store(static_cast<int>(level), std::memory_order_release);
         const bool discharging = cached_battery_discharging_.load(std::memory_order_relaxed);
         ApplyEffectiveWifiPowerSave(level, discharging);
+    }
+
+    void NotifyWakeDetectedFeedback() override {
+        if (display_ != nullptr) {
+            display_->TriggerWakeExpression();
+        }
+        audio_mgr_.PlayWakeAck();
     }
 };
 

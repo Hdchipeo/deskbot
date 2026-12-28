@@ -89,6 +89,8 @@ public:
     virtual void SetPowerSaveLevel(PowerSaveLevel level) = 0;
     virtual std::string GetBoardJson() = 0;
     virtual std::string GetDeviceStatusJson() = 0;
+    // Fast local wake-word acknowledgement hook (eye expression + short chime); must not block.
+    virtual void NotifyWakeDetectedFeedback() {}
 };
 
 #define DECLARE_BOARD(BOARD_CLASS_NAME) \

@@ -9,6 +9,7 @@
 #include <arpa/inet.h>
 #include <cJSON.h>
 #include <cstring>
+#include <netdb.h>
 #include "assets/lang_config.h"
 
 #define TAG "WS"
@@ -20,18 +21,151 @@ WebsocketProtocol::WebsocketProtocol(WebsocketOverrideConfig override_cfg)
     event_group_handle_ = xEventGroupCreate();
 }
 
-WebsocketProtocol::~WebsocketProtocol() { vEventGroupDelete(event_group_handle_); }
+WebsocketProtocol::~WebsocketProtocol() {
+    alive_->store(false, std::memory_order_release);
+    auto ws = TakeWebSocket();
+    ws.reset();
+    vEventGroupDelete(event_group_handle_);
+}
+
+std::shared_ptr<WebSocket> WebsocketProtocol::GetWebSocketCopy() const {
+    std::lock_guard<std::mutex> lock(websocket_mutex_);
+    return websocket_;
+}
+
+std::shared_ptr<WebSocket> WebsocketProtocol::TakeWebSocket() {
+    std::lock_guard<std::mutex> lock(websocket_mutex_);
+    return std::move(websocket_);
+}
+
+void WebsocketProtocol::NotifyAudioChannelClosedOnce() {
+    if (close_gate_.ConsumeClosedOnce() && on_audio_channel_closed_ != nullptr) {
+        on_audio_channel_closed_();
+    }
+}
+
+void WebsocketProtocol::SetWakeTraceId(const std::string& wake_id) {
+    Protocol::SetWakeTraceId(wake_id);
+    std::lock_guard<std::mutex> lock(trace_mutex_);
+    active_wake_id_ = wake_id;
+}
+
+Protocol::TransportOpenMetrics WebsocketProtocol::GetLastOpenMetrics() const {
+    std::lock_guard<std::mutex> lock(trace_mutex_);
+    return open_metrics_;
+}
+
+void WebsocketProtocol::PreloadSettings() {
+    if (override_cfg_.enabled) {
+        cached_url_ = override_cfg_.url;
+        cached_token_ = override_cfg_.token;
+        cached_version_ = (override_cfg_.version >= 1 && override_cfg_.version <= 3)
+                              ? override_cfg_.version
+                              : 1;
+        cached_hello_timeout_ms_ =
+            (override_cfg_.hello_timeout_ms >= 1000 && override_cfg_.hello_timeout_ms <= 10000)
+                ? override_cfg_.hello_timeout_ms
+                : 10000;
+    } else {
+        Settings settings("websocket", false);
+        cached_url_ = settings.GetString("url");
+        cached_token_ = settings.GetString("token");
+        int version = settings.GetInt("version");
+        cached_version_ = (version != 0) ? version : 1;
+        cached_hello_timeout_ms_ = 10000;
+    }
+    cached_mac_ = SystemInfo::GetMacAddress();
+    cached_client_uuid_ = Board::GetInstance().GetUuid();
+    config_preloaded_ = true;
+}
+
+static bool ExtractWsHost(const std::string& url, std::string& out_host) {
+    const size_t scheme_pos = url.find("://");
+    if (scheme_pos == std::string::npos) {
+        return false;
+    }
+    const size_t host_start = scheme_pos + 3;
+    const size_t host_end = url.find_first_of(":/?#", host_start);
+    out_host = (host_end == std::string::npos) ? url.substr(host_start)
+                                               : url.substr(host_start, host_end - host_start);
+    return !out_host.empty();
+}
 
 bool WebsocketProtocol::Start() {
+    owner_task_.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
+    // Preload NVS config on the main task so an off-loop PSRAM-stacked worker never touches flash.
+    PreloadSettings();
     // Only connect to server when audio channel is needed
     return true;
 }
 
-bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
-    if (websocket_ == nullptr || !websocket_->IsConnected()) {
+void WebsocketProtocol::CancelPendingIo() {
+    cancel_requested_.store(true, std::memory_order_release);
+    if (event_group_handle_ != nullptr) {
+        xEventGroupSetBits(event_group_handle_, WEBSOCKET_PROTOCOL_CANCEL_EVENT);
+    }
+}
+
+void WebsocketProtocol::ClearCancelPendingIo() {
+    cancel_requested_.store(false, std::memory_order_release);
+    if (event_group_handle_ != nullptr) {
+        xEventGroupClearBits(event_group_handle_, WEBSOCKET_PROTOCOL_CANCEL_EVENT);
+    }
+}
+
+bool WebsocketProtocol::ResumeWarmSession(const std::string& wake_id, int timeout_ms) {
+    if (!IsAudioChannelOpened() || session_id_.empty()) {
+        return false;
+    }
+    const int64_t t0_us = esp_timer_get_time();
+    cancel_requested_.store(false, std::memory_order_release);
+    xEventGroupClearBits(event_group_handle_,
+                         WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT);
+    SetWakeTraceId(wake_id);
+
+    std::string msg = "{\"session_id\":\"" + session_id_ +
+                      "\",\"type\":\"session\",\"state\":\"resume\"";
+    if (!wake_id.empty()) {
+        msg += ",\"wake_id\":\"" + wake_id + "\"";
+    }
+    msg += "}";
+    if (!SendText(msg)) {
         return false;
     }
 
+    const int bounded_ms = (timeout_ms >= 500 && timeout_ms <= 6000) ? timeout_ms : 2500;
+    EventBits_t bits = xEventGroupWaitBits(
+        event_group_handle_,
+        WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT,
+        pdTRUE, pdFALSE, pdMS_TO_TICKS(bounded_ms));
+    const int64_t done_us = esp_timer_get_time();
+    if ((bits & WEBSOCKET_PROTOCOL_CANCEL_EVENT) ||
+        !(bits & WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT)) {
+        return false;
+    }
+    TransportOpenMetrics m{};
+    m.dns_ms = 0;
+    m.dns_hit = true;
+    m.ws_connect_ms = 0;
+    m.hello_ms = static_cast<int32_t>((done_us - t0_us) / 1000LL);
+    m.reused = true;
+    m.used_fallback = false;
+    {
+        std::lock_guard<std::mutex> lock(trace_mutex_);
+        open_metrics_ = m;
+    }
+    last_open_metrics_ = m;
+    return true;
+}
+
+bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
+    auto ws = GetWebSocketCopy();
+    if (ws == nullptr || !ws->IsConnected()) {
+        return false;
+    }
+
+    const int64_t t0_us = esp_timer_get_time();
+    bool sent = false;
     if (version_ == 2) {
         std::string serialized;
         serialized.resize(sizeof(BinaryProtocol2) + packet->payload.size());
@@ -43,7 +177,7 @@ bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
         bp2->payload_size = htonl(packet->payload.size());
         memcpy(bp2->payload, packet->payload.data(), packet->payload.size());
 
-        return websocket_->Send(serialized.data(), serialized.size(), true);
+        sent = ws->Send(serialized.data(), serialized.size(), true);
     } else if (version_ == 3) {
         std::string serialized;
         serialized.resize(sizeof(BinaryProtocol3) + packet->payload.size());
@@ -53,20 +187,36 @@ bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
         bp3->payload_size = htons(packet->payload.size());
         memcpy(bp3->payload, packet->payload.data(), packet->payload.size());
 
-        return websocket_->Send(serialized.data(), serialized.size(), true);
+        sent = ws->Send(serialized.data(), serialized.size(), true);
     } else {
-        return websocket_->Send(packet->payload.data(), packet->payload.size(), true);
+        sent = ws->Send(packet->payload.data(), packet->payload.size(), true);
     }
+    const int64_t elapsed_us = esp_timer_get_time() - t0_us;
+
+    if (sent) {
+        audio_send_failures_.RecordSuccess();
+        return true;
+    }
+    if (audio_send_failures_.RecordFailure(elapsed_us)) {
+        ESP_LOGE(TAG, "Audio send stalled/failed (elapsed_ms=%ld), closing WebSocket",
+                 static_cast<long>(elapsed_us / 1000LL));
+        error_occurred_ = true;
+        CloseAudioChannel(false);
+    }
+    return false;
 }
 
 bool WebsocketProtocol::SendText(const std::string& text) {
-    if (websocket_ == nullptr || !websocket_->IsConnected()) {
+    auto ws = GetWebSocketCopy();
+    if (ws == nullptr || !ws->IsConnected()) {
         return false;
     }
 
-    if (!websocket_->Send(text)) {
+    if (!ws->Send(text)) {
         ESP_LOGE(TAG, "Failed to send text: %s", text.c_str());
         SetError(Lang::Strings::SERVER_ERROR);
+        error_occurred_ = true;
+        CloseAudioChannel(false);
         return false;
     }
 
@@ -74,47 +224,93 @@ bool WebsocketProtocol::SendText(const std::string& text) {
 }
 
 bool WebsocketProtocol::IsAudioChannelOpened() const {
-    return websocket_ != nullptr && websocket_->IsConnected() && !error_occurred_ && !IsTimeout();
+    auto ws = GetWebSocketCopy();
+    return ws != nullptr && ws->IsConnected() && !error_occurred_ && !IsTimeout();
 }
 
 void WebsocketProtocol::CloseAudioChannel(bool send_goodbye) {
     (void)send_goodbye;  // Websocket doesn't need to send goodbye message
-    websocket_.reset();
+    const TaskHandle_t owner = owner_task_.load(std::memory_order_acquire);
+    if (owner != nullptr && xTaskGetCurrentTaskHandle() != owner) {
+        // Never destroy EspSsl from ReceiveTask: Disconnect() waits for task exit.
+        // Route via RequestProtocolClose() so the owning task (main or voice_io) closes it.
+        if (close_gate_.TryScheduleDeferredClose()) {
+            Application::GetInstance().RequestProtocolClose(false);
+        }
+        return;
+    }
+
+    close_gate_.ClearScheduledClose();
+    auto ws = TakeWebSocket();
+    ws.reset();  // Release outside websocket_mutex_ to avoid lock inversion with callbacks.
+    NotifyAudioChannelClosedOnce();
 }
 
 bool WebsocketProtocol::OpenAudioChannel() {
-    std::string url;
-    std::string token;
-    int hello_timeout_ms = 10000;
-    if (override_cfg_.enabled) {
-        url = override_cfg_.url;
-        token = override_cfg_.token;
-        if (override_cfg_.version >= 1 && override_cfg_.version <= 3) {
-            version_ = override_cfg_.version;
-        }
-        if (override_cfg_.hello_timeout_ms >= 1000 && override_cfg_.hello_timeout_ms <= 10000) {
-            hello_timeout_ms = override_cfg_.hello_timeout_ms;
-        }
-        if (url.empty()) {
-            ESP_LOGE(TAG, "Override websocket URL is empty");
-            return false;
-        }
-    } else {
-        Settings settings("websocket", false);
-        url = settings.GetString("url");
-        token = settings.GetString("token");
-        int version = settings.GetInt("version");
-        if (version != 0) {
-            version_ = version;
+    owner_task_.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
+    if (!config_preloaded_) {
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+        ESP_LOGE(TAG, "WebsocketProtocol settings were not preloaded on internal SRAM task");
+        return false;
+#else
+        PreloadSettings();
+#endif
+    }
+    std::string url = cached_url_;
+    std::string token = cached_token_;
+    int hello_timeout_ms = cached_hello_timeout_ms_;
+    version_ = cached_version_;
+    if (url.empty()) {
+        ESP_LOGE(TAG, "Websocket URL is empty");
+        return false;
+    }
+
+    TransportOpenMetrics metrics{};
+    std::string wake_id;
+    {
+        std::lock_guard<std::mutex> lock(trace_mutex_);
+        wake_id = active_wake_id_;
+        open_metrics_ = metrics;
+    }
+    server_wake_greeting_known_ = false;
+    server_wake_greeting_enabled_ = false;
+
+    error_occurred_ = false;
+    cancel_requested_.store(false, std::memory_order_release);
+    audio_send_failures_.RecordSuccess();
+    close_gate_.ConsumeClosedOnce();
+    close_gate_.ClearScheduledClose();
+    xEventGroupClearBits(event_group_handle_,
+                         WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT |
+                             WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT);
+
+    // Measure DNS resolution and maintain TTL cache metadata while always connecting by hostname
+    // so TLS SNI and certificate verification stay intact.
+    std::string host;
+    if (ExtractWsHost(url, host)) {
+        struct in_addr literal_ip{};
+        if (inet_pton(AF_INET, host.c_str(), &literal_ip) == 1) {
+            metrics.dns_ms = 0;
+            metrics.dns_hit = true;
+        } else {
+            const int64_t dns_t0_us = esp_timer_get_time();
+            const bool cache_hit = dns_cache_.Lookup(host.c_str(), dns_t0_us);
+            struct hostent* resolved = gethostbyname(host.c_str());
+            const int64_t dns_t1_us = esp_timer_get_time();
+            metrics.dns_ms = static_cast<int32_t>((dns_t1_us - dns_t0_us) / 1000LL);
+            metrics.dns_hit = cache_hit;
+            if (resolved != nullptr && resolved->h_addrtype == AF_INET &&
+                resolved->h_addr_list != nullptr && resolved->h_addr_list[0] != nullptr) {
+                uint8_t ip_bytes[4]{};
+                std::memcpy(ip_bytes, resolved->h_addr_list[0], 4U);
+                dns_cache_.Store(host.c_str(), ip_bytes, dns_t1_us);
+            }
         }
     }
 
-    error_occurred_ = false;
-    xEventGroupClearBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);
-
     auto network = Board::GetInstance().GetNetwork();
-    websocket_ = network->CreateWebSocket(1);
-    if (websocket_ == nullptr) {
+    std::shared_ptr<WebSocket> new_ws = network->CreateWebSocket(1);
+    if (new_ws == nullptr) {
         ESP_LOGE(TAG, "Failed to create websocket");
         return false;
     }
@@ -124,16 +320,19 @@ bool WebsocketProtocol::OpenAudioChannel() {
         if (token.find(" ") == std::string::npos) {
             token = "Bearer " + token;
         }
-        websocket_->SetHeader("Authorization", token.c_str());
+        new_ws->SetHeader("Authorization", token.c_str());
     }
-    websocket_->SetHeader("Protocol-Version", std::to_string(version_).c_str());
-    websocket_->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
-    websocket_->SetHeader("Client-Id", Board::GetInstance().GetUuid().c_str());
+    new_ws->SetHeader("Protocol-Version", std::to_string(version_).c_str());
+    new_ws->SetHeader("Device-Id", cached_mac_.c_str());
+    new_ws->SetHeader("Client-Id", cached_client_uuid_.c_str());
     if (override_cfg_.enabled && !override_cfg_.extra_device_id.empty()) {
-        websocket_->SetHeader("X-Nemo-Device-Id", override_cfg_.extra_device_id.c_str());
+        new_ws->SetHeader("X-Nemo-Device-Id", override_cfg_.extra_device_id.c_str());
+    }
+    if (!wake_id.empty()) {
+        new_ws->SetHeader("X-Nemo-Wake-Id", wake_id.c_str());
     }
 
-    websocket_->OnData([this](const char* data, size_t len, bool binary) {
+    new_ws->OnData([this](const char* data, size_t len, bool binary) {
         if (binary) {
             if (on_incoming_audio_ != nullptr) {
                 if (version_ == 2) {
@@ -195,6 +394,19 @@ bool WebsocketProtocol::OpenAudioChannel() {
             if (cJSON_IsString(type)) {
                 if (strcmp(type->valuestring, "hello") == 0) {
                     ParseServerHello(root);
+                } else if (strcmp(type->valuestring, "session") == 0) {
+                    auto state = cJSON_GetObjectItem(root, "state");
+                    if (cJSON_IsString(state) && strcmp(state->valuestring, "resumed") == 0) {
+                        auto wake_greeting = cJSON_GetObjectItem(root, "wake_greeting_enabled");
+                        if (cJSON_IsBool(wake_greeting)) {
+                            server_wake_greeting_known_ = true;
+                            server_wake_greeting_enabled_ = cJSON_IsTrue(wake_greeting);
+                        }
+                        xEventGroupSetBits(event_group_handle_,
+                                           WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT);
+                    } else if (on_incoming_json_ != nullptr) {
+                        on_incoming_json_(root);
+                    }
                 } else {
                     if (on_incoming_json_ != nullptr) {
                         on_incoming_json_(root);
@@ -205,13 +417,14 @@ bool WebsocketProtocol::OpenAudioChannel() {
             }
             cJSON_Delete(root);
         }
+        audio_send_failures_.RecordSuccess();
         last_incoming_time_ = std::chrono::steady_clock::now();
     });
 
     // Callbacks run on the transport's receive task, which on 4G modems is the
     // AT event task and cannot send, so the Pong is sent from the main task.
-    std::weak_ptr<WebSocket> weak_websocket = websocket_;
-    websocket_->OnPing([weak_websocket](const char* data, size_t len) {
+    std::weak_ptr<WebSocket> weak_websocket = new_ws;
+    new_ws->OnPing([weak_websocket](const char* data, size_t len) {
         Application::GetInstance().Schedule([weak_websocket, payload = std::string(data, len)]() {
             if (auto websocket = weak_websocket.lock()) {
                 websocket->SendPong(payload.data(), payload.size());
@@ -219,19 +432,33 @@ bool WebsocketProtocol::OpenAudioChannel() {
         });
     });
 
-    websocket_->OnDisconnected([this]() {
-        ESP_LOGI(TAG, "Websocket disconnected");
-        if (on_audio_channel_closed_ != nullptr) {
-            on_audio_channel_closed_();
+    std::weak_ptr<std::atomic<bool>> weak_alive = alive_;
+    new_ws->OnDisconnected([this, weak_alive]() {
+        if (auto alive = weak_alive.lock();
+            alive == nullptr || !alive->load(std::memory_order_acquire)) {
+            return;
         }
+        ESP_LOGI(TAG, "Websocket disconnected");
+        NotifyAudioChannelClosedOnce();
     });
+
+    {
+        std::lock_guard<std::mutex> lock(websocket_mutex_);
+        websocket_ = std::move(new_ws);
+    }
 
     ESP_LOGI(TAG, "Connecting to websocket server: %s with version: %d", url.c_str(), version_);
     const int64_t t0_us = esp_timer_get_time();
-    if (auto connected = websocket_->Connect(url.c_str()); !connected) {
+    auto ws_connect = GetWebSocketCopy();
+    if (ws_connect == nullptr) {
+        return false;
+    }
+    if (auto connected = ws_connect->Connect(url.c_str()); !connected) {
         ESP_LOGE(TAG, "Failed to connect to websocket server: %s",
                  connected.error().ToString().c_str());
         SetError(Lang::Strings::SERVER_NOT_CONNECTED, url);
+        auto old_ws = TakeWebSocket();
+        old_ws.reset();
         return false;
     }
     const int64_t ws_connected_us = esp_timer_get_time();
@@ -239,28 +466,52 @@ bool WebsocketProtocol::OpenAudioChannel() {
     // Send hello message to describe the client
     auto message = GetHelloMessage();
     if (!SendText(message)) {
-        websocket_.reset();
+        auto old_ws = TakeWebSocket();
+        old_ws.reset();
         return false;
     }
 
-    // Wait for server hello
+    // Wait for server hello (also wake immediately on CancelPendingIo)
     EventBits_t bits =
-        xEventGroupWaitBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT, pdTRUE,
-                            pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
+        xEventGroupWaitBits(event_group_handle_,
+                            WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT | WEBSOCKET_PROTOCOL_CANCEL_EVENT,
+                            pdTRUE, pdFALSE, pdMS_TO_TICKS(hello_timeout_ms));
     const int64_t done_us = esp_timer_get_time();
+    metrics.ws_connect_ms = static_cast<int32_t>((ws_connected_us - t0_us) / 1000LL);
+    metrics.hello_ms = static_cast<int32_t>((done_us - ws_connected_us) / 1000LL);
+    {
+        std::lock_guard<std::mutex> lock(trace_mutex_);
+        open_metrics_ = metrics;
+    }
+    last_open_metrics_ = metrics;
+    if ((bits & WEBSOCKET_PROTOCOL_CANCEL_EVENT) || cancel_requested_.load(std::memory_order_acquire)) {
+        ESP_LOGI(TAG, "WS OpenAudioChannel cancelled (wake_id=%s)",
+                 wake_id.empty() ? "-" : wake_id.c_str());
+        auto old_ws = TakeWebSocket();
+        old_ws.reset();
+        return false;
+    }
     if (!(bits & WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT)) {
-        ESP_LOGE(TAG, "Failed to receive server hello (ws_connect_ms=%ld, hello_ms=%ld)",
-                 static_cast<long>((ws_connected_us - t0_us) / 1000LL),
-                 static_cast<long>((done_us - ws_connected_us) / 1000LL));
-        websocket_.reset();
+        ESP_LOGE(TAG,
+                 "Failed to receive server hello (wake_id=%s, dns_ms=%ld, dns_hit=%d, ws_connect_ms=%ld, hello_ms=%ld)",
+                 wake_id.empty() ? "-" : wake_id.c_str(),
+                 static_cast<long>(metrics.dns_ms), metrics.dns_hit ? 1 : 0,
+                 static_cast<long>(metrics.ws_connect_ms),
+                 static_cast<long>(metrics.hello_ms));
+        auto old_ws = TakeWebSocket();
+        old_ws.reset();
         SetError(Lang::Strings::SERVER_TIMEOUT);
         return false;
     }
-    ESP_LOGI(TAG, "WS channel opened (ws_connect_ms=%ld, hello_ms=%ld, total_ms=%ld)",
-             static_cast<long>((ws_connected_us - t0_us) / 1000LL),
-             static_cast<long>((done_us - ws_connected_us) / 1000LL),
+    ESP_LOGI(TAG,
+             "WS channel opened (wake_id=%s, dns_ms=%ld, dns_hit=%d, ws_connect_ms=%ld, hello_ms=%ld, total_ms=%ld)",
+             wake_id.empty() ? "-" : wake_id.c_str(),
+             static_cast<long>(metrics.dns_ms), metrics.dns_hit ? 1 : 0,
+             static_cast<long>(metrics.ws_connect_ms),
+             static_cast<long>(metrics.hello_ms),
              static_cast<long>((done_us - t0_us) / 1000LL));
 
+    close_gate_.MarkOpened();
     if (on_audio_channel_opened_ != nullptr) {
         on_audio_channel_opened_();
     }
@@ -275,6 +526,12 @@ std::string WebsocketProtocol::GetHelloMessage() {
     cJSON_AddNumberToObject(root, "version", version_);
     AddClientCapabilities(root);
     cJSON_AddStringToObject(root, "transport", "websocket");
+    {
+        std::lock_guard<std::mutex> lock(trace_mutex_);
+        if (!active_wake_id_.empty()) {
+            cJSON_AddStringToObject(root, "wake_id", active_wake_id_.c_str());
+        }
+    }
     cJSON* audio_params = cJSON_CreateObject();
     cJSON_AddStringToObject(audio_params, "format", "opus");
     cJSON_AddNumberToObject(audio_params, "sample_rate", 16000);
@@ -315,6 +572,24 @@ void WebsocketProtocol::ParseServerHello(const cJSON* root) {
         if (cJSON_IsNumber(frame_duration)) {
             server_frame_duration_ = frame_duration->valueint;
         }
+    }
+
+    auto wake_greeting = cJSON_GetObjectItem(root, "wake_greeting_enabled");
+    if (cJSON_IsBool(wake_greeting)) {
+        server_wake_greeting_known_ = true;
+        server_wake_greeting_enabled_ = cJSON_IsTrue(wake_greeting);
+    }
+    auto warm_standby = cJSON_GetObjectItem(root, "warm_standby_sec");
+    if (cJSON_IsNumber(warm_standby) && warm_standby->valueint >= 0) {
+        server_warm_standby_sec_ = warm_standby->valueint;
+    } else {
+        server_warm_standby_sec_ = 0;
+    }
+    auto prov_idle = cJSON_GetObjectItem(root, "provider_idle_sec");
+    if (cJSON_IsNumber(prov_idle) && prov_idle->valueint >= 2) {
+        server_provider_idle_sec_ = prov_idle->valueint;
+    } else {
+        server_provider_idle_sec_ = 12;
     }
 
     xEventGroupSetBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);

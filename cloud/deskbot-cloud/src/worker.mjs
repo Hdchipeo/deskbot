@@ -1,3 +1,7 @@
+import {
+  isQuickStartDeskbot, matchesQuickStartTrial, quickStartOwner, quickStartVoiceEvidence,
+  QUICK_START_TRIAL_MS, recordQuickStartVoice,
+} from "./nemo_quick_start.mjs";
 import { handleAdminStudioDevice, handleAdminStudioPresets } from "./voice_studio.mjs";
 import { handleAdminStudioPreview } from "./voice_studio_preview.mjs";
 import {
@@ -396,6 +400,62 @@ export class DeskbotSessionDO extends DurableObject {
       await this._broadcastClients(event);
     }
     return { ok: true };
+  }
+
+  async quickStartDeskbotOnline() {
+    const session = this._getMeta("session");
+    const socket = this._activeDeviceSockets().at(-1);
+    return Boolean(socket && this._getMeta("quick_start_profile_session") === session &&
+      await this._authorizedSocket(socket) && session === this._getMeta("session"));
+  }
+
+  async notifyQuickStartChanged(epoch) {
+    const id = this._getMeta("device_id");
+    for (const client of this._clientSockets()) {
+      const proof = client.deserializeAttachment();
+      if (proof?.user && proof.epoch === epoch && await this._authorizedClient(client)) {
+        try {
+          client.send(JSON.stringify({ type: "quick_start_changed", device_id: id, ownership_version: epoch }));
+        } catch { /* Socket closed. */ }
+      }
+    }
+  }
+
+  async quickStartRobotVoice(evidence, source) {
+    const id = this._getMeta("device_id");
+    const session = this._getMeta("session");
+    const db = this.env.NEMO_DB;
+    const device = await quickStartOwner(db, id);
+    if (!device || (source.robotSession ? source.robotSession !== this._getMeta("session") :
+      source.epoch !== device.ownership_version)) return;
+    if (device.claimed_at != null && evidence.at < (device.claimed_at + 1) * 1000) return;
+
+    const matches = [];
+    if (evidence.role === "user" && await this.quickStartDeskbotOnline() && session === this._getMeta("session")) {
+      for (const client of this._clientSockets()) {
+        const proof = client.deserializeAttachment();
+        if (proof?.user === device.owner_user_id && proof.epoch === device.ownership_version &&
+            proof.expires > Date.now() / 1000 && client.readyState === 1 &&
+            matchesQuickStartTrial(proof.quickStart, evidence, session, Date.now())) {
+          matches.push([client, proof.quickStart.id]);
+        }
+      }
+    }
+    const changed = await recordQuickStartVoice(db, device, evidence, matches.length > 0);
+    if (session === this._getMeta("session")) {
+      for (const [client, trialId] of matches) {
+        if (!await this._authorizedClient(client)) continue;
+        const proof = client.deserializeAttachment();
+        if (proof.quickStart?.id !== trialId || session !== this._getMeta("session") ||
+            !matchesQuickStartTrial(proof.quickStart, evidence, session, Date.now())) continue;
+        client.serializeAttachment({ ...proof, quickStart: null });
+        try {
+          client.send(JSON.stringify({ type: "quick_start_confirmed", device_id: id,
+            ownership_version: device.ownership_version, trial_id: trialId }));
+        } catch { /* Socket closed. */ }
+      }
+    }
+    if (changed) await this.notifyQuickStartChanged(device.ownership_version);
   }
 
   async pushDeviceRpc(cmd, params) {
@@ -845,6 +905,7 @@ export class DeskbotSessionDO extends DurableObject {
     if (!parsed || typeof parsed !== "object" ||
         (parsed.device_id !== undefined && parsed.device_id !== this._getMeta("device_id"))) return;
     if (role === "device") {
+      const receivedAt = Date.now();
       if (!(await this._authorizedSocket(ws))) return;
       const session = this._getMeta("session");
       const seen = new Date().toISOString();
@@ -867,7 +928,17 @@ export class DeskbotSessionDO extends DurableObject {
           this.env,
           this._getMeta("device_id"),
           parsed.params,
-          (ev) => this.broadcastClientEvent(ev),
+          (ev) => {
+            const evidence = quickStartVoiceEvidence(ev.message, parsed.params?.created_at, receivedAt);
+            if (evidence) {
+              // Xiaozhi transcript session IDs are day buckets. Scope the two turns
+              // to this authenticated robot WebSocket as well.
+              evidence.voiceSession = session;
+              this.ctx.waitUntil(this.quickStartRobotVoice(evidence, { robotSession: session })
+                .catch(() => logEvent("warn", "quick_start_voice_write_failed")));
+            }
+            return this.broadcastClientEvent(ev);
+          },
         );
         return;
       }
@@ -891,6 +962,9 @@ export class DeskbotSessionDO extends DurableObject {
       }
       if (parsed.type === "telemetry" || parsed.type === "hello") {
         this._setMeta("last_telemetry", JSON.stringify(parsed));
+        if (parsed.type === "telemetry") {
+          this._setMeta("quick_start_profile_session", isQuickStartDeskbot(parsed) ? session : "");
+        }
         // Only firmware advertising support receives this internal RPC.
         if (typeof parsed.app_presence === "boolean") {
           let online = false;
@@ -934,6 +1008,32 @@ export class DeskbotSessionDO extends DurableObject {
     const id = this._getMeta("device_id");
     const reject = error => ws.send(JSON.stringify({type:"rpc_reply",req_id:parsed.req_id,
       device_id:id,ok:false,error}));
+    if (parsed.cmd === "quick_start_trial") {
+      const proof = ws.deserializeAttachment();
+      const { trial_id: trialId, action, ownership_version: epoch } = parsed.params ?? {};
+      if (!proof?.user || proof.studioKeyVersion || epoch !== proof.epoch ||
+          typeof trialId !== "string" || !/^[a-z0-9]{1,40}$/.test(trialId)) {
+        return reject("Invalid Quick Start trial");
+      }
+      if (action === "cancel") {
+        ws.serializeAttachment({ ...proof, cancelledQuickStart: trialId,
+          quickStart: proof.quickStart?.id === trialId ? null : proof.quickStart });
+      } else {
+        const robotSession = this._getMeta("session");
+        if (action !== "start" || !await this.quickStartDeskbotOnline() ||
+            !await this._authorizedClient(ws) || robotSession !== this._getMeta("session")) {
+          return reject("Quick Start unavailable");
+        }
+        const currentProof = ws.deserializeAttachment();
+        if (currentProof.cancelledQuickStart === trialId) return reject("Quick Start cancelled");
+        const startedAt = Date.now();
+        ws.serializeAttachment({ ...currentProof, quickStart: { id: trialId, robotSession,
+          startedAt, expiresAt: startedAt + QUICK_START_TRIAL_MS } });
+      }
+      ws.send(JSON.stringify({ type: "rpc_reply", req_id: parsed.req_id, device_id: id,
+        ok: true, data: { timeout_ms: QUICK_START_TRIAL_MS } }));
+      return;
+    }
     if (parsed.cmd === "app_presence" ||
         (parsed.cmd === "voice_gateway_config" && parsed.params?.action !== "get")) {
       return reject("Reserved command");
@@ -1140,9 +1240,16 @@ export default {
       return handleInternalGatewayUsage(request, env);
     }
     if (path === "/api/internal/voice-gateway/transcript") {
-      return handleInternalGatewayTranscript(request, env, (ev) =>
-        env.DESKBOT_DO?.getByName(ev.device_id).broadcastClientEvent(ev),
-      );
+      const receivedAt = Date.now();
+      return handleInternalGatewayTranscript(request, env, (ev, sourceTimestamp) => {
+        const hub = env.DESKBOT_DO?.getByName(ev.device_id);
+        const evidence = quickStartVoiceEvidence(ev.message, sourceTimestamp, receivedAt);
+        if (hub && evidence && Number.isInteger(ev.ownership_epoch)) {
+          ctx.waitUntil(hub.quickStartRobotVoice(evidence, { epoch: ev.ownership_epoch })
+            .catch(() => logEvent("warn", "quick_start_voice_write_failed")));
+        }
+        return hub?.broadcastClientEvent(ev);
+      });
     }
 
     // ---------------- App Nemo v1 API & Pairing Code ----------------

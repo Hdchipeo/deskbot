@@ -367,6 +367,10 @@ void AudioService::AudioOutputTask() {
         }
 
         codec_->OutputData(task.pcm);
+        if (awaiting_first_speaker_output_.exchange(false, std::memory_order_acq_rel) &&
+            callbacks_.on_first_speaker_output) {
+            callbacks_.on_first_speaker_output(esp_timer_get_time());
+        }
 
         /* Update the last output time */
         last_output_time_ = std::chrono::steady_clock::now();
@@ -833,6 +837,7 @@ void AudioService::ResetDecoder() {
         audio_decode_queue_.clear();
         audio_playback_queue_.clear();
         audio_testing_queue_.clear();
+        awaiting_first_speaker_output_.store(true, std::memory_order_release);
         notify_drained = MarkPlaybackDrainedLocked();
         audio_queue_cv_.notify_all();
     }

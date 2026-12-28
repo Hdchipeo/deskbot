@@ -1,3 +1,30 @@
+# Nemo Unified Release — P0 Hotfix Recovery Validation **`HOLD` (Repeat USB/VBUS Drop `04:03:17Z`)** · Rollback U2.3 Verified (`80f2e3ff…`)
+
+- **Latest Validation Report:** `docs/graphics/Nemo_P0_Hotfix_Recovery_Validation_Report.md` (`m5_72h_pin.json` = `HOLD_USB_DROP_REPEAT_040317Z`)
+  - **Rollback Discrepancy Resolved:** `~/.nemo_bench_backups/p0_hotfix_pilot/ota1_u2_3_verified_4673968.bin` (`4,673,968 B`, SHA-256 `80f2e3ffeafffa03599ccac72877998109a652a9b76f5ea3b9235b1da14bcfc8`, **`BYTE_IDENTICAL`** to canonical `xiaozhi_u2_3_80f2e3ff.bin`; original `4,674,720 B` backup had `752 B` trailing erased `0xFF` bytes).
+  - **Repeat USB/VBUS Drop Evidence:** Attempt #2 10-min smoke reached `321.2 s` (`5m21s`) clean (`0` panic/WDT/brownout, `DMAFree=34,599 B`, `PSRAMLargest=540,672 B`), then dropped at `04:03:17.320Z` (`[Errno 6]`, preserved: `scenarios/dist/p0_hotfix_pilot/evidence_drop2_040317z_serial.log`). Auto-re-enumerated `5m40s` later (`04:08:57Z`, `rst:0x15`, `Saved PC: 0x40388a1e`, **`T=32.9°C` vs `~53°C` steady-state** — confirms physical power/VBUS cut on USB-only `batt=0` port `02120000`, separate from `09:40 ICT` Wi-Fi stall; same `rst:0x15` occurred `6×` on U2.3).
+  - **Resume Suites:** `run_p0_hotfix_resume_suites.py` prepared with hard `ok-bench-mock` anti-Gemini guard, **`NOT_RUN`** (held per stop rule). No reflash, no power cycle, no fresh 72h PASS clock.
+  - **Live State:** Single-owner logger `task-7614` (`PID=56219`, `lsof` verified) connected on `/dev/cu.usbmodem21201`; Gateway `PID=61392` (`200 ok` local & public); `DB004_IDENTICAL=True`; `V2=OFF`; `sc=50`; RC1 `STAGING_GW=200`; M4 48h dwell `task-6571` **`232/576`** (`ok=true`, `failures_total=2`).
+  - **Next Actions:** Bro stabilizes USB cable/dedicated port (or battery buffer) -> rerun 10-min smoke + `run_p0_hotfix_resume_suites.py` -> start fresh 72h M5 clock -> Bro tests IPA `99ccb2df…`, speaker/acoustic barge-in, actual preset **`applied` ACK**, and approves Gemini budget before live soak.
+
+---
+
+# Nemo Unified Release — P0 Mid-Speech Hotfix Pilot **`8162343` FLASHED (`ota_1`)** · Fault/Fallback Verified · Smoke **`PARTIAL`** (DB-001 USB Drop `03:46:53Z`)
+
+- **Active Hotfix Branch:** `hotfix/p0-gemini-midspeech-stall` @ **`8162343d1071460e1dab0e7a295f6709a0d98372`** (`origin/main` `a00e56b`, `release/nemo-unified-rc1` `149e405`, `beta/db001-private-prod` `b521185` untouched)
+- **P0 Hotfix Pilot Report:** `docs/graphics/Nemo_P0_MidSpeech_Hotfix_Pilot_Report.md` (pin: `scenarios/dist/p0_hotfix_pilot/m5_72h_pin.json`)
+  - **Firmware (`ota_1`):** `c9b280cc73964d5d949fa9985f609c2691413fc36d9ee0d32424672308f59db0` (`4,677,600 B`, `19%` free, ELF `fa63c219…`, **byte-for-byte readback match**); `ota_0` intact (`ver=2.6.0`), U2.3 full backup in `~/.nemo_bench_backups/p0_hotfix_pilot/ota1_u2_3_full_backup.bin` (`chmod 600`).
+  - **Prod Gateway LaunchAgent:** `com.deskbot.nemo-voice-gateway` restored (`PID=61392`, local & public `/healthz` `200`, `NEMO_DSP_DEVICES="deskbot-01"`).
+  - **Prod Beta Unsigned iOS IPA:** run [`52215856571`](https://github.com/Hdchipeo/deskbot/actions/runs/52215856571) **`success`**, SHA-256 **`99ccb2df7c12034ee3e656a83ba8a10476e9987ee080c7ad274bb8c940c7aa1e`**.
+  - **DB-001 Real Hardware Acceptance (TLS `wss://voice.chotdiy.store/voice` → mock `:8080`, `deskbot-01` only):**
+    - Offline suites: Host C++ ASan/UBSan `PASS`, Gateway+DSP `48/48 PASS` (`0` skipped), Flutter `46/46 PASS`, Cloud `165/165 PASS`.
+    - Hardware: Gateway stall `5/5` (`2.18–2.80 s`), **firmware monotonic `SpeakingStallWatchdog` `3/3` (`12.29–12.72 s`, `0` deadlocks/reboots)**, barge-in `7/10` (`7/7` woken flushed cleanly), 6 Vietnamese tones **`6/6 PASS`**, real XiaoZhi fallback **`PASS`** (`fallback_count=2`, `in_cooldown=True`), Reconnect Suite 2 `0/10` (overlapped real XiaoZhi fallback; `21/21` TLS sessions closed cleanly).
+    - **10-min smoke = `PARTIAL` (`1m25s` clean, then `/dev/cu.usbmodem21201` + Cloud dropped at `03:46:53Z` with no prior panic/WDT/brownout)**. Logger `task-7614` (`PID=56219`) alive waiting to reconnect.
+    - **Invariants:** `DB004_IDENTICAL=True`, `V2=OFF`, `sc=50`, RC1 `STAGING_GW=200`, M4 48h dwell `task-6571` **`229/576`** (`ok=true`, `failures_total=2`).
+  - **Next Gate:** Reconnect/inspect DB-001 USB power (`03:46:53Z`), finish uninterrupted 10-min smoke, restart fresh 72h M5 clock, Bro ear/live-Gemini checks. **Fleet / OTA Prod / `main` / V2 ON = `HOLD`.**
+
+---
+
 # Nemo Unified Release — M6-Pre DB-001 Private Production Beta **`READY_FOR_BRO`** · 72h Logger `0` Panic · 48h Dwell `197/576`
 
 - **Active Private Beta Branch:** `beta/db001-private-prod` (code SHA `29474a52a2dcaed82d88f2eaeeb133234eae1bf6`; `origin/main` `a00e56b` & `origin/release/nemo-unified-rc1` `149e405` untouched)

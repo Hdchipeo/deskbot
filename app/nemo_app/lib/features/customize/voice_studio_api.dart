@@ -48,6 +48,9 @@ class VoiceStudioConfig {
         provider = json['provider'] as String?,
         conversation = _conversation(json['conversation']),
         desired = Map<String, dynamic>.from(json['desired'] as Map),
+        wakeGreetingEnabled = json['wake_greeting_enabled'] == true ||
+            (json['desired'] is Map &&
+                (json['desired'] as Map)['wake_greeting_enabled'] == true),
         applied = json['applied'] is Map
             ? Map<String, dynamic>.from(json['applied'] as Map)
             : null;
@@ -56,6 +59,7 @@ class VoiceStudioConfig {
   final String? presetId, override, provider;
   final VoiceConversation conversation;
   final int? pinnedRevision;
+  final bool wakeGreetingEnabled;
   final Map<String, dynamic> desired;
   final Map<String, dynamic>? applied;
 

@@ -1,3 +1,4 @@
+import { readQuickStart, recordQuickStartWifi, setQuickStartHidden } from "./nemo_quick_start.mjs";
 import { handleDeviceStudioConfig } from "./voice_studio.mjs";
 import { handleOwnerStudioPreview, handleStudioCatalog } from "./voice_studio_preview.mjs";
 import {
@@ -659,7 +660,12 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
     if (!isDeviceAllowedForVoiceStudio(env, owned)) {
       return voiceStudioUnavailableResp();
     }
-    return studioMatch[2] ? handleOwnerStudioPreview(request, env, owned) : handleDeviceStudioConfig(request, env, owned);
+    const pushRpc = env.DESKBOT_DO
+      ? (cmd, params) => env.DESKBOT_DO.getByName(owned.device_id).pushDeviceRpc(cmd, params)
+      : null;
+    return studioMatch[2]
+      ? handleOwnerStudioPreview(request, env, owned)
+      : handleDeviceStudioConfig(request, env, owned, pushRpc);
   }
 
   if (path === "/api/v1/voice/preview") {
@@ -689,6 +695,36 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
       ? (ev) => env.DESKBOT_DO.getByName(owned.device_id).broadcastClientEvent(ev)
       : null;
     return handleOwnerGraphicsV2({ request, env, auth, device: owned, subPath, broadcast });
+  }
+
+  const quickStartMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/quick-start$/);
+  if (quickStartMatch) {
+    if (!["GET", "PATCH"].includes(request.method)) {
+      return jsonResp({ ok: false, error: "Method not allowed" }, 405);
+    }
+    const device = await requireOwnedDevice(env, auth.userId, quickStartMatch[1]);
+    const forbidden = () => jsonResp({ ok: false, error: "Device not found or forbidden" }, 403);
+    if (!device) return forbidden();
+    const db = env.NEMO_DB;
+    const hub = env.DESKBOT_DO?.getByName(device.device_id);
+    let progress = await readQuickStart(db, device);
+    if (!progress) return forbidden();
+    if (request.method === "PATCH") {
+      const body = await readJsonBody(request);
+      if (typeof body?.hidden !== "boolean" || body.ownership_version !== device.ownership_version) {
+        return jsonResp({ ok: false, error: "Invalid preference or changed ownership" }, 400);
+      }
+      await setQuickStartHidden(db, device, body.hidden);
+      progress = await readQuickStart(db, device);
+      if (!progress) return forbidden();
+      try { await hub?.notifyQuickStartChanged(device.ownership_version); } catch { /* Next read syncs. */ }
+    } else if (!progress.steps.wifi && hub) {
+      let connected = false;
+      try { connected = await hub.quickStartDeskbotOnline(); } catch { /* Offline fallback. */ }
+      if (connected) await recordQuickStartWifi(db, device);
+      progress = await readQuickStart(db, device);
+    }
+    return progress ? jsonResp(progress) : forbidden();
   }
 
   const voiceCfgMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);

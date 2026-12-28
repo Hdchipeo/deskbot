@@ -39,7 +39,10 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   List<VoiceStudioPreset> _catalog = [];
   String? _presetId, _override, _notice, _readError;
   ({int version, String? presetId})? _savedAwaitingRead;
-  bool _presetEdited = false, _overrideEdited = false;
+  bool _wakeGreeting = false;
+  bool _presetEdited = false,
+      _overrideEdited = false,
+      _wakeGreetingEdited = false;
   bool _visible = false, _foreground = true, _busy = false, _reload = false;
   bool _accessLost = false, _legacy = false;
   final _personalityController = TextEditingController();
@@ -118,7 +121,11 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
 
   bool get _conversationEdited =>
       _config != null && _conversation != _config!.conversation;
-  bool get _dirty => _presetEdited || _overrideEdited || _conversationEdited;
+  bool get _dirty =>
+      _presetEdited ||
+      _overrideEdited ||
+      _conversationEdited ||
+      _wakeGreetingEdited;
   bool get _canEdit => !_busy && _savedAwaitingRead == null;
 
   void _clearAudio() {
@@ -146,7 +153,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   void _resetDraft(VoiceStudioConfig config) {
     _presetId = config.presetId;
     _override = config.override;
-    _presetEdited = _overrideEdited = false;
+    _wakeGreeting = config.wakeGreetingEnabled;
+    _presetEdited = _overrideEdited = _wakeGreetingEdited = false;
     _editVersion = config.version;
     _conversation = config.conversation;
     if (_personalityController.text != _conversation.personality) {
@@ -213,6 +221,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
               _personalityController.text = _conversation.personality;
             }
           }
+          if (!_wakeGreetingEdited) _wakeGreeting = config.wakeGreetingEnabled;
           if (conflict) _editVersion = config.version;
         }
         if (previous?.desired['snapshot_hash'] !=
@@ -239,7 +248,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           _config = null;
           _catalog = [];
           _presetId = _override = null;
-          _presetEdited = _overrideEdited = false;
+          _wakeGreeting = false;
+          _presetEdited = _overrideEdited = _wakeGreetingEdited = false;
           _editVersion = _lastSavedVersion = null;
         }
         _readError = status == 404
@@ -278,6 +288,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           'language': _conversation.language,
           'personality': _conversation.personality,
         },
+      if (_wakeGreetingEdited) 'wake_greeting_enabled': _wakeGreeting,
     };
     final savedPreset =
         _presetEdited ? _presetId : config.desired['preset_id'] as String?;
@@ -289,7 +300,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       await widget.api.save(widget.deviceId, patch, _scope);
       if (!mounted) return;
       setState(() {
-        _presetEdited = _overrideEdited = false;
+        _presetEdited = _overrideEdited = _wakeGreetingEdited = false;
         _lastSavedVersion = editVersion + 1;
         _savedAwaitingRead = (version: editVersion + 1, presetId: savedPreset);
       });
@@ -802,6 +813,22 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           tilePadding: EdgeInsets.zero,
           childrenPadding: const EdgeInsets.only(bottom: 8),
           children: [
+            SwitchListTile(
+              key: const ValueKey('voice-wake-greeting-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Lời chào khi đánh thức'),
+              subtitle: const Text(
+                'Nemo chào ngắn khi đánh thức; nói tiếp để cắt lời ngay',
+              ),
+              value: _wakeGreeting,
+              onChanged: !_canEdit
+                  ? null
+                  : (enabled) => setState(() {
+                        _wakeGreeting = enabled;
+                        _wakeGreetingEdited =
+                            _wakeGreeting != _config?.wakeGreetingEnabled;
+                      }),
+            ),
             DropdownButtonFormField<String>(
               key: ValueKey(('role', _conversation.role)),
               initialValue: _conversation.role,

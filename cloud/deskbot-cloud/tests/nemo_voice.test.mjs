@@ -28,7 +28,7 @@ function makeEnv() {
   sqlite.exec(readFileSync(new URL("../migrations/0006_nemo_voice_gateway.sql", import.meta.url), "utf8"));
   sqlite.exec(readFileSync(new URL("../migrations/0007_voice_transcripts.sql", import.meta.url), "utf8"));
   sqlite.exec(readFileSync(new URL("../migrations/0008_voice_custom_prompt.sql", import.meta.url), "utf8"));
-  for (const file of ["0001_init_nemo_app", "0003_owner_scope", "0010_voice_owner_scope", "0011_voice_studio"]) {
+  for (const file of ["0001_init_nemo_app", "0003_owner_scope", "0010_voice_owner_scope", "0011_voice_studio", "0014_wake_greeting"]) {
     sqlite.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
   }
   sqlite.exec(`
@@ -579,4 +579,58 @@ test("trial previews without an approved WAV never open a provider session", asy
   );
   assert.equal(response.status, 404);
   assert.equal((await response.json()).error, "preview_not_ready");
+});
+
+test("wake_greeting_enabled defaults OFF, updates with optimistic lock, pushes RPC, and resets on unlink", async () => {
+  const { sqlite, env } = makeEnv();
+  const pushed = [];
+  const pushRpc = async (cmd, params) => {
+    pushed.push({ cmd, params });
+    return { pushed: true };
+  };
+  const owner = OWNER_DEVICE_2;
+  const getResp = await handleOwnerVoiceConfig(new Request("https://local/api/v1/devices/deskbot-02/voice-config"), env, owner, pushRpc);
+  assert.equal((await getResp.json()).config.wake_greeting_enabled, false);
+
+  const badResp = await handleOwnerVoiceConfig(
+    new Request("https://local/api/v1/devices/deskbot-02/voice-config", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_config_version: 1, wake_greeting_enabled: "yes" }),
+    }),
+    env, owner, pushRpc,
+  );
+  assert.equal(badResp.status, 400);
+
+  const onResp = await handleOwnerVoiceConfig(
+    new Request("https://local/api/v1/devices/deskbot-02/voice-config", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_config_version: 1, wake_greeting_enabled: true }),
+    }),
+    env, owner, pushRpc,
+  );
+  assert.equal(onResp.status, 200);
+  const onBody = await onResp.json();
+  assert.equal(onBody.config.wake_greeting_enabled, true);
+  assert.equal(onBody.config.config_version, 2);
+  assert.equal(pushed.length, 1);
+  assert.equal(pushed[0].cmd, "voice_gateway_config");
+  assert.equal(pushed[0].params.wake_greeting_enabled, true);
+
+  // Conflict on stale version.
+  const conflictResp = await handleOwnerVoiceConfig(
+    new Request("https://local/api/v1/devices/deskbot-02/voice-config", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_config_version: 1, wake_greeting_enabled: false }),
+    }),
+    env, owner, pushRpc,
+  );
+  assert.equal(conflictResp.status, 409);
+
+  // Ownership transfer resets wake_greeting_enabled back to OFF (0).
+  sqlite.exec("UPDATE devices SET owner_user_id=NULL WHERE device_id='deskbot-02'");
+  const row = sqlite.prepare("SELECT wake_greeting_enabled FROM device_voice_configs WHERE device_id='deskbot-02'").get();
+  assert.equal(row.wake_greeting_enabled, 0);
 });
