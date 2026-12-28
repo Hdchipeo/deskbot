@@ -1,3 +1,21 @@
+# Nemo Unified RC2 & Staging Integration — Handoff
+
+- **Review PR (OPEN, NOT merged):** [PR #7](https://github.com/Hdchipeo/deskbot/pull/7) (`fix/nemo-wake-latency-reliability` → `integration/nemo-voice-graphics-v2` at `46c64c5`, untouched)
+- **Pinned Combined RC2:** `origin/release/nemo-unified-rc2` at **`6b44ecb36c48c305830dd09cfc163b5853029d21`** (0 conflicts, `0013` + `0014` preserved, `8162343` ancestor, **Graphics V2 OFF**)
+- **Isolated RC2 Staging:** `https://deskbot-cloud-rc2-stg.tranvanchot73.workers.dev` (D1 `2e834aea-f440-4194-a4af-b9f3de6effea`, R2 `deskbot-sd-staging-rc2-stg` / `deskbot-voice-previews-rc2-stg`, active version after rollback drill: `f290ee53-9f06-4456-b9bb-1d942b207cec`; D1 backup SHA-256 `0b517632...`)
+- **CI Runs (ALL GREEN):**
+  - Unified Gates: PR #7 [`52236533129`](https://github.com/Hdchipeo/deskbot/actions/runs/52236533129) · RC2 [`52236559729`](https://github.com/Hdchipeo/deskbot/actions/runs/52236559729)
+  - Android unsigned: [`52236559733`](https://github.com/Hdchipeo/deskbot/actions/runs/52236559733) (ID `18027255751`, APK `e14d7970...`, AAB `3d02ebe9...`)
+  - iOS unsigned: [`52236559739`](https://github.com/Hdchipeo/deskbot/actions/runs/52236559739) (ID `18026936506`, IPA `52933941...`)
+- **RC2 Firmware:** `xiaozhi.bin` `4,722,368 B` (`1,044,800 B` / `18.12%` headroom in `ota_0`/`ota_1`, DIRAM free `165,425 B`, SHA-256 `1d9e61ed...`, unsigned)
+- **Live Isolated Staging + 100-Turn Stress:** **ALL PASS** (`35.07 s`, `resume_reauth` p50 `302.12 ms` / p95 `444.89 ms`, `first_speaker` p50 `336.59 ms` / p95 `479.13 ms`, `greeting_ok=20/20`, `suppressed=15/15`, `barge_in=15/15`, `0` dup TTS / stale Speaking / lost utterance; M4 `:18080` & prod `:8080` = `200`)
+- **Verified DB-001 Rollback Bins:** U2.3 `ota1_u2_3_verified_4673968.bin` (`80f2e3ff...`) · P0 hotfix `8162343` `xiaozhi_p0_hotfix.bin` (`c9b280cc...`)
+- **Not Included in PR #7:** PR [#6](https://github.com/Hdchipeo/deskbot/pull/6) (`beta/db001-quick-start`) and uncommitted edits in `feat/nemo-voice-ux-preview-fidelity` (`b521185`).
+- **Decision:** **`GO`** for PR #7 review/merge · **`HOLD`** for DB-001 flash (USB power `rst:0x15`), real `CF_ACCESS_AUD`, live Gemini budget, release signing, DB-004, and fleet OTA.
+- **Full Report:** [Nemo_Unified_RC_Staging_Report.md](Nemo_Unified_RC_Staging_Report.md)
+
+---
+
 # Nemo Wake Latency, Greeting & Reliability — Handoff (Phase 2 QA Audit)
 
 - **Branch:** `fix/nemo-wake-latency-reliability` (branched from `1251f72`, preserving `8162343` recovery protections; published for review, **NOT merged**)
