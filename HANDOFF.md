@@ -1,3 +1,37 @@
+# Nemo Wake Latency, Greeting & Reliability — Handoff
+
+- **Branch:** `fix/nemo-wake-latency-reliability` (branched from `1251f72`, preserving `8162343` recovery protections)
+- **Commits:**
+  - `307d229` — `feat(fw): async voice_io worker, wake telemetry and greeting sync`
+  - `ea39cca` — `feat(gateway): wake greeting, warm standby and stall hardening`
+  - `43f8736` — `feat(cloud): add wake_greeting_enabled migration and ACK sync`
+  - `b842aa2` — `feat(app): add wake greeting toggle with revision/ACK sync`
+- **Build Artifact:** `firmware/xiaozhi-esp32/build/xiaozhi.bin` (`4,711,184 B`, SHA-256 `1dc83e5db4b8f6565741aa8b9aabb739e86ff10412155c4e06fe3a42da347f16`, ESP-IDF `v6.0.2`, unsigned, **Graphics V2 OFF**)
+- **Full Report:** [Nemo_Wake_Latency_Greeting_Reliability_Report.md](Nemo_Wake_Latency_Greeting_Reliability_Report.md)
+
+## Verified Results
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Firmware host tests (`test_voice_stall_guard.cc`, `test_voice_wake_latency.cc`, `test_local_wake.py`, `test_boot_wifi_offline_and_wake.py`, `test_verified_nvs.py`) | **PASS** | ASan/UBSan + `-Wall -Wextra -Wpedantic`, zero warnings |
+| ESP-IDF v6.0.2 build & size | **PASS** | DIRAM `176,319 / 341,760 B` (`51.59%`, `165,441 B` free); `voice_io` stack in PSRAM (6,144 B) |
+| Gateway unittest suite | **PARTIAL** | 44/44 runnable PASS (9 native-DSP tests skipped: `NEMO_DSP_TEST_WORKER` unset) |
+| 100 instrumented mock turns benchmark | **PASS** | WAN sim `mean_all_ready_ms`: `646.8 ms` → `26.7 ms` (loopback `0.39 ms`); 0 dup TTS, 0 stale Speaking, 0 lost utterance |
+| Cloud build + tests (`0013_wake_greeting.sql`) | **PASS** | 167/167 PASS (default OFF, revision/ACK snapshot hash, 409 conflict, RPC sync, owner-transfer reset) |
+| Flutter Web Nemo / iOS / Android | **PASS** | `flutter analyze --no-fatal-infos` exit 0; 47/47 tests PASS |
+| Physical DB-001 & real acoustic latency | **NOT_RUN** | Blocked by `1251f72` USB/VBUS power HOLD (`/dev/cu.usbmodem21201` re-enumerated at `12:40` during build; untouched) |
+| Live Gemini Live calls / DB-004 / fleet OTA | **NOT_RUN** | Prohibited without approved budget / explicit authorization |
+
+## Open Gates Before Merge / Pilot
+
+1. Stabilize DB-001 USB/VBUS power and confirm 10+ min uninterrupted uptime (zero `rst:0x15` drops).
+2. Confirm rollback binary integrity (`ota1_u2_3_verified_4673968.bin` SHA `80f2e3ff...` / `8162343`).
+3. Approve bounded live Gemini budget and measure real acoustic wake-to-ready & local feedback latency on DB-001.
+4. Apply D1 migration `0013_wake_greeting.sql` + Gateway env (`NEMO_WARM_STANDBY_SECONDS=25`) in isolated staging first.
+5. Sign release binary with `NEMO_RELEASE_KEY` and run native DSP QA tests before any pilot expansion.
+
+---
+
 # Nemo Voice Studio v1.1 — Handoff P3 Web Nemo và App Nemo
 
 P2A nền tảng ở commit `c1d36eb`. P2B đưa quy trình Admin vào tab **Giọng nói** của Dashboard hiện có. P3 có thể xây và kiểm thử UI owner với dữ liệu local. Staging tách biệt và nghiệm thu P1B hardware vẫn là gate trước mở rộng pilot.
