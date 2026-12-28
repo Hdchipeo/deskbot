@@ -1813,7 +1813,9 @@ class Gateway:
                                 counters['first_rx_audio_ms'] = round((time.monotonic() - started) * 1000, 1)
                             frame_rms = _pcm_rms(pcm)
                             wake_peak_rms = max(wake_peak_rms, frame_rms)
-                            if frame_rms >= 750.0:
+                            # Calibrated against real DB-001 58% wake_ack chimes (218..305 RMS, streak=0)
+                            # vs quiet Vietnamese speech (953..2338 RMS, streak>=4 at afplay -v 0.45..0.65).
+                            if frame_rms >= 550.0:
                                 speech_frame_streak += 1
                             else:
                                 speech_frame_streak = 0
@@ -1822,8 +1824,6 @@ class Gateway:
                             else:
                                 loud_frame_streak = 0
                             wake_max_streak = max(wake_max_streak, speech_frame_streak)
-                            # Reject brief DB-001 wake_ack chimes and self-echo (2793..2892 RMS, 1-2 frames)
-                            # while keeping immediate barge-in on strong speech (>=3800 RMS) or sustained speech.
                             if frame_rms >= 3800.0 or loud_frame_streak >= 2 or speech_frame_streak >= 4:
                                 user_speech_active = True
                                 if greeting_generation == active_generation:
