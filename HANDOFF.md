@@ -1,5 +1,14 @@
 # Nemo Voice Studio v1.1 — Handoff P3 Web Nemo và App Nemo
 
+## Nemo Quick Start v1.2 · Private beta DB-001
+
+**HOLD production.** PR #5 đã merge vào integration tại `46c64c570cd14145d938273f66e002c5dbc748df`. Ứng viên `acca795bdb8b743c05d8e299a1a3c495c40cff67` nằm trên `beta/db001-quick-start`, kế thừa Voice Studio từ `beta/db001-private-prod` @ `b521185`. Unified CI 4/4 PASS. [PR #5](https://github.com/Hdchipeo/deskbot/pull/5) · [CI ứng viên](https://github.com/Hdchipeo/deskbot/actions/runs/52209647179) · [Draft CI, giữ unmerged](https://github.com/Hdchipeo/deskbot/pull/6)
+
+- Quick Start mặc định OFF. Khi đủ gate, chỉ cấp grant cho owner hiện hành của `deskbot-01` và epoch đúng. Web beta nằm tại `/app/db001-beta/`. Giữ `/app/`, Control Plane, Voice Studio beta, Graphics V2 OFF và RC1 staging đang dùng.
+- Rollback production phải giữ Voice Studio ở Worker `e018f8ab-ab1e-49ae-9275-f7a5147b98aa` cùng Web assets. Giữ `0013` khi rollback. Restore backup SQL lịch sử và kiểm tra 0013 đều PASS. Backup sát mốc deploy ở mức PARTIAL, đã có bookmark Time Travel. Cửa sổ triển khai hiện tại FAIL vì M5 đang soak. Xuất SQL mới, deploy và smoke DB-001 đều NOT_RUN.
+- Đóng gate soak trước khi lập cửa sổ triển khai. Sau backup và restore cô lập, triển khai backend OFF, rồi Web beta, rồi bật đúng grant. Cài app cho owner sau preflight. Smoke vật lý và ACK thật quyết định GO/HOLD cho vòng sau.
+- [Báo cáo Private Beta, build, checksum và ảnh](docs/fleet/nemo-quick-start-v1-2-private-beta/Nemo_Quick_Start_V1_2_Private_Beta_Report.md) · [IPA unsigned](https://github.com/Hdchipeo/deskbot/actions/runs/52209639674/artifacts/18015348769) · [Android APK/AAB](https://github.com/Hdchipeo/deskbot/actions/runs/52209645208/artifacts/18014614569). APK test ký riêng và APK rollback đã xác minh, lưu cục bộ ngoài Git.
+
 P2A nền tảng ở commit `c1d36eb`. P2B đưa quy trình Admin vào tab **Giọng nói** của Dashboard hiện có. P3 có thể xây và kiểm thử UI owner với dữ liệu local. Staging tách biệt và nghiệm thu P1B hardware vẫn là gate trước mở rộng pilot.
 
 ## API dành cho P3
