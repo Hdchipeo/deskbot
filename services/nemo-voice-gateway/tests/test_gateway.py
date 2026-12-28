@@ -2333,8 +2333,11 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
                 await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'standby'}))
                 stby = json.loads(await asyncio.wait_for(ws.recv(), 2.0))
                 self.assertEqual(stby['state'], 'standby')
+                # Duplicate listen.standby while already in standby must be a no-op.
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'standby'}))
+                await asyncio.sleep(0.15)
                 # Wait past provider_idle_seconds so last_activity is stale (>2s old).
-                await asyncio.sleep(2.2)
+                await asyncio.sleep(2.05)
                 # Stale in-flight binary frames MUST NOT wake standby or trigger spin loop.
                 with Codec(16000, True) as enc:
                     pkt = enc.encode(bytes(1920))

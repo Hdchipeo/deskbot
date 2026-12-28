@@ -1861,7 +1861,12 @@ class Gateway:
                                     break
                                 continue
                             if typ == 'listen' and state == 'standby':
-                                if self.cfg.warm_standby_seconds > 0 and not speaking and downlink_queue.empty():
+                                if (
+                                    self.cfg.warm_standby_seconds > 0
+                                    and not standby_mode
+                                    and not speaking
+                                    and downlink_queue.empty()
+                                ):
                                     last_activity = time.monotonic()
                                     await enter_warm_standby()
                                 continue

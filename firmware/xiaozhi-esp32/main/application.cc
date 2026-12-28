@@ -2081,7 +2081,7 @@ void Application::VoiceNetWorkerLoop() {
                     bool opened = false;
                     if (proto->IsAudioChannelOpened()) {
                         if (was_standby) {
-                            if (proto->ResumeWarmSession(cmd.wake_id, 2500)) {
+                            if (proto->ResumeWarmSession(cmd.wake_id, 4500)) {
                                 already_open = true;
                                 opened = true;
                             } else {
