@@ -73,6 +73,7 @@ public:
     virtual bool SendHeartbeat() { return false; }
     virtual bool server_instant_connect() const { return server_instant_connect_; }
     virtual int server_heartbeat_sec() const { return server_heartbeat_sec_; }
+    virtual void ReleaseIdleResources() {}
     virtual void CloseAudioChannel(bool send_goodbye = true) = 0;
     virtual bool IsAudioChannelOpened() const = 0;
     virtual bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) = 0;
@@ -92,6 +93,15 @@ public:
     virtual int server_provider_idle_sec() const { return server_provider_idle_sec_; }
     virtual bool SendStandby();
     virtual bool ResumeWarmSession(const std::string& wake_id, int timeout_ms = 2500);
+    virtual bool BeginWarmSessionResume(const std::string& wake_id) {
+        (void)wake_id;
+        return false;
+    }
+    virtual bool IsWarmResumeAckTimedOut(int64_t now_us, int64_t timeout_us) const {
+        (void)now_us;
+        (void)timeout_us;
+        return false;
+    }
     struct TransportOpenMetrics {
         int32_t dns_ms = -1;
         bool dns_hit = false;

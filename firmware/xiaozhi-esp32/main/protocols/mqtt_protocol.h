@@ -33,6 +33,7 @@ public:
     void PreloadSettings() override;
     void CancelPendingIo() override;
     void ClearCancelPendingIo() override;
+    void ReleaseIdleResources() override;
     bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
     bool OpenAudioChannel() override;
     void CloseAudioChannel(bool send_goodbye = true) override;
@@ -81,6 +82,7 @@ private:
     std::atomic<bool> awaiting_hello_{false};
     std::atomic<bool> hello_valid_{false};
     std::atomic<bool> cancel_requested_{false};
+    std::atomic<bool> idle_released_{false};
     mutable std::mutex settings_mutex_;
     bool settings_preloaded_ = false;
     std::string cached_endpoint_;

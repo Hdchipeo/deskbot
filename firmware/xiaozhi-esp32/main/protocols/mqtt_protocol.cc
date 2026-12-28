@@ -116,6 +116,7 @@ bool MqttProtocol::Start() {
 }
 
 bool MqttProtocol::StartMqttClient(bool report_error) {
+    idle_released_.store(false, std::memory_order_release);
     std::shared_ptr<Mqtt> old_mqtt;
     {
         std::lock_guard<std::mutex> lock(mqtt_mutex_);
@@ -175,6 +176,10 @@ bool MqttProtocol::StartMqttClient(bool report_error) {
     mqtt->OnDisconnected([this]() {
         if (on_disconnected_ != nullptr) {
             on_disconnected_();
+        }
+        if (idle_released_.load(std::memory_order_acquire)) {
+            ESP_LOGI(TAG, "MQTT disconnected while released; skipping auto-reconnect");
+            return;
         }
         ESP_LOGI(TAG, "MQTT disconnected, schedule reconnect in %d seconds",
                  MQTT_RECONNECT_INTERVAL_MS / 1000);
@@ -337,6 +342,35 @@ bool MqttProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
 
     // Send without holding channel_mutex_ (see above).
     return udp->Send(encrypted) > 0;
+}
+
+void MqttProtocol::ReleaseIdleResources() {
+    idle_released_.store(true, std::memory_order_release);
+    if (reconnect_timer_ != nullptr) {
+        esp_timer_stop(reconnect_timer_);
+    }
+    awaiting_hello_ = false;
+    std::shared_ptr<Udp> udp;
+    {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        ++channel_generation_;
+        probe_channel_.reset();
+        if (probe_timer_ != nullptr) {
+            esp_timer_stop(probe_timer_);
+        }
+        udp = std::move(udp_);
+    }
+    udp.reset();
+
+    std::shared_ptr<Mqtt> mqtt;
+    {
+        std::lock_guard<std::mutex> lock(mqtt_mutex_);
+        mqtt = std::move(mqtt_);
+    }
+    if (mqtt != nullptr) {
+        ESP_LOGI(TAG, "Released idle MQTT fallback resources to reclaim internal SRAM/DMA");
+        mqtt.reset();
+    }
 }
 
 void MqttProtocol::CloseAudioChannel(bool send_goodbye) {

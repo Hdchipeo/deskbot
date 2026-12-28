@@ -143,6 +143,9 @@ public:
                 last_open_metrics_.used_fallback = false;
                 last_open_metrics_.fallback_ms = -1;
             }
+            if (fallback_ != nullptr) {
+                fallback_->ReleaseIdleResources();
+            }
             policy_.OnPrimarySuccess();
             UpdateRuntimeStats(policy_, esp_timer_get_time());
             return true;
@@ -188,6 +191,9 @@ public:
                     last_open_metrics_ = primary_->GetLastOpenMetrics();
                     last_open_metrics_.used_fallback = false;
                     last_open_metrics_.fallback_ms = -1;
+                }
+                if (fallback_ != nullptr) {
+                    fallback_->ReleaseIdleResources();
                 }
                 policy_.OnPrimarySuccess();
                 UpdateRuntimeStats(policy_, esp_timer_get_time());
@@ -246,6 +252,9 @@ public:
         Protocol* target = ActivePtr();
         if (target != nullptr) {
             target->CloseAudioChannel(send_goodbye);
+            if (target == fallback_.get() && primary_ != nullptr) {
+                fallback_->ReleaseIdleResources();
+            }
         }
         bool need_notify = false;
         {
@@ -331,6 +340,26 @@ public:
             last_open_metrics_.used_fallback = (target == fallback_.get());
         }
         return ok;
+    }
+
+    bool BeginWarmSessionResume(const std::string& wake_id) override {
+        Protocol* target = ActivePtr();
+        if (target == nullptr) {
+            return false;
+        }
+        const bool ok = target->BeginWarmSessionResume(wake_id);
+        if (ok) {
+            std::lock_guard<std::mutex> lock(channel_mutex_);
+            SyncMetadataFromLocked(target);
+            last_open_metrics_ = target->GetLastOpenMetrics();
+            last_open_metrics_.used_fallback = (target == fallback_.get());
+        }
+        return ok;
+    }
+
+    bool IsWarmResumeAckTimedOut(int64_t now_us, int64_t timeout_us) const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->IsWarmResumeAckTimedOut(now_us, timeout_us);
     }
 
     TransportOpenMetrics GetLastOpenMetrics() const override {

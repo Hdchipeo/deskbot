@@ -177,6 +177,55 @@ bool WebsocketProtocol::ResumeWarmSession(const std::string& wake_id, int timeou
     return true;
 }
 
+bool WebsocketProtocol::BeginWarmSessionResume(const std::string& wake_id) {
+    if (!IsAudioChannelOpened() || session_id_.empty() || !server_instant_connect_) {
+        return false;
+    }
+    const int64_t t0_us = esp_timer_get_time();
+    cancel_requested_.store(false, std::memory_order_release);
+    resume_tx_us_.store(t0_us, std::memory_order_release);
+    resume_ack_pending_.store(true, std::memory_order_release);
+    xEventGroupClearBits(event_group_handle_,
+                         WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT |
+                             WEBSOCKET_PROTOCOL_CANCEL_EVENT |
+                             WEBSOCKET_PROTOCOL_DISCONNECTED_EVENT);
+    SetWakeTraceId(wake_id);
+
+    std::string msg = "{\"session_id\":\"" + session_id_ +
+                      "\",\"type\":\"session\",\"state\":\"resume\"";
+    if (!wake_id.empty()) {
+        msg += ",\"wake_id\":\"" + wake_id + "\"";
+    }
+    msg += "}";
+    if (!SendText(msg)) {
+        resume_ack_pending_.store(false, std::memory_order_release);
+        return false;
+    }
+
+    TransportOpenMetrics m{};
+    m.dns_ms = 0;
+    m.dns_hit = true;
+    m.ws_connect_ms = 0;
+    m.hello_ms = 0;
+    m.reused = true;
+    m.used_fallback = false;
+    {
+        std::lock_guard<std::mutex> lock(trace_mutex_);
+        open_metrics_ = m;
+    }
+    last_open_metrics_ = m;
+    return true;
+}
+
+bool WebsocketProtocol::IsWarmResumeAckTimedOut(int64_t now_us, int64_t timeout_us) const {
+    if (!resume_ack_pending_.load(std::memory_order_acquire)) {
+        return false;
+    }
+    const int64_t tx_us = resume_tx_us_.load(std::memory_order_acquire);
+    const int64_t rx_us = last_rx_us_.load(std::memory_order_acquire);
+    return (now_us - tx_us) >= timeout_us && (rx_us == 0 || (now_us - rx_us) >= timeout_us);
+}
+
 bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
     auto ws = GetWebSocketCopy();
     if (ws == nullptr || !ws->IsConnected()) {
@@ -260,7 +309,12 @@ void WebsocketProtocol::CloseAudioChannel(bool send_goodbye) {
     }
 
     close_gate_.ClearScheduledClose();
+    resume_ack_pending_.store(false, std::memory_order_release);
     auto ws = TakeWebSocket();
+    if (ws && ws->IsConnected() && !error_occurred_) {
+        // Send RFC 6455 close frame so the Gateway records a clean close instead of ws_err_1006.
+        ws->Close();
+    }
     ws.reset();  // Release outside websocket_mutex_ to avoid lock inversion with callbacks.
     NotifyAudioChannelClosedOnce();
 }
@@ -296,6 +350,7 @@ bool WebsocketProtocol::OpenAudioChannel() {
 
     error_occurred_ = false;
     cancel_requested_.store(false, std::memory_order_release);
+    resume_ack_pending_.store(false, std::memory_order_release);
     audio_send_failures_.RecordSuccess();
     close_gate_.ConsumeClosedOnce();
     close_gate_.ClearScheduledClose();
@@ -422,6 +477,19 @@ bool WebsocketProtocol::OpenAudioChannel() {
                             server_wake_greeting_known_ = true;
                             server_wake_greeting_enabled_ = cJSON_IsTrue(wake_greeting);
                         }
+                        if (resume_ack_pending_.exchange(false, std::memory_order_acq_rel)) {
+                            const long ack_ms = static_cast<long>(
+                                (esp_timer_get_time() -
+                                 resume_tx_us_.load(std::memory_order_acquire)) /
+                                1000LL);
+                            std::string wake_log;
+                            {
+                                std::lock_guard<std::mutex> lock(trace_mutex_);
+                                wake_log = active_wake_id_;
+                            }
+                            ESP_LOGI(TAG, "Warm session resumed ACK (wake_id=%s, ack_ms=%ld)",
+                                     wake_log.empty() ? "-" : wake_log.c_str(), ack_ms);
+                        }
                         xEventGroupSetBits(event_group_handle_,
                                            WEBSOCKET_PROTOCOL_SESSION_RESUMED_EVENT);
                     } else if (cJSON_IsString(state) && strcmp(state->valuestring, "pong") == 0) {
@@ -440,6 +508,7 @@ bool WebsocketProtocol::OpenAudioChannel() {
             cJSON_Delete(root);
         }
         audio_send_failures_.RecordSuccess();
+        last_rx_us_.store(esp_timer_get_time(), std::memory_order_release);
         last_incoming_time_ = std::chrono::steady_clock::now();
     });
 
@@ -461,6 +530,7 @@ bool WebsocketProtocol::OpenAudioChannel() {
             return;
         }
         ESP_LOGI(TAG, "Websocket disconnected");
+        resume_ack_pending_.store(false, std::memory_order_release);
         if (event_group_handle_ != nullptr) {
             // Wake in-flight hello/resume waits immediately without setting cancel_requested_
             // so XiaoZhi fallback still fires on 1008/1013 close.

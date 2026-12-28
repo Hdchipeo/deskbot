@@ -2424,7 +2424,9 @@ class Gateway:
                                 detect_wake_id = raw_w if _WAKE_ID_RE.match(raw_w) else f'{session_id}_wake'
                                 detect_word = str(msg.get('text') or 'Nemo')[:64]
                                 want_greeting = msg.get('greeting', True) is not False
-                                if not session_overrides.get('wake_greeting_enabled', False) or not want_greeting:
+                                if not want_greeting:
+                                    continue
+                                if reauth_ready.is_set() and not session_overrides.get('wake_greeting_enabled', False):
                                     continue
                                 if detect_wake_id in seen_wake_ids:
                                     counters['greeting_deduped'] += 1
@@ -2525,9 +2527,13 @@ class Gateway:
             close_reason = 'max_duration'
             await _ws_close_bounded(1000, 'pilot time limit')
         except TimeoutError:
-            close_reason = 'timeout'
-            log.warning('session %s timed out before dialogue limit', session_id)
-            await _ws_close_bounded(1011, 'timeout')
+            if counters['hello_rx_ms'] is None:
+                close_reason = 'hello_timeout'
+                log.warning('session %s timed out waiting for client hello', session_id)
+            else:
+                close_reason = 'timeout'
+                log.warning('session %s timed out before dialogue limit', session_id)
+            await _ws_close_bounded(1011, close_reason)
         except ProviderError as exc:
             close_reason = exc.code
             log.warning('session %s provider error: %s', session_id, exc.code)

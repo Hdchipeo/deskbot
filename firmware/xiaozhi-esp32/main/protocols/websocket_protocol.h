@@ -39,6 +39,8 @@ public:
     void CancelPendingIo() override;
     void ClearCancelPendingIo() override;
     bool ResumeWarmSession(const std::string& wake_id, int timeout_ms = 2500) override;
+    bool BeginWarmSessionResume(const std::string& wake_id) override;
+    bool IsWarmResumeAckTimedOut(int64_t now_us, int64_t timeout_us) const override;
     bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) override;
     bool OpenAudioChannel() override;
     bool OpenPreconnectChannel() override;
@@ -70,6 +72,9 @@ private:
     deskbot_fw::IdempotentCloseGate close_gate_;
     std::atomic<bool> cancel_requested_{false};
     std::atomic<bool> preconnect_request_{false};
+    std::atomic<bool> resume_ack_pending_{false};
+    std::atomic<int64_t> resume_tx_us_{0};
+    std::atomic<int64_t> last_rx_us_{0};
     std::atomic<TaskHandle_t> owner_task_{nullptr};
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
 

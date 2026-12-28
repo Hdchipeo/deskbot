@@ -416,7 +416,17 @@ void Application::Run() {
                 } else if (protocol_ && !protocol_->SendAudio(std::move(packet))) {
                     while (audio_service_.PopPacketFromSendQueue())
                         ;
-                    CheckSpeakingStallWatchdog();
+                    // Bounded liveness check for non-blocking Instant Connect warm resume ACK.
+            if (GetDeviceState() == kDeviceStateListening &&
+                deskbot_fw::IsNemoPilotTransportActive()) {
+                auto proto_copy = GetProtocolCopy();
+                if (proto_copy && proto_copy->IsWarmResumeAckTimedOut(esp_timer_get_time(), 4000000LL)) {
+                    ESP_LOGW(TAG, "Warm session resume ACK timed out (4s); closing stalled socket");
+                    EnqueueCloseChannel(false);
+                }
+            }
+
+            CheckSpeakingStallWatchdog();
                     break;
                 }
             }
@@ -482,6 +492,7 @@ void Application::Run() {
                         instant_connect_policy_.OnEnteredStandby(esp_timer_get_time());
                     }
                     if (voice_io_running_.load(std::memory_order_acquire)) {
+                        voice_net_queue_.ClearAudio();
                         deskbot_fw::VoiceNetControlCmd cmd{};
                         cmd.type = deskbot_fw::VoiceNetCmdType::kStandby;
                         cmd.generation = active_voice_gen_.load(std::memory_order_acquire);
@@ -489,6 +500,7 @@ void Application::Run() {
                     } else if (proto_copy) {
                         proto_copy->SendStandby();
                     }
+                    Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
                     SetDeviceState(kDeviceStateIdle);
                 } else if (standby_sec == 0 && ++listening_silence_ticks_ >= 30) {
                     ESP_LOGI(TAG, "Listening silence safety timeout (%ds), closing audio channel",
@@ -530,6 +542,16 @@ void Application::Run() {
                     if (need_pc) {
                         EnqueuePreconnect();
                     }
+                }
+            }
+
+            // Bounded liveness check for non-blocking Instant Connect warm resume ACK.
+            if (GetDeviceState() == kDeviceStateListening &&
+                deskbot_fw::IsNemoPilotTransportActive()) {
+                auto proto_copy = GetProtocolCopy();
+                if (proto_copy && proto_copy->IsWarmResumeAckTimedOut(esp_timer_get_time(), 4000000LL)) {
+                    ESP_LOGW(TAG, "Warm session resume ACK timed out (4s); closing stalled socket");
+                    EnqueueCloseChannel(false);
                 }
             }
 
@@ -1207,9 +1229,15 @@ void Application::ConfigureProtocolCallbacks() {
             auto state = cJSON_GetObjectItem(root, "state");
             if (cJSON_IsString(state) && strcmp(state->valuestring, "standby") == 0) {
                 ws_in_standby_.store(true, std::memory_order_release);
+                {
+                    std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                    instant_connect_policy_.OnEnteredStandby(esp_timer_get_time());
+                }
+                voice_net_queue_.ClearAudio();
                 Schedule([this]() {
                     if (GetDeviceState() == kDeviceStateListening) {
                         ESP_LOGI(TAG, "Server entered warm WS standby; retaining authenticated WS");
+                        Board::GetInstance().SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
                         SetDeviceState(kDeviceStateIdle);
                     }
                 });
@@ -2231,9 +2259,11 @@ void Application::VoiceNetWorkerLoop() {
                     }
                     if (proto->IsAudioChannelOpened()) {
                         if (was_standby) {
-                            const int resume_timeout =
-                                proto->server_instant_connect() ? 2500 : 4500;
-                            if (proto->ResumeWarmSession(cmd.wake_id, resume_timeout)) {
+                            const bool resumed_ok =
+                                proto->server_instant_connect()
+                                    ? proto->BeginWarmSessionResume(cmd.wake_id)
+                                    : proto->ResumeWarmSession(cmd.wake_id, 4500);
+                            if (resumed_ok) {
                                 used_preconnect = proto->server_instant_connect();
                                 already_open = true;
                                 opened = true;
@@ -2368,6 +2398,7 @@ void Application::VoiceNetWorkerLoop() {
                     break;
                 }
                 case deskbot_fw::VoiceNetCmdType::kStandby:
+                    voice_net_queue_.ClearAudio();
                     if (proto->IsAudioChannelOpened()) {
                         proto->SendStandby();
                     }
@@ -2481,7 +2512,8 @@ void Application::VoiceNetWorkerLoop() {
                     break;
             }
         } else {
-            if (proto == nullptr || !voice_net_queue_.IsCurrent(item.audio.generation)) {
+            if (proto == nullptr || !voice_net_queue_.IsCurrent(item.audio.generation) ||
+                ws_in_standby_.load(std::memory_order_acquire)) {
                 continue;
             }
             if (!proto->SendAudio(std::move(item.audio.packet))) {

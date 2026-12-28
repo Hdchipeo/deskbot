@@ -451,6 +451,25 @@ void TestInstantConnectPolicyAndQueuePreemption() {
     assert(q.control_depth() == 1U);
     VoiceNetWorkItem out{};
     assert(q.WaitPop(out) && out.is_control && out.control.type == VoiceNetCmdType::kOpen);
+
+    // Standby clears queued audio and resume ACK watchdog trips only after timeout without RX.
+    const uint32_t g_stby = q.BeginGeneration();
+    auto stale_pcm = std::make_unique<AudioStreamPacket>();
+    stale_pcm->timestamp = 120U;
+    assert(q.PushAudio(std::move(stale_pcm), g_stby, kT0));
+    assert(q.audio_depth() == 1U);
+    q.ClearAudio();
+    assert(q.audio_depth() == 0U);
+
+    auto resume_timed_out = [](bool pending, int64_t tx_us, int64_t rx_us, int64_t now_us, int64_t timeout_us) {
+        return pending && (now_us - tx_us) >= timeout_us &&
+               (rx_us == 0 || (now_us - rx_us) >= timeout_us);
+    };
+    assert(!resume_timed_out(false, kT0, 0, kT0 + 5000000LL, 4000000LL));
+    assert(!resume_timed_out(true, kT0, 0, kT0 + 3999999LL, 4000000LL));
+    assert(!resume_timed_out(true, kT0, kT0 + 2000000LL, kT0 + 5000000LL, 4000000LL));
+    assert(resume_timed_out(true, kT0, 0, kT0 + 4000000LL, 4000000LL));
+    assert(resume_timed_out(true, kT0, kT0 + 1000000LL, kT0 + 5000000LL, 4000000LL));
 }
 
 }  // namespace

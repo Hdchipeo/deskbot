@@ -3115,6 +3115,101 @@ class InstantConnectTest(unittest.IsolatedAsyncioTestCase):
             srv_q.close()
             await srv_q.wait_closed()
 
+    async def test_listen_detect_waits_for_resume_reauth_and_provider_timeout_label(self):
+        cfg = Config(
+            host='127.0.0.1', port=0, token='t', key='k', provider='mock',
+            control_url='http://control.local', control_secret='s' * 32,
+            instant_connect=True, instant_connect_devices=frozenset({'deskbot-01'}),
+            provider_idle_seconds=12, warm_standby_seconds=45,
+        )
+        tok = derive_device_token(cfg.control_secret, 'deskbot-01', 1)
+
+        # Sub-case 1: greeting flips OFF -> ON between preconnect and resume; listen.detect during
+        # in-flight reauth MUST wait for fresh /authorize and trigger the greeting once allowed.
+        for initial_greet, fresh_greet, expect_triggered in [(False, True, 1), (True, False, 0)]:
+            triggered = []
+            auth_calls = 0
+
+            class GreetingSpyProvider(MockProvider):
+                async def trigger_wake_greeting(self, wake_word, wake_id):
+                    triggered.append(wake_id)
+
+            async def control_flip(path, payload, timeout=4.0):
+                nonlocal auth_calls
+                if path == '/api/internal/voice-gateway/authorize':
+                    auth_calls += 1
+                    greet_flag = initial_greet if auth_calls == 1 else fresh_greet
+                    if auth_calls > 1:
+                        await asyncio.sleep(0.12)
+                    return 200, {
+                        'ok': True, 'allowed': True, 'device_id': 'deskbot-01',
+                        'remaining_device_sec': 300, 'remaining_fleet_sec': 300,
+                        'config': {
+                            'voice': 'Zephyr', 'model': 'gemini-live-1',
+                            'language': 'vi-VN', 'wake_greeting_enabled': greet_flag,
+                        },
+                    }
+                return 200, {'ok': True}
+
+            gw, srv, url = await self._start(cfg, factory=GreetingSpyProvider, control_post=control_flip)
+            try:
+                async with connect(url, additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'}) as ws:
+                    await ws.send(json.dumps({
+                        'type': 'hello', 'transport': 'websocket', 'version': 2, 'preconnect': True,
+                        'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                    }))
+                    sid = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                    await ws.send(json.dumps({'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_flip_1'}))
+                    await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'detect', 'wake_id': 'wk_flip_1', 'text': 'Nemo', 'greeting': True}))
+                    # Drain resumed + wait for reauth & provider start
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), 2))
+                    self.assertEqual(msg['state'], 'resumed')
+                    await asyncio.sleep(0.30)
+                    self.assertEqual(len(triggered), expect_triggered)
+            finally:
+                srv.close()
+                await srv.wait_closed()
+
+        # Sub-case 2: GeminiProvider.start() TimeoutError maps to ProviderError('provider_setup_timeout')
+        # and Gateway classifies fault_domain='provider_gemini'.
+        from nemo_gateway.providers import GeminiProvider
+        from unittest.mock import patch
+
+        async def _timeout_connect(*args, **kwargs):
+            raise TimeoutError('simulated setup timeout')
+
+        with patch('nemo_gateway.providers.connect', side_effect=_timeout_connect):
+            gp = GeminiProvider(key='fake', model='gemini-live-1', language='vi-VN', voice='Zephyr')
+            with self.assertRaises(ProviderError) as ctx:
+                await gp.start()
+            self.assertEqual(ctx.exception.code, 'provider_setup_timeout')
+
+        class TimeoutProvider(MockProvider):
+            async def start(self):
+                raise ProviderError('provider_setup_timeout')
+
+        cfg_no_ctrl = Config(host='127.0.0.1', port=0, token='t', key='k', provider='mock')
+        gw_t, srv_t, url_t = await self._start(cfg_no_ctrl, factory=TimeoutProvider)
+        try:
+            async with connect(url_t, additional_headers={'Authorization': 'Bearer t'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                sid = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'auto'}))
+                try:
+                    await asyncio.wait_for(ws.recv(), 2)
+                except ConnectionClosed as exc:
+                    self.assertEqual(exc.rcvd.code if exc.rcvd else 0, 1011)
+            await asyncio.sleep(0.05)
+            rec = gw_t.recent_metrics[-1]
+            self.assertEqual(rec['reason'], 'provider_setup_timeout')
+            self.assertEqual(rec['fault_domain'], 'provider_gemini')
+        finally:
+            srv_t.close()
+            await srv_t.wait_closed()
+
 
 if __name__ == '__main__':
     unittest.main()
