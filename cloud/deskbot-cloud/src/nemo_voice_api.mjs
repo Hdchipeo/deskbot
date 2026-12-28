@@ -182,6 +182,7 @@ function defaultDeviceConfig(deviceId) {
     custom_prompt: "",
     idle_seconds: 20,
     max_seconds: 300,
+    wake_greeting_enabled: 0,
     daily_minutes_override: null,
     token_version: 1,
     config_version: 1,
@@ -250,6 +251,7 @@ function sanitizeConfig(cfg, policy, usage) {
     custom_prompt: sanitizeCustomPrompt(cfg.custom_prompt || ""),
     idle_seconds: cfg.idle_seconds,
     max_seconds: cfg.max_seconds,
+    wake_greeting_enabled: Boolean(cfg.wake_greeting_enabled),
     daily_minutes_limit: limitMin,
     daily_minutes_override: cfg.daily_minutes_override,
     config_version: cfg.config_version,
@@ -370,6 +372,12 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
     }
     changes.idle_seconds = body.idle_seconds;
   }
+  if (body.wake_greeting_enabled !== undefined) {
+    if (typeof body.wake_greeting_enabled !== "boolean") {
+      return errResp("wake_greeting_enabled must be boolean", 400);
+    }
+    changes.wake_greeting_enabled = body.wake_greeting_enabled ? 1 : 0;
+  }
   if (body.max_seconds !== undefined) {
     if (!validateIntRange(body.max_seconds, 30, 300)) {
       return errResp("max_seconds must be integer 30..300", 400);
@@ -402,22 +410,23 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
     }
     next = await db.prepare(
       `INSERT INTO device_voice_configs
-        (device_id,mode,provider,model,language,voice,preset,custom_prompt,idle_seconds,max_seconds,daily_minutes_override,token_version,config_version,updated_at)
-       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?
+        (device_id,mode,provider,model,language,voice,preset,custom_prompt,idle_seconds,max_seconds,wake_greeting_enabled,daily_minutes_override,token_version,config_version,updated_at)
+       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
        WHERE ( ? = 1 OR EXISTS (SELECT 1 FROM device_voice_configs WHERE device_id=?) )
          ${checkOwner}
        ON CONFLICT(device_id) DO UPDATE SET
          mode=excluded.mode, provider=excluded.provider, model=excluded.model,
          language=excluded.language, voice=excluded.voice, preset=excluded.preset,
          custom_prompt=excluded.custom_prompt, idle_seconds=excluded.idle_seconds,
-         max_seconds=excluded.max_seconds, daily_minutes_override=excluded.daily_minutes_override,
+         max_seconds=excluded.max_seconds, wake_greeting_enabled=excluded.wake_greeting_enabled,
+         daily_minutes_override=excluded.daily_minutes_override,
          token_version=excluded.token_version, config_version=excluded.config_version, updated_at=excluded.updated_at
        WHERE device_voice_configs.config_version=?
        RETURNING *`,
     ).bind(
       deviceId, value.mode, value.provider, value.model, value.language, value.voice,
       value.preset, sanitizeCustomPrompt(value.custom_prompt || ""), value.idle_seconds,
-      value.max_seconds, value.daily_minutes_override, current.token_version + Number(rotateToken),
+      value.max_seconds, value.wake_greeting_enabled ? 1 : 0, value.daily_minutes_override, current.token_version + Number(rotateToken),
       current.config_version + 1, nowSec(), current.config_version, deviceId, ...ownerScope, current.config_version,
     ).first();
     if (next) break;
@@ -433,9 +442,10 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   let pushed = false;
   let pushError = "";
   const transportChanged = current.mode !== next.mode || rotateToken || (admin && body.sync_transport === true);
+  const greetingChanged = Boolean(current.wake_greeting_enabled) !== Boolean(next.wake_greeting_enabled);
   const stillCurrent = `SELECT 1 AS current FROM device_voice_configs
     WHERE device_id=? AND mode=? AND token_version=? ${checkOwner}`;
-  if (transportChanged && typeof pushDeviceRpc === "function" &&
+  if ((transportChanged || greetingChanged) && typeof pushDeviceRpc === "function" &&
       await db.prepare(stillCurrent).bind(deviceId, next.mode, next.token_version, ...ownerScope).first()) {
     try {
       let rpcParams;
@@ -457,10 +467,15 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
             fallback_to_xiaozhi: true,
             hello_timeout_ms: policy.public_ws_url.startsWith("wss://") ? 6000 : 3000,
             cooldown_sec: 30,
+            wake_greeting_enabled: Boolean(next.wake_greeting_enabled),
           };
         }
       } else {
-        rpcParams = { action: "set", mode: "xiaozhi" };
+        rpcParams = {
+          action: "set",
+          mode: "xiaozhi",
+          wake_greeting_enabled: Boolean(next.wake_greeting_enabled),
+        };
       }
       if (rpcParams) {
         const res = await pushDeviceRpc("voice_gateway_config", rpcParams);
@@ -745,6 +760,7 @@ export async function handleInternalGatewayAuthorize(request, env) {
       custom_prompt: sanitizeCustomPrompt(resolved.custom_prompt || ""),
       idle_seconds: resolved.idle_seconds,
       max_seconds: resolved.max_seconds,
+      wake_greeting_enabled: Boolean(resolved.wake_greeting_enabled),
     },
     remaining_device_sec: remainingDeviceSec,
     remaining_fleet_sec: remainingFleetSec,

@@ -372,3 +372,46 @@ test("owner audition requires an exact active publication and reauthorizes after
   );
   await check(response, 403);
 });
+
+test("wake_greeting_enabled syncs through revision/ACK snapshot hash and resets on owner transfer", async t => {
+  const f = await fixture(t);
+  await check(f.admin(ADMIN, "POST", draft), 201);
+  await publish(f, 1);
+
+  const initial = await check(f.owner(f.a, studio(A)));
+  assert.equal(initial.wake_greeting_enabled, false);
+  assert.equal(initial.desired.wake_greeting_enabled, false);
+  const authOff = await check(f.authorize(A, "studio_wg01"));
+  assert.equal(authOff.config.wake_greeting_enabled, false);
+  assert.equal(authOff.snapshot.wake_greeting_enabled, false);
+  await check(f.ack(authOff.snapshot, "studio_wg01"));
+  assert.equal((await check(f.owner(f.a, studio(A)))).applied.is_current, true);
+
+  // Reject non-boolean values and stale versions.
+  await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version: 1, wake_greeting_enabled: 1 }), 400);
+  await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version: 99, wake_greeting_enabled: true }), 409);
+
+  // Enable wake greeting -> changes snapshot_hash so prior ACK is no longer current.
+  const patched = await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version: 1, wake_greeting_enabled: true }));
+  assert.equal(patched.wake_greeting_enabled, true);
+  assert.equal(patched.config_version, 2);
+
+  const pending = await check(f.owner(f.a, studio(A)));
+  assert.equal(pending.wake_greeting_enabled, true);
+  assert.equal(pending.desired.wake_greeting_enabled, true);
+  assert.notEqual(pending.desired.snapshot_hash, authOff.snapshot.snapshot_hash);
+  assert.equal(pending.applied.is_current, false);
+
+  // Re-authorize + ACK makes the updated revision current again.
+  const authOn = await check(f.authorize(A, "studio_wg02"));
+  assert.equal(authOn.config.wake_greeting_enabled, true);
+  assert.equal(authOn.snapshot.wake_greeting_enabled, true);
+  await check(f.ack(authOn.snapshot, "studio_wg02"));
+  assert.equal((await check(f.owner(f.a, studio(A)))).applied.is_current, true);
+
+  // Ownership transfer resets wake_greeting_enabled back to OFF (0).
+  f.sqlite.prepare("UPDATE devices SET owner_user_id='owner-b', ownership_version=2 WHERE device_id=?").run(A);
+  const afterTransfer = await check(f.owner(f.b, studio(A)));
+  assert.equal(afterTransfer.wake_greeting_enabled, false);
+  assert.equal(afterTransfer.desired.wake_greeting_enabled, false);
+});

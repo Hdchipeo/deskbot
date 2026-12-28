@@ -659,7 +659,12 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
     if (!isDeviceAllowedForVoiceStudio(env, owned)) {
       return voiceStudioUnavailableResp();
     }
-    return studioMatch[2] ? handleOwnerStudioPreview(request, env, owned) : handleDeviceStudioConfig(request, env, owned);
+    const pushRpc = env.DESKBOT_DO
+      ? (cmd, params) => env.DESKBOT_DO.getByName(owned.device_id).pushDeviceRpc(cmd, params)
+      : null;
+    return studioMatch[2]
+      ? handleOwnerStudioPreview(request, env, owned)
+      : handleDeviceStudioConfig(request, env, owned, pushRpc);
   }
 
   if (path === "/api/v1/voice/preview") {

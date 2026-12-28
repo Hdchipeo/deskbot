@@ -166,7 +166,7 @@ export function findOwnedDesired(db, device) {
     .bind(device.device_id, device.owner_user_id, device.ownership_version).first();
 }
 
-export async function handleDeviceStudioConfig(request, env, device) {
+export async function handleDeviceStudioConfig(request, env, device, pushDeviceRpc = null) {
   const db = env.NEMO_DB;
   if (!db) return studioError("database_unavailable", 503);
   const row = await findOwnedDesired(db, device);
@@ -175,25 +175,31 @@ export async function handleDeviceStudioConfig(request, env, device) {
   if (request.method !== "PATCH") return studioError("method_not_allowed", 405);
   const body = await objectBody(request);
   if (!body || !positiveInt(body.expected_config_version) ||
-      Object.keys(body).some(k => !["expected_config_version","sound_preset_id","pinned_revision","dsp_override"].includes(k))) {
+      Object.keys(body).some(k => !["expected_config_version","sound_preset_id","pinned_revision","dsp_override","wake_greeting_enabled"].includes(k))) {
     return studioError("invalid_override", 400);
   }
   const preset = own(body, "sound_preset_id") ? body.sound_preset_id : row.sound_preset_id;
   const pin = own(body, "pinned_revision") ? body.pinned_revision
     : preset === row.sound_preset_id ? row.pinned_revision : null;
   const dsp = own(body, "dsp_override") ? body.dsp_override : row.dsp_override;
+  const wakeGreeting = own(body, "wake_greeting_enabled")
+    ? body.wake_greeting_enabled
+    : Boolean(row.wake_greeting_enabled);
   if (!(preset === null || (typeof preset === "string" && PRESET_ID.test(preset))) ||
-      !(pin === null || (preset && positiveInt(pin))) || ![null, BYPASS, ZEPHYR_PROFILE].includes(dsp)) {
+      !(pin === null || (preset && positiveInt(pin))) ||
+      ![null, BYPASS, ZEPHYR_PROFILE].includes(dsp) ||
+      typeof wakeGreeting !== "boolean") {
     return studioError("invalid_override", 400);
   }
   if (row.config_version !== body.expected_config_version) {
     return studioError("config_conflict", 409, { config_version: row.config_version });
   }
+  const wakeGreetingInt = wakeGreeting ? 1 : 0;
   const scope = [device.device_id, device.owner_user_id, device.ownership_version];
   // Both the owner epoch and the shared configuration version are checked in the write.
   const saved = await db.prepare(`INSERT INTO device_voice_configs
-    (device_id,sound_preset_id,pinned_revision,dsp_override,config_version,updated_at)
-    SELECT device_id,?,?,?,config_version+1,unixepoch()
+    (device_id,sound_preset_id,pinned_revision,dsp_override,wake_greeting_enabled,config_version,updated_at)
+    SELECT device_id,?,?,?,?,config_version+1,unixepoch()
     FROM voice_studio_desired
     WHERE device_id=? AND owner_user_id=? AND ownership_epoch=? AND config_version=?
       AND (? IS NULL OR EXISTS (
@@ -203,16 +209,28 @@ export async function handleDeviceStudioConfig(request, env, device) {
       ))
     ON CONFLICT(device_id) DO UPDATE SET sound_preset_id=excluded.sound_preset_id,
       pinned_revision=excluded.pinned_revision,dsp_override=excluded.dsp_override,
+      wake_greeting_enabled=excluded.wake_greeting_enabled,
       config_version=excluded.config_version,updated_at=excluded.updated_at
-    RETURNING config_version,sound_preset_id,pinned_revision,dsp_override`)
-    .bind(preset, pin, dsp, ...scope, body.expected_config_version, preset, pin, preset).first();
+    RETURNING config_version,sound_preset_id,pinned_revision,dsp_override,wake_greeting_enabled`)
+    .bind(preset, pin, dsp, wakeGreetingInt, ...scope, body.expected_config_version, preset, pin, preset).first();
   if (!saved) {
     const current = await findOwnedDesired(db, device);
     if (!current) return studioError("device_forbidden", 403);
     return studioError("preset_or_config_conflict", 409, { config_version: current.config_version });
   }
+  const greetingChanged = Boolean(row.wake_greeting_enabled) !== Boolean(saved.wake_greeting_enabled);
+  if (greetingChanged && typeof pushDeviceRpc === "function") {
+    try {
+      await pushDeviceRpc("voice_gateway_config", {
+        action: "set",
+        wake_greeting_enabled: Boolean(saved.wake_greeting_enabled),
+      });
+    } catch {
+      // Committed in D1; device syncs on next online poll/reconnect.
+    }
+  }
   await notifyVoiceConfig(env, device.device_id, device.ownership_version);
-  return studioJson({ ok: true, ...saved });
+  return studioJson({ ok: true, ...saved, wake_greeting_enabled: Boolean(saved.wake_greeting_enabled) });
 }
 
 export async function notifyVoiceConfig(env, deviceId, epoch) {
@@ -244,7 +262,8 @@ async function readStudioDevice(db, row, device) {
   }
   return studioJson({ ok: true, config_version: row.config_version, mode: row.mode,
     sound_preset_id: row.sound_preset_id, pinned_revision: row.pinned_revision,
-    dsp_override: row.dsp_override, desired: snapshot, applied: applied && {
+    dsp_override: row.dsp_override, wake_greeting_enabled: Boolean(row.wake_greeting_enabled),
+    desired: snapshot, applied: applied && {
       ...applied, preset_id: applied.preset_id || null, revision: applied.revision || null,
       is_current: applied.snapshot_hash === snapshot.snapshot_hash && row.mode === "nemo_pilot",
     } });
@@ -263,7 +282,8 @@ async function makeSnapshot(row) {
     schema_version: 1, device_id: row.device_id, ownership_epoch: row.ownership_epoch,
     config_version: row.config_version, preset_id: row.preset_id || null, revision: row.revision || null,
     publication_epoch: row.publication_epoch, default_epoch: row.default_epoch,
-    dsp_profile, voice, language, model, ...(studio ? { voice_persona: studio.persona } : {}),
+    dsp_profile, voice, language, model, wake_greeting_enabled: Boolean(row.wake_greeting_enabled),
+    ...(studio ? { voice_persona: studio.persona } : {}),
   };
   const snapshot_hash = await digestFields([snapshot, row.provider, row.preset, row.custom_prompt, row.idle_seconds, row.max_seconds]);
   return { snapshot: { ...snapshot, snapshot_hash } };
