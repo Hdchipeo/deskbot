@@ -303,6 +303,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
 
     final width = MediaQuery.sizeOf(context).width.clamp(0.0, 1280.0);
     final gutter = ((width - 760) / 2).clamp(16.0, 260.0);
+    const eyeLabelSize = 10.5;
+    final largeEyeLabels = MediaQuery.textScalerOf(context).scale(eyeLabelSize) > 16;
     return ListView(
       padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 24),
       children: [
@@ -334,8 +336,8 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: NemoTheme.eyeThemes.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 4,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: largeEyeLabels ? 3 : 4,
                     mainAxisSpacing: 8,
                     crossAxisSpacing: 8,
                     childAspectRatio: 0.96,
@@ -420,10 +422,9 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                             const SizedBox(height: 5),
                             Text(
                               spec.label,
-                              maxLines: 1,
-                              softWrap: false,
+                              textAlign: TextAlign.center,
                               style: TextStyle(
-                                fontSize: 10.5,
+                                fontSize: eyeLabelSize,
                                 fontWeight: selected
                                     ? FontWeight.w700
                                     : FontWeight.w600,

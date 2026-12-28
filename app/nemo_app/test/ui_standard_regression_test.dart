@@ -244,5 +244,13 @@ void main() {
     expect(find.text('Hội thoại đang nghỉ'), findsNothing);
     expect(find.text('Khám phá Nemo'), findsOneWidget);
     expect(find.text('Chạy kịch bản'), findsOneWidget);
+
+    await tester.tap(find.text('Tùy chỉnh'));
+    await tester.pumpAndSettle();
+    final eyeGrid = tester.widget<GridView>(find.byType(GridView).first);
+    final eyeLayout =
+        eyeGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+    expect(eyeLayout.crossAxisCount, 3);
+    expect(tester.takeException(), isNull);
   });
 }
