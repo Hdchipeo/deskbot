@@ -2118,7 +2118,7 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
             factory=make_prov,
         )
         try:
-            # Peak ~1273 -> RMS ~900: 3 consecutive frames (180 ms) must suppress & keep audio.
+            # Peak ~1273 -> RMS ~900: 4 consecutive frames (240 ms) must suppress & keep audio.
             mod_pcm = b''.join(struct.pack('<h', int(1273 * math.sin(2 * math.pi * 300 * i / 16000))) for i in range(960))
             with Codec(16000, True) as enc:
                 mod_pkt = enc.encode(mod_pcm)
@@ -2126,7 +2126,7 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
                 hello = await self._hello(ws, wake_id='wk_mod_001')
                 sid = hello['session_id']
                 await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
-                for i in range(3):
+                for i in range(4):
                     await ws.send(pack_frame(2, mod_pkt, i * 60))
                 await ws.send(json.dumps({
                     'session_id': sid, 'type': 'listen', 'state': 'detect',
@@ -2134,10 +2134,72 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
                 }))
                 await asyncio.sleep(0.35)
                 self.assertEqual(created[-1].greeting_count, 0)
-                self.assertEqual(created[-1].received, 3 * len(mod_pcm))
+                self.assertEqual(created[-1].received, 4 * len(mod_pcm))
             await asyncio.sleep(0.05)
             self.assertEqual(gw.recent_metrics[-1]['greeting_suppressed'], 1)
             self.assertEqual(gw.recent_metrics[-1]['greeting_triggered'], 0)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_wake_greeting_ignores_short_chime_echo_burst(self):
+        import math, struct
+        created = []
+
+        class SlowGreetProvider(MockProvider):
+            async def trigger_wake_greeting(self, wake_word='Nemo', wake_id=''):
+                self.greeting_count += 1
+                await self._emit_mock_turn(text='Hí! Nemo đây nè!', tone_ms=360, include_stt=False)
+
+        def make_prov():
+            p = SlowGreetProvider(auto_trigger_frames=100, setup_delay_s=0.10)
+            created.append(p)
+            return p
+
+        gw, srv, url = await self._start(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10, wake_greeting_enabled=True, tts_start_lead_ms=0),
+            factory=make_prov,
+        )
+        try:
+            # Peak ~4030 -> RMS ~2850: matches real DB-001 wake_ack chime / self-echo spikes (2793..2892).
+            echo_pcm = b''.join(struct.pack('<h', int(4030 * math.sin(2 * math.pi * 440 * i / 16000))) for i in range(960))
+            quiet_pcm = bytes(1920)
+            with Codec(16000, True) as enc:
+                echo_pkt = enc.encode(echo_pcm)
+                quiet_pkt = enc.encode(quiet_pcm)
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_echo_001')
+                sid = hello['session_id']
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
+                # 2 chime frames before listen.detect
+                await ws.send(pack_frame(2, echo_pkt, 0))
+                await ws.send(pack_frame(2, echo_pkt, 60))
+                await ws.send(pack_frame(2, quiet_pkt, 120))
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'listen', 'state': 'detect',
+                    'text': 'Nemo', 'wake_id': 'wk_echo_001', 'greeting': True,
+                }))
+                saw_audio = False
+                saw_stop = False
+                async with asyncio.timeout(2.5):
+                    while not saw_stop:
+                        ev = await ws.recv()
+                        if isinstance(ev, bytes):
+                            if not saw_audio:
+                                saw_audio = True
+                                # 1 self-echo spike during active greeting must NOT kill greeting.
+                                await ws.send(pack_frame(2, echo_pkt, 180))
+                        else:
+                            d = json.loads(ev)
+                            if d.get('type') == 'tts' and d.get('state') == 'stop':
+                                self.assertFalse(d.get('interrupted', False))
+                                saw_stop = True
+                self.assertTrue(saw_audio and saw_stop)
+            await asyncio.sleep(0.05)
+            m = gw.recent_metrics[-1]
+            self.assertEqual(m['greeting_triggered'], 1)
+            self.assertEqual(m['greeting_suppressed'], 0)
+            self.assertEqual(m['barge_in_count'], 0)
         finally:
             srv.close()
             await srv.wait_closed()

@@ -659,6 +659,9 @@ class Gateway:
         seen_wake_order = deque()
         user_speech_active = False
         speech_frame_streak = 0
+        loud_frame_streak = 0
+        wake_peak_rms = 0.0
+        wake_max_streak = 0
         greeting_generation = None
         standby_mode = False
         standby_started_at = 0.0
@@ -1440,8 +1443,8 @@ class Gateway:
                             if user_speech_active or user_turn_fragments or speaking or greeting_generation is not None:
                                 counters['greeting_suppressed'] += 1
                                 log.info(
-                                    'session=%s wake greeting suppressed wake_id=%s (speech=%s speaking=%s)',
-                                    session_id, g_wake_id, user_speech_active, speaking,
+                                    'session=%s wake greeting suppressed wake_id=%s (speech=%s speaking=%s peak_rms=%.0f max_streak=%d)',
+                                    session_id, g_wake_id, user_speech_active, speaking, wake_peak_rms, wake_max_streak,
                                 )
                                 # Preserve early user speech frames so first utterance is never lost.
                                 while preroll:
@@ -1465,7 +1468,10 @@ class Gateway:
                                         timeout=self.cfg.provider_send_timeout_s,
                                     )
                                     counters['greeting_triggered'] += 1
-                                    log.info('session=%s wake greeting triggered wake_id=%s', session_id, g_wake_id)
+                                    log.info(
+                                        'session=%s wake greeting triggered wake_id=%s (peak_rms=%.0f max_streak=%d)',
+                                        session_id, g_wake_id, wake_peak_rms, wake_max_streak,
+                                    )
                                 except TimeoutError:
                                     raise ProviderError('provider_send_timeout') from None
                             continue
@@ -1608,7 +1614,7 @@ class Gateway:
                                 greeting_generation = None
 
                 async def enter_warm_standby():
-                    nonlocal provider, standby_mode, standby_started_at, provider_started_at, user_speech_active, speech_frame_streak
+                    nonlocal provider, standby_mode, standby_started_at, provider_started_at, user_speech_active, speech_frame_streak, loud_frame_streak, wake_peak_rms, wake_max_streak
                     if provider_started_at > 0.0:
                         counters['provider_active_ms'] = round(
                             counters['provider_active_ms'] + (time.monotonic() - provider_started_at) * 1000, 1,
@@ -1623,12 +1629,15 @@ class Gateway:
                     standby_started_at = time.monotonic()
                     user_speech_active = False
                     speech_frame_streak = 0
+                    loud_frame_streak = 0
+                    wake_peak_rms = 0.0
+                    wake_max_streak = 0
                     counters['provider_idle_closed'] += 1
                     await send_json('session', state='standby')
                     log.info('session=%s entered warm standby (provider closed)', session_id)
 
                 async def resume_from_standby(resume_wake_id=''):
-                    nonlocal standby_mode, standby_started_at, user_speech_active, speech_frame_streak, close_reason, wake_id, last_activity
+                    nonlocal standby_mode, standby_started_at, user_speech_active, speech_frame_streak, loud_frame_streak, wake_peak_rms, wake_max_streak, close_reason, wake_id, last_activity
                     if not standby_mode:
                         return True
                     t_resume = time.monotonic()
@@ -1690,6 +1699,9 @@ class Gateway:
                     last_activity = time.monotonic()
                     user_speech_active = False
                     speech_frame_streak = 0
+                    loud_frame_streak = 0
+                    wake_peak_rms = 0.0
+                    wake_max_streak = 0
                     counters['warm_ws_reused'] += 1
                     if resume_wake_id and _WAKE_ID_RE.match(resume_wake_id):
                         wake_id = resume_wake_id
@@ -1800,18 +1812,24 @@ class Gateway:
                             if counters['first_rx_audio_ms'] is None:
                                 counters['first_rx_audio_ms'] = round((time.monotonic() - started) * 1000, 1)
                             frame_rms = _pcm_rms(pcm)
-                            if frame_rms >= 550.0:
+                            wake_peak_rms = max(wake_peak_rms, frame_rms)
+                            if frame_rms >= 750.0:
                                 speech_frame_streak += 1
                             else:
                                 speech_frame_streak = 0
-                            # Two-tier gate: immediate barge-in on strong speech (>=1800 RMS) or
-                            # 3 consecutive moderate frames (180 ms) to ignore brief chime spikes.
-                            if frame_rms >= 1800.0 or speech_frame_streak >= 3:
+                            if frame_rms >= 3200.0:
+                                loud_frame_streak += 1
+                            else:
+                                loud_frame_streak = 0
+                            wake_max_streak = max(wake_max_streak, speech_frame_streak)
+                            # Reject brief DB-001 wake_ack chimes and self-echo (2793..2892 RMS, 1-2 frames)
+                            # while keeping immediate barge-in on strong speech (>=3800 RMS) or sustained speech.
+                            if frame_rms >= 3800.0 or loud_frame_streak >= 2 or speech_frame_streak >= 4:
                                 user_speech_active = True
                                 if greeting_generation == active_generation:
                                     log.info(
-                                        'session=%s interrupting active wake greeting (rms=%.0f streak=%d)',
-                                        session_id, frame_rms, speech_frame_streak,
+                                        'session=%s interrupting active wake greeting (rms=%.0f streak=%d loud_streak=%d peak_rms=%.0f)',
+                                        session_id, frame_rms, speech_frame_streak, loud_frame_streak, wake_peak_rms,
                                     )
                                     await interrupt_greeting()
                             counters['input_bytes'] += len(pcm)
@@ -1875,14 +1893,16 @@ class Gateway:
                                 if user_speech_active or user_turn_fragments or speaking or greeting_generation is not None:
                                     counters['greeting_suppressed'] += 1
                                     log.info(
-                                        'session=%s listen.detect wake_id=%s suppressed_early (speech=%s speaking=%s)',
-                                        session_id, detect_wake_id, user_speech_active, speaking,
+                                        'session=%s listen.detect wake_id=%s suppressed_early (speech=%s speaking=%s peak_rms=%.0f max_streak=%d)',
+                                        session_id, detect_wake_id, user_speech_active, speaking, wake_peak_rms, wake_max_streak,
                                     )
                                     continue
                                 if standby_mode:
                                     if not await resume_from_standby(detect_wake_id):
                                         break
                                 wake_id = detect_wake_id
+                                wake_peak_rms = 0.0
+                                wake_max_streak = 0
                                 counters['wake_id'] = wake_id
                                 listen_started = True
                                 ensure_provider_starting()
@@ -1906,6 +1926,9 @@ class Gateway:
                             elif typ == 'listen' and state == 'stop':
                                 user_speech_active = False
                                 speech_frame_streak = 0
+                                loud_frame_streak = 0
+                                wake_peak_rms = 0.0
+                                wake_max_streak = 0
                                 if provider_ready.is_set() and provider is not None:
                                     await flush_preroll_if_ready()
                                     _put_upstream_bounded(('end', None))
@@ -1916,6 +1939,9 @@ class Gateway:
                             elif typ == 'abort':
                                 user_speech_active = False
                                 speech_frame_streak = 0
+                                loud_frame_streak = 0
+                                wake_peak_rms = 0.0
+                                wake_max_streak = 0
                                 flush_transcript('user')
                                 flush_transcript('assistant', interrupted=True)
                                 counters['barge_in_count'] += 1
