@@ -111,3 +111,16 @@ Hiển thị **Pending** khi thiếu ACK hoặc hash khác Desired, **Degraded**
 - Ảnh trước/sau có thu gọn và mở ở cả bốn viewport. [Mobile trước](docs/fleet/nemo-quick-start-v1-2/screenshots/before-390-expanded.png) · [Mobile sau](docs/fleet/nemo-quick-start-v1-2/screenshots/after-390-expanded.png)
 - **HOLD beta/production.** Firmware U2.3 của DB-001 đang dùng Control Plane cố định. Chờ đường beta đã phê duyệt cho đúng một owner và DB-001, cách ly RC1 soak, rồi xác minh backup/restore từ xa và V2 OFF tại robot trước smoke. DB-004 nằm ngoài phạm vi. [Bằng chứng M5](https://github.com/Hdchipeo/deskbot/blob/149e405f690e6eb76338fc76aad32644545c3196/docs/graphics/Nemo_M5_Early_Smoke_Report.md)
 - Khi mở beta, ghim phiên bản Worker/asset/app cũ trước khi cập nhật và giữ bảng 0013 khi quay lui code. Quay lui đích beta trước nếu sai quyền, dữ liệu hoặc reconnect. Test phần cứng thật là gate riêng trước quyết định release production.
+
+## Voice Studio · UX và Preview Fidelity
+
+- Worktree `feat/nemo-voice-ux-preview-fidelity` tách từ beta DB-001 `b521185`. Code `689a834`. Xem [báo cáo và bảng kiểm thử](Nemo_Voice_UX_Preview_Fidelity_Report.md). Nhánh này dành riêng cho UX và preview.
+- Customize dùng một Studio PATCH theo version cho giọng, vai trò, ngôn ngữ và tính cách. Giữ API cũ cho client legacy và bảo vệ trường đang do Studio quản lý. UI chờ ACK revision/hash/epoch, chỉ hiện DSP theo ACK khớp.
+- Hai cặp Gemini Live thật đã xuất thành WAV và manifest. Chỉ import vào Workerd/R2 cục bộ. Tệp có provenance, SHA-256 và số mẫu clipping. Khi có cửa sổ staging được duyệt, nhập bằng endpoint Admin preview-pair với active revision, rồi kiểm lại cache và phát từ bộ nhớ qua Web/iOS/Android.
+- Staging từ xa, điện thoại thật và DB-001 vẫn cần nghiệm thu. Giữ gate beta allowlist và kế hoạch Graphics/soak. Rollback cache bằng cách gỡ manifest đúng preset trong môi trường được phép.
+
+## Voice UX · RC2 review
+
+- [Draft PR #8](https://github.com/Hdchipeo/deskbot/pull/8) into `release/nemo-unified-rc2`. Base `6b44ecb`, reconciled code `956eb0e`, tested PR merge `ddbc47f`. [Unified RC coordination in PR #7](https://github.com/Hdchipeo/deskbot/pull/7#issuecomment-8141409060)
+- [RC review report](Nemo_Voice_UX_RC_Review_Report.md) links the owner ZIP, screens, recording, existing WAVs and staging procedure. Cloud 175/175, Flutter 56/56, targeted Gateway 5/5. Unified CI 4/4. Greeting and conversation share Studio CAS with preset selection. Quick Start and migrations 0013/0014 match RC2.
+- **HOLD** for owner audio/UI approval and remote publication. The isolated RC2 D1 has neither curated preset, so it has no matching active revisions. The local import rehearsal passed. Coordinate the two published preset definitions and verify target revision, provenance and checksum before any later staging import. Keep M4 soak and production untouched.

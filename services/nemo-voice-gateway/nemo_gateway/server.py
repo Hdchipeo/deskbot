@@ -655,6 +655,7 @@ class Gateway:
         seen_wake_ids = set()
         seen_wake_order = deque()
         user_speech_active = False
+        greeting_generation = None
         standby_mode = False
         standby_started_at = 0.0
         provider_started_at = 0.0
@@ -1196,7 +1197,8 @@ class Gateway:
                         return gen == active_generation
 
                 async def clear_turn_output(emit_stop=True, interrupted=False):
-                    nonlocal active_generation
+                    nonlocal active_generation, greeting_generation
+                    greeting_generation = None
                     active_generation += 1
                     cancel_event.set()
                     pcm_buffer.clear()
@@ -1418,6 +1420,7 @@ class Gateway:
                             return False
 
                 async def upstream_sender():
+                    nonlocal greeting_generation
                     nonlocal pending_end
                     while True:
                         item = await upstream_queue.get()
@@ -1450,10 +1453,11 @@ class Gateway:
                             continue
                         if kind == 'greeting':
                             g_wake_word, g_wake_id = payload
-                            if user_speech_active or user_turn_fragments or speaking:
+                            if user_speech_active or user_turn_fragments or speaking or greeting_generation is not None:
                                 counters['greeting_suppressed'] += 1
                                 continue
                             if hasattr(provider, 'trigger_wake_greeting'):
+                                greeting_generation = active_generation
                                 try:
                                     await asyncio.wait_for(
                                         provider.trigger_wake_greeting(g_wake_word, g_wake_id),
@@ -1480,6 +1484,27 @@ class Gateway:
                             except TimeoutError:
                                 raise ProviderError('provider_send_timeout') from None
 
+                async def interrupt_greeting():
+                    nonlocal provider, reader_task, pending_end
+                    counters['barge_in_count'] += 1
+                    flush_transcript('assistant', interrupted=True)
+                    await clear_turn_output(interrupted=True)
+                    pending_end = False
+                    if getattr(provider, 'recreate_on_cancel', False):
+                        fold_provider_usage()
+                        previous, provider = provider, None
+                        await stop_provider_tasks(cancel_upstream_queue=True)
+                        await close_provider_instance(previous)
+                    else:
+                        _drain_queue(upstream_queue)
+                        if reader_task is not None:
+                            reader_task.cancel()
+                            await asyncio.gather(reader_task, return_exceptions=True)
+                        if provider is not None:
+                            if hasattr(provider, 'cancel_turn'):
+                                await asyncio.wait_for(provider.cancel_turn(), timeout=2.0)
+                            reader_task = asyncio.create_task(run_reader(provider, active_generation))
+
                 async def flush_preroll_if_ready():
                     nonlocal pending_end
                     if not provider_ready.is_set() or provider_error is not None or provider is None:
@@ -1492,7 +1517,7 @@ class Gateway:
                         _put_upstream_bounded(('end', None))
 
                 async def downlink_sender():
-                    nonlocal speaking, timestamp, last_activity, last_output_activity
+                    nonlocal speaking, timestamp, last_activity, last_output_activity, greeting_generation
                     next_send = None
                     last_sent_at = None
                     frame_s = duration / 1000.0
@@ -1556,6 +1581,8 @@ class Gateway:
                                 last_sent_at = None
                                 last_activity = time.monotonic()
                                 await send_json('tts', state='stop', generation=gen)
+                            if greeting_generation == gen:
+                                greeting_generation = None
 
                 async def enter_warm_standby():
                     nonlocal provider, standby_mode, standby_started_at, provider_started_at, user_speech_active
@@ -1746,6 +1773,8 @@ class Gateway:
                                 counters['first_rx_audio_ms'] = round((time.monotonic() - started) * 1000, 1)
                             if _pcm_has_speech(pcm):
                                 user_speech_active = True
+                                if greeting_generation == active_generation:
+                                    await interrupt_greeting()
                             counters['input_bytes'] += len(pcm)
                             counters['input_frames'] += 1
                             ensure_provider_starting()
@@ -1804,7 +1833,7 @@ class Gateway:
                                 seen_wake_order.append(detect_wake_id)
                                 while len(seen_wake_order) > 32:
                                     seen_wake_ids.discard(seen_wake_order.popleft())
-                                if user_speech_active or user_turn_fragments or speaking:
+                                if user_speech_active or user_turn_fragments or speaking or greeting_generation is not None:
                                     counters['greeting_suppressed'] += 1
                                     continue
                                 if standby_mode:

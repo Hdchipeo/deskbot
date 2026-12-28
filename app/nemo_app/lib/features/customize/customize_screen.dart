@@ -9,7 +9,6 @@ import '../../core/services/audio_ota_sync.dart';
 import '../../core/theme/nemo_theme.dart';
 import 'calibration_card.dart';
 import 'lyrics_panel.dart';
-import 'voice_assistant_card.dart';
 import 'voice_studio_api.dart';
 import 'voice_studio_panel.dart';
 
@@ -456,42 +455,6 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
             api: VoiceStudioApi(ref.read(apiClientProvider)),
             ws: ref.watch(wsClientProvider),
             online: device.ready,
-          ),
-          const SizedBox(height: 12),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ExpansionTileTheme(
-              data: NemoTheme.customizeAccordion,
-              child: ExpansionTile(
-                tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-                title: const Text('Cách Nemo trò chuyện',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: NemoTheme.accentDeep,
-                    )),
-                subtitle: const Text('Vai trò, ngôn ngữ và luyện tiếng Anh',
-                    style: TextStyle(fontSize: 12, color: NemoTheme.inkMuted)),
-                children: [
-                  CardTheme(
-                    data: const CardThemeData(
-                      margin: EdgeInsets.zero,
-                      shape: RoundedRectangleBorder(),
-                      color: Colors.transparent,
-                      surfaceTintColor: Colors.transparent,
-                      elevation: 0,
-                    ),
-                    child: VoiceAssistantCard(
-                      key: ValueKey('voice_${device.activeDeviceId}'),
-                      deviceId: device.activeDeviceId!,
-                      online: wsConnected,
-                      api: ref.read(apiClientProvider),
-                      showPreview: false,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
           const SizedBox(height: 12),
         ],

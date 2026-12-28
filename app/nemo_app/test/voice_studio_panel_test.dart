@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +21,13 @@ class StudioFixture extends VoiceStudioApi {
   String? ackHash, ackPreset;
   bool wakeGreeting = false;
   bool degraded = false;
+  bool withPreview = true;
+  int? ackEpoch;
+  Map<String, Object> conversation = {
+    'role': 'vi_general',
+    'language': 'vi-VN',
+    'personality': ''
+  };
   final previews = <(String, bool)>[];
   bool forbidden = false;
   bool readUnavailable = false;
@@ -36,7 +42,8 @@ class StudioFixture extends VoiceStudioApi {
           'voice': 'Zephyr',
           'language': 'vi-VN',
           'dsp_profile': 'zephyr-38-8-p2-f103-v1',
-          'has_preview': true
+          'preview_version': withPreview ? 'test-verified-version' : null,
+          'has_preview': withPreview
         }),
         VoiceStudioPreset({
           'id': 'sadachbia-bypass',
@@ -45,7 +52,8 @@ class StudioFixture extends VoiceStudioApi {
           'voice': 'Sadachbia',
           'language': 'vi-VN',
           'dsp_profile': 'bypass',
-          'has_preview': true,
+          'preview_version': withPreview ? 'test-verified-version' : null,
+          'has_preview': withPreview,
         }),
       ];
 
@@ -56,6 +64,7 @@ class StudioFixture extends VoiceStudioApi {
     return VoiceStudioConfig({
       'config_version': version,
       'sound_preset_id': selected,
+      'conversation': conversation,
       'wake_greeting_enabled': wakeGreeting,
       'desired': {
         'ownership_epoch': epoch,
@@ -68,6 +77,7 @@ class StudioFixture extends VoiceStudioApi {
           ? null
           : {
               'is_current': true,
+              'ownership_epoch': ackEpoch ?? epoch,
               'snapshot_hash': ackHash,
               'preset_id': ackPreset ?? selected,
               'revision': ackPreset == null && selected == null ? null : 2,
@@ -99,6 +109,9 @@ class StudioFixture extends VoiceStudioApi {
     if (patch.containsKey('sound_preset_id')) {
       selected = patch['sound_preset_id'] as String?;
     }
+    if (patch['conversation'] case final Map<String, Object> value) {
+      conversation = value;
+    }
     if (patch.containsKey('wake_greeting_enabled')) {
       wakeGreeting = patch['wake_greeting_enabled'] == true;
     }
@@ -128,7 +141,7 @@ void main() {
           VoiceStudioPanel(deviceId: 'robot-a', api: api, ws: ws, online: true),
     ))));
     await tester.pumpAndSettle();
-    expect(find.text('Chờ áp dụng · Giọng mặc định'), findsOneWidget);
+    expect(find.textContaining('Chờ áp dụng'), findsNothing);
     expect(find.text('Áp dụng'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('voice-preset-zephyr-b')));
     await tester.pumpAndSettle();
@@ -212,13 +225,14 @@ void main() {
     await tester.tap(zephyr);
     await tester.pumpAndSettle();
     expect(calls, ['playAudioBytes']);
-    expect(api.previews.single, ('zephyr-b', false));
+    expect(api.previews.toSet(),
+        {('zephyr-b', false), ('zephyr-b', true), ('sadachbia-bypass', true)});
     await tester.tap(zephyr);
     await tester.pumpAndSettle();
     await tester.tap(zephyr);
     await tester.pumpAndSettle();
     expect(calls, ['playAudioBytes', 'setPreviewPaused', 'setPreviewPaused']);
-    expect(api.previews.length, 1);
+    expect(api.previews.length, 3);
     expect(find.text('Bản gốc'), findsNothing);
     await tester.tap(find.text('So sánh hai bản nghe'));
     await tester.pumpAndSettle();
@@ -227,17 +241,17 @@ void main() {
     expect(calls.last, 'stopPreviewAudio');
     await tester.tap(zephyr);
     await tester.pumpAndSettle();
-    expect(api.previews.last, ('zephyr-b', true));
+    expect(api.previews.length, 3);
     await tester.tap(find.text('Bản Nemo'));
     await tester.pumpAndSettle();
     await tester.tap(zephyr);
     await tester.pumpAndSettle();
-    expect(api.previews.length, 2);
+    expect(api.previews.length, 3);
     await tester.tap(sad);
     await tester.pumpAndSettle();
     expect(calls.sublist(calls.length - 2),
         ['stopPreviewAudio', 'playAudioBytes']);
-    expect(api.previews.last, ('sadachbia-bypass', true));
+    expect(api.previews.length, 3);
     expect(api.writes, isEmpty);
     await tester.pumpWidget(const SizedBox());
     await ws.live.close();
@@ -359,7 +373,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(apply, findsNothing);
     expect(draft, findsNothing);
-    expect(tester.widget<Text>(oldStatus).data, 'Đã xác nhận');
+    expect(oldStatus, findsNothing);
     expect(tester.widget<Text>(newStatus).data, 'Chờ áp dụng');
     expectAligned('sadachbia-bypass', sad);
     final pendingLayout = [
@@ -411,6 +425,68 @@ void main() {
     await ws.dispose();
   });
 
+  testWidgets(
+      'one Apply saves conversation, missing clips stay silent, and switching robots clears the draft',
+      (tester) async {
+    final api = StudioFixture()..withPreview = false;
+    final ws = StudioSocket();
+    Widget screen(String device) => MaterialApp(
+            home: Scaffold(
+                body: SingleChildScrollView(
+          child: VoiceStudioPanel(
+              key: ValueKey(device),
+              deviceId: device,
+              api: api,
+              ws: ws,
+              online: true),
+        )));
+    await tester.pumpWidget(screen('robot-a'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chưa có mẫu nghe thử'), findsNWidgets(2));
+    expect(
+        tester
+            .widget<IconButton>(
+                find.byKey(const ValueKey('voice-listen-zephyr-b')))
+            .onPressed,
+        isNull);
+    expect(api.previews, isEmpty);
+    await tester.tap(find.text('Tùy chọn giọng'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile theo ACK'), findsNothing);
+    await tester.tap(find.text('Tùy chọn giọng'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cách Nemo trò chuyện'));
+    await tester.pumpAndSettle();
+    final personality = find.widgetWithText(TextField, 'Tính cách');
+    await tester.ensureVisible(personality);
+    await tester.enterText(personality, 'Gần gũi');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Áp dụng'));
+    await tester.tap(find.text('Áp dụng'));
+    await tester.pumpAndSettle();
+    expect(api.writes.single, {
+      'expected_config_version': 1,
+      'conversation': {
+        'role': 'vi_general',
+        'language': 'vi-VN',
+        'personality': 'Gần gũi'
+      },
+    });
+    await tester.tap(find.byKey(const ValueKey('voice-preset-zephyr-b')));
+    await tester.pumpAndSettle();
+    expect(find.text('Áp dụng'), findsOneWidget);
+    await tester.pumpWidget(screen('robot-b'));
+    await tester.pumpAndSettle();
+    expect(find.text('Áp dụng'), findsNothing);
+    expect(
+        find.byKey(const ValueKey('voice-row-draft-zephyr-b')), findsNothing);
+    expect(api.writes, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    await ws.live.close();
+    await ws.connections.close();
+    await ws.dispose();
+  });
+
   testWidgets('read failure after save never restores the old Applied status',
       (tester) async {
     final api = StudioFixture()
@@ -444,7 +520,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.writes.length, 1);
     expect(find.text('Robot ngoại tuyến'), findsOneWidget);
-    expect(find.text('Chờ áp dụng'), findsOneWidget);
+    expect(find.text('Chờ áp dụng'), findsNothing);
     expect(find.text('Áp dụng'), findsNothing);
     expect(find.textContaining('Chưa kết nối được dịch vụ'), findsOneWidget);
     await tester.pumpWidget(screen(online: true));
@@ -471,7 +547,8 @@ void main() {
     await ws.dispose();
   });
 
-  testWidgets('wake greeting defaults OFF, patches with version, and awaits ACK',
+  testWidgets(
+      'wake greeting defaults OFF, patches with version, and awaits ACK',
       (tester) async {
     final api = StudioFixture()
       ..selected = 'zephyr-b'
@@ -486,6 +563,8 @@ void main() {
         ),
       ),
     ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cách Nemo trò chuyện'));
     await tester.pumpAndSettle();
 
     final sw = find.byKey(const ValueKey('voice-wake-greeting-switch'));
@@ -530,6 +609,8 @@ void main() {
         ),
       ),
     ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cách Nemo trò chuyện'));
     await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(sw).value, isFalse);
 

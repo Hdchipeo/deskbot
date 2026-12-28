@@ -1,7 +1,8 @@
 // Nemo Voice Gateway Control Plane (D1-backed config, HMAC device tokens, dev quotas, metadata usage).
 // Never returns provider API keys or device tokens in HTTP responses.
-import { issueVoiceSnapshot, acknowledgeVoiceSnapshot, notifyVoiceConfig } from "./voice_studio.mjs";
-import { isDeviceIdAllowedForVoiceStudio, voiceStudioUnavailableResp } from "./voice_studio_beta_gate.mjs";
+import { issueVoiceSnapshot, acknowledgeVoiceSnapshot, findOwnedDesired, notifyVoiceConfig } from "./voice_studio.mjs";
+import { MAX_CUSTOM_PROMPT_CHARS, sanitizeCustomPrompt } from "./voice_conversation.mjs";
+import { isDeviceAllowedForVoiceStudio, isDeviceIdAllowedForVoiceStudio, voiceStudioUnavailableResp } from "./voice_studio_beta_gate.mjs";
 
 const DEVICE_ID_RE = /^[a-z0-9][a-z0-9-]{2,22}$/;
 const LANG_RE = /^[a-z]{2,3}-[A-Z]{2}$/;
@@ -13,7 +14,7 @@ const TRANSCRIPT_ID_RE = /^[a-zA-Z0-9_.:-]{8,96}$/;
 const MAX_TRANSCRIPTS_PER_DEVICE = 200;
 const MAX_CHAT_INPUT_CHARS = 1000;
 const MAX_CHAT_DAILY_MESSAGES = 100;
-const MAX_CUSTOM_PROMPT_CHARS = 500;
+
 const VOICE_CATALOG = {
   version: 1,
   voices: ["", "Puck", "Aoede", "Kore", "Charon", "Fenrir", "Leda", "Zephyr", "Autonoe", "Sadachbia"],
@@ -27,14 +28,6 @@ const CHAT_AI_MODELS = [
 const PRESETS = new Set(["vi_general", "english_practice"]);
 const MODES = new Set(["xiaozhi", "nemo_pilot"]);
 const PROVIDERS = new Set(["gemini"]);
-
-function sanitizeCustomPrompt(raw) {
-  if (typeof raw !== "string") return "";
-  return raw
-    .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "")
-    .trim()
-    .slice(0, MAX_CUSTOM_PROMPT_CHARS);
-}
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -299,11 +292,19 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   const day = currentDayKey();
   const policy = await loadPolicy(db, env);
   let current = await loadDeviceConfig(db, deviceId);
+  const studioEnabled = !admin && isDeviceAllowedForVoiceStudio(env, device);
+  const studioVoice = async () => {
+    if (!studioEnabled) return null;
+    const desired = await findOwnedDesired(db, device);
+    return desired?.config_json ? JSON.parse(desired.config_json).voice : null;
+  };
+  const legacyView = (config, voice) => voice ? { ...config, voice } : config;
 
   if (request.method === "GET") {
     const usage = await loadTodayUsage(db, day, deviceId);
+    const voice = await studioVoice();
     if (!admin && !await voiceOwnerStillCurrent(db, device)) return errResp("Device not found or forbidden", 403);
-    return json({ ok: true, day, config: sanitizeConfig(current, policy, usage) });
+    return json({ ok: true, day, config: sanitizeConfig(legacyView(current, voice), policy, usage) });
   }
 
   if (!["PUT", "PATCH"].includes(request.method)) {
@@ -403,10 +404,27 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   for (let attempt = 0; attempt < 3; attempt++) {
     if (expected !== undefined && current.config_version !== expected) break;
     const value = { ...current, ...changes };
+    const managedVoice = await studioVoice();
+    if (managedVoice) {
+      value.voice = current.voice;
+      // Unversioned clients send a complete form, potentially from before a Studio edit.
+      if (expected === undefined) {
+        value.mode = current.mode;
+        value.language = current.language;
+        value.preset = current.preset;
+        value.custom_prompt = current.custom_prompt;
+        value.wake_greeting_enabled = current.wake_greeting_enabled;
+      }
+    }
     // Old apps display unknown voices as Default and send that value on unrelated saves.
     if (!admin && expected === undefined && changes.voice === "" &&
         VOICE_CATALOG.trial_voices.includes(current.voice)) {
       value.voice = current.voice;
+    }
+    if (managedVoice && !rotateToken &&
+        Object.keys(changes).every(field => value[field] === current[field])) {
+      next = current;
+      break;
     }
     next = await db.prepare(
       `INSERT INTO device_voice_configs
@@ -487,14 +505,15 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   }
 
   const usage = await loadTodayUsage(db, day, deviceId);
+  const effectiveVoice = await studioVoice();
   if (!admin && !await voiceOwnerStillCurrent(db, device)) return errResp("Device not found or forbidden", 403);
-  if (!admin) await notifyVoiceConfig(env, deviceId, device.ownership_version);
+  if (!admin && next !== current) await notifyVoiceConfig(env, deviceId, device.ownership_version);
   return json({
     ok: true,
     day,
     pushed,
     ...(pushError ? { push_error: pushError } : {}),
-    config: sanitizeConfig(next, policy, usage),
+    config: sanitizeConfig(legacyView(next, effectiveVoice), policy, usage),
   });
 }
 

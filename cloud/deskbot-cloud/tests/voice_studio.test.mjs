@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -70,7 +71,8 @@ async function fixture(t) {
       async put(key, bytes) { objects.set(key, bytes.slice()); },
       async get(key) {
         const bytes = objects.get(key);
-        return bytes ? { body: bytes.slice(), arrayBuffer: async () => bytes.slice().buffer } : null;
+        return typeof bytes === "string" ? { json: async () => JSON.parse(bytes) } :
+          bytes ? { body: bytes.slice(), arrayBuffer: async () => bytes.slice().buffer } : null;
       },
     },
   };
@@ -238,8 +240,8 @@ test("legacy chat finishing after transfer cannot persist or return the old owne
   assert.deepEqual((await check(f.owner(f.b, `/api/v1/devices/${A}/voice-transcripts`))).messages, []);
 });
 
-function wav(sample = 1024) {
-  const data = Buffer.alloc(44 + 4800);
+function wav(sample = 1024, frames = 2400) {
+  const data = Buffer.alloc(44 + frames * 2);
   data.write("RIFF");
   data.writeUInt32LE(data.length - 8, 4);
   data.write("WAVEfmt ", 8);
@@ -256,65 +258,97 @@ function wav(sample = 1024) {
   return new Uint8Array(data);
 }
 
-test("preview isolates draft WAVs, coalesces cache misses, caps quota and rechecks ownership", async t => {
+const sha = bytes => createHash("sha256").update(bytes).digest("hex");
+
+function pairRequest({ revision = 2, raw = wav(1024, 12000), processed = wav(2048, 12000),
+    voice = "Zephyr", source = sha(raw) } = {}) {
+  const manifest = {
+    preset_id: draft.id, provider: "gemini_live", model: "gemini-live-1",
+    voice, language: "vi-VN", persona: "nemo_youthful_v1",
+    profile: ZEPHYR_PROFILE, source_sha256: source, dsp_worker_sha256: "a".repeat(64),
+    raw: { sha256: sha(raw), frames: 12000, peak_pcm16: 1024, clipped_samples: 0 },
+    processed: { sha256: sha(processed), frames: 12000, peak_pcm16: 2048, clipped_samples: 0 },
+  };
+  const body = new FormData();
+  body.set("manifest", JSON.stringify(manifest));
+  body.set("raw", new Blob([raw], {type:"audio/wav"}), "raw.wav");
+  body.set("processed", new Blob([processed], {type:"audio/wav"}), "processed.wav");
+  return new Request("https://test.example" + draftPath("preview-pair"), {
+    method:"PUT", headers:{"If-Match":String(revision)}, body,
+  });
+}
+
+test("unverified WAVs stay admin-only; cache import validates provenance, checksums and clipping", async t => {
   const f = await fixture(t);
-  const adminPreview = (method, action, body, headers) => handleAdminStudioPreview(
-    request(draftPath(action), method, body, headers), f.env, draft.id, action);
-  const ownerPreview = (params, deps, device = { device_id: A, owner_user_id: "owner-a", ownership_version: 1 }) =>
-    handleOwnerStudioPreview(request(studio(A) + "/preview", "POST", params), f.env, device, deps);
-  const rawHeader = version => ({ "If-Match": String(version), "X-Voice-Sample-Version": "p1a-fixture-01" });
-  const wavBytes = async response => {
+  const adminPreview = (method, action, body, headers, deps) => handleAdminStudioPreview(
+    request(draftPath(action), method, body, headers), f.env, draft.id, action, deps);
+  const upload = options => handleAdminStudioPreview(pairRequest(options), f.env, draft.id, "preview-pair");
+  const rawHeader = { "If-Match":"1", "X-Voice-Sample-Version":"old-local-tts" };
+  const audition = (headers, body) => f.owner(headers, studio(A)+"/preview", "POST", body);
+  const selected = { preset_id:draft.id, revision:2 };
+  await check(f.admin(ADMIN, "POST", draft), 201);
+  await check(adminPreview("PUT", "draft-raw", wav(), rawHeader));
+  await check(adminPreview("PUT", "draft-raw", wav(), rawHeader), 409);
+  await publish(f, 2);
+  await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version:1, sound_preset_id:draft.id }));
+  assert.equal((await check(f.owner(f.a, "/api/v1/voice/presets"))).presets[0].has_preview, false);
+  await check(audition(f.a, selected), 404);
+  await check(upload({revision:1}), 409);
+  await check(upload({voice:"Sadachbia"}), 400);
+  await check(upload({source:"a".repeat(64)}), 400);
+  await check(upload({raw:wav(-32768, 12000)}), 400);
+  await check(upload());
+  const preset = (await check(f.owner(f.a, "/api/v1/voice/presets"))).presets[0];
+  assert.equal(preset.has_preview, true);
+  assert.match(preset.preview_version, /^[a-f0-9]{64}$/);
+  await check(audition(f.b, selected), 403);
+  await check(audition(f.a, {...selected, revision:1}), 409);
+  await check(audition(f.a, {...selected, pitch:3}), 400);
+  for (const [body, expected] of [
+    [{...selected, pitch:0, formant:1}, wav(1024, 12000)],
+    [{...selected, variant:"processed"}, wav(2048, 12000)],
+    [{}, wav(2048, 12000)],
+  ]) {
+    const response = await audition(f.a, body);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("Cache-Control"), "private, no-store");
-    return new Uint8Array(await response.arrayBuffer());
-  };
+    assert.equal(response.headers.get("X-Voice-Sample-SHA256"), sha(expected));
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), expected);
+  }
+  assert.equal(f.sqlite.prepare("SELECT count(*) AS n FROM voice_studio_preview_quota WHERE actor LIKE 'owner:%'").get().n, 0);
+  const key = [...f.objects.keys()].find(key => key.includes(sha(wav(2048,12000))));
+  f.objects.set(key, wav(1024,12000));
+  await check(audition(f.a, selected), 404);
+});
 
+test("admin draft DSP keeps its quota and does not use the published owner A/B pair", async t => {
+  const f = await fixture(t);
   await check(f.admin(ADMIN, "POST", draft), 201);
-  await check(adminPreview("PUT", "draft-raw", new Uint8Array([1, 2]), rawHeader(1)), 400);
-  await check(adminPreview("PUT", "draft-raw", wav(), rawHeader(1)));
-  await check(adminPreview("PUT", "draft-raw", wav(), rawHeader(1)), 409);
-  assert.deepEqual(await wavBytes(await adminPreview("POST", "draft-preview", { expected_version: 2, pitch: 0, formant: 1 })), wav());
-  await check(f.owner(f.b, studio(A) + "/preview", "POST", {}), 403);
-  await check(f.owner(f.a, studio(A) + "/preview", "POST", { pitch: 0 }), 404);
-  await publish(f, 2);
-  await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version: 1, sound_preset_id: draft.id }));
-  assert.deepEqual(await wavBytes(await f.owner(f.a, studio(A) + "/preview", "POST", { pitch: 0, formant: 1 })), wav());
-  await check(adminPreview("PUT", "draft-raw", wav(2048), rawHeader(3)));
-  assert.deepEqual(await wavBytes(await f.owner(f.a, studio(A) + "/preview", "POST", { pitch: 0, formant: 1 })), wav());
-  await check(f.owner(f.a, studio(A) + "/preview", "POST", { raw_key: [...f.objects.keys()].at(-1) }), 400);
-  await check(f.owner(f.b, studio(B) + "/preview", "POST", {}), 404);
-
-  let runs = 0;
-  let start, release;
-  const entered = new Promise(resolve => { start = resolve; });
+  const preview = (action, method, body, headers, deps) => handleAdminStudioPreview(
+    request(draftPath(action), method, body, headers), f.env, draft.id, action, deps);
+  await check(preview("draft-raw", "PUT", wav(), {"If-Match":"1", "X-Voice-Sample-Version":"admin-audition"}));
+  let entered, release, runs = 0;
+  const started = new Promise(resolve => { entered = resolve; });
   const hold = new Promise(resolve => { release = resolve; });
   const render = async (_env, input, params) => {
-    runs++;
     assert.deepEqual(input, wav());
-    assert.deepEqual(params, { pitch: 2, formant: 1.03 });
-    start();
+    assert.deepEqual(params, {pitch:2, formant:1.03});
+    runs++;
+    entered();
     await hold;
-    return wav(3072);
+    return wav(2048);
   };
-  const first = ownerPreview({}, { render });
-  await entered;
-  await check(ownerPreview({}, { render }), 202);
+  const first = preview("draft-preview", "POST", {expected_version:2}, undefined, {render});
+  await started;
+  await check(preview("draft-preview", "POST", {expected_version:2}, undefined, {render}), 202);
   release();
-  assert.deepEqual(await wavBytes(await first), wav(3072));
-  assert.deepEqual(await wavBytes(await ownerPreview({}, { render })), wav(3072));
+  assert.equal((await first).status, 200);
+  const ready = await preview("draft-preview", "POST", {expected_version:2}, undefined, {render});
+  assert.equal(ready.status, 200);
+  assert.deepEqual(new Uint8Array(await ready.arrayBuffer()), wav(2048));
   assert.equal(runs, 1);
-
-  f.sqlite.exec("UPDATE voice_studio_preview_quota SET used=60 WHERE actor='owner:owner-a'");
-  await check(ownerPreview({ pitch: 3 }, { render }), 429);
-  assert.deepEqual(await wavBytes(await ownerPreview({}, { render })), wav(3072));
-  assert.equal(runs, 1);
-  f.sqlite.exec("DELETE FROM voice_studio_preview_quota WHERE actor='owner:owner-a'");
-  await check(ownerPreview({ pitch: 3 }, { render: async () => { throw Error("renderer down"); } }), 503);
-  assert.equal([...f.objects.keys()].filter(key => key.includes("/processed/")).length, 1);
-  await check(ownerPreview({ pitch: 3 }, { render: async () => {
-    f.sqlite.prepare("UPDATE devices SET owner_user_id='owner-b' WHERE device_id=?").run(A);
-    return wav(4096);
-  } }), 403);
+  f.sqlite.exec("UPDATE voice_studio_preview_quota SET used=120 WHERE actor='admin:processed'");
+  await check(preview("draft-preview", "POST", {expected_version:2, pitch:3}, undefined, {render}), 429);
 });
 
 test("admin audition settings are versioned while the live profile stays approved", async t => {
@@ -347,30 +381,48 @@ test("admin audition settings are versioned while the live profile stays approve
   assert.equal(next.dsp_profile, "bypass");
 });
 
-test("owner audition requires an exact active publication and reauthorizes after rendering", async t => {
+test("owner preview reauthorizes after a cached read", async t => {
   const f = await fixture(t);
-  const path = studio(A) + "/preview";
+  const path = studio(A)+"/preview";
   await check(f.admin(ADMIN, "POST", draft), 201);
-  await check(handleAdminStudioPreview(request(draftPath("draft-raw"), "PUT", wav(),
-    { "If-Match": "1", "X-Voice-Sample-Version": "p3-fixture" }), f.env, draft.id, "draft-raw"));
-  const input = { preset_id: draft.id, revision: 2, pitch: 0, formant: 1 };
-  await check(f.owner(f.a, path, "POST", input), 409);
-  await publish(f, 2);
-  await check(f.owner(f.b, path, "POST", input), 403);
-  const raw = await f.owner(f.a, path, "POST", input);
-  assert.equal(raw.status, 200);
-  assert.deepEqual(new Uint8Array(await raw.arrayBuffer()), wav());
-  await check(f.owner(f.a, path, "POST", { ...input, revision: 1 }), 409);
-  await check(f.owner(f.a, path, "POST", { ...input, revision: null }), 400);
-  const response = await handleOwnerStudioPreview(
-    request(path, "POST", { preset_id: draft.id, revision: 2 }), f.env,
-    { device_id: A, owner_user_id: "owner-a", ownership_version: 1 },
-    { render: async () => {
+  await check(f.owner(f.a, path, "POST", {preset_id:draft.id, revision:1}), 409);
+  await publish(f, 1);
+  await check(handleAdminStudioPreview(pairRequest({revision:1}), f.env, draft.id, "preview-pair"));
+  const get = f.env.SD_STAGING.get;
+  f.env.SD_STAGING.get = async key => {
+    const result = await get(key);
+    if (key.endsWith(".wav")) {
       f.sqlite.prepare("UPDATE devices SET owner_user_id='owner-b' WHERE device_id=?").run(A);
-      return wav(2048);
-    } },
-  );
-  await check(response, 403);
+    }
+    return result;
+  };
+  await check(handleOwnerStudioPreview(request(path, "POST", {preset_id:draft.id, revision:1}), f.env,
+    {device_id:A, owner_user_id:"owner-a", ownership_version:1}), 403);
+});
+
+test("single Studio write applies conversation while a stale legacy full form preserves it and the voice", async t => {
+  const f = await fixture(t);
+  await check(f.admin(ADMIN, "POST", draft), 201);
+  await publish(f);
+  const legacy = `/api/v1/devices/${A}/voice-config`;
+  await check(f.owner(f.a, studio(A), "PATCH", {expected_config_version:1, sound_preset_id:draft.id,
+    conversation:{role:"english_practice", language:"vi-VN", personality:"gần gũi"}}));
+  await check(f.owner(f.a, studio(A), "PATCH", {expected_config_version:1,
+    conversation:{role:"vi_general", language:"vi-VN", personality:""}}), 409);
+  await check(f.owner(f.a, legacy, "PUT", {
+    mode:"xiaozhi", preset:"vi_general", language:"vi-VN", voice:"Sadachbia", custom_prompt:"stale",
+  }));
+  const settings = await check(f.owner(f.a, studio(A)));
+  assert.equal(settings.config_version, 2);
+  assert.equal(settings.desired.voice, "Zephyr");
+  assert.equal(settings.desired.language, "en-US");
+  assert.equal(settings.desired.dsp_profile, "bypass");
+  assert.equal(settings.mode, "nemo_pilot");
+  assert.deepEqual(settings.conversation, {role:"english_practice", language:"vi-VN", personality:"gần gũi"});
+  assert.equal(settings.applied, null);
+  const old = await check(f.owner(f.a, legacy));
+  assert.equal(old.config.voice, "Zephyr");
+  assert.equal(old.config.preset, "english_practice");
 });
 
 test("wake_greeting_enabled syncs through revision/ACK snapshot hash and resets on owner transfer", async t => {
@@ -392,7 +444,10 @@ test("wake_greeting_enabled syncs through revision/ACK snapshot hash and resets 
   await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version: 99, wake_greeting_enabled: true }), 409);
 
   // Enable wake greeting -> changes snapshot_hash so prior ACK is no longer current.
-  const patched = await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version: 1, wake_greeting_enabled: true }));
+  const patched = await check(f.owner(f.a, studio(A), "PATCH", {
+    expected_config_version: 1, wake_greeting_enabled: true, sound_preset_id: draft.id,
+    conversation: { role: "vi_general", language: "vi-VN", personality: "Gần gũi" },
+  }));
   assert.equal(patched.wake_greeting_enabled, true);
   assert.equal(patched.config_version, 2);
 
@@ -409,6 +464,22 @@ test("wake_greeting_enabled syncs through revision/ACK snapshot hash and resets 
   await check(f.ack(authOn.snapshot, "studio_wg02"));
   assert.equal((await check(f.owner(f.a, studio(A)))).applied.is_current, true);
 
+  const oldPath = `/api/v1/devices/${A}/voice-config`;
+  await check(f.owner(f.a, oldPath, "PUT", { wake_greeting_enabled: false, voice:"Sadachbia" }));
+  assert.equal((await check(f.owner(f.a, studio(A)))).wake_greeting_enabled, true);
+
+  await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version: 2, wake_greeting_enabled: false }));
+  const off = await check(f.owner(f.a, studio(A)));
+  assert.equal(off.applied.is_current, false);
+  assert.equal(off.sound_preset_id, draft.id);
+  assert.equal(off.conversation.personality, "Gần gũi");
+  await check(f.ack(authOn.snapshot, "studio_wg02"), 409);
+  const authOffAgain = await check(f.authorize(A, "studio_wg03"));
+  assert.equal(authOffAgain.snapshot.wake_greeting_enabled, false);
+  await check(f.ack(authOffAgain.snapshot, "studio_wg03"));
+  assert.equal((await check(f.owner(f.a, studio(A)))).applied.is_current, true);
+
+  await check(f.owner(f.a, studio(A), "PATCH", { expected_config_version: 3, wake_greeting_enabled: true }));
   // Ownership transfer resets wake_greeting_enabled back to OFF (0).
   f.sqlite.prepare("UPDATE devices SET owner_user_id='owner-b', ownership_version=2 WHERE device_id=?").run(A);
   const afterTransfer = await check(f.owner(f.b, studio(A)));

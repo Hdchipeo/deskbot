@@ -2063,6 +2063,57 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_user_pcm_interrupts_wake_greeting_without_explicit_abort(self):
+        import math, struct
+
+        class LongGreeting(MockProvider):
+            async def trigger_wake_greeting(self, wake_word='Nemo', wake_id=''):
+                await self._emit_mock_turn(tone_ms=1600, include_stt=False)
+
+        provider = LongGreeting(auto_trigger_frames=100)
+        gw, srv, url = await self._start(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10,
+                   wake_greeting_enabled=True, tts_start_lead_ms=0, pacing_enabled=True),
+            factory=lambda: provider,
+        )
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wake_pcm_001')
+                sid = hello['session_id']
+                await ws.send(json.dumps({'session_id':sid, 'type':'listen', 'state':'detect',
+                                          'wake_id':'wake_pcm_001'}))
+                async with asyncio.timeout(2):
+                    while not isinstance(await ws.recv(), bytes):
+                        pass
+                with Codec(16000, True) as enc:
+                    pcm = b''.join(struct.pack('<h', int(6000 * math.sin(i * .127))) for i in range(960))
+                    await ws.send(pack_frame(2, enc.encode(pcm), 0))
+                async with asyncio.timeout(.25):
+                    while True:
+                        event = await ws.recv()
+                        if isinstance(event, str) and json.loads(event).get('state') == 'stop':
+                            break
+                with self.assertRaises(TimeoutError):
+                    await asyncio.wait_for(ws.recv(), .16)
+                self.assertEqual(provider.received, len(pcm))
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_greeting_rotates_short_preset_lines(self):
+        from nemo_gateway.providers import WAKE_LINES
+        for voice in ('Zephyr', 'Sadachbia'):
+            adapter = GeminiProvider('fixture', voice=voice)
+            prompts = []
+            async def collect(payload):
+                prompts.append(payload['clientContent']['turns'][0]['parts'][0]['text'])
+            adapter._send = collect
+            for wake in range(3):
+                await adapter.trigger_wake_greeting(wake_id=f'wake_{wake:03}')
+            self.assertEqual(len(set(prompts)), 3)
+            self.assertTrue(all('The user is not Nemo' in prompt for prompt in prompts))
+            self.assertTrue(all(any(line in prompt for prompt in prompts) for line in WAKE_LINES[voice]))
+
     async def test_warm_ws_standby_closes_paid_provider_on_idle(self):
         created = []
 

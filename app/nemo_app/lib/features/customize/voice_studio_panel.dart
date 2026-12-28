@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/network/ws_client.dart';
 import '../../core/theme/nemo_theme.dart';
+import 'voice_assistant_card.dart';
 import 'voice_preview_player.dart';
 import 'voice_studio_api.dart';
 
@@ -39,12 +40,23 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   String? _presetId, _override, _notice, _readError;
   ({int version, String? presetId})? _savedAwaitingRead;
   bool _wakeGreeting = false;
-  bool _presetEdited = false, _overrideEdited = false, _wakeGreetingEdited = false;
+  bool _presetEdited = false,
+      _overrideEdited = false,
+      _wakeGreetingEdited = false;
   bool _visible = false, _foreground = true, _busy = false, _reload = false;
-  bool _accessLost = false, _loadingAudio = false;
-  int? _editVersion, _playing, _paused;
+  bool _accessLost = false, _legacy = false;
+  final _personalityController = TextEditingController();
+  VoiceConversation _conversation =
+      (role: 'vi_general', language: 'vi-VN', personality: '');
+  int? _editVersion, _lastSavedVersion, _playing, _paused;
   int _playGeneration = 0;
-  final Map<bool, Uint8List> _clips = {};
+  final Map<String, Map<bool, Uint8List>> _previewCache = {};
+  final Set<String> _previewAttempted = {}, _previewLoading = {};
+  Map<bool, Uint8List> get _clips => _audition == null
+      ? const {}
+      : _previewCache[_sampleKey(_audition!)] ?? const {};
+  String _sampleKey(VoiceStudioPreset p) =>
+      '${p.id}:${p.revision}:${p.previewVersion}';
   VoiceStudioPreset? _audition;
   bool _compare = false, _raw = false;
 
@@ -100,22 +112,35 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     WidgetsBinding.instance.removeObserver(this);
     _scope.cancel();
     _clearAudio();
+    _personalityController.dispose();
     _events?.cancel();
     _connection?.cancel();
     _poll?.cancel();
     super.dispose();
   }
 
-  bool get _dirty => _presetEdited || _overrideEdited || _wakeGreetingEdited;
+  bool get _conversationEdited =>
+      _config != null && _conversation != _config!.conversation;
+  bool get _dirty =>
+      _presetEdited ||
+      _overrideEdited ||
+      _conversationEdited ||
+      _wakeGreetingEdited;
   bool get _canEdit => !_busy && _savedAwaitingRead == null;
 
   void _clearAudio() {
-    _previewRequest?.cancel();
-    _loadingAudio = false;
-    _clips.clear();
     _audition = null;
     _compare = _raw = false;
     _stopPlayback();
+  }
+
+  void _resetPreviewCache() {
+    _previewRequest?.cancel();
+    _previewRequest = null;
+    _previewCache.clear();
+    _previewAttempted.clear();
+    _previewLoading.clear();
+    _clearAudio();
   }
 
   void _stopPlayback() {
@@ -131,12 +156,18 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     _wakeGreeting = config.wakeGreetingEnabled;
     _presetEdited = _overrideEdited = _wakeGreetingEdited = false;
     _editVersion = config.version;
+    _conversation = config.conversation;
+    if (_personalityController.text != _conversation.personality) {
+      _personalityController.text = _conversation.personality;
+    }
   }
 
   VoiceStudioPreset? _findPreset(Object? id, [Object? revision]) {
     for (final preset in _catalog) {
-      if (preset.id == id && (revision == null || preset.revision == revision))
+      if (preset.id == id &&
+          (revision == null || preset.revision == revision)) {
         return preset;
+      }
     }
     return null;
   }
@@ -159,6 +190,8 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       final previous = _config;
       final audition = _audition;
       final awaiting = _savedAwaitingRead;
+      final hadEdits = _dirty;
+      final conversationEdited = _conversationEdited;
       if (awaiting != null &&
           previous?.epoch == config.epoch &&
           config.version < awaiting.version) {
@@ -166,47 +199,58 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       }
       setState(() {
         _accessLost = false;
+        _legacy = false;
         _readError = null;
         _config = config;
         _catalog = presets;
         _savedAwaitingRead = null;
+        if (config.matchingAck) _lastSavedVersion = null;
         if (previous != null && config.epoch != previous.epoch) {
+          _lastSavedVersion = null;
           _resetDraft(config);
-          _clearAudio();
+          _resetPreviewCache();
           _notice = 'Quyền sở hữu đã thay đổi. Đã tải lại cấu hình.';
-        } else if (!_dirty) {
+        } else if (!hadEdits || awaiting != null) {
           _resetDraft(config);
         } else {
           if (!_presetEdited) _presetId = config.presetId;
           if (!_overrideEdited) _override = config.override;
+          if (!conversationEdited) {
+            _conversation = config.conversation;
+            if (_personalityController.text != _conversation.personality) {
+              _personalityController.text = _conversation.personality;
+            }
+          }
           if (!_wakeGreetingEdited) _wakeGreeting = config.wakeGreetingEnabled;
           if (conflict) _editVersion = config.version;
         }
         if (previous?.desired['snapshot_hash'] !=
                 config.desired['snapshot_hash'] ||
             (audition != null &&
-                _findPreset(audition.id, audition.revision) == null)) {
+                !presets.any((p) => _sampleKey(p) == _sampleKey(audition)))) {
           _clearAudio();
         }
-        if (conflict && _dirty) {
+        if (conflict && hadEdits) {
           _notice = 'Cấu hình đã đổi ở nơi khác. Kiểm tra rồi bấm Áp dụng lại.';
         }
       });
+      unawaited(_prefetch(presets));
     } on DioException catch (error) {
       if (!mounted || CancelToken.isCancel(error)) return;
       final status = error.response?.statusCode;
       setState(() {
         if (status == 401 || status == 403 || status == 404) {
-          _accessLost = true;
+          _legacy = status == 404;
+          _accessLost = !_legacy;
           _notice = null;
           _savedAwaitingRead = null;
-          _clearAudio();
+          _resetPreviewCache();
           _config = null;
           _catalog = [];
           _presetId = _override = null;
           _wakeGreeting = false;
           _presetEdited = _overrideEdited = _wakeGreetingEdited = false;
-          _editVersion = null;
+          _editVersion = _lastSavedVersion = null;
         }
         _readError = status == 404
             ? 'Máy chủ này chưa hỗ trợ Giọng của Nemo.'
@@ -238,6 +282,12 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       if (_presetEdited && config.pinnedRevision != null)
         'pinned_revision': null,
       if (_overrideEdited) 'dsp_override': _override,
+      if (_conversationEdited)
+        'conversation': {
+          'role': _conversation.role,
+          'language': _conversation.language,
+          'personality': _conversation.personality,
+        },
       if (_wakeGreetingEdited) 'wake_greeting_enabled': _wakeGreeting,
     };
     final savedPreset =
@@ -251,6 +301,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
       if (!mounted) return;
       setState(() {
         _presetEdited = _overrideEdited = _wakeGreetingEdited = false;
+        _lastSavedVersion = editVersion + 1;
         _savedAwaitingRead = (version: editVersion + 1, presetId: savedPreset);
       });
       await _refresh(fromSave: true);
@@ -271,19 +322,82 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
 
   String _error(int? status) => switch (status) {
         401 || 403 => 'Phiên đăng nhập hoặc quyền truy cập đã thay đổi.',
-        404 => 'Chưa có mẫu nghe cho phiên bản này.',
+        404 => 'Chưa có mẫu nghe thử',
         409 => 'Phiên bản mẫu đã đổi. Tải lại để thử lại.',
         429 => 'Đã hết hạn mức nghe thử. Hãy thử lại sau.',
         202 => 'Mẫu đang được xử lý. Hãy thử lại sau.',
         _ => 'Chưa kết nối được dịch vụ. Hãy thử lại.',
       };
 
+  bool _previewMatchesConversation(VoiceStudioPreset preset) =>
+      _conversation.role != 'english_practice' &&
+      _conversation.language == preset.language &&
+      (_config?.desired['model'] ?? 'gemini-live-1') == 'gemini-live-1';
+
   bool _usesOriginal(VoiceStudioPreset preset) =>
       preset.profile == 'bypass' ||
       (_override == 'bypass' &&
           preset.id == (_presetId ?? _config?.desired['preset_id']));
 
-  Future<void> _listen(VoiceStudioPreset preset) async {
+  List<VoiceStudioPreset> _choices(List<VoiceStudioPreset> catalog) {
+    final calm = catalog.where((preset) => preset.id == 'sadachbia-06');
+    return [
+      ...catalog.where((preset) => preset.id == 'zephyr-b'),
+      if (calm.isNotEmpty)
+        calm.first
+      else
+        ...catalog.where((preset) => preset.id == 'sadachbia-bypass').take(1),
+    ];
+  }
+
+  Future<void> _prefetch(List<VoiceStudioPreset> presets) async {
+    if (!_foreground || !_visible) return;
+    final eligible = _choices(presets)
+        .where((p) => p.hasPreview && p.previewVersion != null)
+        .toList();
+    final keys = eligible.map(_sampleKey).toSet();
+    _previewCache.removeWhere((key, _) => !keys.contains(key));
+    _previewAttempted.retainAll(keys);
+    final fresh = eligible
+        .where((p) =>
+            !_previewAttempted.contains(_sampleKey(p)) &&
+            !_previewLoading.contains(_sampleKey(p)))
+        .toList();
+    if (fresh.isEmpty) return;
+    final token = _previewRequest ??= CancelToken();
+    setState(() {
+      for (final preset in fresh) {
+        _previewAttempted.add(_sampleKey(preset));
+        _previewLoading.add(_sampleKey(preset));
+      }
+    });
+    await Future.wait(fresh.map((preset) async {
+      final key = _sampleKey(preset);
+      try {
+        final samples = await Future.wait([
+          widget.api.preview(widget.deviceId, preset, raw: true, token: token),
+          if (preset.profile != 'bypass')
+            widget.api
+                .preview(widget.deviceId, preset, raw: false, token: token),
+        ]);
+        if (mounted &&
+            !token.isCancelled &&
+            _catalog.any((item) => _sampleKey(item) == key)) {
+          setState(() =>
+              _previewCache[key] = {true: samples.first, false: samples.last});
+        }
+      } on DioException {
+        // No alternate voice or local TTS. A manual reload can retry a missing cache.
+      } finally {
+        if (mounted && !token.isCancelled) {
+          setState(() => _previewLoading.remove(key));
+        }
+      }
+    }));
+  }
+
+  void _listen(VoiceStudioPreset preset) {
+    if (!_previewCache.containsKey(_sampleKey(preset))) return;
     if (_audition?.id != preset.id || _audition?.revision != preset.revision) {
       setState(() {
         _clearAudio();
@@ -291,46 +405,12 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
         _raw = _usesOriginal(preset);
       });
     }
-    final raw = _raw;
-    if (_clips.containsKey(raw)) return _play(raw ? 0 : 1);
-    if (_loadingAudio) return;
-    final token = CancelToken();
-    _previewRequest = token;
-    setState(() {
-      _loadingAudio = true;
-      _notice = null;
-    });
-    try {
-      final sample = await widget.api
-          .preview(widget.deviceId, preset, raw: raw, token: token);
-      if (mounted &&
-          !token.isCancelled &&
-          token == _previewRequest &&
-          _foreground &&
-          _visible) {
-        setState(() => _clips[raw] = sample);
-        await _play(raw ? 0 : 1);
-      }
-    } on DioException catch (error) {
-      if (!mounted || token != _previewRequest || token.isCancelled) return;
-      setState(() => _notice = _error(error.response?.statusCode));
-      if ([401, 403, 409].contains(error.response?.statusCode)) {
-        unawaited(_refresh());
-      }
-    } finally {
-      if (mounted && token == _previewRequest) {
-        setState(() => _loadingAudio = false);
-      }
-      token.cancel();
-    }
+    unawaited(_play(_raw ? 0 : 1));
   }
 
   void _changeVariant(bool raw) {
     if (raw == _raw) return;
     setState(() {
-      _previewRequest?.cancel();
-      _previewRequest = null;
-      _loadingAudio = false;
       _stopPlayback();
       _raw = raw;
     });
@@ -403,43 +483,33 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
   Widget _voices(BuildContext context, VoiceStudioConfig config) {
     final theme = Theme.of(context);
     final awaiting = _savedAwaitingRead;
-    final ackStatus = config.status(online: true);
-    final pending = awaiting != null || ackStatus == VoiceStudioStatus.pending;
     final desiredId =
         awaiting == null ? config.desired['preset_id'] : awaiting.presetId;
     final desired = _findPreset(
         desiredId, awaiting == null ? config.desired['revision'] : null);
-    final applied = config.applied;
-    final lastAck = _findPreset(applied?['preset_id'], applied?['revision']);
+    final status = config.status(online: widget.online);
+    final pending = awaiting != null ||
+        status == VoiceStudioStatus.pending &&
+            (desiredId != null ||
+                config.applied != null ||
+                _lastSavedVersion == config.version);
     final currentLabel =
-        ackStatus == VoiceStudioStatus.original ? ackStatus.label : 'Đang dùng';
+        status == VoiceStudioStatus.original ? status.label : 'Đang dùng';
     final statuses = <String, String>{
-      if (widget.online && desired != null && !pending)
+      if (widget.online && desired != null && pending)
+        desired.id: 'Chờ áp dụng',
+      if (widget.online && desired != null && !pending && config.matchingAck)
         desired.id: currentLabel,
-      if (widget.online &&
-          pending &&
-          lastAck != null &&
-          lastAck.id != desiredId &&
-          (applied?['status'] == 'applied' || applied?['status'] == 'degraded'))
-        lastAck.id: 'Đã xác nhận',
-      if (pending && desired != null) desired.id: 'Chờ áp dụng',
     };
     final fallback = <String>[
-      if (!widget.online) 'Robot ngoại tuyến',
-      if (desired == null && (pending || widget.online))
-        if (desiredId == null)
-          pending
-              ? 'Chờ áp dụng · Giọng mặc định'
-              : 'Giọng mặc định · $currentLabel'
-        else
-          pending
-              ? 'Chờ áp dụng · Giọng đã lưu'
-              : 'Giọng đã lưu · $currentLabel',
+      if (!widget.online)
+        'Robot ngoại tuyến'
+      else if (desired == null && pending)
+        desiredId == null ? 'Chờ áp dụng · Giọng mặc định' : 'Chờ áp dụng'
+      else if (desired == null && config.matchingAck)
+        desiredId == null ? 'Giọng mặc định · $currentLabel' : currentLabel,
     ];
-    final presets = [
-      ..._catalog.where((preset) => preset.voice == 'Zephyr'),
-      ..._catalog.where((preset) => preset.voice != 'Zephyr'),
-    ];
+    final presets = _choices(_catalog);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (presets.isEmpty)
         const Padding(
@@ -481,8 +551,11 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
     final inUse =
         sync == 'Đang dùng' || sync == VoiceStudioStatus.original.label;
     final listening = _audition?.id == preset.id;
-    final loading = listening && _loadingAudio;
-    final ready = listening && _clips.containsKey(_raw);
+    final sampleKey = _sampleKey(preset);
+    final matchesConversation = _previewMatchesConversation(preset);
+    final loading = matchesConversation && _previewLoading.contains(sampleKey);
+    final ready = matchesConversation && _previewCache.containsKey(sampleKey);
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 21;
     final playing = listening && _playing != null;
     final name = _friendlyName(preset);
     final description = _description(preset);
@@ -510,6 +583,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
               name,
               if (description.isNotEmpty) description,
               if (selected) 'Đã chọn, chưa lưu',
+              if (!ready && !loading) 'Chưa có mẫu nghe thử',
               if (sync != null) sync
             ].join('. '),
             liveRegion: sync != null,
@@ -520,7 +594,7 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
               onTap: select,
               borderRadius: BorderRadius.circular(10),
               child: Container(
-                constraints: const BoxConstraints(minHeight: 56),
+                constraints: BoxConstraints(minHeight: largeText ? 94 : 56),
                 padding: EdgeInsets.fromLTRB(0, 8, sync == null ? 4 : 12, 8),
                 child: LayoutBuilder(builder: (context, constraints) {
                   final detail = theme.textTheme.bodySmall
@@ -534,11 +608,14 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(name,
-                                maxLines: 1,
+                                maxLines: largeText ? 2 : 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.titleSmall
                                     ?.copyWith(fontWeight: FontWeight.w700)),
-                            Text(description.isEmpty ? '\u200b' : description,
+                            Text(
+                                !ready && !loading
+                                    ? 'Chưa có mẫu nghe thử'
+                                    : description,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: detail),
@@ -570,12 +647,10 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                                   horizontal: inUse ? 5 : 0),
                               child: Text(sync,
                                   key: ValueKey('voice-row-sync-${preset.id}'),
-                                  maxLines: 1,
+                                  maxLines: largeText ? 2 : 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: detail?.copyWith(
-                                      color: sync == 'Đã xác nhận'
-                                          ? null
-                                          : _accentInk(context),
+                                      color: _accentInk(context),
                                       fontWeight: FontWeight.w600)),
                             ),
                           ),
@@ -592,20 +667,19 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
           key: ValueKey('voice-listen-${preset.id}'),
           tooltip: loading
               ? 'Đang tải mẫu $name'
-              : !preset.hasPreview
-                  ? 'Chưa có mẫu $name'
+              : !ready
+                  ? 'Chưa có mẫu nghe thử'
                   : playing
                       ? 'Tạm dừng $name'
-                      : ready
-                          ? 'Phát mẫu $name'
+                      : listening && _paused != null
+                          ? 'Phát tiếp $name'
                           : 'Nghe thử $name',
           style: IconButton.styleFrom(
             foregroundColor: NemoTheme.accent,
             minimumSize: const Size.square(48),
             tapTargetSize: MaterialTapTargetSize.padded,
           ),
-          onPressed:
-              preset.hasPreview && !loading ? () => _listen(preset) : null,
+          onPressed: ready && !loading ? () => _listen(preset) : null,
           icon: loading
               ? const SizedBox.square(
                   dimension: 17,
@@ -667,6 +741,18 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                   fontWeight: FontWeight.w600,
                   color: _accentInk(context))),
           children: [
+            if (config.provider case final String provider)
+              ListTile(title: const Text('Provider'), subtitle: Text(provider)),
+            if (config.desired['snapshot_hash'] case final String hash)
+              ListTile(
+                  title: const Text('Snapshot hash'),
+                  subtitle: SelectableText(hash)),
+            if (config.desired['model'] case final String model)
+              ListTile(title: const Text('Model'), subtitle: Text(model)),
+            if (config.desired['voice_persona'] case final String persona)
+              ListTile(
+                  title: const Text('Persona kỹ thuật'),
+                  subtitle: Text(persona)),
             if (config.desired['voice'] case final String voice
                 when voice.isNotEmpty)
               ListTile(
@@ -682,10 +768,10 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                 subtitle: Text(config.matchingAck
                     ? 'ACK hiện hành'
                     : 'Chưa có ACK hiện hành')),
-            if (config.applied?['actual_dsp'] case final String profile)
+            if (config.matchingAck && config.applied?['actual_dsp'] is String)
               ListTile(
                   title: const Text('Profile theo ACK'),
-                  subtitle: Text(profile)),
+                  subtitle: Text(config.applied!['actual_dsp'] as String)),
             SwitchListTile(
               title: const Text('Luôn dùng bản gốc'),
               value: _override == 'bypass',
@@ -712,13 +798,116 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
             ListTile(
                 title: const Text('Tải lại giọng Nemo'),
                 enabled: !_busy,
-                onTap: _refresh),
+                onTap: () {
+                  _previewAttempted.retainAll(_previewCache.keys.toSet());
+                  _refresh();
+                }),
+          ],
+        ),
+      );
+
+  Widget _conversationOptions(BuildContext context) => ExpansionTileTheme(
+        data: NemoTheme.customizeAccordion,
+        child: ExpansionTile(
+          title: const Text('Cách Nemo trò chuyện'),
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(bottom: 8),
+          children: [
+            SwitchListTile(
+              key: const ValueKey('voice-wake-greeting-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Lời chào khi đánh thức'),
+              subtitle: const Text(
+                'Nemo chào ngắn khi đánh thức; nói tiếp để cắt lời ngay',
+              ),
+              value: _wakeGreeting,
+              onChanged: !_canEdit
+                  ? null
+                  : (enabled) => setState(() {
+                        _wakeGreeting = enabled;
+                        _wakeGreetingEdited =
+                            _wakeGreeting != _config?.wakeGreetingEnabled;
+                      }),
+            ),
+            DropdownButtonFormField<String>(
+              key: ValueKey(('role', _conversation.role)),
+              initialValue: _conversation.role,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Vai trò'),
+              items: const [
+                DropdownMenuItem(
+                    value: 'vi_general', child: Text('Trò chuyện tự nhiên')),
+                DropdownMenuItem(
+                    value: 'english_practice', child: Text('Luyện tiếng Anh')),
+              ],
+              onChanged: !_canEdit
+                  ? null
+                  : (role) {
+                      if (role == null) return;
+                      setState(() {
+                        _clearAudio();
+                        _conversation = (
+                          role: role,
+                          language: _conversation.language,
+                          personality: _conversation.personality
+                        );
+                      });
+                    },
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              key: ValueKey(
+                  ('lang', _conversation.role, _conversation.language)),
+              initialValue: _conversation.role == 'english_practice'
+                  ? 'en-US'
+                  : _conversation.language,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Ngôn ngữ'),
+              items: const [
+                DropdownMenuItem(value: 'vi-VN', child: Text('Tiếng Việt')),
+                DropdownMenuItem(value: 'en-US', child: Text('Tiếng Anh')),
+              ],
+              onChanged: !_canEdit || _conversation.role == 'english_practice'
+                  ? null
+                  : (language) {
+                      if (language == null) return;
+                      setState(() {
+                        _clearAudio();
+                        _conversation = (
+                          role: _conversation.role,
+                          language: language,
+                          personality: _conversation.personality
+                        );
+                      });
+                    },
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _personalityController,
+              readOnly: !_canEdit,
+              maxLength: 500,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Tính cách'),
+              onChanged: (text) => setState(() => _conversation = (
+                    role: _conversation.role,
+                    language: _conversation.language,
+                    personality: text
+                  )),
+            ),
           ],
         ),
       );
 
   @override
   Widget build(BuildContext context) {
+    if (_legacy) {
+      return VoiceAssistantCard(
+        deviceId: widget.deviceId,
+        online: widget.online,
+        api: widget.api.client,
+        showPreview: false,
+      );
+    }
     final config = _config;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -753,22 +942,9 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                           ?.copyWith(color: colors.onSurfaceVariant))),
             ),
           if (config != null) ...[
-            SwitchListTile(
-              key: const ValueKey('voice-wake-greeting-switch'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Lời chào khi đánh thức'),
-              subtitle: const Text(
-                'Nemo chào ngắn khi đánh thức; nói tiếp để cắt lời ngay',
-              ),
-              value: _wakeGreeting,
-              onChanged: !_canEdit
-                  ? null
-                  : (enabled) => setState(() {
-                        _wakeGreeting = enabled;
-                        _wakeGreetingEdited =
-                            _wakeGreeting != config.wakeGreetingEnabled;
-                      }),
-            ),
+            if (_audition case final preset? when !_usesOriginal(preset))
+              _comparison(context, preset),
+            _conversationOptions(context),
             AnimatedSize(
               alignment: Alignment.topCenter,
               duration: MediaQuery.disableAnimationsOf(context)
@@ -802,8 +978,6 @@ class _VoiceStudioPanelState extends State<VoiceStudioPanel>
                         ])
                   : const SizedBox.shrink(),
             ),
-            if (_audition case final preset? when !_usesOriginal(preset))
-              _comparison(context, preset),
             _advanced(context, config),
           ] else if (_readError != null && !_accessLost)
             Align(
