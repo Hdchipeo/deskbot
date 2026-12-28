@@ -91,6 +91,9 @@ class Config:
     idle_seconds: int = 20
     speaking_stall_seconds: float = 12.0
     ws_send_timeout_s: float = 4.0
+    final_transcript_attempts: int = 3
+    final_transcript_timeout_s: float = 1.5
+    final_transcript_backoff_s: float = 0.25
     language: str = 'vi-VN'
     device_allowlist: tuple[str, ...] = ()
     pacing_enabled: bool = True
@@ -106,6 +109,15 @@ class Config:
     voice_persona: str = ''
     dsp_worker: str = ''
     dsp_devices: tuple[str, ...] = ()
+
+    @property
+    def final_transcript_drain_timeout_s(self) -> float:
+        retry_budget = (
+            self.final_transcript_attempts * self.final_transcript_timeout_s
+            + max(0, self.final_transcript_attempts - 1) * self.final_transcript_backoff_s
+            + 1.5
+        )
+        return max(6.5, retry_budget)
 
     @classmethod
     def env(cls):
@@ -555,6 +567,10 @@ class Gateway:
         last_activity = started
         last_output_activity = started
         speaking = False
+        emit_tts_stop_once = None
+        speaking_turn_id = 0
+        stop_sent_turns = set()
+        stop_sent_order = deque()
         close_reason = 'client_close'
         authorized_device_id = ''
         control_authorized = False
@@ -719,21 +735,23 @@ class Gateway:
                 item = await transcript_queue.get()
                 if item is None:
                     break
-                attempts = 3 if item.get('final') else 1
+                is_final = bool(item.get('final'))
+                attempts = self.cfg.final_transcript_attempts if is_final else 1
+                timeout_s = self.cfg.final_transcript_timeout_s if is_final else 3.0
                 for attempt in range(attempts):
                     try:
                         await self._control_post(
                             '/api/internal/voice-gateway/transcript',
                             item,
-                            timeout=3.0,
+                            timeout=timeout_s,
                         )
                         break
                     except Exception:
                         if attempt + 1 < attempts:
-                            await asyncio.sleep(0.3)
+                            await asyncio.sleep(self.cfg.final_transcript_backoff_s)
                             continue
                         # Never log transcript contents.
-                        log.warning('transcript sync failed session=%s final=%s', session_id, bool(item.get('final')))
+                        log.warning('transcript sync failed session=%s final=%s', session_id, is_final)
 
         def fold_provider_usage():
             nonlocal session_input_tokens, session_output_tokens, cur_prov_in, cur_prov_out
@@ -947,6 +965,12 @@ class Gateway:
                     ack_tasks.add(task)
                     task.add_done_callback(ack_tasks.discard)
 
+                async def _ws_close_bounded(code, reason, timeout_s=1.0):
+                    try:
+                        await asyncio.wait_for(ws.close(code, reason), timeout=timeout_s)
+                    except Exception:
+                        pass
+
                 async def _ws_send_bounded(payload):
                     try:
                         await asyncio.wait_for(ws.send(payload), timeout=self.cfg.ws_send_timeout_s)
@@ -955,19 +979,55 @@ class Gateway:
                         close_reason = 'downlink_send_timeout'
                         log.warning('session=%s downlink ws.send timeout after %.1fs; closing socket',
                                     session_id, self.cfg.ws_send_timeout_s)
-                        try:
-                            await asyncio.wait_for(ws.close(1011, 'downlink send timeout'), timeout=0.5)
-                        except Exception:
-                            pass
+                        await _ws_close_bounded(1011, 'downlink send timeout', timeout_s=0.5)
                         raise ConnectionClosedError(None, None) from exc
 
-                async def send_json(typ, generation=None, **kw):
+                async def emit_tts_stop_once(generation=None, interrupted=False, send_timeout_s=None):
                     nonlocal speaking
+
+                    async def _locked_send():
+                        nonlocal speaking
+                        async with send_lock:
+                            if generation is not None and generation != active_generation:
+                                return False
+                            if not speaking or speaking_turn_id in stop_sent_turns:
+                                return False
+                            stop_sent_turns.add(speaking_turn_id)
+                            stop_sent_order.append(speaking_turn_id)
+                            while len(stop_sent_order) > 64:
+                                stop_sent_turns.discard(stop_sent_order.popleft())
+                            speaking = False
+                            payload = {'type': 'tts', 'session_id': session_id, 'state': 'stop'}
+                            if interrupted:
+                                payload['interrupted'] = True
+                            raw = json.dumps(payload, ensure_ascii=False)
+                            if send_timeout_s is not None:
+                                await asyncio.wait_for(ws.send(raw), timeout=send_timeout_s)
+                            else:
+                                await _ws_send_bounded(raw)
+                            return True
+
+                    if send_timeout_s is not None:
+                        try:
+                            return await asyncio.wait_for(_locked_send(), timeout=send_timeout_s)
+                        except Exception:
+                            return False
+                    return await _locked_send()
+
+                async def send_json(typ, generation=None, **kw):
+                    nonlocal speaking, speaking_turn_id
+                    if typ == 'tts' and kw.get('state') == 'stop':
+                        return await emit_tts_stop_once(
+                            generation=generation,
+                            interrupted=bool(kw.get('interrupted', False)),
+                        )
                     async with send_lock:
                         if generation is not None and generation != active_generation:
                             return False
-                        if typ == 'tts' and kw['state'] in ('start', 'stop'):
-                            speaking = kw['state'] == 'start'
+                        if typ == 'tts' and kw.get('state') == 'start':
+                            speaking_turn_id += 1
+                            stop_sent_turns.discard(speaking_turn_id)
+                            speaking = True
                         await _ws_send_bounded(json.dumps(dict(type=typ, session_id=session_id, **kw), ensure_ascii=False))
                         return True
 
@@ -1026,11 +1086,8 @@ class Gateway:
                     tx_fragments.clear()
                     pending_sentences.clear()
                     _drain_queue(downlink_queue)
-                    if emit_stop and speaking:
-                        if interrupted:
-                            await send_json('tts', state='stop', interrupted=True)
-                        else:
-                            await send_json('tts', state='stop')
+                    if emit_stop:
+                        await emit_tts_stop_once(generation=None, interrupted=interrupted)
 
                 async def close_provider_instance(prov):
                     if prov is not None:
@@ -1348,7 +1405,10 @@ class Gateway:
                                     ensure_provider_starting()
                                 else:
                                     if hasattr(provider, 'cancel_turn'):
-                                        await provider.cancel_turn()
+                                        try:
+                                            await asyncio.wait_for(provider.cancel_turn(), timeout=2.0)
+                                        except Exception:
+                                            log.warning('provider cancel_turn timed out/failed session=%s', session_id)
                                     if reader_task is not None:
                                         reader_task.cancel()
                                         await asyncio.gather(reader_task, return_exceptions=True)
@@ -1366,7 +1426,7 @@ class Gateway:
                                 session_id,
                                 time.monotonic() - last_activity,
                             )
-                            await ws.close(1000, 'idle timeout')
+                            await _ws_close_bounded(1000, 'idle timeout')
                             break
                         try:
                             event = await asyncio.wait_for(ws.recv(), 0.25)
@@ -1437,7 +1497,10 @@ class Gateway:
                                         ensure_provider_starting()
                                     else:
                                         if hasattr(provider, 'cancel_turn'):
-                                            await provider.cancel_turn()
+                                            try:
+                                                await asyncio.wait_for(provider.cancel_turn(), timeout=2.0)
+                                            except Exception:
+                                                log.warning('provider cancel_turn timed out/failed session=%s', session_id)
                                         if reader_task is not None:
                                             reader_task.cancel()
                                             await asyncio.gather(reader_task, return_exceptions=True)
@@ -1449,20 +1512,12 @@ class Gateway:
                             # listen.detect is a hint; MCP stays disabled in pilot.
         except TimeoutError:
             close_reason = 'max_duration'
-            await ws.close(1000, 'pilot time limit')
+            await _ws_close_bounded(1000, 'pilot time limit')
         except ProviderError as exc:
             close_reason = exc.code
             log.warning('session %s provider error: %s', session_id, exc.code)
-            if speaking:
-                try:
-                    await asyncio.wait_for(
-                        ws.send(json.dumps({'type': 'tts', 'session_id': session_id, 'state': 'stop', 'interrupted': True})),
-                        timeout=0.5,
-                    )
-                except Exception:
-                    pass
-                speaking = False
-            await ws.close(1011, exc.code[:48])
+            await emit_tts_stop_once(interrupted=True, send_timeout_s=0.5)
+            await _ws_close_bounded(1011, exc.code[:48])
         except ConnectionClosedOK:
             pass
         except ConnectionClosedError as exc:
@@ -1478,20 +1533,13 @@ class Gateway:
             close_reason = type(exc).__name__
             # Do not leak API URLs, keys, transcript or raw provider payload.
             log.warning('session %s failed: %s', session_id, type(exc).__name__)
-            await ws.close(1011, 'gateway error')
+            await _ws_close_bounded(1011, 'gateway error')
         finally:
             abnormal_exit = bool(speaking or close_reason not in ('client_close', 'idle_timeout'))
             flush_transcript('user')
             flush_transcript('assistant', interrupted=abnormal_exit)
-            if speaking and close_reason != 'downlink_send_timeout':
-                try:
-                    await asyncio.wait_for(
-                        ws.send(json.dumps({'type': 'tts', 'session_id': session_id, 'state': 'stop', 'interrupted': True})),
-                        timeout=0.5,
-                    )
-                except Exception:
-                    pass
-                speaking = False
+            if emit_tts_stop_once is not None and close_reason != 'downlink_send_timeout':
+                await emit_tts_stop_once(interrupted=True, send_timeout_s=0.5)
             for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task):
                 if t is not None:
                     t.cancel()
@@ -1507,16 +1555,34 @@ class Gateway:
                     counters['dsp_limited_samples'] = dsp.limited_samples
             if transcript_task is not None:
                 if transcript_queue.full():
-                    try:
-                        transcript_queue.get_nowait()
-                    except asyncio.QueueEmpty:
-                        pass
+                    kept = []
+                    dropped_partial = False
+                    while True:
+                        try:
+                            existing = transcript_queue.get_nowait()
+                        except asyncio.QueueEmpty:
+                            break
+                        if not dropped_partial and isinstance(existing, dict) and existing.get('final') is False:
+                            dropped_partial = True
+                            continue
+                        kept.append(existing)
+                    if not dropped_partial and kept:
+                        # Prefer keeping the newest final transcript over the oldest non-critical item.
+                        kept.pop(0)
+                    for k in kept:
+                        try:
+                            transcript_queue.put_nowait(k)
+                        except asyncio.QueueFull:
+                            break
                 try:
                     transcript_queue.put_nowait(None)
                 except asyncio.QueueFull:
                     pass
                 try:
-                    await asyncio.wait_for(transcript_task, timeout=3.5)
+                    await asyncio.wait_for(
+                        transcript_task,
+                        timeout=self.cfg.final_transcript_drain_timeout_s,
+                    )
                 except Exception:
                     transcript_task.cancel()
                     await asyncio.gather(transcript_task, return_exceptions=True)

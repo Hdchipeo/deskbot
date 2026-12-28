@@ -156,12 +156,23 @@ public:
         if (target != nullptr) {
             target->CloseAudioChannel(send_goodbye);
         }
+        bool need_notify = false;
         {
             std::lock_guard<std::mutex> lock(channel_mutex_);
-            active_ = nullptr;
+            if (target != nullptr && active_ == target) {
+                active_ = nullptr;
+                need_notify = true;
+            } else if (target == nullptr) {
+                active_ = nullptr;
+            }
         }
-        policy_.OnChannelClosed();
-        UpdateRuntimeStats(policy_, esp_timer_get_time());
+        if (need_notify) {
+            policy_.OnChannelClosed();
+            UpdateRuntimeStats(policy_, esp_timer_get_time());
+            if (on_audio_channel_closed_) {
+                on_audio_channel_closed_();
+            }
+        }
     }
 
     bool IsAudioChannelOpened() const override {

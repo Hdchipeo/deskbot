@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "protocol.h"
+#include "protocols/voice_stall_guard.h"
 #include "ota.h"
 #include "audio_service.h"
 #include "device_state.h"
@@ -178,7 +179,7 @@ private:
     std::atomic<bool> captive_portal_detected_{false};
     int clock_ticks_ = 0;
     int listening_silence_ticks_ = 0;
-    std::atomic<int> speaking_stall_ticks_{0};
+    deskbot_fw::SpeakingStallWatchdog speaking_watchdog_;
     TaskHandle_t activation_task_handle_ = nullptr;
 
 
@@ -200,6 +201,8 @@ private:
     void HideStartupWakeWordHint();
     void ClearPendingTtsStop();
     void FinishPendingTtsStop();
+    void CheckSpeakingStallWatchdog();
+    void RecoverFromStalledSpeaking(const char* reason);
     void StartNotification(std::string audio_url, std::vector<NotifySubtitle> subtitles);
     void StopNotification();
     void HandleNotificationFinished(uint32_t playback_id, bool success);

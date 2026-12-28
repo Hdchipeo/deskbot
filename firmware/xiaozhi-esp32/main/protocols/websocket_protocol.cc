@@ -20,18 +20,42 @@ WebsocketProtocol::WebsocketProtocol(WebsocketOverrideConfig override_cfg)
     event_group_handle_ = xEventGroupCreate();
 }
 
-WebsocketProtocol::~WebsocketProtocol() { vEventGroupDelete(event_group_handle_); }
+WebsocketProtocol::~WebsocketProtocol() {
+    alive_->store(false, std::memory_order_release);
+    auto ws = TakeWebSocket();
+    ws.reset();
+    vEventGroupDelete(event_group_handle_);
+}
+
+std::shared_ptr<WebSocket> WebsocketProtocol::GetWebSocketCopy() const {
+    std::lock_guard<std::mutex> lock(websocket_mutex_);
+    return websocket_;
+}
+
+std::shared_ptr<WebSocket> WebsocketProtocol::TakeWebSocket() {
+    std::lock_guard<std::mutex> lock(websocket_mutex_);
+    return std::move(websocket_);
+}
+
+void WebsocketProtocol::NotifyAudioChannelClosedOnce() {
+    if (close_gate_.ConsumeClosedOnce() && on_audio_channel_closed_ != nullptr) {
+        on_audio_channel_closed_();
+    }
+}
 
 bool WebsocketProtocol::Start() {
+    owner_task_.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
     // Only connect to server when audio channel is needed
     return true;
 }
 
 bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
-    if (websocket_ == nullptr || !websocket_->IsConnected()) {
+    auto ws = GetWebSocketCopy();
+    if (ws == nullptr || !ws->IsConnected()) {
         return false;
     }
 
+    const int64_t t0_us = esp_timer_get_time();
     bool sent = false;
     if (version_ == 2) {
         std::string serialized;
@@ -44,7 +68,7 @@ bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
         bp2->payload_size = htonl(packet->payload.size());
         memcpy(bp2->payload, packet->payload.data(), packet->payload.size());
 
-        sent = websocket_->Send(serialized.data(), serialized.size(), true);
+        sent = ws->Send(serialized.data(), serialized.size(), true);
     } else if (version_ == 3) {
         std::string serialized;
         serialized.resize(sizeof(BinaryProtocol3) + packet->payload.size());
@@ -54,19 +78,19 @@ bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
         bp3->payload_size = htons(packet->payload.size());
         memcpy(bp3->payload, packet->payload.data(), packet->payload.size());
 
-        sent = websocket_->Send(serialized.data(), serialized.size(), true);
+        sent = ws->Send(serialized.data(), serialized.size(), true);
     } else {
-        sent = websocket_->Send(packet->payload.data(), packet->payload.size(), true);
+        sent = ws->Send(packet->payload.data(), packet->payload.size(), true);
     }
+    const int64_t elapsed_us = esp_timer_get_time() - t0_us;
 
     if (sent) {
-        audio_send_fail_streak_ = 0;
+        audio_send_failures_.RecordSuccess();
         return true;
     }
-    if (++audio_send_fail_streak_ >= 2) {
-        ESP_LOGE(TAG, "Consecutive audio send failures (%d), closing stalled WebSocket",
-                 audio_send_fail_streak_);
-        audio_send_fail_streak_ = 0;
+    if (audio_send_failures_.RecordFailure(elapsed_us)) {
+        ESP_LOGE(TAG, "Audio send stalled/failed (elapsed_ms=%ld), closing WebSocket",
+                 static_cast<long>(elapsed_us / 1000LL));
         error_occurred_ = true;
         CloseAudioChannel(false);
     }
@@ -74,13 +98,15 @@ bool WebsocketProtocol::SendAudio(std::unique_ptr<AudioStreamPacket> packet) {
 }
 
 bool WebsocketProtocol::SendText(const std::string& text) {
-    if (websocket_ == nullptr || !websocket_->IsConnected()) {
+    auto ws = GetWebSocketCopy();
+    if (ws == nullptr || !ws->IsConnected()) {
         return false;
     }
 
-    if (!websocket_->Send(text)) {
+    if (!ws->Send(text)) {
         ESP_LOGE(TAG, "Failed to send text: %s", text.c_str());
         SetError(Lang::Strings::SERVER_ERROR);
+        error_occurred_ = true;
         CloseAudioChannel(false);
         return false;
     }
@@ -89,15 +115,35 @@ bool WebsocketProtocol::SendText(const std::string& text) {
 }
 
 bool WebsocketProtocol::IsAudioChannelOpened() const {
-    return websocket_ != nullptr && websocket_->IsConnected() && !error_occurred_ && !IsTimeout();
+    auto ws = GetWebSocketCopy();
+    return ws != nullptr && ws->IsConnected() && !error_occurred_ && !IsTimeout();
 }
 
 void WebsocketProtocol::CloseAudioChannel(bool send_goodbye) {
     (void)send_goodbye;  // Websocket doesn't need to send goodbye message
-    websocket_.reset();
+    const TaskHandle_t owner = owner_task_.load(std::memory_order_acquire);
+    if (owner != nullptr && xTaskGetCurrentTaskHandle() != owner) {
+        // Never destroy EspSsl from ReceiveTask: Disconnect() waits for task exit.
+        if (close_gate_.TryScheduleDeferredClose()) {
+            std::weak_ptr<std::atomic<bool>> weak_alive = alive_;
+            Application::GetInstance().Schedule([this, weak_alive]() {
+                if (auto alive = weak_alive.lock();
+                    alive != nullptr && alive->load(std::memory_order_acquire)) {
+                    CloseAudioChannel(false);
+                }
+            });
+        }
+        return;
+    }
+
+    close_gate_.ClearScheduledClose();
+    auto ws = TakeWebSocket();
+    ws.reset();  // Release outside websocket_mutex_ to avoid lock inversion with callbacks.
+    NotifyAudioChannelClosedOnce();
 }
 
 bool WebsocketProtocol::OpenAudioChannel() {
+    owner_task_.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
     std::string url;
     std::string token;
     int hello_timeout_ms = 10000;
@@ -125,12 +171,14 @@ bool WebsocketProtocol::OpenAudioChannel() {
     }
 
     error_occurred_ = false;
-    audio_send_fail_streak_ = 0;
+    audio_send_failures_.RecordSuccess();
+    close_gate_.ConsumeClosedOnce();
+    close_gate_.ClearScheduledClose();
     xEventGroupClearBits(event_group_handle_, WEBSOCKET_PROTOCOL_SERVER_HELLO_EVENT);
 
     auto network = Board::GetInstance().GetNetwork();
-    websocket_ = network->CreateWebSocket(1);
-    if (websocket_ == nullptr) {
+    std::shared_ptr<WebSocket> new_ws = network->CreateWebSocket(1);
+    if (new_ws == nullptr) {
         ESP_LOGE(TAG, "Failed to create websocket");
         return false;
     }
@@ -140,16 +188,16 @@ bool WebsocketProtocol::OpenAudioChannel() {
         if (token.find(" ") == std::string::npos) {
             token = "Bearer " + token;
         }
-        websocket_->SetHeader("Authorization", token.c_str());
+        new_ws->SetHeader("Authorization", token.c_str());
     }
-    websocket_->SetHeader("Protocol-Version", std::to_string(version_).c_str());
-    websocket_->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
-    websocket_->SetHeader("Client-Id", Board::GetInstance().GetUuid().c_str());
+    new_ws->SetHeader("Protocol-Version", std::to_string(version_).c_str());
+    new_ws->SetHeader("Device-Id", SystemInfo::GetMacAddress().c_str());
+    new_ws->SetHeader("Client-Id", Board::GetInstance().GetUuid().c_str());
     if (override_cfg_.enabled && !override_cfg_.extra_device_id.empty()) {
-        websocket_->SetHeader("X-Nemo-Device-Id", override_cfg_.extra_device_id.c_str());
+        new_ws->SetHeader("X-Nemo-Device-Id", override_cfg_.extra_device_id.c_str());
     }
 
-    websocket_->OnData([this](const char* data, size_t len, bool binary) {
+    new_ws->OnData([this](const char* data, size_t len, bool binary) {
         if (binary) {
             if (on_incoming_audio_ != nullptr) {
                 if (version_ == 2) {
@@ -221,14 +269,14 @@ bool WebsocketProtocol::OpenAudioChannel() {
             }
             cJSON_Delete(root);
         }
-        audio_send_fail_streak_ = 0;
+        audio_send_failures_.RecordSuccess();
         last_incoming_time_ = std::chrono::steady_clock::now();
     });
 
     // Callbacks run on the transport's receive task, which on 4G modems is the
     // AT event task and cannot send, so the Pong is sent from the main task.
-    std::weak_ptr<WebSocket> weak_websocket = websocket_;
-    websocket_->OnPing([weak_websocket](const char* data, size_t len) {
+    std::weak_ptr<WebSocket> weak_websocket = new_ws;
+    new_ws->OnPing([weak_websocket](const char* data, size_t len) {
         Application::GetInstance().Schedule([weak_websocket, payload = std::string(data, len)]() {
             if (auto websocket = weak_websocket.lock()) {
                 websocket->SendPong(payload.data(), payload.size());
@@ -236,19 +284,33 @@ bool WebsocketProtocol::OpenAudioChannel() {
         });
     });
 
-    websocket_->OnDisconnected([this]() {
-        ESP_LOGI(TAG, "Websocket disconnected");
-        if (on_audio_channel_closed_ != nullptr) {
-            on_audio_channel_closed_();
+    std::weak_ptr<std::atomic<bool>> weak_alive = alive_;
+    new_ws->OnDisconnected([this, weak_alive]() {
+        if (auto alive = weak_alive.lock();
+            alive == nullptr || !alive->load(std::memory_order_acquire)) {
+            return;
         }
+        ESP_LOGI(TAG, "Websocket disconnected");
+        NotifyAudioChannelClosedOnce();
     });
+
+    {
+        std::lock_guard<std::mutex> lock(websocket_mutex_);
+        websocket_ = std::move(new_ws);
+    }
 
     ESP_LOGI(TAG, "Connecting to websocket server: %s with version: %d", url.c_str(), version_);
     const int64_t t0_us = esp_timer_get_time();
-    if (auto connected = websocket_->Connect(url.c_str()); !connected) {
+    auto ws_connect = GetWebSocketCopy();
+    if (ws_connect == nullptr) {
+        return false;
+    }
+    if (auto connected = ws_connect->Connect(url.c_str()); !connected) {
         ESP_LOGE(TAG, "Failed to connect to websocket server: %s",
                  connected.error().ToString().c_str());
         SetError(Lang::Strings::SERVER_NOT_CONNECTED, url);
+        auto old_ws = TakeWebSocket();
+        old_ws.reset();
         return false;
     }
     const int64_t ws_connected_us = esp_timer_get_time();
@@ -256,7 +318,8 @@ bool WebsocketProtocol::OpenAudioChannel() {
     // Send hello message to describe the client
     auto message = GetHelloMessage();
     if (!SendText(message)) {
-        websocket_.reset();
+        auto old_ws = TakeWebSocket();
+        old_ws.reset();
         return false;
     }
 
@@ -269,7 +332,8 @@ bool WebsocketProtocol::OpenAudioChannel() {
         ESP_LOGE(TAG, "Failed to receive server hello (ws_connect_ms=%ld, hello_ms=%ld)",
                  static_cast<long>((ws_connected_us - t0_us) / 1000LL),
                  static_cast<long>((done_us - ws_connected_us) / 1000LL));
-        websocket_.reset();
+        auto old_ws = TakeWebSocket();
+        old_ws.reset();
         SetError(Lang::Strings::SERVER_TIMEOUT);
         return false;
     }
@@ -278,6 +342,7 @@ bool WebsocketProtocol::OpenAudioChannel() {
              static_cast<long>((done_us - ws_connected_us) / 1000LL),
              static_cast<long>((done_us - t0_us) / 1000LL));
 
+    close_gate_.MarkOpened();
     if (on_audio_channel_opened_ != nullptr) {
         on_audio_channel_opened_();
     }

@@ -342,6 +342,9 @@ void Application::Run() {
                     // MAIN_EVENT_SEND_AUDIO event would ever be triggered again.
                     while (audio_service_.PopPacketFromSendQueue())
                         ;
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+                    CheckSpeakingStallWatchdog();
+#endif
                     break;
                 }
             }
@@ -390,24 +393,7 @@ void Application::Run() {
                 listening_silence_ticks_ = 0;
             }
 
-            if (GetDeviceState() == kDeviceStateSpeaking &&
-                deskbot_fw::IsNemoPilotTransportActive()) {
-                if (!audio_service_.IsPlaybackIdle()) {
-                    speaking_stall_ticks_.store(0, std::memory_order_release);
-                } else if (speaking_stall_ticks_.fetch_add(1, std::memory_order_acq_rel) + 1 >= 12) {
-                    ESP_LOGW(TAG, "Speaking stall safety timeout (12s), closing audio channel");
-                    speaking_stall_ticks_.store(0, std::memory_order_release);
-                    ClearPendingTtsStop();
-                    audio_service_.ResetDecoder();
-                    if (protocol_) {
-                        protocol_->CloseAudioChannel();
-                    } else {
-                        SetDeviceState(kDeviceStateIdle);
-                    }
-                }
-            } else {
-                speaking_stall_ticks_.store(0, std::memory_order_release);
-            }
+            CheckSpeakingStallWatchdog();
 #endif
 
             // Print debug info every 10 seconds
@@ -858,7 +844,7 @@ void Application::ConfigureProtocolCallbacks() {
 
     protocol_->OnIncomingAudio([this](std::unique_ptr<AudioStreamPacket> packet) {
         if (GetDeviceState() == kDeviceStateSpeaking && !aborted_) {
-            speaking_stall_ticks_.store(0, std::memory_order_release);
+            speaking_watchdog_.Touch(esp_timer_get_time());
             if (!audio_service_.PushPacketToDecodeQueue(std::move(packet))) {
                 static std::atomic<int64_t> last_drop_log_us{0};
                 const int64_t now_us = esp_timer_get_time();
@@ -885,6 +871,11 @@ void Application::ConfigureProtocolCallbacks() {
     protocol_->OnAudioChannelClosed([this, &board]() {
         board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
         Schedule([this]() {
+            ClearPendingTtsStop();
+            speaking_watchdog_.Clear();
+            audio_service_.ResetDecoder();
+            while (audio_service_.PopPacketFromSendQueue()) {
+            }
             auto display = Board::GetInstance().GetDisplay();
             display->SetChatMessage("system", "");
             SetDeviceState(kDeviceStateIdle);
@@ -939,7 +930,7 @@ void Application::ConfigureProtocolCallbacks() {
             if (strcmp(state->valuestring, "start") == 0) {
                 Schedule([this]() {
                     ClearPendingTtsStop();
-                    speaking_stall_ticks_.store(0, std::memory_order_release);
+                    speaking_watchdog_.Reset(esp_timer_get_time());
                     aborted_ = false;
                     SetDeviceState(kDeviceStateSpeaking);
                 });
@@ -976,7 +967,7 @@ void Application::ConfigureProtocolCallbacks() {
                     }
                 });
             } else if (strcmp(state->valuestring, "sentence_start") == 0) {
-                speaking_stall_ticks_.store(0, std::memory_order_release);
+                speaking_watchdog_.Touch(esp_timer_get_time());
                 auto text = cJSON_GetObjectItem(root, "text");
                 if (cJSON_IsString(text)) {
                     std::vector<TextGlyph> glyphs;
@@ -1408,6 +1399,9 @@ void Application::HandleStateChangedEvent() {
     pending_listening_start_ = false;
     if (new_state != kDeviceStateSpeaking) {
         ClearPendingTtsStop();
+        speaking_watchdog_.Clear();
+    } else {
+        speaking_watchdog_.Reset(esp_timer_get_time());
     }
 
     auto& board = Board::GetInstance();
@@ -1676,12 +1670,42 @@ void Application::FinishPendingTtsStop() {
     }
 }
 
+void Application::CheckSpeakingStallWatchdog() {
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    if (GetDeviceState() == kDeviceStateSpeaking &&
+        deskbot_fw::IsNemoPilotTransportActive()) {
+        if (speaking_watchdog_.CheckExpired(esp_timer_get_time(), audio_service_.IsPlaybackIdle(),
+                                            aborted_)) {
+            RecoverFromStalledSpeaking(aborted_ ? "abort_timeout" : "speaking_stall");
+        }
+    } else {
+        speaking_watchdog_.Clear();
+    }
+#endif
+}
+
+void Application::RecoverFromStalledSpeaking(const char* reason) {
+    ESP_LOGW(TAG, "Recovering from stalled speaking (%s), flushing queues and closing audio channel",
+             reason != nullptr ? reason : "unknown");
+    speaking_watchdog_.Clear();
+    ClearPendingTtsStop();
+    audio_service_.ResetDecoder();
+    while (audio_service_.PopPacketFromSendQueue()) {
+    }
+    if (protocol_) {
+        protocol_->CloseAudioChannel(false);
+    }
+    if (GetDeviceState() == kDeviceStateSpeaking) {
+        SetDeviceState(kDeviceStateIdle);
+    }
+}
+
 void Application::AbortSpeaking(AbortReason reason) {
     ESP_LOGI(TAG, "Abort speaking (reason=%d, state=%d)",
              static_cast<int>(reason), static_cast<int>(GetDeviceState()));
     aborted_ = true;
     ClearPendingTtsStop();
-    speaking_stall_ticks_.store(0, std::memory_order_release);
+    speaking_watchdog_.Reset(esp_timer_get_time());
     // Immediately flush queued Opus/PCM so tap and wake-word barge-in silence speaker fast.
     audio_service_.ResetDecoder();
     if (protocol_) {

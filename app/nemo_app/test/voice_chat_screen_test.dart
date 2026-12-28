@@ -562,4 +562,94 @@ void main() {
     expect(find.text('Đang nói…'), findsNothing);
     expect(find.text('Câu hoàn chỉnh từ máy chủ'), findsOneWidget);
   });
+
+  testWidgets(
+      'deduplicates concurrent final WS event and reconnect fetch with interrupted state',
+      (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final ws = _FakeWsClient();
+    addTearDown(ws.dispose);
+    var fetchCount = 0;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wsClientProvider.overrideWithValue(ws),
+          deviceControllerProvider
+              .overrideWith((ref) => _FakeDeviceController(ref)),
+          voiceChatControllerProvider.overrideWith(
+            (ref) => VoiceChatController(
+              deviceId: 'deskbot-01',
+              ws: ws,
+              partialStaleTimeout: const Duration(seconds: 30),
+              fetcher: (id, {int limit = 60, int? before}) async {
+                fetchCount++;
+                if (fetchCount == 1) {
+                  return (
+                    messages: const <VoiceTranscriptMessage>[],
+                    hasMore: false,
+                  );
+                }
+                return (
+                  messages: const <VoiceTranscriptMessage>[
+                    VoiceTranscriptMessage(
+                      id: 's_dup_1_assistant',
+                      deviceId: 'deskbot-01',
+                      sessionId: 's_dup',
+                      role: 'assistant',
+                      text: 'Câu bị ngắt kết nối',
+                      partial: false,
+                      interrupted: true,
+                      createdAtMs: 4000,
+                    ),
+                  ],
+                  hasMore: false,
+                );
+              },
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: VoiceChatScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': 's_dup_1_assistant',
+        'device_id': 'deskbot-01',
+        'session_id': 's_dup',
+        'role': 'assistant',
+        'text': 'Câu bị',
+        'partial': true,
+        'created_at': 4000,
+      },
+    });
+    await tester.pump();
+    expect(find.text('Đang nói…'), findsOneWidget);
+
+    // Concurrent reconnect + duplicate final WS frame must result in a single interrupted bubble.
+    ws.emitState(WsConnectionState.disconnected);
+    ws.emitState(WsConnectionState.connected);
+    ws.emit({
+      'type': 'voice_transcript',
+      'device_id': 'deskbot-01',
+      'message': {
+        'id': 's_dup_1_assistant',
+        'device_id': 'deskbot-01',
+        'session_id': 's_dup',
+        'role': 'assistant',
+        'text': 'Câu bị ngắt kết nối',
+        'partial': false,
+        'interrupted': true,
+        'created_at': 4000,
+      },
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Đang nói…'), findsNothing);
+    expect(find.text('Câu bị ngắt kết nối'), findsOneWidget);
+    expect(find.text('Đã ngắt lời'), findsOneWidget);
+  });
 }

@@ -1648,6 +1648,290 @@ class ProductControlPlaneTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(closed)
         self.assertLess(time.monotonic() - t0, 2.0)
 
+    async def test_final_transcript_retry_completes_before_teardown_without_duplicates(self):
+        attempts = []
+
+        class QuickTurnProvider(MockProvider):
+            async def audio(self, pcm):
+                if not self._auto_triggered:
+                    self._auto_triggered = True
+                    await self.queue.put(('text', 'Câu cuối cần retry đủ 3 lần'))
+                    await self.queue.put(('audio', bytes(24000 * 120 // 1000 * 2)))
+                    await self.queue.put(('done', None))
+
+            async def events(self):
+                while True:
+                    ev = await self.queue.get()
+                    yield ev
+
+        cfg = Config(
+            TOKEN,
+            port=0,
+            idle_seconds=5,
+            max_seconds=15,
+            tts_start_lead_ms=10,
+            final_transcript_attempts=3,
+            final_transcript_timeout_s=1.5,
+            final_transcript_backoff_s=0.25,
+            control_url='http://127.0.0.1:9',
+            control_secret='x' * 32,
+        )
+        # Verify teardown drain deadline strictly exceeds worst-case retry budget (3*1.5 + 2*0.25 = 5.0s).
+        self.assertGreater(cfg.final_transcript_drain_timeout_s, 5.0)
+        gw = Gateway(cfg, provider_factory=QuickTurnProvider)
+        tok = derive_device_token(gw.cfg.control_secret, 'deskbot-01', 1)
+
+        async def fake_control_post(path, payload, timeout=4.0):
+            if path == '/api/internal/voice-gateway/authorize':
+                return 200, {'ok': True, 'allowed': True, 'device_id': 'deskbot-01', 'config': {}}
+            if path == '/api/internal/voice-gateway/transcript':
+                if payload.get('role') == 'assistant' and payload.get('final') is True:
+                    attempts.append((payload.get('id'), timeout))
+                    if len(attempts) < 3:
+                        await asyncio.sleep(0.05)
+                        raise RuntimeError('transient_d1_error')
+                return 200, {'ok': True}
+            return 200, {'ok': True}
+
+        gw._control_post = fake_control_post
+        srv = await gw.serve()
+        url = f'ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}/voice'
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(2, enc.encode(bytes(1920)), 0))
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    msg = await asyncio.wait_for(ws.recv(), 2.0)
+                    if isinstance(msg, str) and json.loads(msg).get('state') == 'stop':
+                        break
+            deadline = time.monotonic() + 2.0
+            while gw.active and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
+            self.assertFalse(gw.active)
+            self.assertEqual(len(attempts), 3)
+            ids = {item[0] for item in attempts}
+            self.assertEqual(len(ids), 1)
+            self.assertTrue(all(t == 1.5 for _, t in attempts))
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_concurrent_abort_provider_error_and_finally_emit_single_tts_stop(self):
+        class RacingCrashProvider(MockProvider):
+            async def audio(self, pcm):
+                if not self._auto_triggered:
+                    self._auto_triggered = True
+                    await self.queue.put(('text', 'Kiểm tra stop idempotent'))
+                    await self.queue.put(('audio', bytes(24000 * 180 // 1000 * 2)))
+                    await asyncio.sleep(0.15)
+                    raise ProviderError('provider_reset')
+
+            async def events(self):
+                while True:
+                    ev = await self.queue.get()
+                    yield ev
+
+        gw = Gateway(
+            Config(TOKEN, port=0, idle_seconds=5, max_seconds=10, tts_start_lead_ms=10),
+            provider_factory=RacingCrashProvider,
+        )
+        srv = await gw.serve()
+        url = f'ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}/voice'
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(2, enc.encode(bytes(1920)), 0))
+                stops = []
+                sent_abort = False
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    try:
+                        msg = await asyncio.wait_for(ws.recv(), 1.0)
+                    except (ConnectionClosed, TimeoutError):
+                        break
+                    if isinstance(msg, str):
+                        data = json.loads(msg)
+                        if data.get('type') == 'tts' and data.get('state') == 'start' and not sent_abort:
+                            sent_abort = True
+                            await ws.send(json.dumps({'type': 'abort', 'session_id': session}))
+                        elif data.get('type') == 'tts' and data.get('state') == 'stop':
+                            stops.append(data)
+                self.assertEqual(len(stops), 1, f'Expected exactly 1 tts stop, got {stops}')
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_delayed_audio_within_stall_threshold_does_not_false_trigger(self):
+        class DelayedAudioProvider(MockProvider):
+            async def audio(self, pcm):
+                if not self._auto_triggered:
+                    self._auto_triggered = True
+                    await self.queue.put(('text', 'Chậm nhưng hợp lệ.'))
+                    await self.queue.put(('audio', bytes(24000 * 120 // 1000 * 2)))
+                    await asyncio.sleep(0.55)
+                    await self.queue.put(('audio', bytes(24000 * 120 // 1000 * 2)))
+                    await self.queue.put(('done', None))
+
+            async def events(self):
+                while True:
+                    ev = await self.queue.get()
+                    yield ev
+
+        gw = Gateway(
+            Config(TOKEN, port=0, idle_seconds=5, max_seconds=10, speaking_stall_seconds=1.5, tts_start_lead_ms=10),
+            provider_factory=DelayedAudioProvider,
+        )
+        srv = await gw.serve()
+        url = f'ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}/voice'
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                }))
+                with Codec(16000, True) as enc:
+                    await ws.send(pack_frame(2, enc.encode(bytes(1920)), 0))
+                audio_pkts = 0
+                stops = []
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    msg = await asyncio.wait_for(ws.recv(), 2.0)
+                    if isinstance(msg, bytes):
+                        audio_pkts += 1
+                    else:
+                        data = json.loads(msg)
+                        if data.get('type') == 'tts' and data.get('state') == 'stop':
+                            stops.append(data)
+                            break
+                self.assertEqual(len(stops), 1)
+                self.assertFalse(stops[0].get('interrupted', False))
+                self.assertEqual(audio_pkts, 4)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_mid_speech_stall_recovery_then_next_turn_no_repeated_audio(self):
+        turn_counter = {'n': 0}
+
+        class StallThenCleanProvider(MockProvider):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self._turn = 0
+
+            async def cancel_turn(self):
+                return None
+
+            async def audio(self, pcm):
+                if not self._auto_triggered:
+                    self._auto_triggered = True
+                    turn_counter['n'] += 1
+                    self._turn = turn_counter['n']
+                    if self._turn == 1:
+                        await self.queue.put(('text', 'Lượt một bị treo'))
+                        await self.queue.put(('audio', bytes(24000 * 120 // 1000 * 2)))
+                        # Omit done intentionally to trigger stall watchdog.
+                    else:
+                        await self.queue.put(('text', 'Lượt hai hoàn chỉnh'))
+                        await self.queue.put(('audio', bytes(24000 * 120 // 1000 * 2)))
+                        await self.queue.put(('done', None))
+
+            async def events(self):
+                while True:
+                    ev = await self.queue.get()
+                    yield ev
+
+        gw = Gateway(
+            Config(TOKEN, port=0, idle_seconds=5, max_seconds=12, speaking_stall_seconds=1.0, tts_start_lead_ms=10),
+            provider_factory=StallThenCleanProvider,
+        )
+        srv = await gw.serve()
+        url = f'ws://127.0.0.1:{srv.sockets[0].getsockname()[1]}/voice'
+        try:
+            with Codec(16000, True) as enc:
+                opus_pkt = enc.encode(bytes(1920))
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                }))
+                await ws.send(pack_frame(2, opus_pkt, 0))
+                turn1_audio = 0
+                got_interrupted_stop = False
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline:
+                    msg = await asyncio.wait_for(ws.recv(), 2.5)
+                    if isinstance(msg, bytes):
+                        turn1_audio += 1
+                    else:
+                        data = json.loads(msg)
+                        if data.get('type') == 'tts' and data.get('state') == 'stop':
+                            got_interrupted_stop = data.get('interrupted') is True
+                            break
+                self.assertTrue(got_interrupted_stop)
+                self.assertEqual(turn1_audio, 2)
+            deadline = time.monotonic() + 2.0
+            while gw.active and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
+            self.assertFalse(gw.active)
+
+            # Reconnect for turn 2 and verify clean playback with zero leftover audio from turn 1.
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                session = json.loads(await asyncio.wait_for(ws.recv(), 2))['session_id']
+                await ws.send(json.dumps({
+                    'type': 'listen', 'state': 'start', 'mode': 'realtime', 'session_id': session
+                }))
+                await ws.send(pack_frame(2, opus_pkt, 0))
+                turn2_audio = 0
+                sentences = []
+                got_clean_stop = False
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    msg = await asyncio.wait_for(ws.recv(), 2.0)
+                    if isinstance(msg, bytes):
+                        turn2_audio += 1
+                    else:
+                        data = json.loads(msg)
+                        if data.get('type') == 'tts' and data.get('state') == 'sentence_start':
+                            sentences.append(data.get('text'))
+                        if data.get('type') == 'tts' and data.get('state') == 'stop':
+                            got_clean_stop = not data.get('interrupted', False)
+                            break
+                self.assertTrue(got_clean_stop)
+                self.assertEqual(turn2_audio, 2)
+                self.assertEqual(sentences, ['Lượt hai hoàn chỉnh'])
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
 
 if __name__ == '__main__':
     unittest.main()
