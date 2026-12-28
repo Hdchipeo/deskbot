@@ -3249,6 +3249,149 @@ class InstantConnectTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_warm_standby_greeting_off_to_on_and_on_to_off(self):
+        state = {'greet': False, 'auth_delay': 0.0}
+        greetings = []
+
+        class GreetProv(MockProvider):
+            async def trigger_wake_greeting(self, wake_word='Nemo', wake_id=''):
+                greetings.append((wake_word, wake_id))
+                await super().trigger_wake_greeting(wake_word, wake_id)
+
+        async def control_fn(path, payload, timeout=4.0):
+            if path == '/api/internal/voice-gateway/authorize':
+                if state['auth_delay'] > 0:
+                    await asyncio.sleep(state['auth_delay'])
+                return 200, {
+                    'ok': True, 'allowed': True, 'device_id': 'deskbot-01',
+                    'remaining_device_sec': 300, 'remaining_fleet_sec': 300,
+                    'config': {
+                        'voice': 'Zephyr', 'model': 'gemini-live-1', 'language': 'vi-VN',
+                        'wake_greeting_enabled': state['greet'],
+                    },
+                }
+            return 200, {'ok': True}
+
+        secret = 's' * 32
+        cfg = Config(
+            TOKEN, port=0, control_url='http://control.local', control_secret=secret,
+            instant_connect=True, instant_connect_devices=frozenset({'deskbot-01'}),
+            provider_idle_seconds=12, warm_standby_seconds=45,
+        )
+        tok = derive_device_token(secret, 'deskbot-01', 1)
+        gw, srv, url = await self._start(cfg, factory=GreetProv, control_post=control_fn)
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {tok}', 'X-Nemo-Device-Id': 'deskbot-01'}) as ws:
+                await ws.send(json.dumps({
+                    'type': 'hello', 'transport': 'websocket', 'version': 2, 'preconnect': True,
+                    'audio_params': {'format': 'opus', 'sample_rate': 16000, 'channels': 1, 'frame_duration': 60},
+                }))
+                hello = json.loads(await asyncio.wait_for(ws.recv(), 3.0))
+                sid = hello['session_id']
+                self.assertFalse(hello['wake_greeting_enabled'])
+
+                # Flip OFF -> ON during warm standby; client skips listen.detect using cached false flag.
+                state['greet'] = True
+                await ws.send(json.dumps({'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_off_to_on_1'}))
+                r1 = json.loads(await asyncio.wait_for(ws.recv(), 3.0))
+                self.assertEqual((r1.get('type'), r1.get('state')), ('session', 'resumed'))
+                r2 = json.loads(await asyncio.wait_for(ws.recv(), 3.0))
+                self.assertEqual((r2.get('type'), r2.get('state'), r2.get('wake_greeting_enabled')), ('session', 'resumed', True))
+                await asyncio.sleep(0.2)
+                self.assertEqual(greetings, [('Nemo', 'wk_off_to_on_1')])
+
+                # Duplicate resume with same wake_id must not double-greet.
+                await ws.send(json.dumps({'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_off_to_on_1'}))
+                await asyncio.sleep(0.1)
+                self.assertEqual(len(greetings), 1)
+
+                # Enter standby, flip ON -> OFF; client sends listen.detect using cached true flag -> suppressed.
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'standby'}))
+                for _ in range(20):
+                    msg = await asyncio.wait_for(ws.recv(), 2.0)
+                    if isinstance(msg, str) and json.loads(msg).get('state') == 'standby':
+                        break
+                state['greet'] = False
+                await ws.send(json.dumps({'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_on_to_off_2'}))
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'detect', 'wake_id': 'wk_on_to_off_2', 'text': 'Nemo', 'greeting': True}))
+                await asyncio.sleep(0.2)
+                self.assertEqual(len(greetings), 1)
+
+                # Flip OFF -> ON while user already spoke loudly -> suppressed, not greeted.
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'standby'}))
+                for _ in range(20):
+                    msg = await asyncio.wait_for(ws.recv(), 2.0)
+                    if isinstance(msg, str) and json.loads(msg).get('state') == 'standby':
+                        break
+                state['greet'] = True
+                state['auth_delay'] = 0.08
+                await ws.send(json.dumps({'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_off_to_on_early_3'}))
+                import math
+                import struct
+                with Codec(16000, True) as enc:
+                    tone = [int(12000 * math.sin(2.0 * math.pi * 440.0 * i / 16000.0)) for i in range(960)]
+                    loud = struct.pack('<960h', *tone)
+                    await ws.send(pack_frame(2, enc.encode(loud), 0))
+                await asyncio.sleep(0.2)
+                self.assertEqual(len(greetings), 1)
+                await ws.close()
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_authorize_not_blocked_by_slow_control_telemetry(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+
+        gate = threading.Event()
+        order = []
+
+        class SlowHandler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length', '0'))
+                _ = self.rfile.read(length)
+                if self.path.endswith('/transcript'):
+                    order.append('transcript_start')
+                    gate.wait(timeout=2.0)
+                    order.append('transcript_end')
+                elif self.path.endswith('/authorize'):
+                    order.append('authorize')
+                body = json.dumps({'ok': True, 'allowed': True}).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        httpd = ThreadingHTTPServer(('127.0.0.1', 0), SlowHandler)
+        port = httpd.server_address[1]
+        th = threading.Thread(target=httpd.serve_forever, daemon=True)
+        th.start()
+        try:
+            cfg = Config(
+                host='127.0.0.1', port=0, token='t', key='k', provider='mock',
+                control_url=f'http://127.0.0.1:{port}', control_secret='s' * 32,
+            )
+            gw = Gateway(cfg)
+            t_tx = asyncio.create_task(gw._control_post('/api/internal/voice-gateway/transcript', {'text': 'hi'}, timeout=3.0))
+            await asyncio.sleep(0.1)
+            t0 = time.monotonic()
+            st, body = await gw._control_post('/api/internal/voice-gateway/authorize', {'device_id': 'deskbot-01'}, timeout=2.0)
+            auth_ms = (time.monotonic() - t0) * 1000
+            self.assertEqual(st, 200)
+            self.assertTrue(body.get('allowed'))
+            self.assertLess(auth_ms, 500.0)
+            gate.set()
+            await t_tx
+            self.assertEqual(order[:2], ['transcript_start', 'authorize'])
+        finally:
+            gate.set()
+            httpd.shutdown()
+            httpd.server_close()
+
 
 if __name__ == '__main__':
     unittest.main()
