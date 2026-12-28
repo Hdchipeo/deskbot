@@ -4,6 +4,11 @@ import 'package:flutter/foundation.dart';
 class AppConfig {
   const AppConfig._();
 
+  static const webMount = String.fromEnvironment(
+    'NEMO_WEB_MOUNT',
+    defaultValue: '/app/',
+  );
+
   static const String _apiUrlEnv = String.fromEnvironment('NEMO_API_URL');
   static const String _wsUrlEnv = String.fromEnvironment('NEMO_WS_URL');
 

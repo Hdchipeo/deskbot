@@ -44,6 +44,7 @@ class QuickStartProgress {
 typedef QuickStartState = ({
   QuickStartProgress? progress,
   bool error,
+  bool unavailable,
   bool saving,
   bool online,
   TrialStatus trial,
@@ -88,6 +89,7 @@ class QuickStartController extends StateNotifier<QuickStartState> {
         super((
           progress: null,
           error: false,
+         unavailable: false,
           saving: false,
           online: false,
           trial: TrialStatus.idle
@@ -123,6 +125,7 @@ class QuickStartController extends StateNotifier<QuickStartState> {
   void _update({
     QuickStartProgress? progress,
     bool? error,
+    bool? unavailable,
     bool? saving,
     bool? online,
     TrialStatus? trial,
@@ -131,6 +134,7 @@ class QuickStartController extends StateNotifier<QuickStartState> {
     state = (
       progress: clear ? null : progress ?? state.progress,
       error: error ?? state.error,
+      unavailable: unavailable ?? state.unavailable,
       saving: saving ?? state.saving,
       online: online ?? state.online,
       trial: trial ?? state.trial,
@@ -146,7 +150,7 @@ class QuickStartController extends StateNotifier<QuickStartState> {
       if (mounted && request == _request) {
         final progress = _decode(response.data);
         if (progress.hidden) cancelTrial();
-        _update(progress: progress, error: false);
+        _update(progress: progress, error: false, unavailable: false);
       }
     } catch (error) {
       if (mounted && request == _request) _readError(error);
@@ -155,9 +159,14 @@ class QuickStartController extends StateNotifier<QuickStartState> {
 
   void _readError(Object error) {
     final denied = error is DioException &&
-        [401, 403].contains(error.response?.statusCode);
-    if (denied || error is StateError) cancelTrial();
-    _update(error: true, clear: denied || error is StateError);
+        [401, 403, 404].contains(error.response?.statusCode);
+    final revoked = denied || error is StateError;
+    if (revoked) cancelTrial();
+    _update(
+      error: true,
+      clear: revoked,
+      unavailable: revoked || state.unavailable,
+    );
   }
 
   Future<void> setHidden(bool hidden) async {

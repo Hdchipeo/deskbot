@@ -172,7 +172,7 @@ class AuthController extends StateNotifier<AuthState> {
       return false;
     }
     final startUrl =
-        '${AppConfig.resolvedApiBaseUrl}/api/v1/auth/google/start?return_to=${Uri.encodeQueryComponent('/app/')}';
+        '${AppConfig.resolvedApiBaseUrl}/api/v1/auth/google/start?return_to=${Uri.encodeQueryComponent(AppConfig.webMount)}';
     final ok = redirectWebToUrl(startUrl);
     if (!ok) {
       state = state.copyWith(
