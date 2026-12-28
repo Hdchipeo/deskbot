@@ -28,7 +28,7 @@ function makeEnv() {
   sqlite.exec(readFileSync(new URL("../migrations/0006_nemo_voice_gateway.sql", import.meta.url), "utf8"));
   sqlite.exec(readFileSync(new URL("../migrations/0007_voice_transcripts.sql", import.meta.url), "utf8"));
   sqlite.exec(readFileSync(new URL("../migrations/0008_voice_custom_prompt.sql", import.meta.url), "utf8"));
-  for (const file of ["0001_init_nemo_app", "0003_owner_scope", "0010_voice_owner_scope", "0011_voice_studio", "0013_wake_greeting"]) {
+  for (const file of ["0001_init_nemo_app", "0003_owner_scope", "0010_voice_owner_scope", "0011_voice_studio", "0014_wake_greeting"]) {
     sqlite.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
   }
   sqlite.exec(`
