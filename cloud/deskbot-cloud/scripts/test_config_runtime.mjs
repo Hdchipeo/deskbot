@@ -26,7 +26,9 @@ const configFile=path.join(temporary,'wrangler.json');await fs.writeFile(configF
 let worker,log='';
 try{
   const seed=path.join(temporary,'seed.sql');
-  const schema=await Promise.all(['0001_init_nemo_app','0002_device_credentials','0003_owner_scope'].map(n=>fs.readFile(path.join(root,'migrations',n+'.sql'),'utf8')));
+  const migrationDir=path.join(root,'migrations');
+  const migrationNames=(await fs.readdir(migrationDir)).filter(name=>name.endsWith('.sql')).sort();
+  const schema=await Promise.all(migrationNames.map(name=>fs.readFile(path.join(migrationDir,name),'utf8')));
   const inserts=['local-config-flow','local-b'].map((id,i)=>{
     const hash=createHash('sha256').update(String(i).repeat(43)).digest('hex');
     return `INSERT INTO device_credentials(device_id,hardware_id,key_hash,key_version,state) VALUES('${id}','00000000000${i}','${hash}',1,'active');`;

@@ -28,6 +28,7 @@ class NemoDevice {
     required this.deviceId,
     required this.name,
     this.online = false,
+    this.ownershipVersion,
     this.mcpDeviceId,
     this.batteryPct,
     this.wifiRssi,
@@ -39,6 +40,7 @@ class NemoDevice {
   final String deviceId;
   final String name;
   final bool online;
+  final int? ownershipVersion;
   final String? mcpDeviceId;
   final int? batteryPct;
   final int? wifiRssi;
@@ -50,6 +52,7 @@ class NemoDevice {
         deviceId: json['device_id'] as String? ?? '',
         name: json['name'] as String? ?? 'Nemo',
         online: json['online'] as bool? ?? false,
+        ownershipVersion: json['ownership_version'] as int?,
         mcpDeviceId: json['mcp_device_id'] as String?,
         batteryPct: json['battery_pct'] as int?,
         wifiRssi: json['wifi_rssi'] as int?,
@@ -313,6 +316,7 @@ class VoiceAssistantConfig {
       final values = catalog is Map ? catalog[key] : null;
       return values is List ? values.whereType<String>().toList() : const [];
     }
+
     return VoiceAssistantConfig(
       deviceId: json['device_id'] as String? ?? '',
       mode: json['mode'] as String? ?? 'xiaozhi',
