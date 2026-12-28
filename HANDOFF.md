@@ -1,3 +1,20 @@
+# Nemo `2.6.0-nemo.27` Production Candidate & DB-001 Validation — Handoff
+
+- **Date / Branch / Frozen SHA:** `2026-12-29T03:34+07:00` · `feat/nemo-direct-prod-v1` · **`c416269ce91ccce4e233e0539784b23366bf46c1`**
+- **Full Report:** [Nemo_2_6_0_nemo_27_Release_Evidence_and_Rollout_Report.md](docs/release/Nemo_2_6_0_nemo_27_Release_Evidence_and_Rollout_Report.md)
+- **Signed Artifact (`pilot-p256`, `19/19` OTA security gates PASS, `BINARY_PURITY=CLEAN`, R2 byte-verified):**
+  - `update.bin`: `4,740,848 B` (`17.80%` free), SHA-256 **`26d40f656b03892b2de04d44a7bb2c4e55107887f3adf43efa4c901fd73289d1`**
+  - `otadata_nemo27_valid.bin`: `25eb9de0...` (`slot_entry[0]` seq=36 `VALID` `nemo.26`, `slot_entry[1]` seq=37 `VALID` `nemo.27`)
+- **Superseded `nemo.26` (`2a0ae72`, permanently `enabled=0`):** Caught 3 bugs on DB-001 (`VoiceRouteSelector` 300s single-route lockout, `ReleasePeersExcept` closing unopened MQTT, `SetWakeTraceId` omitting `secondary_`). All 3 fixed in `nemo.27` (`c416269`).
+- **DB-001 Validation Results:**
+  - Automated: Cloud `37/37 PASS`, FW ASan/UBSan + Python `4/4 PASS`, Gateway/DSP/TLS/Ops `77/77 OK`, Local proxy hardening `14/14 PASS`.
+  - Physical OTA & rollback: `43dffbb8` (`failed/interrupted` 84%), `4f102816` (`rolled_back` on `PENDING_VERIFY` reset), `526d7092` (**`nemo.26 → 27` over real cellular hotspot `valid / 100%`, `0` `EAGAIN`, `0` `Channel timeout`, `largest_dma=14,848 B`**).
+  - Live voice & 5m silent idle (`:8080`, `vol=65→16`): **`10/10` wakes, `10/10` `nemo_pilot`, `0` `xiaozhi_fallback`, `0` resets**, `mic_ready 80–158 ms`, `resume_ack 406–574 ms`, barge-in `834.7 / 1,332.0 ms`, greeting OFF→ON PASS, idle session `40e4d769` `11` pings / `0 s` idle billing. *(Advisory: `minimal sram` dipped to `927 B` during `SSL receive failed: -76` reconnect — track before `DB-004`.)*
+- **Per-Device D1 State (`nemo-25`/`26`/`27` ALL `enabled=0`):** `DB-001` = `2.6.0-nemo.27` · `DB-004` = `2.6.0-nemo.18` (`mode=xiaozhi`, Stage 1 next) · `DB-002` = `2.6.0-nemo.17` (unclaimed, Stage 2) · `DB-003` = `2.6.0-nemo.18` (stale ~8.5h, Stage 3).
+- **Tóm tắt tiếng Việt:** Đã bỏ qua `nemo.25` fleet và `nemo.26`, phát hành ứng viên **`2.6.0-nemo.27`** (`c416269`), vượt qua OTA hotspot di động thật (`526d7092`: `valid / 100%`, `0` `EAGAIN`) và voice soak (`10/10` `nemo_pilot`, `0` fallback/reset, `0 s` idle billing). **Giữ `HOLD` với `DB-004/002/003`** chờ chủ thiết bị: (1) duyệt mở ingress cố định `voice-direct.chotdiy.store:8444` + tạo `cf_dns.env` để test voice ngoài mạng & failover/recovery thật trên DB-001 + theo dõi `min_sram` (`927 B` khi reconnect), (2) xác nhận nguồn 5 V & Wi-Fi online của `DB-004` trước khi chạy OTA theo thứ tự **`DB-004 → DB-002 → DB-003`**.
+
+---
+
 # Nemo Direct Gateway Production v1.0 (Mac mini M4) — Handoff
 
 - **Branch / Base SHA:** `feat/nemo-direct-prod-v1` (branched from frozen RC1 `0b2ba004b3a5dfa6fd33c1ce597384d196edaf35`, NOT merged, NOT pushed to `release/nemo-wave1-rc1-freeze`)
