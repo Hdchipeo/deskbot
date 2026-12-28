@@ -1,3 +1,59 @@
+# Nemo Unified RC2 & Staging Integration — Handoff
+
+- **Review PR (OPEN, NOT merged):** [PR #7](https://github.com/Hdchipeo/deskbot/pull/7) (`fix/nemo-wake-latency-reliability` → `integration/nemo-voice-graphics-v2` at `46c64c5`, untouched)
+- **Pinned Combined RC2:** `origin/release/nemo-unified-rc2` at **`6b44ecb36c48c305830dd09cfc163b5853029d21`** (0 conflicts, `0013` + `0014` preserved, `8162343` ancestor, **Graphics V2 OFF**)
+- **Isolated RC2 Staging:** `https://deskbot-cloud-rc2-stg.tranvanchot73.workers.dev` (D1 `2e834aea-f440-4194-a4af-b9f3de6effea`, R2 `deskbot-sd-staging-rc2-stg` / `deskbot-voice-previews-rc2-stg`, active version after rollback drill: `f290ee53-9f06-4456-b9bb-1d942b207cec`; D1 backup SHA-256 `0b517632...`)
+- **CI Runs (ALL GREEN):**
+  - Unified Gates: PR #7 [`52236533129`](https://github.com/Hdchipeo/deskbot/actions/runs/52236533129) · RC2 [`52236559729`](https://github.com/Hdchipeo/deskbot/actions/runs/52236559729)
+  - Android unsigned: [`52236559733`](https://github.com/Hdchipeo/deskbot/actions/runs/52236559733) (ID `18027255751`, APK `e14d7970...`, AAB `3d02ebe9...`)
+  - iOS unsigned: [`52236559739`](https://github.com/Hdchipeo/deskbot/actions/runs/52236559739) (ID `18026936506`, IPA `52933941...`)
+- **RC2 Firmware:** `xiaozhi.bin` `4,722,368 B` (`1,044,800 B` / `18.12%` headroom in `ota_0`/`ota_1`, DIRAM free `165,425 B`, SHA-256 `1d9e61ed...`, unsigned)
+- **Live Isolated Staging + 100-Turn Stress:** **ALL PASS** (`35.07 s`, `resume_reauth` p50 `302.12 ms` / p95 `444.89 ms`, `first_speaker` p50 `336.59 ms` / p95 `479.13 ms`, `greeting_ok=20/20`, `suppressed=15/15`, `barge_in=15/15`, `0` dup TTS / stale Speaking / lost utterance; M4 `:18080` & prod `:8080` = `200`)
+- **Verified DB-001 Rollback Bins:** U2.3 `ota1_u2_3_verified_4673968.bin` (`80f2e3ff...`) · P0 hotfix `8162343` `xiaozhi_p0_hotfix.bin` (`c9b280cc...`)
+- **Not Included in PR #7:** PR [#6](https://github.com/Hdchipeo/deskbot/pull/6) (`beta/db001-quick-start`) and uncommitted edits in `feat/nemo-voice-ux-preview-fidelity` (`b521185`).
+- **Decision:** **`GO`** for PR #7 review/merge · **`HOLD`** for DB-001 flash (USB power `rst:0x15`), real `CF_ACCESS_AUD`, live Gemini budget, release signing, DB-004, and fleet OTA.
+- **Full Report:** [Nemo_Unified_RC_Staging_Report.md](Nemo_Unified_RC_Staging_Report.md)
+
+---
+
+# Nemo Wake Latency, Greeting & Reliability — Handoff (Phase 2 QA Audit)
+
+- **Branch:** `fix/nemo-wake-latency-reliability` (branched from `1251f72`, preserving `8162343` recovery protections; published for review, **NOT merged**)
+- **Phase 1 Commits:** `307d229` (fw), `ea39cca` (gateway), `43f8736` (cloud), `b842aa2` (app), `8e5a42c` (docs)
+- **Phase 2 QA Audit Commits:**
+  - `dec9cbc` — `fix(cloud): rename wake-greeting migration to 0014 and verify both orders`
+  - `a01c480` — `fix(fw): PSRAM flash-safety preload, shared protocol lifetime, cancel preemption and warm standby`
+  - `ca11258` — `fix(gateway): warm standby sync re-auth, concurrency safety and fair latency benchmark`
+- **Integration Dry-Run Base:** `origin/integration/nemo-voice-graphics-v2` at `46c64c5` (automatic merge: **0 conflicts**, temp worktree removed)
+- **Build Artifact:** `firmware/xiaozhi-esp32/build/xiaozhi.bin` (`4,722,368 B`, headroom `1,044,800 B` / `18.12%` vs `ota_0`/`ota_1` `5,767,168 B`, SHA-256 `68ff051ec380a25984dedfb931e3c3d96f0ec0a5abb06887487cf757dd7be512`, ESP-IDF `v6.0.2`, unsigned, **Graphics V2 OFF**)
+- **Reports:** [Nemo_Wake_Integration_QA_Report.md](Nemo_Wake_Integration_QA_Report.md) (Phase 2 QA) · [Nemo_Wake_Latency_Greeting_Reliability_Report.md](Nemo_Wake_Latency_Greeting_Reliability_Report.md) (Phase 1 baseline)
+
+## Verified Results (Phase 2 QA Audit)
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Firmware host tests (`test_voice_stall_guard.cc`, `test_voice_wake_latency.cc`, `test_local_wake.py`, `test_boot_wifi_offline_and_wake.py`, `test_verified_nvs.py`) | **PASS** | ASan/UBSan + `-Wall -Wextra -Wpedantic`, zero warnings; PSRAM NVS preload, `shared_ptr<Protocol>`, cancel preemption & standby covered |
+| ESP-IDF v6.0.2 build, size & partition headroom | **PASS** | `xiaozhi.bin` `4,722,368 B` (`1,044,800 B` / `18.12%` free in `ota_0`/`ota_1`); DIRAM `176,335 / 341,760 B` (`165,425 B` free) |
+| Gateway + **all 9 native DSP tests** (`nemo-voice-dsp`) | **PASS** | **55/55 OK**, 0 fail, 0 skipped on both branch and merged integration tree (`gateway_barge_in clean=20/20 mock_stop_p95_ms=2.891`) |
+| Fair cold/cold & warm/warm benchmark (100 mixed turns) | **PASS** | Same WAN sim (`dns_tls=240`, `auth=180`, `setup=160`): cold `transport_ready_ms` p50 `426.16 → 242.77 ms`; warm `424.53 → 181.39 ms` w/ sync re-auth; `first_speaker_ms` p50 `610.44 → 364.60 ms`; 0 dup TTS / stale Speaking / lost utterance; `acoustic_latency_ms: NOT_RUN` |
+| Cloud CI gates (merged tree: build/drift, validator, rollback drill, Wrangler dry-run, tests) | **PASS** | **173/173 PASS** (`0013_nemo_quick_start.sql` + `0014_wake_greeting.sql` fresh DB, `0012` upgrade, both orders, owner transfer, independent rollback; `GRAPHICS_V2_ENABLED="false"`) |
+| Flutter analyze + test (merged tree) | **PASS** | `flutter analyze --no-fatal-infos` exit 0; **55/55 PASS** (Quick Start, Voice Studio, Voice Chat) |
+| `test_u3_bench_eval.py` + isolated staging loopback smoke | **PASS** | 9/9 OK; loopback `auth_calls=4, providers_created=3`, fail-closed `1008` on revoked resume, greeting ON/OFF verified |
+| Native LVGL/SDL2 host simulator | **NOT_RUN** | No graphics changes; Graphics V2 OFF |
+| Physical DB-001 & real acoustic latency | **NOT_RUN** | Blocked by `1251f72` USB/VBUS power HOLD (`/dev/cu.usbmodem21201` untouched) |
+| Live Gemini Live calls / DB-004 / fleet OTA | **NOT_RUN** | Prohibited without approved budget / explicit authorization; zero idle billing NOT claimed without live usage evidence |
+
+## Decision & Open Gates
+
+- **GO** for review PR & isolated staging deployment (`0014_wake_greeting.sql`, mock provider, `GRAPHICS_V2_ENABLED="false"`).
+- **HOLD** for physical DB-001 flash / pilot / production until:
+  1. DB-001 USB/VBUS power is stable (10+ min zero `rst:0x15` drops).
+  2. Rollback binary integrity is verified (`ota1_u2_3_verified_4673968.bin` SHA `80f2e3ff...` / `8162343`).
+  3. Bounded live Gemini budget is approved to measure real acoustic wake-to-ready, local ack, and actual idle usage.
+  4. Remote staging `CF_ACCESS_AUD` is approved and release binary is signed with `NEMO_RELEASE_KEY`.
+
+---
+
 # Nemo Voice Studio v1.1 — Handoff P3 Web Nemo và App Nemo
 
 P2A nền tảng ở commit `c1d36eb`. P2B đưa quy trình Admin vào tab **Giọng nói** của Dashboard hiện có. P3 có thể xây và kiểm thử UI owner với dữ liệu local. Staging tách biệt và nghiệm thu P1B hardware vẫn là gate trước mở rộng pilot.

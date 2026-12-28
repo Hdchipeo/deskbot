@@ -27,7 +27,8 @@ struct VoiceGatewayConfigNvs {
     uint8_t mode = static_cast<uint8_t>(VoiceTransportMode::kXiaozhi);
     uint8_t protocol_version = 1U;
     uint8_t fallback_to_xiaozhi = 1U;
-    uint8_t reserved[3]{};
+    uint8_t wake_greeting_enabled = 0U;  // Reuses former reserved[0]; default OFF for compatibility.
+    uint8_t reserved[2]{};
     uint16_t hello_timeout_ms = kVoiceGatewayDefaultTimeoutMs;
     uint16_t cooldown_sec = kVoiceGatewayDefaultCooldownSec;
     char ws_url[128]{};
@@ -58,9 +59,9 @@ inline uint32_t ComputeVoiceGatewayCrc(const VoiceGatewayConfigNvs& cfg) {
 inline void FinalizeVoiceGatewayConfig(VoiceGatewayConfigNvs& cfg) {
     cfg.magic = kVoiceGatewayMagic;
     cfg.version = kVoiceGatewayVersion;
+    cfg.wake_greeting_enabled = cfg.wake_greeting_enabled ? 1U : 0U;
     cfg.reserved[0] = 0U;
     cfg.reserved[1] = 0U;
-    cfg.reserved[2] = 0U;
     cfg.ws_url[sizeof(cfg.ws_url) - 1U] = '\0';
     cfg.token[sizeof(cfg.token) - 1U] = '\0';
     cfg.crc32 = ComputeVoiceGatewayCrc(cfg);

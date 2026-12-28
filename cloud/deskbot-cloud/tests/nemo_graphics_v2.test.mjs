@@ -263,6 +263,7 @@ test("U1 D1 migration 0012 persists staging, enforces anti-replay, rejects mock 
   const events = [];
   const jwtSecret = "u1-test-jwt-secret-0123456789abcdef";
   const env = {
+    GRAPHICS_V2_ENABLED: "true",
     NEMO_DB: createSqliteD1(sqlite),
     NEMO_JWT_SECRET: jwtSecret,
     DASHBOARD_ADMIN_KEY: ADMIN_ENV.DASHBOARD_ADMIN_KEY,

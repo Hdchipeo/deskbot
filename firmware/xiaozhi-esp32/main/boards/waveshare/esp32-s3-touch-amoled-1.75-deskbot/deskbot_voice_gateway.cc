@@ -25,6 +25,7 @@ constexpr const char* kNvsKey = "cfg_v1";
 std::mutex g_state_mutex;
 char g_logical_device_id[24]{};
 VoiceGatewayRuntimeStats g_runtime_stats{};
+std::atomic<bool> g_wake_greeting_enabled{false};
 
 void UpdateRuntimeStats(const VoiceFallbackPolicy& policy, int64_t now_us) {
     std::lock_guard<std::mutex> lock(g_state_mutex);
@@ -71,7 +72,39 @@ public:
         ResetRuntimeStats("idle");
     }
 
+    void PreloadSettings() override {
+        if (primary_ != nullptr) {
+            primary_->PreloadSettings();
+        }
+        if (fallback_ != nullptr) {
+            // Preload XiaoZhi MQTT/WS NVS on the main internal-SRAM task so a
+            // PSRAM-stacked voice_io worker never calls nvs_open() during fallback.
+            fallback_->PreloadSettings();
+        }
+    }
+
+    void CancelPendingIo() override {
+        cancel_requested_.store(true, std::memory_order_release);
+        if (primary_ != nullptr) {
+            primary_->CancelPendingIo();
+        }
+        if (fallback_ != nullptr) {
+            fallback_->CancelPendingIo();
+        }
+    }
+
+    void ClearCancelPendingIo() override {
+        cancel_requested_.store(false, std::memory_order_release);
+        if (primary_ != nullptr) {
+            primary_->ClearCancelPendingIo();
+        }
+        if (fallback_ != nullptr) {
+            fallback_->ClearCancelPendingIo();
+        }
+    }
+
     bool Start() override {
+        PreloadSettings();
         // Warm LwIP DNS cache for the gateway host during background activation
         // (zero persistent socket/TLS RAM cost) so first wake avoids DNS delay.
         char host[128]{};
@@ -95,6 +128,7 @@ public:
         const int64_t open_t0_us = esp_timer_get_time();
         const int64_t now_us = open_t0_us;
         error_occurred_ = false;
+        ClearCancelPendingIo();
 
         if (primary_ != nullptr && policy_.ShouldAttemptPrimary(now_us)) {
             opening_primary_.store(true, std::memory_order_release);
@@ -106,12 +140,19 @@ public:
                     std::lock_guard<std::mutex> lock(channel_mutex_);
                     active_ = primary_.get();
                     SyncMetadataFromLocked(active_);
+                    last_open_metrics_ = primary_->GetLastOpenMetrics();
+                    last_open_metrics_.used_fallback = false;
+                    last_open_metrics_.fallback_ms = -1;
                 }
                 policy_.OnPrimarySuccess();
                 UpdateRuntimeStats(policy_, esp_timer_get_time());
                 ESP_LOGI(kTag, "Opened Nemo Voice Gateway channel (open_ms=%ld)",
                          static_cast<long>((esp_timer_get_time() - open_t0_us) / 1000LL));
                 return true;
+            }
+            if (cancel_requested_.load(std::memory_order_acquire)) {
+                ESP_LOGI(kTag, "Primary open cancelled; skipping XiaoZhi fallback");
+                return false;
             }
             policy_.OnPrimaryFailure(esp_timer_get_time(), cfg_.cooldown_sec);
             UpdateRuntimeStats(policy_, esp_timer_get_time());
@@ -134,17 +175,22 @@ public:
         ESP_LOGI(kTag, "Opening direct XiaoZhi fallback channel");
         const int64_t fb_t0_us = esp_timer_get_time();
         const bool opened = fallback_->OpenAudioChannel();
+        const int64_t fb_done_us = esp_timer_get_time();
         if (opened) {
             {
                 std::lock_guard<std::mutex> lock(channel_mutex_);
                 active_ = fallback_.get();
                 SyncMetadataFromLocked(active_);
+                last_open_metrics_ = fallback_->GetLastOpenMetrics();
+                last_open_metrics_.used_fallback = true;
+                last_open_metrics_.fallback_ms =
+                    static_cast<int32_t>((fb_done_us - fb_t0_us) / 1000LL);
             }
             policy_.OnFallbackSuccess();
-            UpdateRuntimeStats(policy_, esp_timer_get_time());
+            UpdateRuntimeStats(policy_, fb_done_us);
             ESP_LOGI(kTag, "Opened XiaoZhi fallback channel (open_ms=%ld, total_ms=%ld)",
-                     static_cast<long>((esp_timer_get_time() - fb_t0_us) / 1000LL),
-                     static_cast<long>((esp_timer_get_time() - open_t0_us) / 1000LL));
+                     static_cast<long>((fb_done_us - fb_t0_us) / 1000LL),
+                     static_cast<long>((fb_done_us - open_t0_us) / 1000LL));
             return true;
         }
         UpdateRuntimeStats(policy_, esp_timer_get_time());
@@ -156,12 +202,23 @@ public:
         if (target != nullptr) {
             target->CloseAudioChannel(send_goodbye);
         }
+        bool need_notify = false;
         {
             std::lock_guard<std::mutex> lock(channel_mutex_);
-            active_ = nullptr;
+            if (target != nullptr && active_ == target) {
+                active_ = nullptr;
+                need_notify = true;
+            } else if (target == nullptr) {
+                active_ = nullptr;
+            }
         }
-        policy_.OnChannelClosed();
-        UpdateRuntimeStats(policy_, esp_timer_get_time());
+        if (need_notify) {
+            policy_.OnChannelClosed();
+            UpdateRuntimeStats(policy_, esp_timer_get_time());
+            if (on_audio_channel_closed_) {
+                on_audio_channel_closed_();
+            }
+        }
     }
 
     bool IsAudioChannelOpened() const override {
@@ -181,10 +238,74 @@ public:
         }
     }
 
+    void SetWakeTraceId(const std::string& wake_id) override {
+        Protocol::SetWakeTraceId(wake_id);
+        if (primary_ != nullptr) {
+            primary_->SetWakeTraceId(wake_id);
+        }
+        if (fallback_ != nullptr) {
+            fallback_->SetWakeTraceId(wake_id);
+        }
+    }
+
+    bool HasServerWakeGreetingFlag() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->HasServerWakeGreetingFlag();
+    }
+
+    bool IsWakeGreetingServerEnabled() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->IsWakeGreetingServerEnabled();
+    }
+
+    int server_warm_standby_sec() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr ? target->server_warm_standby_sec() : 0;
+    }
+
+    int server_provider_idle_sec() const override {
+        Protocol* target = ActivePtr();
+        return target != nullptr ? target->server_provider_idle_sec() : 12;
+    }
+
+    bool SendStandby() override {
+        Protocol* target = ActivePtr();
+        return target != nullptr && target->SendStandby();
+    }
+
+    bool ResumeWarmSession(const std::string& wake_id, int timeout_ms = 2500) override {
+        Protocol* target = ActivePtr();
+        if (target == nullptr) {
+            return false;
+        }
+        const bool ok = target->ResumeWarmSession(wake_id, timeout_ms);
+        if (ok) {
+            std::lock_guard<std::mutex> lock(channel_mutex_);
+            SyncMetadataFromLocked(target);
+            last_open_metrics_ = target->GetLastOpenMetrics();
+            last_open_metrics_.used_fallback = (target == fallback_.get());
+        }
+        return ok;
+    }
+
+    TransportOpenMetrics GetLastOpenMetrics() const override {
+        std::lock_guard<std::mutex> lock(channel_mutex_);
+        return last_open_metrics_;
+    }
+
     void SendWakeWordDetected(const std::string& wake_word) override {
         Protocol* target = ActivePtr();
         if (target != nullptr) {
             target->SendWakeWordDetected(wake_word);
+        }
+    }
+
+    void SendWakeWordDetectedEx(const std::string& wake_word,
+                                const std::string& wake_id,
+                                bool greeting) override {
+        Protocol* target = ActivePtr();
+        if (target != nullptr) {
+            target->SendWakeWordDetectedEx(wake_word, wake_id, greeting);
         }
     }
 
@@ -235,6 +356,8 @@ private:
         // Protocol getters are non-virtual inline accessors; keep base fields in sync.
         server_sample_rate_ = child->server_sample_rate();
         server_frame_duration_ = child->server_frame_duration();
+        server_warm_standby_sec_ = child->server_warm_standby_sec();
+        server_provider_idle_sec_ = child->server_provider_idle_sec();
         session_id_ = child->session_id();
     }
 
@@ -303,6 +426,7 @@ private:
     mutable std::mutex channel_mutex_;
     Protocol* active_ = nullptr;
     std::atomic<bool> opening_primary_{false};
+    std::atomic<bool> cancel_requested_{false};
     std::string pending_primary_error_;
 };
 
@@ -319,8 +443,10 @@ VoiceGatewayConfigNvs LoadVoiceGatewayConfig() {
     nvs_close(handle);
     if (err != ESP_OK || len != sizeof(stored) || !ValidateVoiceGatewayConfig(stored)) {
         ESP_LOGW(kTag, "Invalid or absent nemo_voice config; using XiaoZhi default");
+        g_wake_greeting_enabled.store(false, std::memory_order_release);
         return MakeDefaultVoiceGatewayConfig();
     }
+    g_wake_greeting_enabled.store(stored.wake_greeting_enabled != 0U, std::memory_order_release);
     return stored;
 }
 
@@ -335,6 +461,7 @@ bool SaveVoiceGatewayConfig(VoiceGatewayConfigNvs cfg, const char** out_err) {
         }
         return false;
     }
+    g_wake_greeting_enabled.store(cfg.wake_greeting_enabled != 0U, std::memory_order_release);
     return true;
 }
 
@@ -347,7 +474,11 @@ bool ResetVoiceGatewayConfig() {
     if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) {
         const esp_err_t commit_err = nvs_commit(handle);
         nvs_close(handle);
-        return commit_err == ESP_OK;
+        if (commit_err == ESP_OK) {
+            g_wake_greeting_enabled.store(false, std::memory_order_release);
+            return true;
+        }
+        return false;
     }
     nvs_close(handle);
     return false;
@@ -376,6 +507,10 @@ bool IsNemoPilotTransportActive() {
     std::lock_guard<std::mutex> lock(g_state_mutex);
     return g_runtime_stats.active_transport != nullptr &&
            std::strcmp(g_runtime_stats.active_transport, "nemo_pilot") == 0;
+}
+
+bool IsWakeGreetingEnabled() {
+    return g_wake_greeting_enabled.load(std::memory_order_acquire);
 }
 
 std::unique_ptr<Protocol> CreateDeskbotVoiceProtocol(bool ota_has_mqtt, bool ota_has_websocket) {
