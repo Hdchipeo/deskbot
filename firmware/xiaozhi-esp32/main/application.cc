@@ -2141,32 +2141,29 @@ void Application::VoiceNetWorkerLoop() {
                     bool greet_sent = false;
                     bool greet_suppressed = false;
                     if (!cmd.wake_id.empty()) {
-                        bool user_spoke = false;
-                        if (greet_enabled) {
-                            bool early_confirmed = false;
-                            const int64_t check_us = esp_timer_get_time();
-                            const bool vad_now = audio_service_.IsVoiceDetected();
-                            {
-                                std::lock_guard<std::mutex> lock(wake_sample_mutex_);
-                                early_confirmed =
-                                    wake_early_speech_.IsEarlySpeechConfirmed(check_us, vad_now);
-                            }
-                            user_spoke =
-                                voice_wake_speech_detected_.load(std::memory_order_acquire) ||
-                                early_confirmed;
-                            if (user_spoke) {
-                                greet_suppressed = true;
-                            } else if (last_greeting_wake_id_ != cmd.wake_id) {
-                                last_greeting_wake_id_ = cmd.wake_id;
-                                proto->SendWakeWordDetectedEx(cmd.wake_word, cmd.wake_id, true);
-                                greet_sent = true;
-                            }
+                        bool early_vad = false;
+                        const int64_t check_us = esp_timer_get_time();
+                        const bool vad_now = audio_service_.IsVoiceDetected();
+                        {
+                            std::lock_guard<std::mutex> lock(wake_sample_mutex_);
+                            early_vad =
+                                wake_early_speech_.IsEarlySpeechConfirmed(check_us, vad_now);
+                        }
+                        early_vad = early_vad ||
+                                    voice_wake_speech_detected_.load(std::memory_order_acquire);
+                        // Do not suppress listen.detect locally on uncalibrated WebRTC VAD_MODE_1;
+                        // Gateway performs authoritative post-AEC PCM RMS suppression + barge-in
+                        // while preserving all buffered Connecting speech frames.
+                        if (greet_enabled && last_greeting_wake_id_ != cmd.wake_id) {
+                            last_greeting_wake_id_ = cmd.wake_id;
+                            proto->SendWakeWordDetectedEx(cmd.wake_word, cmd.wake_id, true);
+                            greet_sent = true;
                         }
                         ESP_LOGI(TAG,
                                  "Wake greeting check (wake_id=%s, srv_known=%d, enabled=%d, "
-                                 "user_spoke=%d, sent=%d, sup=%d)",
+                                 "early_vad=%d, sent=%d, sup=%d)",
                                  cmd.wake_id.c_str(), server_flag_known ? 1 : 0,
-                                 greet_enabled ? 1 : 0, user_spoke ? 1 : 0, greet_sent ? 1 : 0,
+                                 greet_enabled ? 1 : 0, early_vad ? 1 : 0, greet_sent ? 1 : 0,
                                  greet_suppressed ? 1 : 0);
                     }
                     const std::string sess_id = proto->session_id();

@@ -2249,6 +2249,66 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_warm_standby_ignores_stale_audio_and_resets_activity_on_resume(self):
+        created = []
+
+        def make_prov():
+            p = MockProvider(auto_trigger_frames=100, tone_ms=60, greeting_text='Ơi, Nemo nghe nè!')
+            created.append(p)
+            return p
+
+        gw, srv, url = await self._start(
+            Config(
+                TOKEN, port=0, idle_seconds=5, provider_idle_seconds=2, warm_standby_seconds=5,
+                max_seconds=20, wake_greeting_enabled=True, tts_start_lead_ms=10,
+            ),
+            factory=make_prov,
+        )
+        try:
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_sb_spin_1')
+                sid = hello['session_id']
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'standby'}))
+                stby = json.loads(await asyncio.wait_for(ws.recv(), 2.0))
+                self.assertEqual(stby['state'], 'standby')
+                # Wait past provider_idle_seconds so last_activity is stale (>2s old).
+                await asyncio.sleep(2.2)
+                # Stale in-flight binary frames MUST NOT wake standby or trigger spin loop.
+                with Codec(16000, True) as enc:
+                    pkt = enc.encode(bytes(1920))
+                    for i in range(4):
+                        await ws.send(pack_frame(2, pkt, i * 60))
+                await asyncio.sleep(0.3)
+                self.assertEqual(len(created), 1)
+                # Explicit resume resets last_activity and allows greeting without re-entering standby.
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'session', 'state': 'resume', 'wake_id': 'wk_sb_spin_2',
+                }))
+                resumed = json.loads(await asyncio.wait_for(ws.recv(), 2.0))
+                self.assertEqual(resumed['state'], 'resumed')
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'listen', 'state': 'detect',
+                    'text': 'Nemo', 'wake_id': 'wk_sb_spin_2', 'greeting': True,
+                }))
+                saw_stop = False
+                async with asyncio.timeout(3.0):
+                    while not saw_stop:
+                        ev = await ws.recv()
+                        if isinstance(ev, str):
+                            d = json.loads(ev)
+                            self.assertNotEqual(d.get('state'), 'standby')
+                            if d.get('type') == 'tts' and d.get('state') == 'stop':
+                                saw_stop = True
+                self.assertTrue(saw_stop)
+            await asyncio.sleep(0.05)
+            m = gw.recent_metrics[-1]
+            self.assertEqual(m['provider_idle_closed'], 1)
+            self.assertEqual(m['warm_ws_reused'], 1)
+            self.assertEqual(m['greeting_triggered'], 1)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
     async def test_warm_standby_resume_denies_revoked_owner_config_or_quota(self):
         secret = 'test-standby-auth-secret-32chars!'
         dev_id = 'db001-sb'

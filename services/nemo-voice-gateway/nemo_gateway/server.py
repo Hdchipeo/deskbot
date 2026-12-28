@@ -1628,7 +1628,7 @@ class Gateway:
                     log.info('session=%s entered warm standby (provider closed)', session_id)
 
                 async def resume_from_standby(resume_wake_id=''):
-                    nonlocal standby_mode, standby_started_at, user_speech_active, speech_frame_streak, close_reason, wake_id
+                    nonlocal standby_mode, standby_started_at, user_speech_active, speech_frame_streak, close_reason, wake_id, last_activity
                     if not standby_mode:
                         return True
                     t_resume = time.monotonic()
@@ -1687,6 +1687,7 @@ class Gateway:
                         )
                         standby_started_at = 0.0
                     standby_mode = False
+                    last_activity = time.monotonic()
                     user_speech_active = False
                     speech_frame_streak = 0
                     counters['warm_ws_reused'] += 1
@@ -1762,6 +1763,7 @@ class Gateway:
                                         )
                         if (
                             not speaking
+                            and greeting_generation is None
                             and downlink_queue.empty()
                             and self.cfg.warm_standby_seconds > 0
                             and not standby_mode
@@ -1790,8 +1792,9 @@ class Gateway:
                             continue
                         if isinstance(event, bytes):
                             if standby_mode:
-                                if not await resume_from_standby():
-                                    break
+                                # Ignore stale in-flight binary frames while in warm standby;
+                                # only explicit session.resume / listen.start / listen.detect wakes.
+                                continue
                             listen_started = True
                             pcm = decoder.decode(unpack_frame(version, event))
                             if counters['first_rx_audio_ms'] is None:
