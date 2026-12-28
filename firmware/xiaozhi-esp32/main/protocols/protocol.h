@@ -68,6 +68,12 @@ public:
     virtual void CancelPendingIo() {}
     virtual void ClearCancelPendingIo() {}
     virtual bool OpenAudioChannel() = 0;
+    // Opens a lightweight authenticated idle control channel without starting a paid provider.
+    virtual bool OpenPreconnectChannel() { return false; }
+    virtual bool SendHeartbeat() { return false; }
+    virtual bool server_instant_connect() const { return server_instant_connect_; }
+    virtual int server_heartbeat_sec() const { return server_heartbeat_sec_; }
+    virtual void ReleaseIdleResources() {}
     virtual void CloseAudioChannel(bool send_goodbye = true) = 0;
     virtual bool IsAudioChannelOpened() const = 0;
     virtual bool SendAudio(std::unique_ptr<AudioStreamPacket> packet) = 0;
@@ -87,6 +93,15 @@ public:
     virtual int server_provider_idle_sec() const { return server_provider_idle_sec_; }
     virtual bool SendStandby();
     virtual bool ResumeWarmSession(const std::string& wake_id, int timeout_ms = 2500);
+    virtual bool BeginWarmSessionResume(const std::string& wake_id) {
+        (void)wake_id;
+        return false;
+    }
+    virtual bool IsWarmResumeAckTimedOut(int64_t now_us, int64_t timeout_us) const {
+        (void)now_us;
+        (void)timeout_us;
+        return false;
+    }
     struct TransportOpenMetrics {
         int32_t dns_ms = -1;
         bool dns_hit = false;
@@ -115,6 +130,8 @@ protected:
     int server_frame_duration_ = 60;
     int server_warm_standby_sec_ = 0;
     int server_provider_idle_sec_ = 12;
+    int server_heartbeat_sec_ = 25;
+    bool server_instant_connect_ = false;
     bool error_occurred_ = false;
     bool server_wake_greeting_known_ = false;
     bool server_wake_greeting_enabled_ = false;

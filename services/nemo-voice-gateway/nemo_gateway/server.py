@@ -1,5 +1,6 @@
 """Hardened local-first Nemo Voice Gateway pilot (paced downlink, pre-roll, in-session barge-in)."""
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -15,7 +16,7 @@ import threading
 import time
 import urllib.parse
 import uuid
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 from http import HTTPStatus
 from websockets.asyncio.server import serve
@@ -114,6 +115,143 @@ def _env_bool(name, default):
     return raw.strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+_DEVICE_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$')
+
+
+class UsageOutbox:
+    """Bounded, idempotent, optionally disk-spooled outbox for Gateway usage reports."""
+
+    def __init__(self, spool_path='', max_pending=512, retry_base_s=0.25, max_backoff_s=15.0):
+        self.spool_path = spool_path
+        self.max_pending = max_pending
+        self.retry_base_s = retry_base_s
+        self.max_backoff_s = max_backoff_s
+        self._items = OrderedDict()  # session_id -> {payload, attempts, next_retry_at}
+        self._lock = asyncio.Lock()
+        self._load()
+
+    def pending_count(self):
+        return len(self._items)
+
+    def _load(self):
+        if not self.spool_path or not os.path.isfile(self.spool_path):
+            return
+        try:
+            with open(self.spool_path, 'r', encoding='utf-8') as f:
+                for line in f:
+                    raw = line.strip()
+                    if not raw:
+                        continue
+                    try:
+                        rec = json.loads(raw)
+                        payload = rec.get('payload')
+                        if isinstance(payload, dict) and payload.get('session_id'):
+                            sid = str(payload['session_id'])
+                            if sid not in self._items and len(self._items) < self.max_pending:
+                                self._items[sid] = {
+                                    'payload': payload,
+                                    'attempts': int(rec.get('attempts') or 0),
+                                    'next_retry_at': 0.0,
+                                }
+                    except Exception:
+                        continue
+        except OSError:
+            log.warning('usage outbox load failed path=%s', self.spool_path)
+
+    def _persist(self):
+        if not self.spool_path:
+            return
+        parent = os.path.dirname(self.spool_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tmp_path = f'{self.spool_path}.{os.getpid()}.tmp'
+        try:
+            with open(tmp_path, 'w', encoding='utf-8') as f:
+                for rec in self._items.values():
+                    f.write(json.dumps({
+                        'payload': rec['payload'],
+                        'attempts': rec['attempts'],
+                    }, ensure_ascii=False) + '\n')
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp_path, 0o600)
+            os.replace(tmp_path, self.spool_path)
+        except OSError:
+            log.warning('usage outbox persist failed path=%s', self.spool_path)
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+    def enqueue(self, payload):
+        sid = str(payload.get('session_id') or '')
+        if not sid:
+            return False
+        if sid in self._items:
+            return True
+        if len(self._items) >= self.max_pending:
+            dropped_sid, _ = self._items.popitem(last=False)
+            log.warning('usage outbox full; dropped oldest session_id=%s', dropped_sid)
+        self._items[sid] = {'payload': dict(payload), 'attempts': 0, 'next_retry_at': 0.0}
+        self._persist()
+        return True
+
+    async def flush_once(self, control_post_fn, force=False, target_sid=None):
+        async with self._lock:
+            delivered = 0
+            dirty = False
+            now = time.monotonic()
+            keys = [target_sid] if target_sid is not None else list(self._items.keys())
+            for sid in keys:
+                rec = self._items.get(sid)
+                if rec is None:
+                    continue
+                if not force and now < rec['next_retry_at']:
+                    continue
+                try:
+                    status, body = await control_post_fn(
+                        '/api/internal/voice-gateway/usage',
+                        rec['payload'],
+                        timeout=4.0,
+                    )
+                    if 200 <= status < 300 and (not isinstance(body, dict) or body.get('ok', True) is not False):
+                        self._items.pop(sid, None)
+                        delivered += 1
+                        dirty = True
+                        continue
+                    if status in (400, 401, 403):
+                        log.warning('usage report dropped non-retryable status=%s session_id=%s', status, sid)
+                        self._items.pop(sid, None)
+                        dirty = True
+                        continue
+                    rec['attempts'] += 1
+                    delay = min(self.max_backoff_s, self.retry_base_s * (2 ** min(rec['attempts'] - 1, 8)))
+                    rec['next_retry_at'] = time.monotonic() + delay
+                    dirty = True
+                    log.warning('usage report retry scheduled status=%s session_id=%s attempt=%d delay=%.2fs',
+                                status, sid, rec['attempts'], delay)
+                except Exception:
+                    rec['attempts'] += 1
+                    delay = min(self.max_backoff_s, self.retry_base_s * (2 ** min(rec['attempts'] - 1, 8)))
+                    rec['next_retry_at'] = time.monotonic() + delay
+                    dirty = True
+                    log.warning('usage report retry scheduled err session_id=%s attempt=%d delay=%.2fs',
+                                sid, rec['attempts'], delay)
+            if dirty:
+                self._persist()
+            return delivered, len(self._items)
+
+    def next_delay_s(self):
+        if not self._items:
+            return None
+        now = time.monotonic()
+        return max(0.02, min(r['next_retry_at'] - now for r in self._items.values()))
+
+
+class _MaxDurationExpired(Exception):
+    """Sentinel raised only when legacy session max_duration expires."""
+
+
 @dataclass(frozen=True)
 class Config:
     token: str
@@ -130,6 +268,12 @@ class Config:
     provider_send_timeout_s: float = 4.0
     provider_idle_seconds: int = 12
     warm_standby_seconds: int = 0
+    instant_connect: bool = False
+    instant_connect_devices: tuple[str, ...] = ('deskbot-01',)
+    heartbeat_seconds: int = 25
+    max_idle_connections: int = 32
+    usage_spool_path: str = ''
+    usage_retry_base_s: float = 0.25
     wake_greeting_enabled: bool = False
     final_transcript_attempts: int = 3
     final_transcript_timeout_s: float = 1.5
@@ -180,6 +324,15 @@ class Config:
             provider_send_timeout_s=float(os.environ.get('NEMO_PROVIDER_SEND_TIMEOUT_S', '4.0')),
             provider_idle_seconds=int(os.environ.get('NEMO_PROVIDER_IDLE_SECONDS', '12')),
             warm_standby_seconds=int(os.environ.get('NEMO_WARM_STANDBY_SECONDS', '0')),
+            instant_connect=_env_bool('NEMO_INSTANT_CONNECT', False),
+            instant_connect_devices=tuple(
+                d.strip() for d in os.environ.get('NEMO_INSTANT_CONNECT_DEVICES', 'deskbot-01').split(',')
+                if d.strip()
+            ),
+            heartbeat_seconds=int(os.environ.get('NEMO_HEARTBEAT_SECONDS', '25')),
+            max_idle_connections=int(os.environ.get('NEMO_MAX_IDLE_CONNECTIONS', '32')),
+            usage_spool_path=os.environ.get('NEMO_USAGE_SPOOL_PATH', '').strip(),
+            usage_retry_base_s=float(os.environ.get('NEMO_USAGE_RETRY_BASE_S', '0.25')),
             wake_greeting_enabled=_env_bool('NEMO_WAKE_GREETING_ENABLED', False),
             language=os.environ.get('NEMO_LANGUAGE', 'vi-VN'),
             device_allowlist=allowlist,
@@ -228,6 +381,16 @@ class Config:
             raise SystemExit('NEMO_PROVIDER_IDLE_SECONDS must be 2..60')
         if not 0 <= cfg.warm_standby_seconds <= 120:
             raise SystemExit('NEMO_WARM_STANDBY_SECONDS must be 0..120')
+        if not 5 <= cfg.heartbeat_seconds <= 60:
+            raise SystemExit('NEMO_HEARTBEAT_SECONDS must be 5..60')
+        if not 1 <= cfg.max_idle_connections <= 200:
+            raise SystemExit('NEMO_MAX_IDLE_CONNECTIONS must be 1..200')
+        if any(not _DEVICE_ID_RE.fullmatch(d) for d in cfg.instant_connect_devices):
+            raise SystemExit('Invalid NEMO_INSTANT_CONNECT_DEVICES entry')
+        if cfg.usage_spool_path and not os.path.isabs(cfg.usage_spool_path):
+            raise SystemExit('NEMO_USAGE_SPOOL_PATH must be an absolute path')
+        if not 0.01 <= cfg.usage_retry_base_s <= 5.0:
+            raise SystemExit('NEMO_USAGE_RETRY_BASE_S must be 0.01..5.0')
         if not 1 <= cfg.max_concurrent_sessions <= 50:
             raise SystemExit('NEMO_MAX_CONCURRENT_SESSIONS must be 1..50')
         if not 0 <= cfg.auth_cache_ttl_s <= 300:
@@ -294,17 +457,70 @@ class Gateway:
     def __init__(self, cfg, provider_factory=None, control_client=None, preview_synth=None):
         self.cfg = cfg
         self._active_sessions = set()
+        self._idle_connections = set()
         self._active_previews = 0
         self.factory = provider_factory
         self._control_client = control_client
         self._preview_synth = preview_synth
         self._auth_cache = {}
+        self._auth_lock = threading.Lock()
+        self._auth_conn = None
+        self._auth_conn_last_used = 0.0
         self._control_lock = threading.Lock()
         self._control_conn = None
         self._control_conn_last_used = 0.0
         self._control_parsed = urllib.parse.urlsplit(cfg.control_url) if cfg.control_url else None
         self._ssl_ctx = ssl.create_default_context()
         self._recent_metrics = deque(maxlen=200)
+        self._usage_outbox = UsageOutbox(
+            spool_path=cfg.usage_spool_path,
+            retry_base_s=cfg.usage_retry_base_s,
+        )
+        self._usage_flush_task = None
+
+    def _is_instant_connect_device(self, device_id):
+        return bool(
+            self.cfg.instant_connect
+            and device_id
+            and device_id in self.cfg.instant_connect_devices
+        )
+
+    def _ensure_usage_flusher(self):
+        if not self.cfg.control_url or self._usage_outbox.pending_count() == 0:
+            return
+        if self._usage_flush_task is not None and not self._usage_flush_task.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._usage_flush_task = loop.create_task(self._usage_flush_loop())
+
+    async def _usage_flush_loop(self):
+        while self._usage_outbox.pending_count() > 0:
+            delay = self._usage_outbox.next_delay_s()
+            if delay is None:
+                break
+            await asyncio.sleep(delay)
+            await self._usage_outbox.flush_once(self._control_post)
+
+    async def flush_usage_outbox(self, force=True):
+        return await self._usage_outbox.flush_once(self._control_post, force=force)
+
+    async def _enqueue_and_send_usage(self, payload):
+        self._usage_outbox.enqueue(payload)
+        sid = str(payload.get('session_id') or '')
+        await self._usage_outbox.flush_once(self._control_post, force=True, target_sid=sid)
+        if self._usage_outbox.pending_count() > 0:
+            self._ensure_usage_flusher()
+
+    @property
+    def active_count(self):
+        return len(self._active_sessions)
+
+    @property
+    def idle_count(self):
+        return len(self._idle_connections)
 
     @property
     def recent_metrics(self):
@@ -383,23 +599,29 @@ class Gateway:
             if item['day'] == today:
                 item['remaining_fleet_sec'] = max(0, item['remaining_fleet_sec'] - duration_sec)
 
-    def _close_control_conn_locked(self):
-        conn, self._control_conn = self._control_conn, None
+    def _close_conn_locked(self, is_auth=False):
+        if is_auth:
+            conn, self._auth_conn = self._auth_conn, None
+        else:
+            conn, self._control_conn = self._control_conn, None
         if conn is not None:
             try:
                 conn.close()
             except Exception:
                 pass
 
-    def _ensure_control_conn_locked(self, timeout):
-        if self._control_conn is not None and (time.monotonic() - self._control_conn_last_used) > self.cfg.control_conn_idle_s:
+    def _ensure_conn_locked(self, timeout, is_auth=False):
+        conn = self._auth_conn if is_auth else self._control_conn
+        last_used = self._auth_conn_last_used if is_auth else self._control_conn_last_used
+        if conn is not None and (time.monotonic() - last_used) > self.cfg.control_conn_idle_s:
             # Proactively rotate idle keep-alive sockets before Cloudflare drops them silently.
-            self._close_control_conn_locked()
-        if self._control_conn is not None:
-            self._control_conn.timeout = timeout
-            if getattr(self._control_conn, 'sock', None) is not None:
-                self._control_conn.sock.settimeout(timeout)
-            return self._control_conn
+            self._close_conn_locked(is_auth=is_auth)
+            conn = None
+        if conn is not None:
+            conn.timeout = timeout
+            if getattr(conn, 'sock', None) is not None:
+                conn.sock.settimeout(timeout)
+            return conn
         parsed = self._control_parsed
         if parsed.scheme == 'https':
             port = parsed.port or 443
@@ -407,8 +629,17 @@ class Gateway:
         else:
             port = parsed.port or 80
             conn = http.client.HTTPConnection(parsed.hostname, port, timeout=timeout)
-        self._control_conn = conn
+        if is_auth:
+            self._auth_conn = conn
+        else:
+            self._control_conn = conn
         return conn
+
+    def _close_control_conn_locked(self):
+        self._close_conn_locked(is_auth=False)
+
+    def _ensure_control_conn_locked(self, timeout):
+        return self._ensure_conn_locked(timeout, is_auth=False)
 
     def _sync_control_post(self, path, payload, timeout):
         if not self._control_parsed or not self._control_parsed.hostname:
@@ -422,16 +653,22 @@ class Gateway:
             'User-Agent': 'NemoVoiceGateway/1.0',
             'Connection': 'keep-alive',
         }
-        with self._control_lock:
+        # Isolate latency-critical /authorize from background /usage, /applied, /transcript POSTs
+        # so a stalled telemetry request cannot head-of-line-block wake reauthorization.
+        is_auth = (path == '/api/internal/voice-gateway/authorize')
+        lock = self._auth_lock if is_auth else self._control_lock
+        with lock:
             for attempt in range(2):
                 try:
-                    conn = self._ensure_control_conn_locked(timeout)
+                    conn = self._ensure_conn_locked(timeout, is_auth=is_auth)
                     conn.request('POST', full_path, body=data, headers=headers)
                     resp = conn.getresponse()
                     raw = resp.read()
                     status = resp.status
                     if resp.will_close:
-                        self._close_control_conn_locked()
+                        self._close_conn_locked(is_auth=is_auth)
+                    elif is_auth:
+                        self._auth_conn_last_used = time.monotonic()
                     else:
                         self._control_conn_last_used = time.monotonic()
                     try:
@@ -440,7 +677,7 @@ class Gateway:
                         body = {'ok': False, 'allowed': False, 'reason': 'control_http_error'}
                     return status, body
                 except (http.client.HTTPException, OSError, ssl.SSLError):
-                    self._close_control_conn_locked()
+                    self._close_conn_locked(is_auth=is_auth)
                     if attempt == 1:
                         return 503, {'ok': False, 'allowed': False, 'reason': 'control_unreachable'}
         return 503, {'ok': False, 'allowed': False, 'reason': 'control_unreachable'}
@@ -589,7 +826,13 @@ class Gateway:
         path = request.path.split('?', 1)[0]
         if path == '/healthz':
             if 'metrics=1' in request.path and self.cfg.host in _LOOPBACK_HOSTS:
-                payload = json.dumps({'ok': True, 'active': len(self._active_sessions), 'recent': self.recent_metrics}).encode('utf-8')
+                payload = json.dumps({
+                    'ok': True,
+                    'active': len(self._active_sessions),
+                    'idle': len(self._idle_connections),
+                    'usage_pending': self._usage_outbox.pending_count(),
+                    'recent': self.recent_metrics,
+                }).encode('utf-8')
                 return self._binary_response(200, 'OK', 'application/json', payload)
             return conn.respond(HTTPStatus.OK, 'ok\n')
         if path == '/internal/preview-voice':
@@ -614,23 +857,41 @@ class Gateway:
                 hw_id = request.headers.get('Device-Id', '').strip()
                 if logical_id not in self.cfg.device_allowlist and hw_id not in self.cfg.device_allowlist:
                     return conn.respond(HTTPStatus.FORBIDDEN, 'device not allowed\n')
-        if len(self._active_sessions) >= self.cfg.max_concurrent_sessions:
+        if self.cfg.instant_connect:
+            if (len(self._active_sessions) + len(self._idle_connections)) >= (
+                self.cfg.max_concurrent_sessions + self.cfg.max_idle_connections
+            ):
+                return conn.respond(HTTPStatus.SERVICE_UNAVAILABLE, 'capacity full\n')
+        elif len(self._active_sessions) >= self.cfg.max_concurrent_sessions:
             return conn.respond(HTTPStatus.SERVICE_UNAVAILABLE, 'pilot busy\n')
 
     async def handler(self, ws):
         if ws.request.path.split('?', 1)[0] == '/internal/voice-dsp-preview':
             await self._render_studio_preview(ws)
             return
-        if len(self._active_sessions) >= self.cfg.max_concurrent_sessions:
+        if self.cfg.instant_connect:
+            if (len(self._active_sessions) + len(self._idle_connections)) >= (
+                self.cfg.max_concurrent_sessions + self.cfg.max_idle_connections
+            ):
+                await ws.close(1013, 'capacity full')
+                return
+        elif len(self._active_sessions) >= self.cfg.max_concurrent_sessions:
             await ws.close(1013, 'pilot busy')
             return
         session_id = uuid.uuid4().hex
-        self._active_sessions.add(session_id)
+        if not self.cfg.instant_connect:
+            self._active_sessions.add(session_id)
+        self._ensure_usage_flusher()
         started = time.monotonic()
         last_activity = started
         last_output_activity = started
         speaking = False
         emit_tts_stop_once = None
+        async def _ws_close_bounded(code, reason, timeout_s=1.0):
+            try:
+                await asyncio.wait_for(ws.close(code, reason), timeout=timeout_s)
+            except Exception:
+                pass
         speaking_turn_id = 0
         stop_sent_turns = set()
         stop_sent_order = deque()
@@ -652,6 +913,19 @@ class Gateway:
         session_output_tokens = 0
         cur_prov_in = 0
         cur_prov_out = 0
+        seg_provider_active_ms = 0.0
+        seg_in_tokens = 0
+        seg_out_tokens = 0
+        seg_barge_ins = 0
+        seg_underruns = 0
+        usage_seq = 0
+        active_dialogue_started_at = 0.0
+        speech_end_at = 0.0
+        last_user_rx_at = 0.0
+        last_rem_dev_sec = self.cfg.max_seconds
+        last_rem_fleet_sec = self.cfg.max_seconds
+        active_resume_wake_id = ''
+        session_instant_connect = False
         req_headers_init = ws.request.headers if getattr(ws, 'request', None) is not None else {}
         raw_hdr_wake_id = req_headers_init.get('X-Nemo-Wake-Id', '').strip()
         wake_id = raw_hdr_wake_id if _WAKE_ID_RE.match(raw_hdr_wake_id) else ''
@@ -666,6 +940,10 @@ class Gateway:
         standby_mode = False
         standby_started_at = 0.0
         provider_started_at = 0.0
+        reauth_ready = asyncio.Event()
+        reauth_ready.set()
+        reauth_ok = True
+        reauth_task = None
         verified_device_id = ''
         verified_ver = 0
         auth_token = ''
@@ -673,6 +951,8 @@ class Gateway:
         auth_hw_id = ''
         counters = {
             'wake_id': wake_id,
+            'preconnect_mode': False,
+            'idle_pings_rx': 0,
             'input_bytes': 0,
             'input_frames': 0,
             'output_bytes': 0,
@@ -692,7 +972,9 @@ class Gateway:
             'provider_sessions': 0,
             'provider_active_ms': 0.0,
             'ws_standby_ms': 0.0,
+            'billed_active_sec': 0,
             'transport_ready_ms': None,
+            'reauth_ms': None,
             'provider_ready_ms': None,
             'setup_ms': None,
             'auth_ms': None,
@@ -701,6 +983,7 @@ class Gateway:
             'first_rx_audio_ms': None,
             'first_tx_audio_ms': None,
             'greeting_first_audio_ms': None,
+            'speech_end_to_first_audio_ms': None,
             'auth_cache_hit': False,
             'fault_domain': 'none',
         }
@@ -715,6 +998,7 @@ class Gateway:
         session_snapshot = None
         ack_tasks = set()
         last_ack_state = None
+        auth_snapshot_session_id = session_id
         transcript_task = None
         transcript_queue = asyncio.Queue(maxsize=32) if self.cfg.control_url else None
         user_turn_fragments = []
@@ -857,13 +1141,49 @@ class Gateway:
 
         def fold_provider_usage():
             nonlocal session_input_tokens, session_output_tokens, cur_prov_in, cur_prov_out
+            nonlocal seg_in_tokens, seg_out_tokens
             session_input_tokens += cur_prov_in
             session_output_tokens += cur_prov_out
+            seg_in_tokens += cur_prov_in
+            seg_out_tokens += cur_prov_out
             cur_prov_in = 0
             cur_prov_out = 0
 
+        async def report_active_usage_segment(reason_tag):
+            nonlocal seg_provider_active_ms, seg_in_tokens, seg_out_tokens
+            nonlocal seg_barge_ins, seg_underruns, usage_seq
+            if not (self.cfg.control_url and control_authorized and authorized_device_id):
+                return
+            if seg_provider_active_ms <= 0.0 and seg_in_tokens == 0 and seg_out_tokens == 0:
+                return
+            usage_seq += 1
+            seg_sec = max(1, int(round(seg_provider_active_ms / 1000.0))) if seg_provider_active_ms > 0.0 else 0
+            payload = {
+                'session_id': f'{session_id}_s{usage_seq}',
+                'device_id': authorized_device_id,
+                'provider': self.cfg.provider,
+                'model': session_overrides.get('model') or self.cfg.model,
+                'duration_sec': seg_sec,
+                'input_tokens': seg_in_tokens,
+                'output_tokens': seg_out_tokens,
+                'barge_in_count': max(0, counters['barge_in_count'] - seg_barge_ins),
+                'underruns': max(0, counters['downlink_underruns'] - seg_underruns),
+                'close_reason': reason_tag,
+            }
+            seg_provider_active_ms = 0.0
+            seg_in_tokens = 0
+            seg_out_tokens = 0
+            seg_barge_ins = counters['barge_in_count']
+            seg_underruns = counters['downlink_underruns']
+            counters['billed_active_sec'] += seg_sec
+            self._deduct_cached_quota(authorized_device_id, seg_sec)
+            await self._enqueue_and_send_usage(payload)
+
         def apply_auth_policy(remote_cfg, rem_dev, rem_fleet, snapshot=None):
             nonlocal session_overrides, eff_idle_seconds, eff_max_seconds, session_snapshot
+            nonlocal last_rem_dev_sec, last_rem_fleet_sec
+            last_rem_dev_sec = int(rem_dev)
+            last_rem_fleet_sec = int(rem_fleet)
             if isinstance(snapshot, dict) and snapshot.get('schema_version') == 1:
                 session_snapshot = snapshot
                 remote_cfg = {**remote_cfg, **{
@@ -935,6 +1255,7 @@ class Gateway:
                     counters['auth_ms'] = round((time.monotonic() - auth_t0) * 1000, 1)
                     control_authorized = True
                     authorized_device_id = verified_device_id
+                    session_instant_connect = self._is_instant_connect_device(authorized_device_id)
                     apply_auth_policy(
                         cached['config'],
                         cached['remaining_device_sec'],
@@ -974,6 +1295,7 @@ class Gateway:
                         self._store_cached_auth(verified_device_id, verified_ver, auth_body)
                         control_authorized = True
                         authorized_device_id = str(auth_body.get('device_id') or verified_device_id)
+                        session_instant_connect = self._is_instant_connect_device(authorized_device_id)
                         apply_auth_policy(
                             auth_body.get('config') or {},
                             auth_body.get('remaining_device_sec', self.cfg.max_seconds),
@@ -988,12 +1310,20 @@ class Gateway:
                         await asyncio.gather(auth_task, hello_task, return_exceptions=True)
                         raise
 
-            async with asyncio.timeout(eff_max_seconds):
+            async with contextlib.nullcontext():
                 if transcript_queue is not None and transcript_task is None:
                     transcript_task = asyncio.create_task(transcript_sender())
                 hello_raw = prefetched_hello_raw if prefetched_hello_raw is not None else await asyncio.wait_for(ws.recv(), 5)
                 counters['hello_rx_ms'] = round((time.monotonic() - started) * 1000, 1)
                 hello = json.loads(hello_raw)
+                req_headers = ws.request.headers
+                local_device_id = req_headers.get('X-Nemo-Device-Id', '')
+                if local_device_id not in self.cfg.device_allowlist:
+                    local_device_id = ''
+                # Never trust unverified X-Nemo-Device-Id when control_url is active.
+                device_id = authorized_device_id if self.cfg.control_url else local_device_id
+                session_instant_connect = self._is_instant_connect_device(device_id)
+                preconnect_requested = bool(hello.get('preconnect') is True and session_instant_connect)
                 raw_hello_wake_id = str(hello.get('wake_id') or '').strip()
                 if not wake_id and _WAKE_ID_RE.match(raw_hello_wake_id):
                     wake_id = raw_hello_wake_id
@@ -1010,6 +1340,34 @@ class Gateway:
                     or ap.get('channels') != 1
                 ):
                     await ws.close(1008, 'unsupported hello')
+                    return
+
+                def try_acquire_active_slot():
+                    if session_id in self._active_sessions:
+                        return True
+                    if len(self._active_sessions) >= self.cfg.max_concurrent_sessions:
+                        return False
+                    self._idle_connections.discard(session_id)
+                    self._active_sessions.add(session_id)
+                    return True
+
+                def move_to_idle_slot():
+                    self._active_sessions.discard(session_id)
+                    if session_id in self._idle_connections:
+                        return True
+                    if len(self._idle_connections) >= self.cfg.max_idle_connections:
+                        return False
+                    self._idle_connections.add(session_id)
+                    return True
+
+                if preconnect_requested:
+                    if not move_to_idle_slot():
+                        close_reason = 'idle_capacity_full'
+                        await ws.close(1013, 'idle capacity full')
+                        return
+                elif not try_acquire_active_slot():
+                    close_reason = 'pilot_busy'
+                    await ws.close(1013, 'pilot busy')
                     return
 
                 requested_dur = ap.get('frame_duration', 60)
@@ -1029,11 +1387,6 @@ class Gateway:
                 downlink_queue = asyncio.Queue(maxsize=max(32, 2400 // duration))
                 cancel_event = asyncio.Event()
                 send_lock = asyncio.Lock()
-                req_headers = ws.request.headers
-                local_device_id = req_headers.get('X-Nemo-Device-Id', '')
-                if local_device_id not in self.cfg.device_allowlist:
-                    local_device_id = ''
-                device_id = authorized_device_id if self.cfg.control_url else local_device_id
                 worker = self._dsp_worker(
                     device_id, session_overrides['voice'],
                     'en-US' if session_overrides['preset'] == 'english_practice' else session_overrides['language'],
@@ -1056,15 +1409,17 @@ class Gateway:
                     if last_ack_state == (actual, status):
                         return
                     last_ack_state = (actual, status)
+                    ack_sid = auth_snapshot_session_id
+                    ack_snap = session_snapshot
 
                     async def send_ack():
                         code, _ = await self._control_post(
                             '/api/internal/voice-gateway/applied',
                             {
-                                'device_id': device_id, 'session_id': session_id,
-                                'snapshot_hash': session_snapshot['snapshot_hash'],
-                                'revision': session_snapshot.get('revision'),
-                                'ownership_epoch': session_snapshot['ownership_epoch'],
+                                'device_id': device_id, 'session_id': ack_sid,
+                                'snapshot_hash': ack_snap['snapshot_hash'],
+                                'revision': ack_snap.get('revision'),
+                                'ownership_epoch': ack_snap['ownership_epoch'],
                                 'actual_dsp': actual, 'status': status,
                             },
                             timeout=2.0,
@@ -1075,12 +1430,6 @@ class Gateway:
                     task = asyncio.create_task(send_ack())
                     ack_tasks.add(task)
                     task.add_done_callback(ack_tasks.discard)
-
-                async def _ws_close_bounded(code, reason, timeout_s=1.0):
-                    try:
-                        await asyncio.wait_for(ws.close(code, reason), timeout=timeout_s)
-                    except Exception:
-                        pass
 
                 async def _ws_send_bounded(payload):
                     try:
@@ -1154,7 +1503,12 @@ class Gateway:
 
                 hello_extra = {
                     'wake_greeting_enabled': bool(session_overrides.get('wake_greeting_enabled', False)),
+                    'instant_connect': bool(session_instant_connect),
                 }
+                if session_instant_connect:
+                    hello_extra['heartbeat_sec'] = self.cfg.heartbeat_seconds
+                    if preconnect_requested:
+                        hello_extra['preconnect'] = True
                 if wake_id:
                     hello_extra['wake_id'] = wake_id
                 if self.cfg.warm_standby_seconds > 0:
@@ -1255,6 +1609,10 @@ class Gateway:
                         last_activity = time.monotonic()
                         if kind in ('audio', 'text', 'done', 'interrupted'):
                             last_output_activity = last_activity
+                        if kind in ('audio', 'text', 'done', 'interrupted') and not reauth_ready.is_set():
+                            await reauth_ready.wait()
+                        if not reauth_ok:
+                            return
                         if drop_turn and kind in ('audio', 'text', 'done'):
                             if kind == 'done':
                                 drop_turn = False
@@ -1360,7 +1718,11 @@ class Gateway:
                         counters['setup_ms'] = round((time.monotonic() - t0) * 1000, 1)
                         if dsp_task is not None:
                             await asyncio.shield(dsp_task)
-                        if start_gen != active_generation:
+                        # Hard fresh-authorization barrier: never expose provider, ACK applied,
+                        # start reader, or release user audio/greeting until fresh /authorize succeeds.
+                        if not reauth_ready.is_set():
+                            await reauth_ready.wait()
+                        if not reauth_ok or start_gen != active_generation:
                             await close_provider_instance(prov)
                             return
                         provider = prov
@@ -1434,11 +1796,17 @@ class Gateway:
                         kind, payload = item
                         if not provider_ready.is_set():
                             await provider_ready.wait()
+                        if not reauth_ready.is_set():
+                            await reauth_ready.wait()
+                        if not reauth_ok:
+                            continue
                         if provider_error is not None:
                             raise provider_error
                         if provider is None:
                             continue
                         if kind == 'greeting':
+                            if not session_overrides.get('wake_greeting_enabled', False):
+                                continue
                             g_wake_word, g_wake_id = payload
                             if user_speech_active or user_turn_fragments or speaking or greeting_generation is not None:
                                 counters['greeting_suppressed'] += 1
@@ -1588,6 +1956,8 @@ class Gateway:
                             sent_at = time.monotonic()
                             if counters['first_tx_audio_ms'] is None:
                                 counters['first_tx_audio_ms'] = round((sent_at - started) * 1000, 1)
+                            if speech_end_at > 0.0 and counters['speech_end_to_first_audio_ms'] is None:
+                                counters['speech_end_to_first_audio_ms'] = round((sent_at - speech_end_at) * 1000, 1)
                             if counters['greeting_triggered'] > 0 and counters['greeting_first_audio_ms'] is None:
                                 counters['greeting_first_audio_ms'] = round((sent_at - started) * 1000, 1)
                             last_sent_at = sent_at
@@ -1614,17 +1984,38 @@ class Gateway:
                                 greeting_generation = None
 
                 async def enter_warm_standby():
-                    nonlocal provider, standby_mode, standby_started_at, provider_started_at, user_speech_active, speech_frame_streak, loud_frame_streak, wake_peak_rms, wake_max_streak
+                    nonlocal provider, standby_mode, standby_started_at, provider_started_at, seg_provider_active_ms
+                    nonlocal active_dialogue_started_at, speech_end_at, last_user_rx_at
+                    nonlocal reauth_task, reauth_ok
+                    nonlocal user_speech_active, speech_frame_streak, loud_frame_streak, wake_peak_rms, wake_max_streak
+                    if reauth_task is not None and not reauth_task.done():
+                        reauth_task.cancel()
+                        await asyncio.gather(reauth_task, return_exceptions=True)
+                    reauth_task = None
+                    reauth_ok = True
+                    reauth_ready.set()
                     if provider_started_at > 0.0:
+                        active_delta = (time.monotonic() - provider_started_at) * 1000
                         counters['provider_active_ms'] = round(
-                            counters['provider_active_ms'] + (time.monotonic() - provider_started_at) * 1000, 1,
+                            counters['provider_active_ms'] + active_delta, 1,
                         )
+                        seg_provider_active_ms += active_delta
                         provider_started_at = 0.0
                     fold_provider_usage()
                     old_prov = provider
                     provider = None
                     await stop_provider_tasks(cancel_upstream_queue=True)
                     await close_provider_instance(old_prov)
+                    if session_instant_connect:
+                        await report_active_usage_segment('standby_idle')
+                        if not move_to_idle_slot():
+                            close_reason = 'idle_capacity_full'
+                            await _ws_close_bounded(1000, 'idle capacity full')
+                            return
+                    active_dialogue_started_at = 0.0
+                    active_resume_wake_id = ''
+                    speech_end_at = 0.0
+                    last_user_rx_at = 0.0
                     standby_mode = True
                     standby_started_at = time.monotonic()
                     user_speech_active = False
@@ -1636,12 +2027,10 @@ class Gateway:
                     await send_json('session', state='standby')
                     log.info('session=%s entered warm standby (provider closed)', session_id)
 
-                async def resume_from_standby(resume_wake_id=''):
-                    nonlocal standby_mode, standby_started_at, user_speech_active, speech_frame_streak, loud_frame_streak, wake_peak_rms, wake_max_streak, close_reason, wake_id, last_activity
-                    if not standby_mode:
-                        return True
-                    t_resume = time.monotonic()
-                    if self.cfg.control_url:
+                async def run_resume_reauth(resume_gen, resume_auth_sid):
+                    nonlocal reauth_ok, close_reason, provider, auth_snapshot_session_id, last_ack_state
+                    t_auth = time.monotonic()
+                    try:
                         st, body = await self._control_post(
                             '/api/internal/voice-gateway/authorize',
                             {
@@ -1649,13 +2038,216 @@ class Gateway:
                                 'device_id': auth_logical_id,
                                 'hw_id': auth_hw_id,
                                 'snapshot_version': 1,
-                                'session_id': session_id,
+                                'session_id': resume_auth_sid,
                             },
                             timeout=4.0,
                         )
+                        counters['reauth_ms'] = round((time.monotonic() - t_auth) * 1000, 1)
+                        if resume_gen != active_generation:
+                            return
                         if st != 200 or not body.get('allowed'):
                             self._evict_cached_auth(verified_device_id)
                             reason = str(body.get('reason') or 'denied')[:48]
+                            log.warning('session=%s reauth denied status=%s reason=%s', session_id, st, reason)
+                            close_reason = reason
+                            reauth_ok = False
+                            reauth_ready.set()
+                            old_prov = provider
+                            provider = None
+                            await stop_provider_tasks(cancel_upstream_queue=True)
+                            await close_provider_instance(old_prov)
+                            close_code = 1008 if st in (400, 401, 403) else 1013
+                            await _ws_close_bounded(close_code, reason)
+                            return
+                        new_cfg = dict(body.get('config') or {})
+                        new_snap = body.get('snapshot')
+                        changed = False
+                        if isinstance(new_snap, dict) and new_snap.get('schema_version') == 1:
+                            old_epoch = session_snapshot.get('ownership_epoch') if session_snapshot else None
+                            old_dsp = session_snapshot.get('dsp_profile') if session_snapshot else None
+                            if (
+                                (old_epoch is not None and new_snap.get('ownership_epoch') != old_epoch)
+                                or (old_dsp is not None and new_snap.get('dsp_profile') != old_dsp)
+                                or new_snap.get('voice') != session_overrides.get('voice')
+                                or new_snap.get('model') != session_overrides.get('model')
+                                or new_snap.get('language') != session_overrides.get('language')
+                            ):
+                                changed = True
+                        else:
+                            for key in ('voice', 'model', 'language', 'preset'):
+                                if key in new_cfg and str(new_cfg.get(key) or '') != str(session_overrides.get(key) or ''):
+                                    changed = True
+                                    break
+                        if changed:
+                            self._evict_cached_auth(verified_device_id)
+                            close_reason = 'config_changed'
+                            reauth_ok = False
+                            reauth_ready.set()
+                            old_prov = provider
+                            provider = None
+                            await stop_provider_tasks(cancel_upstream_queue=True)
+                            await close_provider_instance(old_prov)
+                            await _ws_close_bounded(1008, 'config_changed')
+                            return
+                        self._store_cached_auth(verified_device_id, verified_ver, body)
+                        prev_greet_enabled = bool(session_overrides.get('wake_greeting_enabled', False))
+                        apply_auth_policy(
+                            new_cfg,
+                            body.get('remaining_device_sec', self.cfg.max_seconds),
+                            body.get('remaining_fleet_sec', self.cfg.max_seconds),
+                            new_snap,
+                        )
+                        new_greet_enabled = bool(session_overrides.get('wake_greeting_enabled', False))
+                        auth_snapshot_session_id = resume_auth_sid
+                        last_ack_state = None
+                        reauth_ok = True
+                        reauth_ready.set()
+                        if new_greet_enabled != prev_greet_enabled and not standby_mode:
+                            extra_sync = {
+                                'wake_greeting_enabled': new_greet_enabled,
+                                'instant_connect': True,
+                            }
+                            if active_resume_wake_id:
+                                extra_sync['wake_id'] = active_resume_wake_id
+                            await send_json('session', state='resumed', **extra_sync)
+                        if last_rem_dev_sec > 0 and last_rem_fleet_sec > 0 and not standby_mode:
+                            # Handle OFF->ON toggle during warm standby on the very first wake:
+                            # firmware skipped listen.detect using its cached false flag.
+                            if (
+                                not prev_greet_enabled
+                                and new_greet_enabled
+                                and active_resume_wake_id
+                                and active_resume_wake_id not in seen_wake_ids
+                            ):
+                                seen_wake_ids.add(active_resume_wake_id)
+                                seen_wake_order.append(active_resume_wake_id)
+                                while len(seen_wake_order) > 32:
+                                    seen_wake_ids.discard(seen_wake_order.popleft())
+                                if user_speech_active or user_turn_fragments or speaking or greeting_generation is not None:
+                                    counters['greeting_suppressed'] += 1
+                                    log.info(
+                                        'session=%s warm_resume OFF->ON wake_id=%s suppressed_early (speech=%s speaking=%s peak_rms=%.0f max_streak=%d)',
+                                        session_id, active_resume_wake_id, user_speech_active, speaking, wake_peak_rms, wake_max_streak,
+                                    )
+                                else:
+                                    ensure_provider_starting()
+                                    if not provider_ready.is_set() and not pending_end:
+                                        kept_u = []
+                                        while True:
+                                            try:
+                                                ex_u = upstream_queue.get_nowait()
+                                            except asyncio.QueueEmpty:
+                                                break
+                                            if ex_u[0] != 'ensure':
+                                                kept_u.append(ex_u)
+                                        for ex_u in kept_u:
+                                            try:
+                                                upstream_queue.put_nowait(ex_u)
+                                            except asyncio.QueueFull:
+                                                break
+                                    _put_upstream_bounded(('greeting', ('Nemo', active_resume_wake_id)))
+                            else:
+                                ensure_provider_starting()
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        counters['reauth_ms'] = round((time.monotonic() - t_auth) * 1000, 1)
+                        close_reason = 'control_unreachable'
+                        reauth_ok = False
+                        reauth_ready.set()
+                        old_prov = provider
+                        provider = None
+                        await stop_provider_tasks(cancel_upstream_queue=True)
+                        await close_provider_instance(old_prov)
+                        await _ws_close_bounded(1013, 'control_unreachable')
+
+                async def resume_from_standby(resume_wake_id=''):
+                    nonlocal standby_mode, standby_started_at, active_dialogue_started_at
+                    nonlocal user_speech_active, speech_frame_streak, loud_frame_streak, wake_peak_rms, wake_max_streak
+                    nonlocal close_reason, wake_id, last_activity, speech_end_at, last_user_rx_at
+                    nonlocal reauth_ok, reauth_task, active_resume_wake_id, auth_snapshot_session_id, last_ack_state
+                    clean_resume_id = resume_wake_id if (resume_wake_id and _WAKE_ID_RE.match(resume_wake_id)) else ''
+                    if not standby_mode:
+                        # Idempotent duplicate session.resume handling while active: never spawn a
+                        # second reauth_task or provider, and never double-count warm_ws_reused.
+                        if session_instant_connect and clean_resume_id and clean_resume_id == active_resume_wake_id:
+                            extra = {
+                                'wake_greeting_enabled': bool(session_overrides.get('wake_greeting_enabled', False)),
+                                'instant_connect': True,
+                                'wake_id': wake_id,
+                            }
+                            await send_json('session', state='resumed', **extra)
+                        return True
+                    t_resume = time.monotonic()
+                    if session_instant_connect:
+                        if not try_acquire_active_slot():
+                            close_reason = 'pilot_busy'
+                            await _ws_close_bounded(1013, 'pilot busy')
+                            return False
+                        if standby_started_at > 0.0:
+                            counters['ws_standby_ms'] = round(
+                                counters['ws_standby_ms'] + (t_resume - standby_started_at) * 1000, 1,
+                            )
+                            standby_started_at = 0.0
+                        standby_mode = False
+                        active_dialogue_started_at = t_resume
+                        last_activity = t_resume
+                        speech_end_at = 0.0
+                        last_user_rx_at = 0.0
+                        counters['speech_end_to_first_audio_ms'] = None
+                        user_speech_active = False
+                        speech_frame_streak = 0
+                        loud_frame_streak = 0
+                        wake_peak_rms = 0.0
+                        wake_max_streak = 0
+                        counters['warm_ws_reused'] += 1
+                        if clean_resume_id:
+                            wake_id = clean_resume_id
+                            counters['wake_id'] = wake_id
+                        active_resume_wake_id = wake_id
+                        # Send session.resumed immediately (<5ms) so device unblocks capture/ready
+                        # while /authorize and provider TLS/setup run concurrently behind reauth_ready.
+                        extra = {
+                            'wake_greeting_enabled': bool(session_overrides.get('wake_greeting_enabled', False)),
+                            'instant_connect': True,
+                        }
+                        if wake_id:
+                            extra['wake_id'] = wake_id
+                        await send_json('session', state='resumed', **extra)
+                        counters['transport_ready_ms'] = round((time.monotonic() - t_resume) * 1000, 1)
+                        if self.cfg.control_url:
+                            reauth_ok = False
+                            reauth_ready.clear()
+                            if reauth_task is not None and not reauth_task.done():
+                                reauth_task.cancel()
+                            resume_auth_sid = uuid.uuid4().hex
+                            reauth_task = asyncio.create_task(run_resume_reauth(active_generation, resume_auth_sid))
+                        else:
+                            reauth_ok = True
+                            reauth_ready.set()
+                        if not self.cfg.control_url or (
+                            control_authorized and last_rem_dev_sec > 0 and last_rem_fleet_sec > 0
+                        ):
+                            ensure_provider_starting()
+                        return True
+                    if self.cfg.control_url:
+                        resume_auth_sid = uuid.uuid4().hex
+                        st, body = await self._control_post(
+                            '/api/internal/voice-gateway/authorize',
+                            {
+                                'token': auth_token,
+                                'device_id': auth_logical_id,
+                                'hw_id': auth_hw_id,
+                                'snapshot_version': 1,
+                                'session_id': resume_auth_sid,
+                            },
+                            timeout=4.0,
+                        )
+                        counters['reauth_ms'] = round((time.monotonic() - t_resume) * 1000, 1)
+                        if st != 200 or not body.get('allowed'):
+                            self._evict_cached_auth(verified_device_id)
+                            reason = str(body.get('reason') or 'denied')[:48]
+                            log.warning('session=%s reauth denied status=%s reason=%s', session_id, st, reason)
                             close_reason = reason
                             close_code = 1008 if st in (400, 401, 403) else 1013
                             await _ws_close_bounded(close_code, reason)
@@ -1690,6 +2282,8 @@ class Gateway:
                             body.get('remaining_fleet_sec', self.cfg.max_seconds),
                             new_snap,
                         )
+                        auth_snapshot_session_id = resume_auth_sid
+                        last_ack_state = None
                     if standby_started_at > 0.0:
                         counters['ws_standby_ms'] = round(
                             counters['ws_standby_ms'] + (time.monotonic() - standby_started_at) * 1000, 1,
@@ -1717,17 +2311,38 @@ class Gateway:
                 with Codec(16000, False) as decoder, Codec(24000, True) as encoder:
                     upstream_task = asyncio.create_task(upstream_sender())
                     downlink_task = asyncio.create_task(downlink_sender())
-                    # Pre-warm upstream provider immediately after sending hello so TLS/setup
-                    # overlaps with the client's listen.start and initial speech frames.
-                    ensure_provider_starting()
+                    if preconnect_requested:
+                        # Lightweight idle control channel: zero Gemini session, zero idle billing.
+                        standby_mode = True
+                        standby_started_at = time.monotonic()
+                        counters['preconnect_mode'] = True
+                    else:
+                        active_dialogue_started_at = time.monotonic()
+                        # Pre-warm upstream provider immediately after sending hello so TLS/setup
+                        # overlaps with the client's listen.start and initial speech frames.
+                        ensure_provider_starting()
 
                     while True:
                         for bg in (reader_task, upstream_task, downlink_task):
                             if bg is not None and bg.done():
                                 bg.result()
-                        if provider_error is not None and listen_started:
+                        if provider_error is not None and listen_started and reauth_ok:
                             raise provider_error
                         now_loop = time.monotonic()
+                        if (
+                            not session_instant_connect
+                            and (now_loop - started) >= eff_max_seconds
+                        ):
+                            raise _MaxDurationExpired()
+                        if (
+                            session_instant_connect
+                            and not standby_mode
+                            and active_dialogue_started_at > 0.0
+                            and (now_loop - active_dialogue_started_at) >= eff_max_seconds
+                        ):
+                            log.info('session=%s active dialogue limit %.1fs reached; entering standby',
+                                     session_id, now_loop - active_dialogue_started_at)
+                            await enter_warm_standby()
                         if (
                             speaking
                             and downlink_queue.empty()
@@ -1787,6 +2402,7 @@ class Gateway:
                             await enter_warm_standby()
                         if (
                             not speaking
+                            and not session_instant_connect
                             and downlink_queue.empty()
                             and now_loop - last_activity > (eff_idle_seconds + self.cfg.warm_standby_seconds)
                         ):
@@ -1813,7 +2429,9 @@ class Gateway:
                                 counters['first_rx_audio_ms'] = round((time.monotonic() - started) * 1000, 1)
                             frame_rms = _pcm_rms(pcm)
                             wake_peak_rms = max(wake_peak_rms, frame_rms)
-                            if frame_rms >= 750.0:
+                            # Calibrated against real DB-001 58% wake_ack chimes (218..305 RMS, streak=0)
+                            # vs quiet Vietnamese speech (953..2338 RMS, streak>=4 at afplay -v 0.45..0.65).
+                            if frame_rms >= 550.0:
                                 speech_frame_streak += 1
                             else:
                                 speech_frame_streak = 0
@@ -1822,10 +2440,9 @@ class Gateway:
                             else:
                                 loud_frame_streak = 0
                             wake_max_streak = max(wake_max_streak, speech_frame_streak)
-                            # Reject brief DB-001 wake_ack chimes and self-echo (2793..2892 RMS, 1-2 frames)
-                            # while keeping immediate barge-in on strong speech (>=3800 RMS) or sustained speech.
                             if frame_rms >= 3800.0 or loud_frame_streak >= 2 or speech_frame_streak >= 4:
                                 user_speech_active = True
+                                last_user_rx_at = time.monotonic()
                                 if greeting_generation == active_generation:
                                     log.info(
                                         'session=%s interrupting active wake greeting (rms=%.0f streak=%d loud_streak=%d peak_rms=%.0f)',
@@ -1854,6 +2471,11 @@ class Gateway:
                             typ, state = msg.get('type'), msg.get('state')
                             if typ in ('listen', 'abort'):
                                 last_activity = time.monotonic()
+                            if typ == 'session' and state == 'ping':
+                                counters['idle_pings_rx'] += 1
+                                log.info('session=%s idle ping #%d -> pong', session_id, counters['idle_pings_rx'])
+                                await send_json('session', state='pong')
+                                continue
                             if typ == 'session' and state == 'resume':
                                 last_activity = time.monotonic()
                                 r_wake_id = str(msg.get('wake_id') or '').strip()
@@ -1862,7 +2484,7 @@ class Gateway:
                                 continue
                             if typ == 'listen' and state == 'standby':
                                 if (
-                                    self.cfg.warm_standby_seconds > 0
+                                    (self.cfg.warm_standby_seconds > 0 or session_instant_connect)
                                     and not standby_mode
                                     and not speaking
                                     and downlink_queue.empty()
@@ -1886,7 +2508,9 @@ class Gateway:
                                 detect_wake_id = raw_w if _WAKE_ID_RE.match(raw_w) else f'{session_id}_wake'
                                 detect_word = str(msg.get('text') or 'Nemo')[:64]
                                 want_greeting = msg.get('greeting', True) is not False
-                                if not session_overrides.get('wake_greeting_enabled', False) or not want_greeting:
+                                if not want_greeting:
+                                    continue
+                                if reauth_ready.is_set() and not session_overrides.get('wake_greeting_enabled', False):
                                     continue
                                 if detect_wake_id in seen_wake_ids:
                                     counters['greeting_deduped'] += 1
@@ -1929,6 +2553,7 @@ class Gateway:
                                             break
                                 _put_upstream_bounded(('greeting', (detect_word, detect_wake_id)))
                             elif typ == 'listen' and state == 'stop':
+                                speech_end_at = time.monotonic() if last_user_rx_at == 0.0 else max(last_user_rx_at, time.monotonic())
                                 user_speech_active = False
                                 speech_frame_streak = 0
                                 loud_frame_streak = 0
@@ -1982,9 +2607,17 @@ class Gateway:
                                             )
                                 elif provider_task is not None:
                                     await stop_provider_tasks(cancel_upstream_queue=True)
-        except TimeoutError:
+        except _MaxDurationExpired:
             close_reason = 'max_duration'
             await _ws_close_bounded(1000, 'pilot time limit')
+        except TimeoutError:
+            if counters['hello_rx_ms'] is None:
+                close_reason = 'hello_timeout'
+                log.warning('session %s timed out waiting for client hello', session_id)
+            else:
+                close_reason = 'timeout'
+                log.warning('session %s timed out before dialogue limit', session_id)
+            await _ws_close_bounded(1011, close_reason)
         except ProviderError as exc:
             close_reason = exc.code
             log.warning('session %s provider error: %s', session_id, exc.code)
@@ -1993,11 +2626,12 @@ class Gateway:
         except ConnectionClosedOK:
             pass
         except ConnectionClosedError as exc:
-            if 'keepalive ping timeout' in str(exc).lower():
-                close_reason = 'ping_timeout'
-            else:
-                code = exc.rcvd.code if exc.rcvd else 1006
-                close_reason = f'ws_err_{code}'
+            if close_reason == 'client_close':
+                if 'keepalive ping timeout' in str(exc).lower():
+                    close_reason = 'ping_timeout'
+                else:
+                    code = exc.rcvd.code if exc.rcvd else 1006
+                    close_reason = f'ws_err_{code}'
             log.warning('session %s closed abnormally: %s', session_id, close_reason)
         except asyncio.CancelledError:
             pass
@@ -2012,10 +2646,10 @@ class Gateway:
             flush_transcript('assistant', interrupted=abnormal_exit)
             if emit_tts_stop_once is not None and close_reason != 'downlink_send_timeout':
                 await emit_tts_stop_once(interrupted=True, send_timeout_s=0.5)
-            for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task):
+            for t in (reauth_task, revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task):
                 if t is not None:
                     t.cancel()
-            bg_tasks = [t for t in (revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task) if t is not None]
+            bg_tasks = [t for t in (reauth_task, revalidate_task, provider_task, reader_task, upstream_task, downlink_task, dsp_task) if t is not None]
             if bg_tasks:
                 await asyncio.gather(*bg_tasks, return_exceptions=True)
             if ack_tasks:
@@ -2064,9 +2698,12 @@ class Gateway:
                 except Exception:
                     log.warning('provider close failed')
             if provider_started_at > 0.0:
+                active_delta = (time.monotonic() - provider_started_at) * 1000
                 counters['provider_active_ms'] = round(
-                    counters['provider_active_ms'] + (time.monotonic() - provider_started_at) * 1000, 1,
+                    counters['provider_active_ms'] + active_delta, 1,
                 )
+                seg_provider_active_ms += active_delta
+                provider_started_at = 0.0
             if standby_started_at > 0.0:
                 counters['ws_standby_ms'] = round(
                     counters['ws_standby_ms'] + (time.monotonic() - standby_started_at) * 1000, 1,
@@ -2075,27 +2712,25 @@ class Gateway:
             duration_s = time.monotonic() - started
             duration_sec = max(0, int(round(duration_s)))
             self._active_sessions.discard(session_id)
-            if self.cfg.control_url and control_authorized and authorized_device_id:
+            self._idle_connections.discard(session_id)
+            if session_instant_connect:
+                await report_active_usage_segment(close_reason)
+            elif close_reason == 'hello_timeout' and counters['provider_sessions'] == 0:
+                pass
+            elif self.cfg.control_url and control_authorized and authorized_device_id:
                 self._deduct_cached_quota(authorized_device_id, duration_sec)
-                try:
-                    await self._control_post(
-                        '/api/internal/voice-gateway/usage',
-                        {
-                            'session_id': session_id,
-                            'device_id': authorized_device_id,
-                            'provider': self.cfg.provider,
-                            'model': session_overrides.get('model') or self.cfg.model,
-                            'duration_sec': duration_sec,
-                            'input_tokens': session_input_tokens,
-                            'output_tokens': session_output_tokens,
-                            'barge_in_count': counters['barge_in_count'],
-                            'underruns': counters['downlink_underruns'],
-                            'close_reason': close_reason,
-                        },
-                        timeout=4.0,
-                    )
-                except Exception:
-                    log.warning('usage report failed session=%s', session_id)
+                await self._enqueue_and_send_usage({
+                    'session_id': session_id,
+                    'device_id': authorized_device_id,
+                    'provider': self.cfg.provider,
+                    'model': session_overrides.get('model') or self.cfg.model,
+                    'duration_sec': duration_sec,
+                    'input_tokens': session_input_tokens,
+                    'output_tokens': session_output_tokens,
+                    'barge_in_count': counters['barge_in_count'],
+                    'underruns': counters['downlink_underruns'],
+                    'close_reason': close_reason,
+                })
             counters['fault_domain'] = _classify_fault_domain(
                 close_reason, dsp_degraded=bool(counters.get('dsp_degraded', False)),
             )

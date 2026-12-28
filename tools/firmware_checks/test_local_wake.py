@@ -70,6 +70,7 @@ struct Protocol {
         events.push_back("start");
     }
     void SendWakeWordDetected(const std::string&){assert(false);}
+    void CancelPendingIo(){events.push_back("cancel_preconnect");}
 };
 struct Application {
     Audio audio_service_;
@@ -80,6 +81,7 @@ struct Application {
     bool play_popup_on_listening_=true;
     bool transition=true;
     std::atomic<bool> voice_io_running_{false};
+    std::atomic<bool> preconnect_in_flight_{false};
     std::atomic<bool> has_opened_voice_once_{false};
     std::atomic<bool> voice_wake_speech_detected_{false};
     std::atomic<uint32_t> active_voice_gen_{0};
@@ -89,6 +91,7 @@ struct Application {
     deskbot_fw::WakeEarlySpeechTracker wake_early_speech_;
     deskbot_fw::VoiceNetQueue voice_net_queue_;
     Application(){network.audio=&audio_service_;}
+    Protocol* GetProtocolCopy(){return protocol_;}
     bool SetDeviceState(DeviceState next){if(!transition)return false;state=next;return true;}
     DeviceState GetDeviceState(){return state;}
     ListeningMode GetDefaultListeningMode(){return kListeningModeAutoStop;}

@@ -27,6 +27,7 @@ std::string GetDeskbotLogicalDeviceId();
 // Snapshot of active runtime failover metrics for sanitized RPC reporting.
 VoiceGatewayRuntimeStats GetVoiceGatewayRuntimeStats();
 bool IsNemoPilotTransportActive();
+bool IsNemoPilotConfigured();
 bool IsWakeGreetingEnabled();
 
 // Constructs either standard XiaoZhi protocol or FallbackVoiceProtocol wrapping

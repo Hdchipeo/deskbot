@@ -391,6 +391,14 @@ class GeminiProvider:
             code = getattr(rcvd, 'code', None)
             reason = getattr(rcvd, 'reason', '') or str(exc)
             raise ProviderError(_classify_gemini_close(code, reason)) from None
+        except TimeoutError:
+            if self.ws is not None:
+                try:
+                    await asyncio.wait_for(self.ws.close(), timeout=1.0)
+                except Exception:
+                    pass
+                self.ws = None
+            raise ProviderError('provider_setup_timeout') from None
         if 'setupComplete' not in msg:
             raise ProviderError('provider_setup_failed')
 

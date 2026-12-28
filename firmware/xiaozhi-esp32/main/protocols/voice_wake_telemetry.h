@@ -186,6 +186,7 @@ struct WakeLatencySample {
     char session_id[40]{};
     char transport[24]{};
     bool is_cold = true;
+    bool preconnected = false;
     bool dns_cache_hit = false;
     bool warm_session_reused = false;
     bool greeting_enabled = false;
@@ -262,11 +263,12 @@ struct WakeLatencySample {
                                 : "pending";
         return std::snprintf(
             out, out_sz,
-            "WKT wake_id=%s session=%s transport=%s cold=%d warm_ws=%d "
+            "WKT wake_id=%s session=%s transport=%s cold=%d preconnect=%d warm_ws=%d "
             "ack_ms=%d radio_ms=%d dns_ms=%d dns_hit=%d ws_ms=%d hello_ms=%d "
             "fb_ms=%d ready_ms=%d cap_ms=%d up_ms=%d spk_ms=%d greet=%s fault=%s",
             wake_id[0] ? wake_id : "-", session_id[0] ? session_id : "-",
-            transport[0] ? transport : "-", is_cold ? 1 : 0, warm_session_reused ? 1 : 0,
+            transport[0] ? transport : "-", is_cold ? 1 : 0, preconnected ? 1 : 0,
+            warm_session_reused ? 1 : 0,
             static_cast<int>(local_ack_ms()), static_cast<int>(radio_wake_ms()),
             static_cast<int>(dns_ms()), dns_cache_hit ? 1 : 0, static_cast<int>(tcp_tls_ws_ms()),
             static_cast<int>(server_hello_ms()), static_cast<int>(fallback_ms()),
