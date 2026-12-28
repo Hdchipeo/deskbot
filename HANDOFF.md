@@ -1,13 +1,16 @@
 # Nemo RC3 Overview & UI/UX Standard v1.0 — Handoff
 
-- **Branch:** `nemo_ui_ux_standards` (isolated worktree from verified RC3 DB-001 baseline **`4329c3a6aa91f51b5eb0119e51d178a9f5636593`**)
+- **Branch / PR:** `nemo_ui_ux_standards` → [Draft PR #9](https://github.com/Hdchipeo/deskbot/pull/9) (`release/nemo-unified-rc3-db001`), code commit **`263d5c3`** (RC3 `4329c3a` + UI/UX v1.0 + wake-greeting hotfix `c7fcd36`, 0 conflicts)
 - **Canonical Standard:** [`docs/design/NEMO_UI_UX_STANDARD.md`](docs/design/NEMO_UI_UX_STANDARD.md) (**v1.0**, referenced from `Agent.md` and `app/nemo_app/AGENTS.md`)
-- **Scope:** DB-001 private beta (`/app/db001-beta/`). Stable `/app/`, `StandardDashboardScreen` (`DB-002/003/004`), Graphics V2 **OFF**, firmware, and M4 monitoring untouched.
-- **Verified Automated Gates:** Cloud **178/178 PASS** · Cloud runtime config **22/22 PASS** · Flutter **70/70 PASS** (incl. `ui_standard_regression_test.dart` 12/12 across 360/390/430/768/1280 Light/Dark + 200% text scale) · `flutter analyze --no-fatal-infos`: 0 errors.
-- **Visual Evidence:** 13 real headless Chrome screenshots inspected in [`docs/fleet/nemo-rc3-overview-ui-ux/screenshots/`](docs/fleet/nemo-rc3-overview-ui-ux/screenshots/) (Overview 360/390/430/768/1280 Light & Dark, 5/5 completed, gesture guide, overflow menu, Voice Studio Light & Dark with `Nemo Thân Thiện`, `Nemo Điềm Tĩnh`, `XiaoZhi (DeepSeek)`).
-- **DB-001 Beta Web Artifact (`cloud/deskbot-cloud/public/app/db001-beta/`, 42 MB, Inter bundled):** `index.html` `52201136...` · `main.dart.js` `c41a7ec8...` · `flutter_bootstrap.js` `174a2d4c...` · `manifest.json` `1dc2a0b1...`
-- **HOLD / NOT_RUN:** Local iOS unsigned (`Application not configured for iOS`), local Android APK (SDK absent), local `wrangler deploy --dry-run` (binary absent), live production deploy, real iPhone install, physical DB-001 smoke.
-- **Decision:** **`GO`** for DB-001 beta review/CI handoff · **`HOLD`** for live deploy & real device acceptance · **NO fleet approval.**
+- **Native Fonts:** Official OFL-1.1 **Inter v4.1 TTF** (`Regular/Medium/SemiBold/Bold`, **102/102 Vietnamese glyphs**) bundled in `app/nemo_app/assets/fonts/` + `pubspec.yaml` (confirmed inside `NemoApp-unsigned.ipa`) + self-hosted `.woff2` on Web
+- **All 3 CI Runs GREEN:**
+  - Unified CI Gates: [`52284276296`](https://github.com/Hdchipeo/deskbot/actions/runs/52284276296) (**PASS**)
+  - Android APK/AAB unsigned: [`52284282911`](https://github.com/Hdchipeo/deskbot/actions/runs/52284282911) (Artifact `18046495785`, APK `0fae5b27...`, AAB `662e917e...`)
+  - iOS IPA unsigned: [`52284276703`](https://github.com/Hdchipeo/deskbot/actions/runs/52284276703) (Artifact `18046462263`, IPA `e5ba93dc...`)
+- **Live DB-001 Private Beta DEPLOYED:** **`https://nemo.chotdiy.store/app/db001-beta/`** · Worker **`718af499-05d2-4da2-a401-220ca735d91e`** (rollback pin: **`39c2e397-c74e-4a58-8ff4-59ddcdd34d0a`**, D1 backup `56f8d4d3...`, stable `/app/` unchanged byte-for-byte `f8e762b6...`, `DB002_003_004_EXACT_MATCH=True`, Graphics V2 **OFF**)
+- **Live Authenticated Web Verification (Read-Only):** HTTP `200`, 0/27 failed requests; DB-001 renders live (`Trực tuyến`, `Đang nghỉ`, `Vẽ tranh trên giá vẽ`, `Khám phá Nemo 4/5`); Voice Studio shows all 3 choices (`Nemo Thân Thiện`, `Nemo Điềm Tĩnh`, `XiaoZhi (DeepSeek)`) with `Giọng mặc định · Đang dùng` and HTTP `200` on `/voice/presets`, `/voice-config/studio`, and 3× `/preview`.
+- **Pending Owner Action:** Sideload `NemoApp-unsigned.ipa` onto physical iPhone, interactively verify switching between both Nemo voices and `XiaoZhi (DeepSeek)` + next-session ACK on DB-001.
+- **Decision:** **`GO`** for DB-001 private beta live Web/Cloud · **`HOLD`** for owner iPhone + live XiaoZhi/ACK test · **NO fleet approval.**
 - **Full Report:** [Nemo_RC3_Overview_UI_UX_Implementation_Report.md](Nemo_RC3_Overview_UI_UX_Implementation_Report.md)
 
 ---
