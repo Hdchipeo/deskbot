@@ -248,6 +248,10 @@ class UsageOutbox:
         return max(0.02, min(r['next_retry_at'] - now for r in self._items.values()))
 
 
+class _MaxDurationExpired(Exception):
+    """Sentinel raised only when legacy session max_duration expires."""
+
+
 @dataclass(frozen=True)
 class Config:
     token: str
@@ -2247,7 +2251,7 @@ class Gateway:
                             not session_instant_connect
                             and (now_loop - started) >= eff_max_seconds
                         ):
-                            raise TimeoutError('max_duration')
+                            raise _MaxDurationExpired()
                         if (
                             session_instant_connect
                             and not standby_mode
@@ -2518,9 +2522,13 @@ class Gateway:
                                             )
                                 elif provider_task is not None:
                                     await stop_provider_tasks(cancel_upstream_queue=True)
-        except TimeoutError:
+        except _MaxDurationExpired:
             close_reason = 'max_duration'
             await _ws_close_bounded(1000, 'pilot time limit')
+        except TimeoutError:
+            close_reason = 'timeout'
+            log.warning('session %s timed out before dialogue limit', session_id)
+            await _ws_close_bounded(1011, 'timeout')
         except ProviderError as exc:
             close_reason = exc.code
             log.warning('session %s provider error: %s', session_id, exc.code)

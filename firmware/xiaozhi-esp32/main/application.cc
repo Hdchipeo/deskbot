@@ -503,7 +503,7 @@ void Application::Run() {
             // Lightweight Instant Connect idle control channel maintenance (zero paid provider).
             if (GetDeviceState() == kDeviceStateIdle &&
                 ota_activated_.load(std::memory_order_acquire) &&
-                deskbot_fw::IsNemoPilotTransportActive() &&
+                deskbot_fw::IsNemoPilotConfigured() &&
                 voice_io_running_.load(std::memory_order_acquire)) {
                 auto proto_copy = GetProtocolCopy();
                 const int64_t now_us = esp_timer_get_time();
@@ -596,7 +596,7 @@ void Application::HandleNetworkConnectedEvent() {
         instant_connect_policy_.OnWifiConnected(esp_timer_get_time());
     }
     if (state == kDeviceStateIdle && ota_activated_.load(std::memory_order_acquire) &&
-        protocol_ != nullptr && deskbot_fw::IsNemoPilotTransportActive()) {
+        protocol_ != nullptr && deskbot_fw::IsNemoPilotConfigured()) {
         EnqueuePreconnect();
     }
 #endif
@@ -2161,7 +2161,7 @@ void Application::StartVoiceNetWorker() {
         ESP_LOGI(TAG, "Started voice_io worker (stack=%s, core=0)",
                  voice_io_stack_in_psram_.load(std::memory_order_acquire) ? "psram" : "sram");
         if (ota_activated_.load(std::memory_order_acquire) &&
-            deskbot_fw::IsNemoPilotTransportActive()) {
+            deskbot_fw::IsNemoPilotConfigured()) {
             {
                 std::lock_guard<std::mutex> lock(instant_connect_mutex_);
                 instant_connect_policy_.OnWifiConnected(esp_timer_get_time());
@@ -2423,8 +2423,14 @@ void Application::VoiceNetWorkerLoop() {
                         std::lock_guard<std::mutex> lock(instant_connect_mutex_);
                         instant_connect_policy_.OnExitedStandby();
                     } else {
-                        std::lock_guard<std::mutex> lock(instant_connect_mutex_);
-                        instant_connect_policy_.OnPreconnectFailure(now_us);
+                        uint32_t streak = 0U;
+                        {
+                            std::lock_guard<std::mutex> lock(instant_connect_mutex_);
+                            instant_connect_policy_.OnPreconnectFailure(now_us);
+                            streak = instant_connect_policy_.fail_streak();
+                        }
+                        ESP_LOGW(TAG, "Preconnect failed (backoff streak=%lu)",
+                                 static_cast<unsigned long>(streak));
                     }
                     break;
                 }

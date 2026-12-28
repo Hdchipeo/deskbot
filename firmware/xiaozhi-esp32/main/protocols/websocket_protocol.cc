@@ -481,6 +481,15 @@ bool WebsocketProtocol::OpenAudioChannel() {
         return false;
     }
     if (auto connected = ws_connect->Connect(url.c_str()); !connected) {
+        const int64_t fail_us = esp_timer_get_time();
+        metrics.ws_connect_ms = static_cast<int32_t>((fail_us - t0_us) / 1000LL);
+        metrics.hello_ms = -1;
+        metrics.reused = false;
+        {
+            std::lock_guard<std::mutex> lock(trace_mutex_);
+            open_metrics_ = metrics;
+        }
+        last_open_metrics_ = metrics;
         ESP_LOGE(TAG, "Failed to connect to websocket server: %s",
                  connected.error().ToString().c_str());
         SetError(Lang::Strings::SERVER_NOT_CONNECTED, url);

@@ -26,6 +26,7 @@ std::mutex g_state_mutex;
 char g_logical_device_id[24]{};
 VoiceGatewayRuntimeStats g_runtime_stats{};
 std::atomic<bool> g_wake_greeting_enabled{false};
+std::atomic<bool> g_nemo_pilot_configured{false};
 
 void UpdateRuntimeStats(const VoiceFallbackPolicy& policy, int64_t now_us) {
     std::lock_guard<std::mutex> lock(g_state_mutex);
@@ -555,6 +556,10 @@ bool IsNemoPilotTransportActive() {
            std::strcmp(g_runtime_stats.active_transport, "nemo_pilot") == 0;
 }
 
+bool IsNemoPilotConfigured() {
+    return g_nemo_pilot_configured.load(std::memory_order_acquire);
+}
+
 bool IsWakeGreetingEnabled() {
     return g_wake_greeting_enabled.load(std::memory_order_acquire);
 }
@@ -563,9 +568,11 @@ std::unique_ptr<Protocol> CreateDeskbotVoiceProtocol(bool ota_has_mqtt, bool ota
     const auto cfg = LoadVoiceGatewayConfig();
     if (cfg.mode != static_cast<uint8_t>(VoiceTransportMode::kNemoPilot) ||
         !ValidateVoiceGatewayConfig(cfg)) {
+        g_nemo_pilot_configured.store(false, std::memory_order_release);
         ResetRuntimeStats("xiaozhi");
         return CreateXiaozhiProtocol(ota_has_mqtt, ota_has_websocket);
     }
+    g_nemo_pilot_configured.store(true, std::memory_order_release);
 
     WebsocketOverrideConfig override_cfg{};
     override_cfg.enabled = true;
