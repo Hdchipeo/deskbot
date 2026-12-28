@@ -97,6 +97,7 @@ public:
     void DismissAlert();
 
     void AbortSpeaking(AbortReason reason);
+    void SuspendVoiceChannelForOta();
 
     /**
      * Toggle chat state (event-based, thread-safe)

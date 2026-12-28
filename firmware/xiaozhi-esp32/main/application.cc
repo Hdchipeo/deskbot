@@ -2125,6 +2125,14 @@ void Application::RequestProtocolClose(bool send_goodbye) {
     EnqueueCloseChannel(send_goodbye);
 }
 
+void Application::SuspendVoiceChannelForOta() {
+    ESP_LOGI(TAG, "Suspending voice standby channel for OTA");
+#if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75_DESKBOT
+    ws_in_standby_.store(false, std::memory_order_release);
+#endif
+    EnqueueCloseChannel(false);
+}
+
 void Application::EnqueueCloseChannel(bool send_goodbye) {
     ws_in_standby_.store(false, std::memory_order_release);
     const uint32_t gen = active_voice_gen_.load(std::memory_order_acquire);

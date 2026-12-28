@@ -102,6 +102,32 @@ class TlsRenewTests(unittest.TestCase):
                 )
             self.assertEqual(deleted, ["txt-123"])
 
+    def test_cf_acme_txt_scoped_and_plists_lint(self):
+        with self.assertRaisesRegex(ValueError, "not_allowed"):
+            renew.create_cf_acme_txt(
+                "_acme-challenge.voice.chotdiy.store", "val",
+                zone_id="z1", api_token="t1",
+                api_caller=lambda *_a, **_k: {"success": True, "result": {"id": "bad"}},
+            )
+        calls = []
+
+        def fake_cf(method, path, _tok, body):
+            calls.append((method, path, body))
+            return {"success": True, "result": {"id": "txt-999"}}
+
+        rid = renew.create_cf_acme_txt(
+            "_acme-challenge.voice-direct.chotdiy.store", "tokval",
+            zone_id="z1", api_token="t1", api_caller=fake_cf,
+        )
+        self.assertEqual(rid, "txt-999")
+        renew.delete_cf_acme_txt(rid, zone_id="z1", api_token="t1", api_caller=fake_cf)
+        self.assertEqual([c[0] for c in calls], ["POST", "DELETE"])
+        plists = sorted((OPS_DIR / "launchd").glob("*.plist"))
+        self.assertEqual(len(plists), 5)
+        for p in plists:
+            res = subprocess.run(["plutil", "-lint", str(p)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
+
 
 class HealthAndLogRotateTests(unittest.TestCase):
     def test_health_flags_missing_cert(self):

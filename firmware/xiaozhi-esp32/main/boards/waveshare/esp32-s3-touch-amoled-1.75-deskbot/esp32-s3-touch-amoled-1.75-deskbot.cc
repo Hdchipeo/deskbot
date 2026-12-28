@@ -3626,6 +3626,7 @@ private:
             display_->StopScenario(false);
             audio_mgr_.StopAll();
             app.GetAudioService().Stop();
+            app.SuspendVoiceChannelForOta();
             SetPowerSaveLevel(PowerSaveLevel::PERFORMANCE);
 
             return true;

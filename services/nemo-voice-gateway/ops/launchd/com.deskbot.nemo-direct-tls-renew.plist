@@ -6,8 +6,9 @@
     <string>com.deskbot.nemo-direct-tls-renew</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/bin/python3</string>
-        <string>/Users/dangminhtam/.gemini/antigravity/worktrees/Deskbot-2/nemo_direct_prod_v1/services/nemo-voice-gateway/ops/nemo_tls_renew.py</string>
+        <string>/bin/bash</string>
+        <string>-c</string>
+        <string>set -euo pipefail; source "$HOME/.config/nemo-voice-gateway/direct-prod/cf_dns.env"; exec /usr/bin/python3 /Users/dangminhtam/.gemini/antigravity/worktrees/Deskbot-2/nemo_direct_prod_v1/services/nemo-voice-gateway/ops/nemo_tls_renew.py</string>
     </array>
     <key>RunAtLoad</key>
     <false/>

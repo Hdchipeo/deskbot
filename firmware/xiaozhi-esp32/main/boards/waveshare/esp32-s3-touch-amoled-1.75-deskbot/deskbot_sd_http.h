@@ -16,12 +16,12 @@ namespace deskbot_fw {
 // worker owns the socket and cleanup; no receive-task join is needed.
 class SdTransferHttp final {
 public:
-    explicit SdTransferHttp(const std::string& url) {
+    explicit SdTransferHttp(const std::string& url, int rx_buffer_size = 1024) {
         esp_http_client_config_t cfg{};
         cfg.url = url.c_str();
         cfg.timeout_ms = 20000;
         cfg.crt_bundle_attach = esp_crt_bundle_attach;
-        cfg.buffer_size = 1024;
+        cfg.buffer_size = rx_buffer_size > 0 ? rx_buffer_size : 1024;
         cfg.buffer_size_tx = 1024;
         cfg.disable_auto_redirect = true;
         handle_ = esp_http_client_init(&cfg);
@@ -85,8 +85,16 @@ public:
     bool Complete() const {
         return handle_ && esp_http_client_is_complete_data_received(handle_);
     }
+    bool LastReadWasAgain() const { return last_read_again_; }
     NetworkResult<int> Read(char* buffer, size_t size) {
+        last_read_again_ = false;
+        errno = 0;
         const int result = esp_http_client_read(handle_, buffer, static_cast<int>(size));
+        if (result == -ESP_ERR_HTTP_EAGAIN ||
+            (result < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))) {
+            last_read_again_ = true;
+            return std::unexpected(NetworkError::FromEsp(ESP_ERR_HTTP_EAGAIN));
+        }
         if (result < 0) return std::unexpected(NetworkError::FromEsp(ESP_FAIL));
         return result;
     }
@@ -109,6 +117,7 @@ private:
     esp_err_t error_ = ESP_OK;
     int content_length_ = 0;
     bool headers_fetched_ = false;
+    bool last_read_again_ = false;
 };
 
 }  // namespace deskbot_fw

@@ -1,5 +1,6 @@
 #include "deskbot_nemo_ota.h"
 #include "deskbot_ota_manifest.h"
+#include "deskbot_ota_retry.h"
 #include "deskbot_power_policy.h"
 #include "deskbot_sd_http.h"
 #include "deskbot_nvs.h"
@@ -263,64 +264,119 @@ private:
         esp_ota_handle_t handle=0;
         bool open=false, ok=false;
         size_t received=0;
-        // Keep TLS socket scoped separately from verification and report requests.
-        {
-            const auto url=base_+"/artifact/"+record.job;
-            SdTransferHttp http(url);
-            Auth(http);
-            if (!http.Open("GET",url)) {
-                ESP_LOGW(kTag,"Artifact HTTPS open failed");
-                return false;
-            }
-            auto status=http.GetStatusCode();
-            if (!status || *status!=200 || http.ContentLength()!=static_cast<int64_t>(size) ||
-                psa_hash_setup(&hash,PSA_ALG_SHA_256)!=PSA_SUCCESS) {
-                ESP_LOGW(kTag,"Artifact status/length check failed: %d, %lld",status?*status:0,static_cast<long long>(http.ContentLength()));
-                return false;
-            }
-            progress_(OtaUiPhase::kDownloading,0);
-            ESP_LOGI(kTag,"Artifact download started: %u bytes",static_cast<unsigned>(size));
-            const int64_t deadline=esp_timer_get_time()+900000000LL;
-            while (received<size && esp_timer_get_time()<deadline) {
-                size_t want=std::min(kBlock,size-received);
-                size_t got=0;
-                while (got<want && esp_timer_get_time()<deadline) {
-                    auto n=http.Read(reinterpret_cast<char*>(buffer.get()+got),want-got);
-                    if (!n || *n<=0) break;
-                    got+=*n;
+        OtaReadRetryPolicy retry{};
+        for (uint8_t attempt = 0; attempt < OtaReadRetryPolicy::kMaxStreamAttempts; ++attempt) {
+            if (attempt > 0) {
+                if (open) {
+                    esp_ota_abort(handle);
+                    handle = 0;
+                    open = false;
                 }
-                if (got!=want) break;
-                if (!received) {
-                    esp_image_header_t image{};
-                    esp_app_desc_t desc{};
-                    std::memcpy(&image,buffer.get(),sizeof(image));
-                    std::memcpy(&desc,buffer.get()+sizeof(image)+sizeof(esp_image_segment_header_t),sizeof(desc));
-                    if (image.magic!=ESP_IMAGE_HEADER_MAGIC || image.chip_id!=ESP_CHIP_ID_ESP32S3 ||
-                        desc.magic_word!=ESP_APP_DESC_MAGIC_WORD ||
-                        std::strncmp(desc.version,version,sizeof(desc.version)) ||
-                        std::memcmp(desc.project_name,esp_app_get_description()->project_name,sizeof(desc.project_name)) ||
-                        esp_ota_begin(target,OTA_WITH_SEQUENTIAL_WRITES,&handle)!=ESP_OK) break;
-                    open=true;
-                }
-                if (psa_hash_update(&hash,buffer.get(),got)!=PSA_SUCCESS ||
-                    esp_ota_write(handle,buffer.get(),got)!=ESP_OK) break;
-                received+=got;
-                progress_(OtaUiPhase::kDownloading,static_cast<uint8_t>(received*90/size));
-                if (received % (256*1024)==0) {
-                    ESP_LOGI(kTag,"Downloaded %u/%u bytes",static_cast<unsigned>(received),static_cast<unsigned>(size));
-                    char payload[96];
-                    std::snprintf(payload,sizeof(payload),"{\"job_id\":\"%s\",\"progress\":%u}",
-                        record.job,static_cast<unsigned>(received*90/size));
-                    cloud_.SendDeviceEvent("ota_progress",payload);
-                }
-                vTaskDelay(1);
+                psa_hash_abort(&hash);
+                hash = PSA_HASH_OPERATION_INIT;
+                received = 0;
+                ok = false;
+                ESP_LOGW(kTag, "Retrying artifact HTTPS download (attempt %u/%u)",
+                         static_cast<unsigned>(attempt + 1U),
+                         static_cast<unsigned>(OtaReadRetryPolicy::kMaxStreamAttempts));
+                vTaskDelay(pdMS_TO_TICKS(OtaReadRetryPolicy::kStreamRetryDelayMs));
             }
-            if (received==size) {
-                uint8_t digest[32]; size_t n=0;
-                ok=http.Complete() && psa_hash_finish(&hash,digest,sizeof(digest),&n)==PSA_SUCCESS &&
-                    n==sizeof(digest) && !std::memcmp(digest,expected,n);
+            retry.ResetStream();
+            // Keep TLS socket scoped separately from verification and report requests.
+            {
+                const auto url=base_+"/artifact/"+record.job;
+                SdTransferHttp http(url, 4096);
+                http.SetTimeout(30000);
+                Auth(http);
+                if (!http.Open("GET",url)) {
+                    ESP_LOGW(kTag,"Artifact HTTPS open failed (attempt %u/%u)",
+                             static_cast<unsigned>(attempt + 1U),
+                             static_cast<unsigned>(OtaReadRetryPolicy::kMaxStreamAttempts));
+                    continue;
+                }
+                auto status=http.GetStatusCode();
+                if (!status || *status!=200 || http.ContentLength()!=static_cast<int64_t>(size) ||
+                    psa_hash_setup(&hash,PSA_ALG_SHA_256)!=PSA_SUCCESS) {
+                    ESP_LOGW(kTag,"Artifact status/length check failed: %d, %lld (attempt %u/%u)",
+                             status?*status:0,static_cast<long long>(http.ContentLength()),
+                             static_cast<unsigned>(attempt + 1U),
+                             static_cast<unsigned>(OtaReadRetryPolicy::kMaxStreamAttempts));
+                    continue;
+                }
+                progress_(OtaUiPhase::kDownloading,0);
+                ESP_LOGI(kTag,"Artifact download started: %u bytes (attempt %u/%u)",
+                         static_cast<unsigned>(size),
+                         static_cast<unsigned>(attempt + 1U),
+                         static_cast<unsigned>(OtaReadRetryPolicy::kMaxStreamAttempts));
+                const int64_t deadline=esp_timer_get_time()+900000000LL;
+                while (received<size && esp_timer_get_time()<deadline) {
+                    size_t want=std::min(kBlock,size-received);
+                    size_t got=0;
+                    while (got<want && esp_timer_get_time()<deadline) {
+                        auto n=http.Read(reinterpret_cast<char*>(buffer.get()+got),want-got);
+                        if (!n) {
+                            const bool is_eagain = http.LastReadWasAgain();
+                            if (retry.OnReadError(is_eagain) == OtaReadAction::kRetryRead) {
+                                ESP_LOGW(kTag, "Artifact read EAGAIN at %u B (retry %u/%u, attempt %u/%u)",
+                                         static_cast<unsigned>(received + got),
+                                         static_cast<unsigned>(retry.consecutive_eagain),
+                                         static_cast<unsigned>(OtaReadRetryPolicy::kMaxConsecutiveEagain),
+                                         static_cast<unsigned>(attempt + 1U),
+                                         static_cast<unsigned>(OtaReadRetryPolicy::kMaxStreamAttempts));
+                                vTaskDelay(pdMS_TO_TICKS(OtaReadRetryPolicy::kEagainDelayMs));
+                                continue;
+                            }
+                            ESP_LOGW(kTag, "Artifact read error at %u B (eagain=%d, attempt %u/%u)",
+                                     static_cast<unsigned>(received + got),
+                                     is_eagain ? 1 : 0,
+                                     static_cast<unsigned>(attempt + 1U),
+                                     static_cast<unsigned>(OtaReadRetryPolicy::kMaxStreamAttempts));
+                            break;
+                        }
+                        if (*n <= 0) break;
+                        retry.OnReadBytes(static_cast<size_t>(*n));
+                        got += static_cast<size_t>(*n);
+                    }
+                    if (got!=want) break;
+                    if (!received) {
+                        esp_image_header_t image{};
+                        esp_app_desc_t desc{};
+                        std::memcpy(&image,buffer.get(),sizeof(image));
+                        std::memcpy(&desc,buffer.get()+sizeof(image)+sizeof(esp_image_segment_header_t),sizeof(desc));
+                        if (image.magic!=ESP_IMAGE_HEADER_MAGIC || image.chip_id!=ESP_CHIP_ID_ESP32S3 ||
+                            desc.magic_word!=ESP_APP_DESC_MAGIC_WORD ||
+                            std::strncmp(desc.version,version,sizeof(desc.version)) ||
+                            std::memcmp(desc.project_name,esp_app_get_description()->project_name,sizeof(desc.project_name)) ||
+                            esp_ota_begin(target,OTA_WITH_SEQUENTIAL_WRITES,&handle)!=ESP_OK) break;
+                        open=true;
+                    }
+                    if (psa_hash_update(&hash,buffer.get(),got)!=PSA_SUCCESS ||
+                        esp_ota_write(handle,buffer.get(),got)!=ESP_OK) break;
+                    received+=got;
+                    progress_(OtaUiPhase::kDownloading,static_cast<uint8_t>(received*90/size));
+                    if (received % (256*1024)==0) {
+                        ESP_LOGI(kTag,"Downloaded %u/%u bytes",static_cast<unsigned>(received),static_cast<unsigned>(size));
+                        char payload[96];
+                        std::snprintf(payload,sizeof(payload),"{\"job_id\":\"%s\",\"progress\":%u}",
+                            record.job,static_cast<unsigned>(received*90/size));
+                        cloud_.SendDeviceEvent("ota_progress",payload);
+                    }
+                    vTaskDelay(1);
+                }
+                if (received==size) {
+                    uint8_t digest[32]; size_t n=0;
+                    ok=http.Complete() && psa_hash_finish(&hash,digest,sizeof(digest),&n)==PSA_SUCCESS &&
+                        n==sizeof(digest) && !std::memcmp(digest,expected,n);
+                }
+                psa_hash_abort(&hash);
+                hash = PSA_HASH_OPERATION_INIT;
             }
-            psa_hash_abort(&hash);
+            if (ok && open) break;
+            ESP_LOGW(kTag,"Artifact attempt %u/%u incomplete at %u bytes",
+                     static_cast<unsigned>(attempt + 1U),
+                     static_cast<unsigned>(OtaReadRetryPolicy::kMaxStreamAttempts),
+                     static_cast<unsigned>(received));
+            if (!OtaReadRetryPolicy::CanRestartStream(attempt)) break;
         }
         if (!ok || !open) {
             ESP_LOGW(kTag,"Artifact read/validation failed at %u bytes",static_cast<unsigned>(received));

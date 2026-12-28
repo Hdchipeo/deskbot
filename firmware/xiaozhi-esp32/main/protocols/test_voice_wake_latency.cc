@@ -1,5 +1,6 @@
 #include "voice_net_worker.h"
 #include "voice_wake_telemetry.h"
+#include "../boards/waveshare/esp32-s3-touch-amoled-1.75-deskbot/deskbot_ota_retry.h"
 #include "../boards/waveshare/esp32-s3-touch-amoled-1.75-deskbot/deskbot_voice_gateway_config.h"
 
 #include <cassert>
@@ -535,6 +536,33 @@ void TestDirectProdRouteHysteresisAndSecondaryNvs() {
     assert(sel.ShouldAttemptPrimary(t + 251 * kSec));
 }
 
+void TestOtaEagainRetryPolicy() {
+    using deskbot_fw::OtaReadAction;
+    using deskbot_fw::OtaReadRetryPolicy;
+
+    OtaReadRetryPolicy p;
+    // Four transient EAGAIN timeouts are retried and cleared when bytes arrive.
+    for (int i = 0; i < 4; ++i) {
+        assert(p.OnReadError(true) == OtaReadAction::kRetryRead);
+    }
+    assert(p.consecutive_eagain == OtaReadRetryPolicy::kMaxConsecutiveEagain);
+    // Fifth consecutive EAGAIN aborts the stream.
+    assert(p.OnReadError(true) == OtaReadAction::kAbortStream);
+
+    // Receiving bytes resets the EAGAIN streak.
+    p.OnReadBytes(1024U);
+    assert(p.consecutive_eagain == 0U);
+    assert(p.OnReadError(true) == OtaReadAction::kRetryRead);
+
+    // Non-EAGAIN fatal error aborts immediately.
+    p.ResetStream();
+    assert(p.OnReadError(false) == OtaReadAction::kAbortStream);
+
+    // Exactly two bounded stream attempts are allowed.
+    assert(OtaReadRetryPolicy::CanRestartStream(0U));
+    assert(!OtaReadRetryPolicy::CanRestartStream(1U));
+}
+
 }  // namespace
 
 int main() {
@@ -547,6 +575,7 @@ int main() {
     TestWakeEarlySpeechTracker();
     TestInstantConnectPolicyAndQueuePreemption();
     TestDirectProdRouteHysteresisAndSecondaryNvs();
+    TestOtaEagainRetryPolicy();
     std::puts("voice_wake_latency_tests: PASS");
     return 0;
 }
