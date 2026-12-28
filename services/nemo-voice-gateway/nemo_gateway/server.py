@@ -45,20 +45,23 @@ _TOKEN_RE = re.compile(r'^nv1\.([a-z0-9][a-z0-9-]{2,22})\.([1-9][0-9]{0,8})\.([a
 _WAKE_ID_RE = re.compile(r'^[A-Za-z0-9_-]{4,48}$')
 
 
-def _pcm_has_speech(pcm: bytes, rms_threshold: float = 450.0) -> bool:
-    """Fast stdlib RMS voice-energy detector to suppress wake greeting when user already spoke."""
+def _pcm_rms(pcm: bytes) -> float:
+    """Fast stdlib RMS energy estimator (O(N/4) sampling, ~<20 us per 60ms frame)."""
     even = len(pcm) - (len(pcm) % 2)
     if even < 32:
-        return False
-    # Sample every 4th int16 for O(N/4) overhead (~<20 us per 60ms frame).
+        return 0.0
     samples = memoryview(pcm)[:even].cast('h')[::4]
     if not samples:
-        return False
-    thresh_sq = rms_threshold * rms_threshold
+        return 0.0
     acc = 0.0
     for s in samples:
         acc += float(s * s)
-    return (acc / len(samples)) >= thresh_sq
+    return math.sqrt(acc / len(samples))
+
+
+def _pcm_has_speech(pcm: bytes, rms_threshold: float = 450.0) -> bool:
+    """Fast stdlib RMS voice-energy detector to suppress wake greeting when user already spoke."""
+    return _pcm_rms(pcm) >= rms_threshold
 
 
 def _classify_fault_domain(close_reason: str, dsp_degraded: bool = False) -> str:
@@ -655,6 +658,7 @@ class Gateway:
         seen_wake_ids = set()
         seen_wake_order = deque()
         user_speech_active = False
+        speech_frame_streak = 0
         greeting_generation = None
         standby_mode = False
         standby_started_at = 0.0
@@ -1431,6 +1435,40 @@ class Gateway:
                             raise provider_error
                         if provider is None:
                             continue
+                        if kind == 'greeting':
+                            g_wake_word, g_wake_id = payload
+                            if user_speech_active or user_turn_fragments or speaking or greeting_generation is not None:
+                                counters['greeting_suppressed'] += 1
+                                log.info(
+                                    'session=%s wake greeting suppressed wake_id=%s (speech=%s speaking=%s)',
+                                    session_id, g_wake_id, user_speech_active, speaking,
+                                )
+                                # Preserve early user speech frames so first utterance is never lost.
+                                while preroll:
+                                    chunk = preroll.popleft()
+                                    try:
+                                        await asyncio.wait_for(
+                                            provider.audio(chunk),
+                                            timeout=self.cfg.provider_send_timeout_s,
+                                        )
+                                    except TimeoutError:
+                                        raise ProviderError('provider_send_timeout') from None
+                                continue
+                            # Confirmed silent wake: discard stale Connecting silence/chime preroll
+                            # so it cannot trigger Gemini Live server VAD before the greeting.
+                            preroll.clear()
+                            if hasattr(provider, 'trigger_wake_greeting'):
+                                greeting_generation = active_generation
+                                try:
+                                    await asyncio.wait_for(
+                                        provider.trigger_wake_greeting(g_wake_word, g_wake_id),
+                                        timeout=self.cfg.provider_send_timeout_s,
+                                    )
+                                    counters['greeting_triggered'] += 1
+                                    log.info('session=%s wake greeting triggered wake_id=%s', session_id, g_wake_id)
+                                except TimeoutError:
+                                    raise ProviderError('provider_send_timeout') from None
+                            continue
                         while preroll:
                             chunk = preroll.popleft()
                             try:
@@ -1451,21 +1489,6 @@ class Gateway:
                                 except TimeoutError:
                                     raise ProviderError('provider_send_timeout') from None
                             continue
-                        if kind == 'greeting':
-                            g_wake_word, g_wake_id = payload
-                            if user_speech_active or user_turn_fragments or speaking or greeting_generation is not None:
-                                counters['greeting_suppressed'] += 1
-                                continue
-                            if hasattr(provider, 'trigger_wake_greeting'):
-                                greeting_generation = active_generation
-                                try:
-                                    await asyncio.wait_for(
-                                        provider.trigger_wake_greeting(g_wake_word, g_wake_id),
-                                        timeout=self.cfg.provider_send_timeout_s,
-                                    )
-                                    counters['greeting_triggered'] += 1
-                                except TimeoutError:
-                                    raise ProviderError('provider_send_timeout') from None
                         elif kind == 'audio':
                             try:
                                 await asyncio.wait_for(
@@ -1585,7 +1608,7 @@ class Gateway:
                                 greeting_generation = None
 
                 async def enter_warm_standby():
-                    nonlocal provider, standby_mode, standby_started_at, provider_started_at, user_speech_active
+                    nonlocal provider, standby_mode, standby_started_at, provider_started_at, user_speech_active, speech_frame_streak
                     if provider_started_at > 0.0:
                         counters['provider_active_ms'] = round(
                             counters['provider_active_ms'] + (time.monotonic() - provider_started_at) * 1000, 1,
@@ -1599,12 +1622,13 @@ class Gateway:
                     standby_mode = True
                     standby_started_at = time.monotonic()
                     user_speech_active = False
+                    speech_frame_streak = 0
                     counters['provider_idle_closed'] += 1
                     await send_json('session', state='standby')
                     log.info('session=%s entered warm standby (provider closed)', session_id)
 
                 async def resume_from_standby(resume_wake_id=''):
-                    nonlocal standby_mode, standby_started_at, user_speech_active, close_reason, wake_id
+                    nonlocal standby_mode, standby_started_at, user_speech_active, speech_frame_streak, close_reason, wake_id
                     if not standby_mode:
                         return True
                     t_resume = time.monotonic()
@@ -1664,6 +1688,7 @@ class Gateway:
                         standby_started_at = 0.0
                     standby_mode = False
                     user_speech_active = False
+                    speech_frame_streak = 0
                     counters['warm_ws_reused'] += 1
                     if resume_wake_id and _WAKE_ID_RE.match(resume_wake_id):
                         wake_id = resume_wake_id
@@ -1771,9 +1796,20 @@ class Gateway:
                             pcm = decoder.decode(unpack_frame(version, event))
                             if counters['first_rx_audio_ms'] is None:
                                 counters['first_rx_audio_ms'] = round((time.monotonic() - started) * 1000, 1)
-                            if _pcm_has_speech(pcm):
+                            frame_rms = _pcm_rms(pcm)
+                            if frame_rms >= 550.0:
+                                speech_frame_streak += 1
+                            else:
+                                speech_frame_streak = 0
+                            # Two-tier gate: immediate barge-in on strong speech (>=1800 RMS) or
+                            # 3 consecutive moderate frames (180 ms) to ignore brief chime spikes.
+                            if frame_rms >= 1800.0 or speech_frame_streak >= 3:
                                 user_speech_active = True
                                 if greeting_generation == active_generation:
+                                    log.info(
+                                        'session=%s interrupting active wake greeting (rms=%.0f streak=%d)',
+                                        session_id, frame_rms, speech_frame_streak,
+                                    )
                                     await interrupt_greeting()
                             counters['input_bytes'] += len(pcm)
                             counters['input_frames'] += 1
@@ -1835,6 +1871,10 @@ class Gateway:
                                     seen_wake_ids.discard(seen_wake_order.popleft())
                                 if user_speech_active or user_turn_fragments or speaking or greeting_generation is not None:
                                     counters['greeting_suppressed'] += 1
+                                    log.info(
+                                        'session=%s listen.detect wake_id=%s suppressed_early (speech=%s speaking=%s)',
+                                        session_id, detect_wake_id, user_speech_active, speaking,
+                                    )
                                     continue
                                 if standby_mode:
                                     if not await resume_from_standby(detect_wake_id):
@@ -1843,9 +1883,26 @@ class Gateway:
                                 counters['wake_id'] = wake_id
                                 listen_started = True
                                 ensure_provider_starting()
+                                if not provider_ready.is_set() and not pending_end:
+                                    # Drop placeholder ('ensure', None) so ('greeting', ...) runs
+                                    # before stale Connecting preroll is flushed to Gemini VAD.
+                                    kept_u = []
+                                    while True:
+                                        try:
+                                            ex_u = upstream_queue.get_nowait()
+                                        except asyncio.QueueEmpty:
+                                            break
+                                        if ex_u[0] != 'ensure':
+                                            kept_u.append(ex_u)
+                                    for ex_u in kept_u:
+                                        try:
+                                            upstream_queue.put_nowait(ex_u)
+                                        except asyncio.QueueFull:
+                                            break
                                 _put_upstream_bounded(('greeting', (detect_word, detect_wake_id)))
                             elif typ == 'listen' and state == 'stop':
                                 user_speech_active = False
+                                speech_frame_streak = 0
                                 if provider_ready.is_set() and provider is not None:
                                     await flush_preroll_if_ready()
                                     _put_upstream_bounded(('end', None))
@@ -1855,6 +1912,7 @@ class Gateway:
                                         _put_upstream_bounded(('ensure', None))
                             elif typ == 'abort':
                                 user_speech_active = False
+                                speech_frame_streak = 0
                                 flush_transcript('user')
                                 flush_transcript('assistant', interrupted=True)
                                 counters['barge_in_count'] += 1

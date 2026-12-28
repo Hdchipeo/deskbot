@@ -2063,6 +2063,85 @@ class WakeLatencyGreetingAndReliabilityTest(unittest.IsolatedAsyncioTestCase):
             srv.close()
             await srv.wait_closed()
 
+    async def test_wake_greeting_ignores_single_low_rms_spike_and_clears_preroll(self):
+        import math, struct
+        created = []
+
+        def make_prov():
+            p = MockProvider(auto_trigger_frames=50, setup_delay_s=0.12)
+            created.append(p)
+            return p
+
+        gw, srv, url = await self._start(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10, wake_greeting_enabled=True, tts_start_lead_ms=10),
+            factory=make_prov,
+        )
+        try:
+            # Peak ~990 -> RMS ~700: above old 450 threshold, below new 1800 immediate threshold.
+            spike_pcm = b''.join(struct.pack('<h', int(990 * math.sin(2 * math.pi * 300 * i / 16000))) for i in range(960))
+            quiet_pcm = bytes(1920)
+            with Codec(16000, True) as enc:
+                spike_pkt = enc.encode(spike_pcm)
+                quiet_pkt = enc.encode(quiet_pcm)
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_spike_001')
+                sid = hello['session_id']
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
+                await ws.send(pack_frame(2, spike_pkt, 0))
+                await ws.send(pack_frame(2, quiet_pkt, 60))
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'listen', 'state': 'detect',
+                    'text': 'Nemo', 'wake_id': 'wk_spike_001', 'greeting': True,
+                }))
+                await asyncio.sleep(0.35)
+                self.assertEqual(created[-1].greeting_count, 1)
+                # Stale Connecting preroll cleared before greeting trigger.
+                self.assertEqual(created[-1].received, 0)
+            await asyncio.sleep(0.05)
+            self.assertEqual(gw.recent_metrics[-1]['greeting_triggered'], 1)
+            self.assertEqual(gw.recent_metrics[-1]['greeting_suppressed'], 0)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    async def test_wake_greeting_suppressed_by_sustained_moderate_speech(self):
+        import math, struct
+        created = []
+
+        def make_prov():
+            p = MockProvider(auto_trigger_frames=50, setup_delay_s=0.15)
+            created.append(p)
+            return p
+
+        gw, srv, url = await self._start(
+            Config(TOKEN, port=0, idle_seconds=3, max_seconds=10, wake_greeting_enabled=True, tts_start_lead_ms=10),
+            factory=make_prov,
+        )
+        try:
+            # Peak ~1273 -> RMS ~900: 3 consecutive frames (180 ms) must suppress & keep audio.
+            mod_pcm = b''.join(struct.pack('<h', int(1273 * math.sin(2 * math.pi * 300 * i / 16000))) for i in range(960))
+            with Codec(16000, True) as enc:
+                mod_pkt = enc.encode(mod_pcm)
+            async with connect(url, additional_headers={'Authorization': f'Bearer {TOKEN}'}) as ws:
+                hello = await self._hello(ws, wake_id='wk_mod_001')
+                sid = hello['session_id']
+                await ws.send(json.dumps({'session_id': sid, 'type': 'listen', 'state': 'start', 'mode': 'realtime'}))
+                for i in range(3):
+                    await ws.send(pack_frame(2, mod_pkt, i * 60))
+                await ws.send(json.dumps({
+                    'session_id': sid, 'type': 'listen', 'state': 'detect',
+                    'text': 'Nemo', 'wake_id': 'wk_mod_001', 'greeting': True,
+                }))
+                await asyncio.sleep(0.35)
+                self.assertEqual(created[-1].greeting_count, 0)
+                self.assertEqual(created[-1].received, 3 * len(mod_pcm))
+            await asyncio.sleep(0.05)
+            self.assertEqual(gw.recent_metrics[-1]['greeting_suppressed'], 1)
+            self.assertEqual(gw.recent_metrics[-1]['greeting_triggered'], 0)
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
     async def test_user_pcm_interrupts_wake_greeting_without_explicit_abort(self):
         import math, struct
 
