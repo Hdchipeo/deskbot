@@ -94,12 +94,32 @@ All three candidate releases are **DISABLED**: `nemo-25: enabled=0`, `nemo-26: e
 
 ---
 
-## 5. Exact Remaining Gates Before `DB-004 -> DB-002 -> DB-003` Rollout
+## 5. Direct Gateway 24/7 Activation Proof (2026-12-29T12:40 ICT)
 
-1. **Owner approval + credentials for Direct Gateway 24/7 permanent ingress** (required to test **actual external voice** and **live Direct↔Tunnel failover/recovery** on `DB-001`):
-   - Approve DNS-only `A` record `voice-direct.chotdiy.store:8444` (TTL `120`) and router rule `TCP 8444 -> 192.168.1.7:8444` (disable old `NemoDB01-Pilot` rule if distinct).
-   - Pin Mac mini M4 to wired Ethernet `en0` (`d0:11:e5:82:76:0d`) or confirm `en1` `Private Wi-Fi Address = Fixed` (`f6:14:f2:b0:26:a8`).
-   - Provision scoped Cloudflare `DNS:Edit` token in `~/.config/nemo-voice-gateway/direct-prod/cf_dns.env` (`chmod 600`, out-of-band).
-   - Align `~/Library/LaunchAgents/com.deskbot.nemo-voice-gateway.plist` (`:8080`) to `feat/nemo-direct-prod-v1` so `supersede_idle_for_device()` is active.
-2. **DB-001 External Voice, Failover/Recovery & Memory-Floor Soak:** Confirm real 4G/5G Direct voice, Direct↔Tunnel failover/recovery with zero duplicate billing, and monitor `minimal sram` (explain/bound the `927 B` reconnect dip).
-3. **Owner confirmation of `DB-004` physical readiness:** Stable 5 V power + live Wi-Fi before running Stage 1 targeted HTTPS OTA (preserving `mode=xiaozhi`, credentials, NVS, SD), verifying boot `VALID`, cloud + voice, normal reboot, and clean observation, then sequentially `DB-002` and `DB-003`.
+- **Cloudflare DNS Token Audit (`~/.config/nemo-voice-gateway/direct-prod/cf_dns.env`):** `mode=0o600`, `status=active`, **least-privilege verified**: scoped strictly to **`chotdiy.store`** (`#dns_records:edit`, `#dns_records:read`, `#zone:read`, `0` accounts). Zero secrets printed or committed.
+- **DDNS Automation (`3e99d0a`):** Fixed `ops/nemo_ddns_update.py` to use IPv4-only sources (`api.ipify.org`, `ipv4.icanhazip.com`) and sanitized error messages. Created DNS-only `A` record **`voice-direct.chotdiy.store`** (`proxied=False`, `ttl=120`, `record_id=a02df0ea893d90c151137acd64ecb491`, `total_records=15`; `voice.chotdiy.store` & `lan-db001.chotdiy.store` untouched). Second run returned `action: "noop"`.
+- **Real Let's Encrypt TLS & Renewal (`ops/nemo_tls_renew.py` + `ops/nemo_acme_dns01.py`):**
+  - Issued real cert (`CN=voice-direct.chotdiy.store`, `issuer=Let's Encrypt YE2`, valid `Dec 29 2026 → Mar 29 2027`, **`89.96` days remaining**).
+  - Split chain verified (`SPLIT_CHAIN_VERIFY: True`), `privkey.pem` `chmod 600`, **`ACME_TXT_REMAINING: 0`**, subsequent run returned **`skip_valid`**.
+- **Upstream `:8080` Alignment & `launchd` 24/7 Supervision:**
+  - Updated `~/.config/nemo-voice-gateway/run.sh` (backup `run.sh.bak-pre-direct-v1`) to `nemo_direct_prod_v1` so `supersede_idle_for_device()` is live on `:8080` (`PID 96146`). DB-001 auto-reconnected (`GW_8080: {ok: true, active: 0, idle: 1, usage_pending: 0}`).
+  - Bootstrapped all 5 `com.deskbot.nemo-direct-*` agents (`plutil -lint` ALL OK): `proxy` (`PID 96191`, `192.168.1.7:8444`), `ddns` (`300 s`), `tls-renew` (`43200 s`), `health` (`300 s`), `logrotate` (`21600 s`).
+  - `ops/nemo_direct_health.py` returned **`ok: true`** (`TLSv1.3`, `/healthz 404`, cert `89.96d`, `en1` `192.168.1.7` matched).
+- **Live Real-Cert Security & `SIGHUP` Reload (`direct_prod_v1_live_validation.json`):**
+  - `/healthz` `404`, `/internal/voice-dsp-preview` `404`, wrong `Host` `404`, TLS 1.1 rejected, missing auth `401`, disallowed device `deskbot-04` `403`, forged token WS `1008:invalid_token`, `SIGHUP` live reload **PASS** (`reloaded TLS certificate`, stayed `TLSv1.3 / 404`).
+  - **Hairpin probe (`LAN_HAIRPIN_NOT_EXTERNAL`):** `voice-direct.chotdiy.store:8444` returned `reachable: true` (`TLSv1.3`, `HTTP/1.1 404 Not Found`) — confirming router `TCP 8444 -> 192.168.1.7:8444` is active, **NOT** yet verified from an independent external 4G/5G cellular network.
+- **Overnight DB-001 (`2.6.0-nemo.27`) Stability (`03:33–12:36 ICT`, ~9 h):** **`1,270` idle pings**, `2` `ws_err_1006`, `6` `ping_timeout`, `0` idle billing (`1` active voice turn at `12:37 ICT` triggered greeting + usage cleanly).
+
+---
+
+## 6. Exact Remaining Blockers Before `DB-004 -> DB-002 -> DB-003` Rollout
+
+1. **External 4G/5G voice & live Direct↔Tunnel failover test on DB-001 (NOT yet run):**
+   - `voice-direct.chotdiy.store:8444` is live and hairpin-reachable, but **real external cellular verification** is still required (do not treat LAN hairpin as external evidence).
+   - Remote D1 is still at `0014_wake_greeting.sql` (`0015_voice_direct_route.sql` NOT applied yet to avoid colliding with Agent 2's live Worker `718af499` Web/PWA cutover). Applying `0015` + deploying `nemo_voice_api.mjs` (or switching DB-001 temporarily via RPC) is required to run the live Direct↔Tunnel failover/recovery test on DB-001.
+2. **SRAM floor advisory (`minimal sram = 927 B`):** Observed once during `task-1143` transient Tunnel `SSL receive failed: -76` reconnect. Must confirm bounded headroom during post-failover DB-001 soak before customer OTA.
+3. **All 3 customer devices are currently OFFLINE/STALE in D1 (at `12:36 ICT`):**
+   - **`DB-004`** (`deskbot-04`, `"Namor"`, `2.6.0-nemo.18`, `mode=xiaozhi`): last poll `01:32:28 ICT` (**`664.4 min` / `11.1 h` ago**). Needs owner to power ON (5 V wall adapter) + verify online Wi-Fi before Stage 1 OTA.
+   - **`DB-002`** (`deskbot-02`, `2.6.0-nemo.17`, **unclaimed `owner_user_id=null`**): last poll `00:14:44 ICT` (**`742.1 min` / `12.4 h` ago**). Needs ownership confirmation + power ON + Wi-Fi.
+   - **`DB-003`** (`deskbot-03`, `2.6.0-nemo.18`, claimed): last poll `2026-12-28T17:47:53 ICT` (**`1,129.0 min` / `18.8 h` ago**). Needs power ON + Wi-Fi.
+4. **D1 OTA kill-switch remains SAFE (`enabled=0`):** `nemo-25`, `nemo-26`, and `nemo-27` are all `enabled=0`; `DB-004`, `DB-002`, `DB-003` remain untouched.

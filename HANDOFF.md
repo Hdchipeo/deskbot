@@ -1,3 +1,22 @@
+# Nemo Direct Gateway 24/7 LIVE (Mac mini M4) & `2.6.0-nemo.27` — Handoff
+
+- **Date / Branch / Code SHA:** `2026-12-29T12:40+07:00` · `feat/nemo-direct-prod-v1` · DDNS fix **`3e99d0a`**, FW **`c416269`**
+- **LIVE 24/7 Direct Gateway (`192.168.1.7:8444` -> `127.0.0.1:8080`, Fixed Wi-Fi `en1` `f6:14:f2:b0:26:a8`):**
+  - Cloudflare token (`cf_dns.env`, `mode 0o600`): verified active & least-privilege (`chotdiy.store` only, `#dns_records:edit/#dns_records:read/#zone:read`, `0` accounts).
+  - DDNS `voice-direct.chotdiy.store` (`A`, `proxied=False`, `ttl=120`, `record_id=a02df0ea893d90c151137acd64ecb491`): `created` + `noop` verified (zero raw IP logged).
+  - Real Let's Encrypt TLS (`CN=voice-direct.chotdiy.store`, `issuer=Let's Encrypt YE2`, **`89.96d`** remaining, split chain **PASS**, `ACME_TXT_REMAINING=0`, `skip_valid` verified).
+  - Prod `:8080` aligned to `nemo_direct_prod_v1` (`supersede_idle_for_device` live, backup `run.sh.bak-pre-direct-v1`, DB-001 auto-reconnected `idle=1`).
+  - All 5 `com.deskbot.nemo-direct-*` `launchd` agents bootstrapped (`proxy`, `ddns`, `tls-renew`, `health`, `logrotate`); `nemo_direct_health.py` **`ok: true`**.
+  - Live real-cert security + `SIGHUP` hot-reload **PASS** (`TLSv1.3`/`TLS_AES_256_GCM_SHA384`, `/healthz`/`preview`/`wrong_host` `404`, TLS 1.1 rejected, no-auth `401`, `deskbot-04` `403`, forged token `1008:invalid_token`). Hairpin probe `reachable: true` (`LAN_HAIRPIN_NOT_EXTERNAL`).
+  - Overnight DB-001 (`2.6.0-nemo.27`, `03:33–12:36 ICT`): **`1,270` idle pings**, `0` idle billing, live turn at `12:37 ICT`.
+- **Remaining Blockers Before `DB-004 -> DB-002 -> DB-003` OTA (`nemo-25/26/27` ALL `enabled=0`):**
+  1. Real external 4G/5G Direct voice + live Direct↔Tunnel failover/recovery on DB-001 (remote D1 still on `0014` to avoid colliding with Agent 2 Worker `718af499`).
+  2. Investigate/bound `minimal sram = 927 B` reconnect dip before customer OTA.
+  3. Customer robots currently **offline/stale** (`DB-004` `11.1 h`, `DB-002` `12.4 h` + unclaimed, `DB-003` `18.8 h`). Power ON + verify Wi-Fi before Stage 1 `DB-004` OTA.
+- **Tóm tắt tiếng Việt:** Đã kích hoạt **Direct Gateway 24/7 trên Mac mini M4** (`voice-direct.chotdiy.store:8444`, DDNS IPv4, cert Let's Encrypt thật `89.96` ngày, 5 agent `launchd`, `:8080` đã chạy code mới, security/SIGHUP `PASS`, hairpin `reachable`). DB-001 (`nemo.27`) chạy xuyên đêm `9h+` sạch (`1,270` ping, `0` idle billing). **Chưa đẩy OTA `DB-004/002/003`** vì còn thiếu: (1) test voice 4G/5G ngoài mạng + failover Direct↔Tunnel thật (D1 đang giữ `0014` tránh đụng Worker `718af499` của Agent 2), (2) kiểm tra sàn `min_sram=927 B`, (3) cả 3 robot khách đang offline (`11–18.8h`).
+
+---
+
 # Nemo `2.6.0-nemo.27` Production Candidate & DB-001 Validation — Handoff
 
 - **Date / Branch / Frozen SHA:** `2026-12-29T03:34+07:00` · `feat/nemo-direct-prod-v1` · **`c416269ce91ccce4e233e0539784b23366bf46c1`**
