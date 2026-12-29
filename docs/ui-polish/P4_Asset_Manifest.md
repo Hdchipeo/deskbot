@@ -22,13 +22,13 @@ Generated reproducibly by [`tools/asset_pipeline/render_nemo_p4_cards.py`](../..
 
 | Asset path | Master PNG | Dimensions | WebP Bytes | SHA-256 (WebP) | Pose / Card Mapping | Status |
 | --- | --- | --- | ---: | --- | --- | --- |
-| `app/nemo_app/assets/images/nemo/renders/card_touch.webp` | `docs/ui-polish/screenshots/p4/masters/card_touch.png` | `800×520` | `10,512` | `6c9a1ca665d8d457963b3a054df8d1d597cf0fc93e1bd9bd0a39d19cc85403a9` | Touch (`pan=-10°, tilt=+11°`, happy arched cyan eyes, subtle orange swipe arc) → `Tương tác` | Pilot (review) |
-| `app/nemo_app/assets/images/nemo/renders/card_wake_conversation.webp` | `docs/ui-polish/screenshots/p4/masters/card_wake_conversation.png` | `800×520` | `9,750` | `755aec1928e724dca049819e1d34f77c7fc3a3a7a245351ede8ca6081b008d76` | Wake / Conversation (`pan=+12°, tilt=+6°`, bright cyan eyes, 3-bar orange acoustic cue) → `Trò chuyện` | Pilot (review) |
-| `app/nemo_app/assets/images/nemo/renders/card_rest.webp` | `docs/ui-polish/screenshots/p4/masters/card_rest.png` | `800×520` | `8,738` | `5dc2ab9cf776963be9c7f5eb3c61573365f0ea435c0835993f308183e2abea62` | Rest (`pan=0°, tilt=-8°`, relaxed cyan eyes, calm neutral studio) → `Giọng & tính cách` | Pilot (review) |
+| `app/nemo_app/assets/images/nemo/renders/card_touch.webp` | `docs/ui-polish/screenshots/p4/masters/card_touch.png` (`532,508` B) | `800×520` | `11,856` | `65238e6be2eb40fb07c24a5982bdf97dbe7b96d6aab1b01161628bb47cc83cbc` | Touch (`pan=-10°, tilt=+11°`, red side accents & base, pill-rounded happy cyan arches, orange swipe arc, seamless studio) → `Tương tác` | Polished |
+| `app/nemo_app/assets/images/nemo/renders/card_wake_conversation.webp` | `docs/ui-polish/screenshots/p4/masters/card_wake_conversation.png` (`526,108` B) | `800×520` | `11,000` | `5b5c38f2f699462610982381152120cb49923a3fde8a0ec65c7768a2523127bd` | Wake / Conversation (`pan=+12°, tilt=+6°`, red side accents & base, rounded-rect cyan eyes, 3-bar orange acoustic cue, seamless studio) → `Trò chuyện` | Polished |
+| `app/nemo_app/assets/images/nemo/renders/card_rest.webp` | `docs/ui-polish/screenshots/p4/masters/card_rest.png` (`543,834` B) | `800×520` | `9,178` | `d2783736fa16909cd9e4493edf3f1b36baef0c7d59f6924f984b70a4972080b5` | Rest (`pan=0°, tilt=-8°`, red side accents & base, calm half-closed rounded cyan bars, soft neutral studio) → `Giọng & tính cách` | Polished |
 
-**Contact sheet:** [`screenshots/p4/nemo_p4_pilot_contact_sheet.png`](screenshots/p4/nemo_p4_pilot_contact_sheet.png) (`Touch | Wake / Conversation | Rest`)
+**Contact sheet:** [`screenshots/p4/nemo_p4_pilot_contact_sheet.png`](screenshots/p4/nemo_p4_pilot_contact_sheet.png) (`1,330,130` B, SHA-256 `910a2f2ce0a67a3e319c9516c071878a18cb49e98aa54202b220816381fc2313`, `Touch | Wake / Conversation | Rest`)
 
 ## 3. Footprint Summary
-- Authentic `chotdiy_web@134221e` photos total: **135,444 bytes** (~132 KB)
-- 3D CAD pilot card WebPs total: **29,000 bytes** (~28 KB; ~9.6 KB/card — well under the 40–100 KB target)
+- Authentic `chotdiy_web@134221e` photos total: **135,444 bytes** (~132 KiB)
+- 3D CAD pilot card WebPs total: **32,034 bytes** (~31.3 KiB; ~10.4 KiB/card — well under the 40–100 KB target)
 - Note: External Google Drive OAuth (`gdrive` plugin) is not signed in; existing verified repo CAD STL meshes (`sim/mujoco_sim/assets/meshes/`) sourced from the project CAD (`3D model/DeskBot-2.iges.gz`) were used directly without fabricating geometry.

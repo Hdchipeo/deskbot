@@ -578,16 +578,25 @@ class NemoDiscoveryArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.nemoColors;
-    final assetPath = switch (kind) {
-      DiscoveryArtKind.conversation => DeskbotMedia.cardWakeRender,
-      DiscoveryArtKind.interaction => DeskbotMedia.cardTouchRender,
-      DiscoveryArtKind.voice => DeskbotMedia.cardRestRender,
+    final (assetPath, studioBg) = switch (kind) {
+      DiscoveryArtKind.conversation => (
+          DeskbotMedia.cardWakeRender,
+          const Color(0xFFDCDCDE),
+        ),
+      DiscoveryArtKind.interaction => (
+          DeskbotMedia.cardTouchRender,
+          const Color(0xFFDCDCDE),
+        ),
+      DiscoveryArtKind.voice => (
+          DeskbotMedia.cardRestRender,
+          const Color(0xFFC2C4C6),
+        ),
     };
     return DecoratedBox(
-      decoration: BoxDecoration(color: c.subtleSurface),
+      decoration: BoxDecoration(color: studioBg),
       child: Image.asset(
         assetPath,
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         alignment: Alignment.center,
         excludeFromSemantics: true,
         errorBuilder: (_, __, ___) => CustomPaint(

@@ -11,6 +11,7 @@ Usage (from repo root):
 
 import math
 import os
+import bmesh
 import bpy
 from mathutils import Vector
 
@@ -67,11 +68,49 @@ def make_eye_shape(name, mat, parent, location, scale):
     return obj
 
 
+def make_rounded_rect_eye(name, mat, parent, location, width, height, corner_radius, depth=0.0018, segs=8):
+    hw = width * 0.5
+    hh = height * 0.5
+    r = min(corner_radius, hw * 0.98, hh * 0.98)
+    corners = [
+        (hw - r, hh - r, 0.0),
+        (-hw + r, hh - r, math.pi * 0.5),
+        (-hw + r, -hh + r, math.pi),
+        (hw - r, -hh + r, math.pi * 1.5),
+    ]
+    bm = bmesh.new()
+    verts = []
+    for cx, cz, start_angle in corners:
+        for i in range(segs + 1):
+            ang = start_angle + (math.pi * 0.5) * (i / segs)
+            vx = cx + r * math.cos(ang)
+            vz = cz + r * math.sin(ang)
+            verts.append(bm.verts.new((vx, 0.0, vz)))
+    face = bm.faces.new(verts)
+    res = bmesh.ops.extrude_face_region(bm, geom=[face])
+    extruded_verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
+    bmesh.ops.translate(bm, verts=extruded_verts, vec=(0.0, depth, 0.0))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.location = location
+    obj.data.materials.append(mat)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+    obj.parent = parent
+    return obj
+
+
 def create_happy_arch_eye(name, mat, parent, center_x, front_y, center_z):
     curve_data = bpy.data.curves.new(name=name, type='CURVE')
     curve_data.dimensions = '3D'
-    curve_data.bevel_depth = 0.0024
+    radius = 0.0025
+    curve_data.bevel_depth = radius
     curve_data.bevel_resolution = 8
+    curve_data.use_fill_caps = False
     spline = curve_data.splines.new('BEZIER')
     spline.bezier_points.add(2)
     pts = [
@@ -88,6 +127,8 @@ def create_happy_arch_eye(name, mat, parent, center_x, front_y, center_z):
     bpy.context.collection.objects.link(obj)
     obj.data.materials.append(mat)
     obj.parent = parent
+    for end_idx, pt in enumerate((pts[0], pts[2])):
+        make_eye_shape(f"{name}_cap_{end_idx}", mat, parent, pt, (radius, radius, radius))
     return obj
 
 
@@ -148,7 +189,7 @@ def add_voice_wave_cue(mat, parent, front_y, center_z):
     return objs
 
 
-def setup_studio(floor_z, bg_strength=0.40):
+def setup_studio(floor_z, bg_color=(0.935, 0.942, 0.955), bg_strength=0.85):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = 'CPU'
@@ -160,6 +201,7 @@ def setup_studio(floor_z, bg_strength=0.40):
     scene.render.resolution_x = 800
     scene.render.resolution_y = 520
     scene.render.resolution_percentage = 100
+    scene.render.film_transparent = False
     scene.render.image_settings.file_format = 'PNG'
     scene.render.image_settings.color_mode = 'RGBA'
 
@@ -170,15 +212,16 @@ def setup_studio(floor_z, bg_strength=0.40):
     scene.world = world
     world.use_nodes = True
     bg = world.node_tree.nodes["Background"]
-    bg.inputs["Color"].default_value = (0.91, 0.92, 0.94, 1.0)
+    bg.inputs["Color"].default_value = (*bg_color, 1.0)
     bg.inputs["Strength"].default_value = bg_strength
 
-    # Seamless neutral studio sweep positioned exactly at base bottom Z
-    floor_mat = make_pbr_mat("studio_floor", (0.86, 0.87, 0.90), roughness=0.92, specular=0.1)
-    bpy.ops.mesh.primitive_plane_add(size=3.0, location=(0, 0, floor_z))
+    # Seamless shadow-catcher floor positioned exactly at base bottom Z (zero horizon edge)
+    floor_mat = make_pbr_mat("studio_floor", (0.90, 0.91, 0.93), roughness=0.92, specular=0.1)
+    bpy.ops.mesh.primitive_plane_add(size=4.0, location=(0, 0, floor_z))
     floor = bpy.context.active_object
     floor.name = "StudioFloor"
     floor.data.materials.append(floor_mat)
+    floor.is_shadow_catcher = True
 
     def area_light(name, loc, target, power, size, color=(1.0, 1.0, 1.0)):
         bpy.ops.object.light_add(type='AREA', location=loc)
@@ -195,12 +238,12 @@ def setup_studio(floor_z, bg_strength=0.40):
     area_light("FillLight", (-0.34, -0.24, 0.24), (0.0, 0.0, 0.044), 0.55, 0.55, (0.91, 0.95, 1.0))
     area_light("RimLight", (-0.10, 0.38, 0.26), (0.0, 0.0, 0.050), 1.15, 0.40, (1.0, 0.98, 0.95))
 
-    # Consistent 3/4 product camera framing full head + base + gesture headroom
-    bpy.ops.object.camera_add(location=(0.088, -0.295, 0.098))
+    # Consistent 3/4 product camera (~17% closer framing, full head + base + gesture headroom)
+    bpy.ops.object.camera_add(location=(0.072, -0.244, 0.086))
     cam = bpy.context.active_object
     cam.name = "ProductCam"
     cam.data.lens = 50
-    cam_target = Vector((0.002, 0.0, 0.048))
+    cam_target = Vector((0.002, 0.0, 0.047))
     cam.rotation_euler = (cam_target - cam.location).to_track_quat('-Z', 'Y').to_euler()
     scene.camera = cam
     return scene
@@ -214,16 +257,16 @@ def render_pose(filename, pan_deg, tilt_deg, eye_mode, cue_mode):
     clear_scene()
 
     # Authentic Nemo materials matching chotdiy_web photos
-    mat_base = make_pbr_mat("nemo_base", (0.72, 0.09, 0.09), roughness=0.40, metallic=0.02, specular=0.35)
+    mat_base = make_pbr_mat("nemo_base", (0.76, 0.075, 0.075), roughness=0.36, metallic=0.02, specular=0.38)
     mat_gimbal = make_pbr_mat("nemo_gimbal", (0.06, 0.07, 0.09), roughness=0.45, metallic=0.25)
     mat_shell = make_pbr_mat("nemo_shell", (0.86, 0.87, 0.89), roughness=0.36, metallic=0.01, specular=0.35)
     mat_bezel = make_pbr_mat("nemo_bezel", (0.008, 0.009, 0.012), roughness=0.20, metallic=0.02, specular=0.28)
     mat_eye_cyan = make_pbr_mat(
         "nemo_eye_cyan",
-        (0.05, 0.78, 1.0),
+        (0.05, 0.82, 1.0),
         roughness=0.2,
-        emission=(0.08, 0.82, 1.0),
-        emission_strength=1.15,
+        emission=(0.08, 0.85, 1.0),
+        emission_strength=1.20,
     )
     mat_accent_orange = make_pbr_mat(
         "nemo_accent_orange",
@@ -239,8 +282,10 @@ def render_pose(filename, pan_deg, tilt_deg, eye_mode, cue_mode):
     base_min_z = min((base.matrix_world @ Vector(corner)).z for corner in base.bound_box)
     print(f"[{filename}] base_min_z = {base_min_z:.5f}")
 
-    bg_strength = 0.28 if eye_mode == "rest" else 0.40
-    scene = setup_studio(floor_z=base_min_z, bg_strength=bg_strength)
+    if eye_mode == "rest":
+        scene = setup_studio(floor_z=base_min_z, bg_color=(0.89, 0.905, 0.93), bg_strength=0.68)
+    else:
+        scene = setup_studio(floor_z=base_min_z, bg_color=(0.935, 0.942, 0.955), bg_strength=0.85)
 
     pan_empty = bpy.data.objects.new("pan_turret", None)
     bpy.context.collection.objects.link(pan_empty)
@@ -256,21 +301,37 @@ def render_pose(filename, pan_deg, tilt_deg, eye_mode, cue_mode):
     head_empty.location = (0.0, 0.0, 0.03690)
     head_empty.rotation_euler = (-math.radians(tilt_deg), 0.0, 0.0)
 
-    import_stl("head_shell_mesh.stl", "head_shell_mesh", mat_shell, parent=head_empty)
+    head_shell = import_stl("head_shell_mesh.stl", "head_shell_mesh", mat_shell, parent=head_empty)
+    head_shell.data.materials.append(mat_base)
+    ear_polys = 0
+    for poly in head_shell.data.polygons:
+        if abs(poly.center.x) > 0.0336 and abs(poly.center.y) < 0.012:
+            poly.material_index = 1
+            ear_polys += 1
+    print(f"[{filename}] assigned red accent material to {ear_polys} ear polygons")
+
     display = import_stl("head_display_mesh.stl", "head_display_mesh", mat_bezel, parent=head_empty)
 
     front_y = compute_display_front_y(display)
 
-    eye_z = 0.0045
+    eye_z = 0.0042
     if eye_mode == "happy":
-        create_happy_arch_eye("eye_left", mat_eye_cyan, head_empty, -0.0092, front_y, eye_z)
-        create_happy_arch_eye("eye_right", mat_eye_cyan, head_empty, 0.0092, front_y, eye_z)
+        create_happy_arch_eye("eye_left", mat_eye_cyan, head_empty, -0.0090, front_y, eye_z)
+        create_happy_arch_eye("eye_right", mat_eye_cyan, head_empty, 0.0090, front_y, eye_z)
     elif eye_mode == "rest":
-        make_eye_shape("eye_left", mat_eye_cyan, head_empty, (-0.0090, front_y, eye_z - 0.001), (0.0056, 0.0010, 0.0020))
-        make_eye_shape("eye_right", mat_eye_cyan, head_empty, (0.0090, front_y, eye_z - 0.001), (0.0056, 0.0010, 0.0020))
+        make_rounded_rect_eye(
+            "eye_left", mat_eye_cyan, head_empty, (-0.0088, front_y, 0.0028), 0.0102, 0.0036, 0.0016
+        )
+        make_rounded_rect_eye(
+            "eye_right", mat_eye_cyan, head_empty, (0.0088, front_y, 0.0028), 0.0102, 0.0036, 0.0016
+        )
     else:
-        make_eye_shape("eye_left", mat_eye_cyan, head_empty, (-0.0088, front_y, eye_z), (0.0046, 0.0010, 0.0068))
-        make_eye_shape("eye_right", mat_eye_cyan, head_empty, (0.0088, front_y, eye_z), (0.0046, 0.0010, 0.0068))
+        make_rounded_rect_eye(
+            "eye_left", mat_eye_cyan, head_empty, (-0.0086, front_y, eye_z), 0.0098, 0.0114, 0.0030
+        )
+        make_rounded_rect_eye(
+            "eye_right", mat_eye_cyan, head_empty, (0.0086, front_y, eye_z), 0.0098, 0.0114, 0.0030
+        )
 
     if cue_mode == "touch":
         add_touch_arc_cue(mat_accent_orange, head_empty, front_y, eye_z)
