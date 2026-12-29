@@ -153,10 +153,277 @@ uint32_t Nga1Crc32(const uint8_t* data, size_t len, uint32_t seed) {
     if (data == nullptr || len == 0U) {
         return seed;
     }
+    // Zero-wait internal ROM CRC32 avoids .rodata cache thrashing alongside Octal PSRAM reads.
     return esp_rom_crc32_le(seed, data, static_cast<uint32_t>(len));
 #else
     return Nga1Crc32Soft(data, len, seed);
 #endif
+}
+
+namespace {
+
+uint32_t Gf2MatrixTimes(const uint32_t mat[32], uint32_t vec) {
+    uint32_t sum = 0U;
+    while (vec != 0U) {
+        if ((vec & 1U) != 0U) {
+            sum ^= *mat;
+        }
+        vec >>= 1U;
+        ++mat;
+    }
+    return sum;
+}
+
+void Gf2MatrixSquare(uint32_t square[32], const uint32_t mat[32]) {
+    for (int n = 0; n < 32; ++n) {
+        square[n] = Gf2MatrixTimes(mat, mat[n]);
+    }
+}
+
+void Gf2MatrixMul(uint32_t out[32], const uint32_t a[32], const uint32_t b[32]) {
+    for (int n = 0; n < 32; ++n) {
+        out[n] = Gf2MatrixTimes(a, b[n]);
+    }
+}
+
+// Builds the GF(2) linear operator representing appending `byte_len` zero bytes to a reflected IEEE CRC-32.
+void BuildCrc32ZeroMatrix(size_t byte_len, uint32_t out_mat[32]) {
+    uint32_t odd[32]{};
+    uint32_t even[32]{};
+    // Operator for 1 zero bit (IEEE 802.3 reflected polynomial 0xEDB88320).
+    odd[0] = 0xEDB88320U;
+    uint32_t row = 1U;
+    for (int n = 1; n < 32; ++n) {
+        odd[n] = row;
+        row <<= 1U;
+    }
+    // Raise to 2^3 = 8 zero bits (1 zero byte).
+    Gf2MatrixSquare(even, odd); // 2 bits
+    Gf2MatrixSquare(odd, even); // 4 bits
+    Gf2MatrixSquare(even, odd); // 8 bits (1 byte)
+
+    // Initialize out_mat to identity.
+    for (int n = 0; n < 32; ++n) {
+        out_mat[n] = (1U << n);
+    }
+    uint32_t cur[32]{};
+    std::memcpy(cur, even, sizeof(cur));
+    uint32_t tmp[32]{};
+    size_t rem = byte_len;
+    while (rem != 0U) {
+        if ((rem & 1U) != 0U) {
+            Gf2MatrixMul(tmp, out_mat, cur);
+            std::memcpy(out_mat, tmp, sizeof(tmp));
+        }
+        rem >>= 1U;
+        if (rem != 0U) {
+            Gf2MatrixSquare(tmp, cur);
+            std::memcpy(cur, tmp, sizeof(tmp));
+        }
+    }
+}
+
+inline void BuildNibbleTable(const uint32_t mat[32], uint32_t tbl[8][16]) {
+    for (int n = 0; n < 8; ++n) {
+        const uint32_t m0 = mat[n * 4 + 0];
+        const uint32_t m1 = mat[n * 4 + 1];
+        const uint32_t m2 = mat[n * 4 + 2];
+        const uint32_t m3 = mat[n * 4 + 3];
+        for (uint32_t v = 0; v < 16U; ++v) {
+            uint32_t s = 0U;
+            if ((v & 1U) != 0U) s ^= m0;
+            if ((v & 2U) != 0U) s ^= m1;
+            if ((v & 4U) != 0U) s ^= m2;
+            if ((v & 8U) != 0U) s ^= m3;
+            tbl[n][v] = s;
+        }
+    }
+}
+
+inline uint32_t Crc32CombineNibble(uint32_t crc1, uint32_t crc2, const uint32_t tbl[8][16]) {
+    return tbl[0][crc1 & 0xFU] ^
+           tbl[1][(crc1 >> 4U) & 0xFU] ^
+           tbl[2][(crc1 >> 8U) & 0xFU] ^
+           tbl[3][(crc1 >> 12U) & 0xFU] ^
+           tbl[4][(crc1 >> 16U) & 0xFU] ^
+           tbl[5][(crc1 >> 20U) & 0xFU] ^
+           tbl[6][(crc1 >> 24U) & 0xFU] ^
+           tbl[7][(crc1 >> 28U) & 0xFU] ^
+           crc2;
+}
+
+struct CachedCrcWidth {
+    uint16_t w = 0U;
+    bool has_zero_alp = false;
+    uint32_t zero_alp_crc = 0U;
+    uint32_t mat_rgb[32]{};
+    uint32_t mat_alp[32]{};
+};
+
+// Single-entry cache (264 B .bss) for the active clip width on the single ngp1_stream worker.
+CachedCrcWidth g_crc_width_cache{};
+const uint8_t kZeroRow512[512]{};
+
+} // namespace
+
+bool VerifyRgb565A8CrcAndMeta(const uint8_t* data,
+                              uint16_t w,
+                              uint16_t h,
+                              uint32_t expected_crc,
+                              uint32_t* out_row_sigs,
+                              uint16_t& out_nz_x1,
+                              uint16_t& out_nz_y1,
+                              uint16_t& out_nz_x2,
+                              uint16_t& out_nz_y2,
+                              bool& out_nz_valid,
+                              uint32_t* out_crc_us) {
+    out_nz_x1 = 0U;
+    out_nz_y1 = 0U;
+    out_nz_x2 = 0U;
+    out_nz_y2 = 0U;
+    out_nz_valid = false;
+    if (out_crc_us) *out_crc_us = 0U;
+    if (data == nullptr || w == 0U || h == 0U) {
+        return false;
+    }
+
+    const uint64_t t0 = ReaderNowUs();
+    const size_t row_rgb_bytes = static_cast<size_t>(w) * 2U;
+    const size_t row_alp_bytes = static_cast<size_t>(w);
+    const size_t rgb_plane_bytes = row_rgb_bytes * static_cast<size_t>(h);
+
+    if (g_crc_width_cache.w != w) {
+        BuildCrc32ZeroMatrix(row_rgb_bytes, g_crc_width_cache.mat_rgb);
+        BuildCrc32ZeroMatrix(row_alp_bytes, g_crc_width_cache.mat_alp);
+        if (w <= sizeof(kZeroRow512)) {
+            g_crc_width_cache.zero_alp_crc = Nga1Crc32(kZeroRow512, row_alp_bytes);
+            g_crc_width_cache.has_zero_alp = true;
+        } else {
+            g_crc_width_cache.zero_alp_crc = 0U;
+            g_crc_width_cache.has_zero_alp = false;
+        }
+        g_crc_width_cache.w = w;
+    }
+
+    // Single 512 B stack nibble table reused sequentially for RGB pass then Alpha pass.
+    uint32_t tbl[8][16]{};
+    BuildNibbleTable(g_crc_width_cache.mat_rgb, tbl);
+
+    uint32_t total_crc = 0U;
+    const uint8_t* rgb_row = data;
+    for (uint16_t y = 0U; y < h; ++y) {
+        const uint32_t r_rgb = Nga1Crc32(rgb_row, row_rgb_bytes);
+        total_crc = (y == 0U) ? r_rgb : Crc32CombineNibble(total_crc, r_rgb, tbl);
+        if (out_row_sigs != nullptr) {
+            out_row_sigs[y] = r_rgb;
+        }
+        rgb_row += row_rgb_bytes;
+    }
+
+    BuildNibbleTable(g_crc_width_cache.mat_alp, tbl);
+    const bool has_zero_alp = g_crc_width_cache.has_zero_alp;
+    const uint32_t zero_alp_crc = g_crc_width_cache.zero_alp_crc;
+
+    bool found = false;
+    uint16_t min_x = w;
+    uint16_t max_x = 0U;
+    uint16_t min_y = 0U;
+    uint16_t max_y = 0U;
+    const uint8_t* alp_row = data + rgb_plane_bytes;
+    for (uint16_t y = 0U; y < h; ++y) {
+        const uint32_t r_alp = Nga1Crc32(alp_row, row_alp_bytes);
+        total_crc = Crc32CombineNibble(total_crc, r_alp, tbl);
+        if (out_row_sigs != nullptr) {
+            out_row_sigs[y] ^= (r_alp * 2654435761U) ^ (r_alp >> 16U);
+        }
+
+        // Fast skip fully transparent rows when CRC matches the precomputed all-zero row CRC.
+        if (has_zero_alp && r_alp == zero_alp_crc) {
+            alp_row += row_alp_bytes;
+            continue;
+        }
+
+        // L1-hot alpha bbox scan immediately after row CRC avoids a second PSRAM pass.
+        int32_t row_min = -1;
+        uint16_t x = 0U;
+        while (x + 4U <= w) {
+            uint32_t word = 0U;
+            std::memcpy(&word, alp_row + x, 4U);
+            if (word != 0U) {
+                for (uint16_t k = 0U; k < 4U; ++k) {
+                    if (alp_row[x + k] != 0U) {
+                        row_min = static_cast<int32_t>(x + k);
+                        break;
+                    }
+                }
+                break;
+            }
+            x = static_cast<uint16_t>(x + 4U);
+        }
+        if (row_min < 0) {
+            while (x < w) {
+                if (alp_row[x] != 0U) {
+                    row_min = static_cast<int32_t>(x);
+                    break;
+                }
+                ++x;
+            }
+        }
+        if (row_min >= 0) {
+            int32_t row_max = row_min;
+            uint16_t rx = w;
+            const uint16_t stop_x = static_cast<uint16_t>(row_min);
+            while (rx >= stop_x + 4U) {
+                const uint16_t base = static_cast<uint16_t>(rx - 4U);
+                uint32_t word = 0U;
+                std::memcpy(&word, alp_row + base, 4U);
+                if (word != 0U) {
+                    for (int k = 3; k >= 0; --k) {
+                        if (alp_row[base + static_cast<uint16_t>(k)] != 0U) {
+                            row_max = static_cast<int32_t>(base + static_cast<uint16_t>(k));
+                            rx = stop_x;
+                            break;
+                        }
+                    }
+                    break;
+                }
+                rx = base;
+            }
+            if (rx > stop_x) {
+                while (rx > stop_x) {
+                    --rx;
+                    if (alp_row[rx] != 0U) {
+                        row_max = static_cast<int32_t>(rx);
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                min_y = y;
+                min_x = static_cast<uint16_t>(row_min);
+                max_x = static_cast<uint16_t>(row_max);
+                found = true;
+            } else {
+                if (static_cast<uint16_t>(row_min) < min_x) min_x = static_cast<uint16_t>(row_min);
+                if (static_cast<uint16_t>(row_max) > max_x) max_x = static_cast<uint16_t>(row_max);
+            }
+            max_y = y;
+        }
+        alp_row += row_alp_bytes;
+    }
+
+    if (out_crc_us) *out_crc_us = static_cast<uint32_t>(ReaderNowUs() - t0);
+    if (total_crc != expected_crc) {
+        return false;
+    }
+    if (found) {
+        out_nz_x1 = min_x;
+        out_nz_y1 = min_y;
+        out_nz_x2 = max_x;
+        out_nz_y2 = max_y;
+        out_nz_valid = true;
+    }
+    return true;
 }
 
 bool Nga1DecompressLz4Block(const uint8_t* src, size_t src_len, uint8_t* dst, size_t dst_len) {
@@ -185,7 +452,13 @@ bool Nga1DecompressLz4Block(const uint8_t* src, size_t src_len, uint8_t* dst, si
             return false;
         }
         if (lit_len > 0U) {
-            std::memcpy(op, ip, lit_len);
+            if (lit_len <= 8U) {
+                for (size_t k = 0U; k < lit_len; ++k) {
+                    op[k] = ip[k];
+                }
+            } else {
+                std::memcpy(op, ip, lit_len);
+            }
             ip += lit_len;
             op += lit_len;
         }
@@ -216,7 +489,13 @@ bool Nga1DecompressLz4Block(const uint8_t* src, size_t src_len, uint8_t* dst, si
         }
         const uint8_t* ref = op - offset;
         if (offset >= match_len) {
-            std::memcpy(op, ref, match_len);
+            if (match_len <= 8U) {
+                for (size_t k = 0U; k < match_len; ++k) {
+                    op[k] = ref[k];
+                }
+            } else {
+                std::memcpy(op, ref, match_len);
+            }
             op += match_len;
         } else if (offset == 1U) {
             // Dominant case for transparent alpha backgrounds and flat RGB fills.
@@ -1122,6 +1401,25 @@ bool Ngp1Reader::VerifyLayerCrc(const uint8_t* data, uint32_t len, uint32_t expe
     const uint32_t actual = Nga1Crc32(data, len);
     if (out_crc_us) *out_crc_us = static_cast<uint32_t>(ReaderNowUs() - t0);
     if (actual != expected_crc) {
+        SetErr(last_err_, sizeof(last_err_), "ngp1_crc_mismatch");
+        return false;
+    }
+    return true;
+}
+
+bool Ngp1Reader::VerifyLayerCrcAndMeta(const uint8_t* data,
+                                       uint16_t w,
+                                       uint16_t h,
+                                       uint32_t expected_crc,
+                                       uint32_t* out_row_sigs,
+                                       uint16_t& nz_x1,
+                                       uint16_t& nz_y1,
+                                       uint16_t& nz_x2,
+                                       uint16_t& nz_y2,
+                                       bool& nz_valid,
+                                       uint32_t* out_crc_us) {
+    if (!VerifyRgb565A8CrcAndMeta(data, w, h, expected_crc, out_row_sigs,
+                                  nz_x1, nz_y1, nz_x2, nz_y2, nz_valid, out_crc_us)) {
         SetErr(last_err_, sizeof(last_err_), "ngp1_crc_mismatch");
         return false;
     }

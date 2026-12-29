@@ -228,12 +228,13 @@ bool AudioService::ReadAudioData(std::vector<int16_t>& data, int sample_rate, in
             uint32_t output_samples = 0;
             esp_ae_rate_cvt_get_max_out_sample_num(input_resampler_, in_sample_num,
                                                    &output_samples);
-            auto resampled = std::vector<int16_t>(output_samples * codec_->input_channels());
+            const size_t cap_needed = static_cast<size_t>(output_samples) * codec_->input_channels();
+            input_resample_buf_.resize(cap_needed);
             uint32_t actual_output = output_samples;
             esp_ae_rate_cvt_process(input_resampler_, (esp_ae_sample_t)data.data(), in_sample_num,
-                                    (esp_ae_sample_t)resampled.data(), &actual_output);
-            resampled.resize(actual_output * codec_->input_channels());
-            data = std::move(resampled);
+                                    (esp_ae_sample_t)input_resample_buf_.data(), &actual_output);
+            const size_t actual_len = static_cast<size_t>(actual_output) * codec_->input_channels();
+            data.assign(input_resample_buf_.begin(), input_resample_buf_.begin() + actual_len);
         }
     } else {
         data.resize(samples * codec_->input_channels());

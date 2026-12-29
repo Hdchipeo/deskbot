@@ -105,6 +105,9 @@ void DeskbotMusicManager::PushToRingFromAudioTask(const int16_t* pcm,
     uint32_t head = ring_head_.load(std::memory_order_relaxed);
     const uint32_t tail = ring_tail_.load(std::memory_order_acquire);
     const uint32_t used = head - tail;
+    uint32_t prev_hwm = ring_hwm_.load(std::memory_order_relaxed);
+    while (used > prev_hwm && !ring_hwm_.compare_exchange_weak(prev_hwm, used, std::memory_order_relaxed)) {
+    }
     const uint32_t free_samples = (kRingSamples > used) ? (kRingSamples - used) : 0U;
     const uint32_t free_frames = free_samples / 2U;
 

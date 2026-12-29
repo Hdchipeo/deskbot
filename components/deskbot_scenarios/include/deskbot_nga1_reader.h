@@ -78,6 +78,20 @@ uint32_t Nga1Crc32(const uint8_t* data, size_t len, uint32_t seed = 0U);
 // Verifies Nga1Crc32 matches Nga1Crc32Soft & standard vectors (0xCBF43926, incremental, 256B ramp).
 bool VerifyNga1Crc32SelfTest();
 
+// Fused row-wise IEEE CRC-32 verify (via GF(2) combine) + optional row signatures + L1-hot A8 bbox.
+// Matches Nga1Crc32Soft(data, w*h*3) and ComputeAlphaOpaqueBbox(data + w*h*2, w, h, ...) bit-for-bit.
+bool VerifyRgb565A8CrcAndMeta(const uint8_t* data,
+                              uint16_t w,
+                              uint16_t h,
+                              uint32_t expected_crc,
+                              uint32_t* out_row_sigs,
+                              uint16_t& out_nz_x1,
+                              uint16_t& out_nz_y1,
+                              uint16_t& out_nz_x2,
+                              uint16_t& out_nz_y2,
+                              bool& out_nz_valid,
+                              uint32_t* out_crc_us = nullptr);
+
 // Strictly rejects absolute paths, '..', '\\', NUL, or empty/overlong relative asset names.
 bool ValidateSafeAssetName(const char* rel_name);
 bool JoinSafeRootPath(const char* root_dir, const char* rel_name, char* out, size_t out_sz);
@@ -271,6 +285,17 @@ public:
                      uint32_t* out_dec_us = nullptr);
 
     bool VerifyLayerCrc(const uint8_t* data, uint32_t len, uint32_t expected_crc, uint32_t* out_crc_us = nullptr);
+    bool VerifyLayerCrcAndMeta(const uint8_t* data,
+                               uint16_t w,
+                               uint16_t h,
+                               uint32_t expected_crc,
+                               uint32_t* out_row_sigs,
+                               uint16_t& nz_x1,
+                               uint16_t& nz_y1,
+                               uint16_t& nz_x2,
+                               uint16_t& nz_y2,
+                               bool& nz_valid,
+                               uint32_t* out_crc_us = nullptr);
 
 private:
     FILE*                  fp_ = nullptr;

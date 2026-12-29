@@ -678,17 +678,24 @@ bool DeskbotSdAudioStreamer::IsChannelPlaying(const StreamChannel& ch) const {
 }
 
 void DeskbotSdAudioStreamer::PushPcmToChannel(StreamChannel& ch, const int16_t* samples, size_t count) {
+    static_assert((kPcmRingCapacity & (kPcmRingCapacity - 1U)) == 0U, "kPcmRingCapacity must be power of 2");
     if (samples == nullptr || count == 0U) {
         return;
     }
-    for (size_t i = 0; i < count; ++i) {
-        if (ch.ring_count >= kPcmRingCapacity) {
-            break;
-        }
-        ch.pcm_ring[ch.ring_tail] = samples[i];
-        ch.ring_tail = (ch.ring_tail + 1U) % kPcmRingCapacity;
-        ch.ring_count++;
+    constexpr size_t kMask = kPcmRingCapacity - 1U;
+    const size_t space = kPcmRingCapacity - ch.ring_count;
+    const size_t to_copy = std::min(count, space);
+    if (to_copy == 0U) {
+        return;
     }
+    const size_t first = std::min(to_copy, kPcmRingCapacity - ch.ring_tail);
+    std::memcpy(ch.pcm_ring + ch.ring_tail, samples, first * sizeof(int16_t));
+    const size_t second = to_copy - first;
+    if (second > 0U) {
+        std::memcpy(ch.pcm_ring, samples + first, second * sizeof(int16_t));
+    }
+    ch.ring_tail = (ch.ring_tail + to_copy) & kMask;
+    ch.ring_count += to_copy;
 }
 
 void DeskbotSdAudioStreamer::OnChannelOggPacket(StreamChannel& ch, const uint8_t* data, size_t len) {
@@ -858,27 +865,43 @@ bool DeskbotSdAudioStreamer::RenderChannelAccum(StreamChannel& ch,
         RefillChannel(ch);
     }
 
+    constexpr size_t kMask = kPcmRingCapacity - 1U;
     const size_t avail = std::min(frames, ch.ring_count);
     const float base_gain = (static_cast<float>(ch.volume_pct) * 0.01f) *
                             (static_cast<float>(std::min<uint8_t>(master_vol_pct, 100U)) * 0.01f);
 
-    for (size_t i = 0; i < avail; ++i) {
-        ch.duck_cur += (eff_duck_target - ch.duck_cur) * 0.004f; // ~10 ms smooth duck/unduck
-        float s = static_cast<float>(ch.pcm_ring[ch.ring_head]) * base_gain * ch.duck_cur;
-        ch.ring_head = (ch.ring_head + 1U) % kPcmRingCapacity;
-        ch.ring_count--;
+    const bool steady_q15 = (ch.fade_in_remaining == 0U) &&
+                            !(ch.eof_reached && !ch.loop && ch.ring_count < 120U) &&
+                            (std::fabs(eff_duck_target - ch.duck_cur) < 1e-4f);
+    if (steady_q15) {
+        ch.duck_cur = eff_duck_target;
+        const int32_t gain_q15 = static_cast<int32_t>(base_gain * ch.duck_cur * 32768.0f + 0.5f);
+        size_t head = ch.ring_head;
+        for (size_t i = 0; i < avail; ++i) {
+            accum_buf[i] += (static_cast<int32_t>(ch.pcm_ring[head]) * gain_q15 + 16384) >> 15;
+            head = (head + 1U) & kMask;
+        }
+        ch.ring_head = head;
+        ch.ring_count -= avail;
+    } else {
+        for (size_t i = 0; i < avail; ++i) {
+            ch.duck_cur += (eff_duck_target - ch.duck_cur) * 0.004f; // ~10 ms smooth duck/unduck
+            float s = static_cast<float>(ch.pcm_ring[ch.ring_head]) * base_gain * ch.duck_cur;
+            ch.ring_head = (ch.ring_head + 1U) & kMask;
+            ch.ring_count--;
 
-        if (ch.fade_in_remaining > 0U) {
-            const float env = 1.0f - (static_cast<float>(ch.fade_in_remaining) /
-                                      static_cast<float>(std::max<uint32_t>(1U, ch.fade_in_total)));
-            s *= env;
-            ch.fade_in_remaining--;
+            if (ch.fade_in_remaining > 0U) {
+                const float env = 1.0f - (static_cast<float>(ch.fade_in_remaining) /
+                                          static_cast<float>(std::max<uint32_t>(1U, ch.fade_in_total)));
+                s *= env;
+                ch.fade_in_remaining--;
+            }
+            if (ch.eof_reached && !ch.loop && ch.ring_count < 120U) {
+                const float env = static_cast<float>(ch.ring_count) / 120.0f;
+                s *= env;
+            }
+            accum_buf[i] += static_cast<int32_t>(s >= 0.0f ? (s + 0.5f) : (s - 0.5f));
         }
-        if (ch.eof_reached && !ch.loop && ch.ring_count < 120U) {
-            const float env = static_cast<float>(ch.ring_count) / 120.0f;
-            s *= env;
-        }
-        accum_buf[i] += static_cast<int32_t>(std::lround(s));
     }
 
     if (ch.ring_count == 0U && ch.eof_reached) {
@@ -909,18 +932,17 @@ bool DeskbotSdAudioStreamer::RenderBlock(int16_t* out_pcm, size_t frames, uint8_
         return false;
     }
 
-    double sum_sq = 0.0;
+    uint64_t sum_sq = 0ULL;
     for (size_t i = 0; i < nframes; ++i) {
         const int32_t clamped = std::clamp<int32_t>(mix_accum_[i], -32768, 32767);
         out_pcm[i] = static_cast<int16_t>(clamped);
-        const double norm = static_cast<double>(clamped) / 32768.0;
-        sum_sq += norm * norm;
+        sum_sq += static_cast<uint64_t>(static_cast<int64_t>(clamped) * clamped);
     }
     if (nframes < frames) {
         std::memset(out_pcm + nframes, 0, (frames - nframes) * sizeof(int16_t));
     }
 
-    const float rms = static_cast<float>(std::sqrt(sum_sq / static_cast<double>(nframes)));
+    const float rms = std::sqrt(static_cast<float>(sum_sq) / (static_cast<float>(nframes) * (32768.0f * 32768.0f)));
     out_rms = std::min(1.0f, rms * 3.0f);
     return true;
 }

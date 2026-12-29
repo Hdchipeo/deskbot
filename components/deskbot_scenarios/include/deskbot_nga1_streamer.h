@@ -55,7 +55,7 @@ struct StreamerPerfStats {
     uint32_t q_wait_max_us = 0;
     uint32_t worker_starts = 0;
     uint8_t  fps_cap = 12U;
-    uint8_t  worker_prio = 3U;
+    uint8_t  worker_prio = 1U;
 };
 
 // Bounded 2-slot PSRAM ping-pong prefetch ring for one NGA1 clip layer.
@@ -68,6 +68,8 @@ public:
     static constexpr uint8_t kDefaultFpsCap = 12U;
     static constexpr uint8_t kMinFpsCap = 6U;
     static constexpr uint8_t kMaxFpsCap = 20U;
+    // U3.4 v6: default prio 3 on Core 1 (equal round-robin with taskLVGL(3) and deskbot_sfx(3);
+    // eliminates Core-1 starvation of audio/UI while keeping 0 FFT drops under FD-AEC).
     static constexpr uint8_t kDefaultWorkerPrio = 3U;
     static constexpr uint8_t kMinWorkerPrio = 1U;
     static constexpr uint8_t kMaxWorkerPrio = 5U;
@@ -251,6 +253,7 @@ public:
 
     struct PairedFrameView {
         const uint8_t* l2_data = nullptr;
+        const uint32_t* l2_row_sigs = nullptr;
         uint32_t       l2_len = 0;
         uint16_t       l2_w = 0;
         uint16_t       l2_h = 0;
@@ -258,6 +261,7 @@ public:
         bool           l2_nz_valid = false;
 
         const uint8_t* l3_data = nullptr;
+        const uint32_t* l3_row_sigs = nullptr;
         uint32_t       l3_len = 0;
         uint16_t       l3_w = 0;
         uint16_t       l3_h = 0;
@@ -278,7 +282,28 @@ public:
     NgaPairedStreamer(const NgaPairedStreamer&) = delete;
     NgaPairedStreamer& operator=(const NgaPairedStreamer&) = delete;
 
-    bool AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes);
+    struct AllocTrace {
+        uint32_t worker_pre_free = 0;
+        uint32_t worker_pre_largest = 0;
+        uint32_t worker_post_free = 0;
+        uint32_t worker_post_largest = 0;
+        uint32_t slab_bytes = 0;
+        uint32_t slab_pre_free = 0;
+        uint32_t slab_pre_largest = 0;
+        uint32_t slab_post_free = 0;
+        uint32_t slab_post_largest = 0;
+        uint32_t reader_post_free = 0;
+        uint32_t reader_post_largest = 0;
+        uint32_t stop_post_free = 0;
+        uint32_t stop_post_largest = 0;
+        bool     worker_stack_in_psram = false;
+        bool     worker_created_before_slab = false;
+        bool     worker_idle_before_free = false;
+    };
+
+    bool EnsureWorkerStarted();
+    bool AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes, size_t comp_max_bytes = 0U,
+                      uint16_t l2_rows = 0U, uint16_t l3_rows = 0U);
     void FreeSlotBuffers();
     void FreePool();
 
@@ -303,6 +328,7 @@ public:
     void SetExternalIoMutex(void* mutex_handle) { ext_io_mutex_ = mutex_handle; }
     bool IsOpen() const { return open_.load(std::memory_order_acquire); }
     bool IsPoolAllocated() const { return pool_allocated_; }
+    bool IsWorkerBusy() const { return worker_busy_.load(std::memory_order_acquire); }
     bool HasActiveWorker() const {
 #ifdef ESP_PLATFORM
         return task_ != nullptr;
@@ -311,21 +337,53 @@ public:
 #endif
     }
     bool HasL3() const { return reader_.HasL3(); }
+    struct DiagInfo {
+        uint32_t samples = 0;
+        uint32_t bbox_avg_us = 0;
+        uint32_t bbox_max_us = 0;
+        uint32_t pair_wall_avg_us = 0;
+        uint32_t pair_wall_max_us = 0;
+        uint32_t pair_cpu_avg_us = 0;
+        uint32_t pair_cpu_max_us = 0;
+        uint32_t read_cpu_avg_us = 0;
+        uint32_t dec_cpu_avg_us = 0;
+        uint32_t crc_cpu_avg_us = 0;
+        uint32_t bbox_cpu_avg_us = 0;
+        uint32_t stack_addr = 0;
+        uint32_t slab_addr = 0;
+        uint32_t comp_addr = 0;
+        uint32_t l2_0_addr = 0;
+        uint32_t l2_1_addr = 0;
+        bool     stack_in_psram = false;
+        uint8_t  worker_prio = 0;
+        uint32_t worker_starts = 0;
+    };
+
     const char* LastError() const { return last_err_; }
+    AllocTrace GetAllocTrace() const { return alloc_trace_; }
     StreamerPerfStats GetStats() const;
+    DiagInfo GetDiagInfo() const;
     void ResetStats();
+#ifndef ESP_PLATFORM
+    void SetFailNextWorkerCreateForTests(bool fail) { fail_next_worker_create_ = fail; }
+    void SetFailNextSlabAllocForTests(bool fail) { fail_next_slab_alloc_ = fail; }
+#endif
 
 private:
     enum class SlotState : uint8_t { kFree = 0, kLoading, kReady, kDisplaying };
 
     struct Slot {
         uint8_t*  l2_buf = nullptr;
+        uint32_t* l2_row_sigs = nullptr;
+        uint16_t  l2_row_cap = 0U;
         size_t    l2_cap = 0;
         uint32_t  l2_len = 0;
         uint16_t  l2_nz_x1 = 0, l2_nz_y1 = 0, l2_nz_x2 = 0, l2_nz_y2 = 0;
         bool      l2_nz_valid = false;
 
         uint8_t*  l3_buf = nullptr;
+        uint32_t* l3_row_sigs = nullptr;
+        uint16_t  l3_row_cap = 0U;
         size_t    l3_cap = 0;
         uint32_t  l3_len = 0;
         uint16_t  l3_nz_x1 = 0, l3_nz_y1 = 0, l3_nz_x2 = 0, l3_nz_y2 = 0;
@@ -341,7 +399,6 @@ private:
     };
 
     void WorkerLoop();
-    void EnsureWorkerStarted();
     void ShutdownWorker();
     void WakeWorker();
     void WaitWorkerIdle();
@@ -350,10 +407,14 @@ private:
 
     std::array<Slot, kMaxRingSlots> slots_{};
     size_t   active_ring_slots_ = kRingSlots;
+    uint8_t* slot_slab_ = nullptr;
+    size_t   slot_slab_cap_ = 0;
     uint8_t* pair_comp_buf_ = nullptr;
     size_t   pair_comp_cap_ = 0;
     size_t   l2_slot_cap_ = 0;
     size_t   l3_slot_cap_ = 0;
+    uint16_t l2_row_cap_ = 0U;
+    uint16_t l3_row_cap_ = 0U;
     bool     pool_allocated_ = false;
 
     Ngp1Reader reader_{};
@@ -388,8 +449,25 @@ private:
     uint64_t q_wait_sum_us_ = 0;
     uint32_t q_wait_count_ = 0;
     uint32_t timing_count_ = 0;
+    uint64_t bbox_sum_us_ = 0;
+    uint32_t bbox_max_us_ = 0;
+    uint64_t pair_wall_sum_us_ = 0;
+    uint32_t pair_wall_max_us_ = 0;
+    uint64_t pair_cpu_sum_us_ = 0;
+    uint32_t pair_cpu_max_us_ = 0;
+    uint64_t read_cpu_sum_us_ = 0;
+    uint64_t dec_cpu_sum_us_ = 0;
+    uint64_t crc_cpu_sum_us_ = 0;
+    uint64_t bbox_cpu_sum_us_ = 0;
+    uint32_t diag_samples_ = 0;
+    uint32_t worker_stack_addr_ = 0;
     StreamerPerfStats stats_{};
+    AllocTrace alloc_trace_{};
     char last_err_[96]{};
+#ifndef ESP_PLATFORM
+    bool fail_next_worker_create_ = false;
+    bool fail_next_slab_alloc_ = false;
+#endif
 
 #ifdef ESP_PLATFORM
     mutable SemaphoreHandle_t lock_ = nullptr;

@@ -14,6 +14,10 @@ namespace deskbot {
 
 namespace {
 
+constexpr size_t Align4(size_t n) {
+    return (n + 3U) & ~static_cast<size_t>(3U);
+}
+
 uint32_t PaceDueMs(uint32_t seq, uint8_t fps) {
     const uint32_t clamped = std::clamp<uint8_t>(fps, Nga1ClipStreamer::kMinFpsCap, Nga1ClipStreamer::kMaxFpsCap);
     return static_cast<uint32_t>((static_cast<uint64_t>(seq) * 1000ULL) / static_cast<uint64_t>(clamped));
@@ -28,6 +32,14 @@ uint64_t NowUs() {
             std::chrono::steady_clock::now().time_since_epoch()).count());
 #endif
 }
+
+#ifdef ESP_PLATFORM
+uint32_t TaskSelfRuntimeUs() {
+    TaskStatus_t ts{};
+    vTaskGetInfo(nullptr, &ts, pdFALSE, eInvalid);
+    return static_cast<uint32_t>(ts.ulRunTimeCounter);
+}
+#endif
 
 #ifndef ESP_PLATFORM
 bool g_sim_psram_enabled = false;
@@ -55,6 +67,21 @@ void FreeBulk(uint8_t* p) {
 
 } // namespace
 
+static bool RowHasOpaque(const uint8_t* row, uint16_t w) {
+    uint16_t x = 0U;
+    while (x + 4U <= w) {
+        uint32_t word = 0U;
+        std::memcpy(&word, row + x, 4U);
+        if (word != 0U) return true;
+        x = static_cast<uint16_t>(x + 4U);
+    }
+    while (x < w) {
+        if (row[x] != 0U) return true;
+        ++x;
+    }
+    return false;
+}
+
 bool ComputeAlphaOpaqueBbox(const uint8_t* alpha,
                             uint16_t w,
                             uint16_t h,
@@ -66,46 +93,89 @@ bool ComputeAlphaOpaqueBbox(const uint8_t* alpha,
     if (alpha == nullptr || w == 0U || h == 0U) {
         return false;
     }
-    uint16_t min_x = w;
-    uint16_t min_y = h;
-    uint16_t max_x = 0U;
-    uint16_t max_y = 0U;
+    // U3.4: Edge-inward scan minimizes PSRAM reads while staying 100% bit-exact.
+    uint16_t min_y = 0U;
     bool found = false;
-
     for (uint16_t y = 0U; y < h; ++y) {
-        const uint8_t* row = alpha + static_cast<size_t>(y) * w;
-        uint16_t x = 0U;
-        uint16_t row_min = w;
-        uint16_t row_max = 0U;
-        bool row_has = false;
-        while (x + 4U <= w) {
-            uint32_t word = 0U;
-            std::memcpy(&word, row + x, 4U);
-            if (word != 0U) {
-                for (uint16_t k = 0U; k < 4U; ++k) {
-                    if (row[x + k] != 0U) {
-                        if (!row_has) { row_min = static_cast<uint16_t>(x + k); row_has = true; }
-                        row_max = static_cast<uint16_t>(x + k);
-                    }
-                }
-            }
-            x = static_cast<uint16_t>(x + 4U);
-        }
-        while (x < w) {
-            if (row[x] != 0U) {
-                if (!row_has) { row_min = x; row_has = true; }
-                row_max = x;
-            }
-            ++x;
-        }
-        if (row_has) {
-            if (!found) { min_y = y; found = true; }
-            max_y = y;
-            if (row_min < min_x) min_x = row_min;
-            if (row_max > max_x) max_x = row_max;
+        if (RowHasOpaque(alpha + static_cast<size_t>(y) * w, w)) {
+            min_y = y;
+            found = true;
+            break;
         }
     }
     if (!found) return false;
+
+    uint16_t max_y = min_y;
+    for (uint16_t y = h; y > min_y + 1U; --y) {
+        if (RowHasOpaque(alpha + static_cast<size_t>(y - 1U) * w, w)) {
+            max_y = static_cast<uint16_t>(y - 1U);
+            break;
+        }
+    }
+
+    uint16_t min_x = w;
+    uint16_t max_x = 0U;
+    bool have_x = false;
+    for (uint16_t y = min_y; y <= max_y; ++y) {
+        const uint8_t* row = alpha + static_cast<size_t>(y) * w;
+        const uint16_t left_lim = have_x ? min_x : w;
+        if (left_lim > 0U) {
+            uint16_t x = 0U;
+            while (x + 4U <= left_lim) {
+                uint32_t word = 0U;
+                std::memcpy(&word, row + x, 4U);
+                if (word != 0U) {
+                    for (uint16_t k = 0U; k < 4U; ++k) {
+                        if (row[x + k] != 0U) {
+                            min_x = static_cast<uint16_t>(x + k);
+                            if (!have_x) { max_x = min_x; have_x = true; }
+                            goto left_done;
+                        }
+                    }
+                }
+                x = static_cast<uint16_t>(x + 4U);
+            }
+            while (x < left_lim) {
+                if (row[x] != 0U) {
+                    min_x = x;
+                    if (!have_x) { max_x = min_x; have_x = true; }
+                    break;
+                }
+                ++x;
+            }
+        }
+    left_done:
+        if (!have_x) continue;
+        // Scan right-to-left only down to current max_x + 1.
+        uint16_t rx = w;
+        const uint16_t right_stop = static_cast<uint16_t>(max_x + 1U);
+        while (rx >= right_stop + 4U) {
+            const uint16_t base = static_cast<uint16_t>(rx - 4U);
+            uint32_t word = 0U;
+            std::memcpy(&word, row + base, 4U);
+            if (word != 0U) {
+                for (int k = 3; k >= 0; --k) {
+                    if (row[base + static_cast<uint16_t>(k)] != 0U) {
+                        max_x = static_cast<uint16_t>(base + static_cast<uint16_t>(k));
+                        goto right_done;
+                    }
+                }
+            }
+            rx = base;
+        }
+        while (rx > right_stop) {
+            --rx;
+            if (row[rx] != 0U) {
+                max_x = rx;
+                break;
+            }
+        }
+    right_done:
+        if (min_x == 0U && max_x == static_cast<uint16_t>(w - 1U)) {
+            break;
+        }
+    }
+    if (!have_x) return false;
     x1 = min_x;
     y1 = min_y;
     x2 = max_x;
@@ -589,9 +659,9 @@ void Nga1ClipStreamer::EnsureWorkerStarted() {
         "nga1_stream",
         4096,
         this,
-        prio, // Runtime-tunable (1..5, default 3) for Core 0 A/B benchmarking
+        prio, // Runtime-tunable (1..5, default 2) on Core 1 away from Core-0 FD-AEC
         &task_,
-        0,
+        1,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (rc != pdPASS || task_ == nullptr) {
         stack_in_psram_.store(false, std::memory_order_release);
@@ -599,7 +669,7 @@ void Nga1ClipStreamer::EnsureWorkerStarted() {
 #endif
     if (rc != pdPASS || task_ == nullptr) {
         stack_in_psram_.store(false, std::memory_order_release);
-        rc = xTaskCreatePinnedToCore(entry, "nga1_stream", 4096, this, prio, &task_, 0);
+        rc = xTaskCreatePinnedToCore(entry, "nga1_stream", 4096, this, prio, &task_, 1);
     }
     if (rc == pdPASS && task_ != nullptr) {
         worker_starts_.fetch_add(1U, std::memory_order_relaxed);
@@ -1078,40 +1148,33 @@ NgaPairedStreamer::~NgaPairedStreamer() {
 void NgaPairedStreamer::SetActiveRingSlots(size_t slots) {
     const size_t clamped = std::clamp<size_t>(slots, kRingSlots, kMaxRingSlots);
     if (clamped == active_ring_slots_) return;
-    // Free any buffers above the new slot count cleanly before lowering active count.
-    if (pool_allocated_ && clamped < active_ring_slots_) {
-        CloseClip(0U);
-        for (size_t i = clamped; i < kMaxRingSlots; ++i) {
-            FreeBulk(slots_[i].l2_buf);
-            FreeBulk(slots_[i].l3_buf);
-            slots_[i].l2_buf = nullptr;
-            slots_[i].l3_buf = nullptr;
-            slots_[i].l2_cap = 0U;
-            slots_[i].l3_cap = 0U;
-            slots_[i].state = SlotState::kFree;
-        }
-    } else if (pool_allocated_ && clamped > active_ring_slots_) {
-        // Force reallocation on next OpenClip so newly enabled slots get buffers.
-        pool_allocated_ = false;
+    if (pool_allocated_) {
+        FreeSlotBuffers();
     }
     active_ring_slots_ = clamped;
 }
 
-bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes) {
+bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes, size_t comp_max_bytes,
+                                     uint16_t l2_rows, uint16_t l3_rows) {
+    const bool comp_ok = (comp_max_bytes == 0U) ||
+                         (pair_comp_buf_ != nullptr && pair_comp_cap_ >= comp_max_bytes &&
+                          pair_comp_cap_ <= comp_max_bytes + 8192U);
     if (pool_allocated_ &&
         l2_slot_cap_ >= l2_max_bytes && l2_slot_cap_ <= l2_max_bytes + 8192U &&
-        l3_slot_cap_ >= l3_max_bytes && l3_slot_cap_ <= l3_max_bytes + 8192U) {
-        bool all_ok = true;
-        for (size_t i = 0; i < active_ring_slots_; ++i) {
+        l3_slot_cap_ >= l3_max_bytes && l3_slot_cap_ <= l3_max_bytes + 8192U &&
+        l2_row_cap_ >= l2_rows && l3_row_cap_ >= l3_rows &&
+        comp_ok) {
+        bool all_ok = (slot_slab_ != nullptr);
+        for (size_t i = 0; all_ok && i < active_ring_slots_; ++i) {
             if (!slots_[i].l2_buf || (l3_max_bytes > 0U && !slots_[i].l3_buf)) {
                 all_ok = false;
-                break;
             }
         }
         if (all_ok) return true;
     }
     FreeSlotBuffers();
-    if (l2_max_bytes == 0U || l2_max_bytes > kNga1MaxFrameBytes || l3_max_bytes > kNga1MaxFrameBytes) {
+    if (l2_max_bytes == 0U || l2_max_bytes > kNga1MaxFrameBytes || l3_max_bytes > kNga1MaxFrameBytes ||
+        comp_max_bytes > kNga1MaxFrameBytes * 2U) {
         std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_pool_bytes_oob");
         return false;
     }
@@ -1119,52 +1182,143 @@ bool NgaPairedStreamer::AllocatePool(size_t l2_max_bytes, size_t l3_max_bytes) {
     if (!lock_) lock_ = xSemaphoreCreateMutex();
     if (!lock_) return false;
 #endif
+    const size_t l2_aligned = Align4(l2_max_bytes);
+    const size_t l3_aligned = (l3_max_bytes > 0U) ? Align4(l3_max_bytes) : 0U;
+    const size_t l2_sig_bytes = (l2_rows > 0U) ? Align4(static_cast<size_t>(l2_rows) * sizeof(uint32_t)) : 0U;
+    const size_t l3_sig_bytes = (l3_max_bytes > 0U && l3_rows > 0U)
+                                    ? Align4(static_cast<size_t>(l3_rows) * sizeof(uint32_t))
+                                    : 0U;
+    const size_t comp_aligned = (comp_max_bytes > 0U) ? Align4(comp_max_bytes) : 0U;
+    const size_t per_slot = l2_aligned + l3_aligned + l2_sig_bytes + l3_sig_bytes;
+    const size_t total_bytes = active_ring_slots_ * per_slot + comp_aligned;
+
+    // Single contiguous PSRAM slab eliminates 4-6 separate TLSF headers & inter-block fragmentation.
+    {
+        size_t pre_free = 0U, pre_lg = 0U;
+        Nga1ClipStreamer::QueryPsramHeadroom(pre_free, pre_lg);
+        alloc_trace_.slab_pre_free = static_cast<uint32_t>(pre_free);
+        alloc_trace_.slab_pre_largest = static_cast<uint32_t>(pre_lg);
+    }
+#ifndef ESP_PLATFORM
+    if (fail_next_slab_alloc_) {
+        fail_next_slab_alloc_ = false;
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_slab_oom");
+        return false;
+    }
+#endif
+    slot_slab_ = AllocBulk(total_bytes);
+    if (!slot_slab_) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_slab_oom");
+        return false;
+    }
+    slot_slab_cap_ = total_bytes;
+    {
+        size_t post_free = 0U, post_lg = 0U;
+        Nga1ClipStreamer::QueryPsramHeadroom(post_free, post_lg);
+        alloc_trace_.slab_bytes = static_cast<uint32_t>(total_bytes);
+        alloc_trace_.slab_post_free = static_cast<uint32_t>(post_free);
+        alloc_trace_.slab_post_largest = static_cast<uint32_t>(post_lg);
+    }
+    size_t off = 0U;
     for (size_t i = 0; i < active_ring_slots_; ++i) {
         Slot& s = slots_[i];
-        s.l2_buf = AllocBulk(l2_max_bytes);
-        if (!s.l2_buf) {
-            FreeSlotBuffers();
-            std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_l2_oom");
-            return false;
-        }
+        s.l2_buf = slot_slab_ + off;
         s.l2_cap = l2_max_bytes;
+        off += l2_aligned;
+        if (l2_sig_bytes > 0U) {
+            s.l2_row_sigs = reinterpret_cast<uint32_t*>(slot_slab_ + off);
+            s.l2_row_cap = l2_rows;
+            off += l2_sig_bytes;
+        } else {
+            s.l2_row_sigs = nullptr;
+            s.l2_row_cap = 0U;
+        }
         if (l3_max_bytes > 0U) {
-            s.l3_buf = AllocBulk(l3_max_bytes);
-            if (!s.l3_buf) {
-                FreeSlotBuffers();
-                std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_l3_oom");
-                return false;
-            }
+            s.l3_buf = slot_slab_ + off;
             s.l3_cap = l3_max_bytes;
+            off += l3_aligned;
+            if (l3_sig_bytes > 0U) {
+                s.l3_row_sigs = reinterpret_cast<uint32_t*>(slot_slab_ + off);
+                s.l3_row_cap = l3_rows;
+                off += l3_sig_bytes;
+            } else {
+                s.l3_row_sigs = nullptr;
+                s.l3_row_cap = 0U;
+            }
+        } else {
+            s.l3_buf = nullptr;
+            s.l3_cap = 0U;
+            s.l3_row_sigs = nullptr;
+            s.l3_row_cap = 0U;
         }
         s.state = SlotState::kFree;
     }
     for (size_t i = active_ring_slots_; i < kMaxRingSlots; ++i) {
+        slots_[i].l2_buf = nullptr;
+        slots_[i].l3_buf = nullptr;
+        slots_[i].l2_row_sigs = nullptr;
+        slots_[i].l3_row_sigs = nullptr;
+        slots_[i].l2_row_cap = 0U;
+        slots_[i].l3_row_cap = 0U;
+        slots_[i].l2_cap = 0U;
+        slots_[i].l3_cap = 0U;
         slots_[i].state = SlotState::kFree;
+    }
+    if (comp_max_bytes > 0U) {
+        pair_comp_buf_ = slot_slab_ + off;
+        pair_comp_cap_ = comp_max_bytes;
+    } else {
+        pair_comp_buf_ = nullptr;
+        pair_comp_cap_ = 0U;
     }
     l2_slot_cap_ = l2_max_bytes;
     l3_slot_cap_ = l3_max_bytes;
+    l2_row_cap_ = (l2_sig_bytes > 0U) ? l2_rows : 0U;
+    l3_row_cap_ = (l3_sig_bytes > 0U) ? l3_rows : 0U;
     pool_allocated_ = true;
     return true;
 }
 
 void NgaPairedStreamer::FreeSlotBuffers() {
     CloseClip(0U);
+    alloc_trace_.worker_idle_before_free = !worker_busy_.load(std::memory_order_acquire);
     for (auto& s : slots_) {
-        FreeBulk(s.l2_buf);
-        FreeBulk(s.l3_buf);
         s.l2_buf = nullptr;
         s.l3_buf = nullptr;
+        s.l2_row_sigs = nullptr;
+        s.l3_row_sigs = nullptr;
+        s.l2_row_cap = 0U;
+        s.l3_row_cap = 0U;
         s.l2_cap = 0U;
         s.l3_cap = 0U;
         s.state = SlotState::kFree;
     }
-    FreeBulk(pair_comp_buf_);
-    pair_comp_buf_ = nullptr;
-    pair_comp_cap_ = 0U;
+    if (pair_comp_buf_ != nullptr) {
+        const bool in_slab = (slot_slab_ != nullptr) &&
+                             (pair_comp_buf_ >= slot_slab_) &&
+                             (pair_comp_buf_ < slot_slab_ + slot_slab_cap_);
+        if (!in_slab) {
+            FreeBulk(pair_comp_buf_);
+        }
+        pair_comp_buf_ = nullptr;
+        pair_comp_cap_ = 0U;
+    }
+    if (slot_slab_ != nullptr) {
+        FreeBulk(slot_slab_);
+        slot_slab_ = nullptr;
+        slot_slab_cap_ = 0U;
+    }
     l2_slot_cap_ = 0U;
     l3_slot_cap_ = 0U;
+    l2_row_cap_ = 0U;
+    l3_row_cap_ = 0U;
     pool_allocated_ = false;
+    {
+        size_t stop_free = 0U, stop_lg = 0U;
+        Nga1ClipStreamer::QueryPsramHeadroom(stop_free, stop_lg);
+        alloc_trace_.stop_post_free = static_cast<uint32_t>(stop_free);
+        alloc_trace_.stop_post_largest = static_cast<uint32_t>(stop_lg);
+    }
 }
 
 void NgaPairedStreamer::FreePool() {
@@ -1206,6 +1360,17 @@ void NgaPairedStreamer::ResetStats() {
     q_wait_sum_us_ = 0U;
     q_wait_count_ = 0U;
     timing_count_ = 0U;
+    bbox_sum_us_ = 0U;
+    bbox_max_us_ = 0U;
+    pair_wall_sum_us_ = 0U;
+    pair_wall_max_us_ = 0U;
+    pair_cpu_sum_us_ = 0U;
+    pair_cpu_max_us_ = 0U;
+    read_cpu_sum_us_ = 0U;
+    dec_cpu_sum_us_ = 0U;
+    crc_cpu_sum_us_ = 0U;
+    bbox_cpu_sum_us_ = 0U;
+    diag_samples_ = 0U;
     last_underrun_seq_ = UINT32_MAX;
 #ifdef ESP_PLATFORM
     if (lock_) xSemaphoreGive(lock_);
@@ -1235,9 +1400,18 @@ void NgaPairedStreamer::WaitWorkerIdle() {
 
 bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool start_worker) {
     CloseClip(generation);
+    // U2.3.2: start the persistent PSRAM worker task BEFORE opening reader metadata or
+    // allocating the contiguous slab so the 4 KiB stack lands at the heap edge instead
+    // of splitting the contiguous PSRAM region after the first scene's slab.
+    if (start_worker && !EnsureWorkerStarted()) {
+        return false;
+    }
 #ifdef ESP_PLATFORM
     if (!lock_) lock_ = xSemaphoreCreateMutex();
-    if (!lock_) return false;
+    if (!lock_) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_lock_oom");
+        return false;
+    }
     bool open_ok = false;
     if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
     open_ok = reader_.Open(abs_path, io_unbuffered_.load(std::memory_order_acquire));
@@ -1250,12 +1424,26 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
         return false;
     }
     const auto& hdr = reader_.Header();
-    if (!pool_allocated_ || l2_slot_cap_ < hdr.l2_max_raw_bytes || l3_slot_cap_ < hdr.l3_max_raw_bytes) {
-        if (!AllocatePool(hdr.l2_max_raw_bytes, hdr.l3_max_raw_bytes)) {
-            reader_.Close();
+    const uint32_t need_l2 = hdr.l2_max_raw_bytes;
+    const uint32_t need_l3 = hdr.l3_max_raw_bytes;
+    const uint32_t need_comp = reader_.MaxPairBytes();
+    const uint16_t need_l2_rows = hdr.l2_h;
+    const uint16_t need_l3_rows = hdr.l3_h;
+    if (!pool_allocated_ || l2_slot_cap_ < need_l2 || l3_slot_cap_ < need_l3 || pair_comp_cap_ < need_comp ||
+        l2_row_cap_ < need_l2_rows || (need_l3 > 0U && l3_row_cap_ < need_l3_rows)) {
+        // Close reader BEFORE allocating the single contiguous slab so entries_/FILE* buffers
+        // never create a fragmentation hole below the slab in PSRAM.
+#ifdef ESP_PLATFORM
+        if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
+        reader_.Close();
+        if (ext_io_mutex_) xSemaphoreGive(static_cast<SemaphoreHandle_t>(ext_io_mutex_));
+#else
+        reader_.Close();
+#endif
+        if (!AllocatePool(need_l2, need_l3, need_comp, need_l2_rows, need_l3_rows)) {
+            FreeSlotBuffers();
             return false;
         }
-        // AllocatePool closed the previous clip; re-open cleanly.
 #ifdef ESP_PLATFORM
         if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
         open_ok = reader_.Open(abs_path, io_unbuffered_.load(std::memory_order_acquire));
@@ -1269,17 +1457,11 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
             return false;
         }
     }
-    const uint32_t need_comp = reader_.MaxPairBytes();
-    if (!pair_comp_buf_ || pair_comp_cap_ < need_comp) {
-        FreeBulk(pair_comp_buf_);
-        pair_comp_buf_ = AllocBulk(need_comp);
-        if (!pair_comp_buf_) {
-            pair_comp_cap_ = 0U;
-            FreeSlotBuffers();
-            std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_comp_oom");
-            return false;
-        }
-        pair_comp_cap_ = need_comp;
+    {
+        size_t rdr_free = 0U, rdr_lg = 0U;
+        Nga1ClipStreamer::QueryPsramHeadroom(rdr_free, rdr_lg);
+        alloc_trace_.reader_post_free = static_cast<uint32_t>(rdr_free);
+        alloc_trace_.reader_post_largest = static_cast<uint32_t>(rdr_lg);
     }
 #ifdef ESP_PLATFORM
     xSemaphoreTake(lock_, portMAX_DELAY);
@@ -1308,7 +1490,7 @@ bool NgaPairedStreamer::OpenClip(const char* abs_path, uint32_t generation, bool
     xSemaphoreGive(lock_);
 #endif
     if (start_worker) {
-        EnsureWorkerStarted();
+        WakeWorker();
     }
     return true;
 }
@@ -1380,22 +1562,22 @@ bool NgaPairedStreamer::PrimeFirstPair(uint32_t generation) {
     }
     uint32_t l2_raw = 0U, l3_raw = 0U;
     uint32_t d2 = 0U, d3 = 0U, c2 = 0U, c3 = 0U;
+    const auto& e0 = reader_.Entry(0U);
     if (!reader_.DecodeLayer(false, 0U, pair_comp_buf_, l2_len, slots_[0].l2_buf, slots_[0].l2_cap, l2_raw, &d2) ||
-        !reader_.VerifyLayerCrc(slots_[0].l2_buf, l2_raw, l2_crc, &c2)) {
+        !reader_.VerifyLayerCrcAndMeta(slots_[0].l2_buf, e0.l2_w, e0.l2_h, l2_crc,
+                                       (slots_[0].l2_row_cap >= e0.l2_h) ? slots_[0].l2_row_sigs : nullptr,
+                                       slots_[0].l2_nz_x1, slots_[0].l2_nz_y1, slots_[0].l2_nz_x2, slots_[0].l2_nz_y2,
+                                       slots_[0].l2_nz_valid, &c2)) {
         return false;
     }
-    const auto& e0 = reader_.Entry(0U);
-    slots_[0].l2_nz_valid = ComputeAlphaOpaqueBbox(
-        slots_[0].l2_buf + static_cast<size_t>(e0.l2_w) * e0.l2_h * 2U,
-        e0.l2_w, e0.l2_h, slots_[0].l2_nz_x1, slots_[0].l2_nz_y1, slots_[0].l2_nz_x2, slots_[0].l2_nz_y2);
     if (reader_.HasL3()) {
         if (!reader_.DecodeLayer(true, 0U, pair_comp_buf_ + l2_len, l3_len, slots_[0].l3_buf, slots_[0].l3_cap, l3_raw, &d3) ||
-            !reader_.VerifyLayerCrc(slots_[0].l3_buf, l3_raw, l3_crc, &c3)) {
+            !reader_.VerifyLayerCrcAndMeta(slots_[0].l3_buf, e0.l3_w, e0.l3_h, l3_crc,
+                                           (slots_[0].l3_row_cap >= e0.l3_h) ? slots_[0].l3_row_sigs : nullptr,
+                                           slots_[0].l3_nz_x1, slots_[0].l3_nz_y1, slots_[0].l3_nz_x2, slots_[0].l3_nz_y2,
+                                           slots_[0].l3_nz_valid, &c3)) {
             return false;
         }
-        slots_[0].l3_nz_valid = ComputeAlphaOpaqueBbox(
-            slots_[0].l3_buf + static_cast<size_t>(e0.l3_w) * e0.l3_h * 2U,
-            e0.l3_w, e0.l3_h, slots_[0].l3_nz_x1, slots_[0].l3_nz_y1, slots_[0].l3_nz_x2, slots_[0].l3_nz_y2);
     }
     rt.dec_us = d2 + d3;
     rt.crc_us = c2 + c3;
@@ -1415,12 +1597,24 @@ bool NgaPairedStreamer::PrimeFirstPair(uint32_t generation) {
     return true;
 }
 
-void NgaPairedStreamer::EnsureWorkerStarted() {
+bool NgaPairedStreamer::EnsureWorkerStarted() {
 #ifdef ESP_PLATFORM
     if (task_ != nullptr) {
-        WakeWorker();
-        return;
+        return true;
     }
+    if (!lock_) {
+        lock_ = xSemaphoreCreateMutex();
+    }
+    if (!lock_) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_lock_oom");
+        return false;
+    }
+    size_t pre_free = 0U, pre_lg = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(pre_free, pre_lg);
+    alloc_trace_.worker_pre_free = static_cast<uint32_t>(pre_free);
+    alloc_trace_.worker_pre_largest = static_cast<uint32_t>(pre_lg);
+    const bool created_before_slab = (!open_.load(std::memory_order_acquire) && !pool_allocated_ && slot_slab_ == nullptr);
+
     shutdown_worker_.store(false, std::memory_order_release);
     worker_exited_.store(false, std::memory_order_release);
     auto entry = [](void* arg) {
@@ -1432,32 +1626,69 @@ void NgaPairedStreamer::EnsureWorkerStarted() {
     BaseType_t rc = pdFAIL;
     const UBaseType_t prio = static_cast<UBaseType_t>(worker_prio_.load(std::memory_order_acquire));
 #if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+    // U2.3.2/U3.4 v4: keep worker stack strictly in PSRAM and pin strictly to Core 1 so NGP1
+    // decode/CRC never gets preempted by Core-0 audio_input(p8, 69.8% FD-AEC) or contends with
+    // deskbot_music(C0p2) FFT and mn_detect(C0p1) wake-word barge-in.
     stack_in_psram_.store(true, std::memory_order_release);
-    rc = xTaskCreatePinnedToCoreWithCaps(entry, "ngp1_stream", 4096, this, prio, &task_, 0,
+    rc = xTaskCreatePinnedToCoreWithCaps(entry, "ngp1_stream", 4096, this, prio, &task_, 1,
                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (rc != pdPASS || task_ == nullptr) stack_in_psram_.store(false, std::memory_order_release);
-#endif
     if (rc != pdPASS || task_ == nullptr) {
-        stack_in_psram_.store(false, std::memory_order_release);
-        rc = xTaskCreatePinnedToCore(entry, "ngp1_stream", 4096, this, prio, &task_, 0);
-    }
-    if (rc == pdPASS && task_ != nullptr) {
-        worker_starts_.fetch_add(1U, std::memory_order_relaxed);
-    } else {
         task_ = nullptr;
+        stack_in_psram_.store(false, std::memory_order_release);
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_worker_psram_oom");
+        return false;
     }
 #else
-    if (worker_.joinable()) {
-        WakeWorker();
-        return;
+    stack_in_psram_.store(false, std::memory_order_release);
+    rc = xTaskCreatePinnedToCore(entry, "ngp1_stream", 4096, this, prio, &task_, 1);
+    if (rc != pdPASS || task_ == nullptr) {
+        task_ = nullptr;
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_worker_create_fail");
+        return false;
     }
+#endif
+    worker_starts_.fetch_add(1U, std::memory_order_relaxed);
+    size_t post_free = 0U, post_lg = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(post_free, post_lg);
+    alloc_trace_.worker_post_free = static_cast<uint32_t>(post_free);
+    alloc_trace_.worker_post_largest = static_cast<uint32_t>(post_lg);
+    alloc_trace_.worker_stack_in_psram = stack_in_psram_.load(std::memory_order_acquire);
+    alloc_trace_.worker_created_before_slab = created_before_slab;
+    return true;
+#else
+    if (worker_.joinable()) {
+        return true;
+    }
+    if (fail_next_worker_create_) {
+        fail_next_worker_create_ = false;
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_worker_create_fail");
+        return false;
+    }
+    size_t pre_free = 0U, pre_lg = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(pre_free, pre_lg);
+    alloc_trace_.worker_pre_free = static_cast<uint32_t>(pre_free);
+    alloc_trace_.worker_pre_largest = static_cast<uint32_t>(pre_lg);
+    const bool created_before_slab = (!open_.load(std::memory_order_acquire) && !pool_allocated_ && slot_slab_ == nullptr);
+
     shutdown_worker_.store(false, std::memory_order_release);
     worker_exited_.store(false, std::memory_order_release);
-    worker_ = std::thread([this]() {
-        WorkerLoop();
-        worker_exited_.store(true, std::memory_order_release);
-    });
+    try {
+        worker_ = std::thread([this]() {
+            WorkerLoop();
+            worker_exited_.store(true, std::memory_order_release);
+        });
+    } catch (...) {
+        std::snprintf(last_err_, sizeof(last_err_), "%s", "ngp1_worker_create_fail");
+        return false;
+    }
     worker_starts_.fetch_add(1U, std::memory_order_relaxed);
+    size_t post_free = 0U, post_lg = 0U;
+    Nga1ClipStreamer::QueryPsramHeadroom(post_free, post_lg);
+    alloc_trace_.worker_post_free = static_cast<uint32_t>(post_free);
+    alloc_trace_.worker_post_largest = static_cast<uint32_t>(post_lg);
+    alloc_trace_.worker_stack_in_psram = false;
+    alloc_trace_.worker_created_before_slab = created_before_slab;
+    return true;
 #endif
 }
 
@@ -1493,6 +1724,12 @@ void NgaPairedStreamer::ShutdownWorker() {
 }
 
 void NgaPairedStreamer::WorkerLoop() {
+#ifdef ESP_PLATFORM
+    {
+        uint8_t stack_probe = 0U;
+        worker_stack_addr_ = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&stack_probe));
+    }
+#endif
     while (!shutdown_worker_.load(std::memory_order_acquire)) {
         if (!open_.load(std::memory_order_acquire)) {
 #ifdef ESP_PLATFORM
@@ -1517,7 +1754,9 @@ void NgaPairedStreamer::WorkerLoop() {
 #else
             std::lock_guard<std::mutex> g(mutex_);
 #endif
-            if (!shutdown_worker_.load(std::memory_order_acquire) && open_.load(std::memory_order_acquire)) {
+            if (!shutdown_worker_.load(std::memory_order_acquire) &&
+                open_.load(std::memory_order_acquire) &&
+                pool_allocated_ && slot_slab_ != nullptr && pair_comp_buf_ != nullptr) {
                 gen = active_gen_.load(std::memory_order_acquire);
                 fcount = reader_.PairCount();
                 fps = std::clamp<uint8_t>(fps_cap_.load(std::memory_order_acquire),
@@ -1556,7 +1795,9 @@ void NgaPairedStreamer::WorkerLoop() {
                         next_read_idx_.store(idx, std::memory_order_release);
                     }
                     for (size_t i = 0; i < active_ring_slots_; ++i) {
-                        if (slots_[i].state == SlotState::kFree) {
+                        if (slots_[i].state == SlotState::kFree &&
+                            slots_[i].l2_buf != nullptr &&
+                            (!reader_.HasL3() || slots_[i].l3_buf != nullptr)) {
                             slots_[i].state = SlotState::kLoading;
                             slot_idx = static_cast<int>(i);
                             worker_busy_.store(true, std::memory_order_release);
@@ -1599,15 +1840,21 @@ void NgaPairedStreamer::WorkerLoop() {
 
         Slot& s = slots_[slot_idx];
         const uint64_t t_wait0 = NowUs();
+#ifdef ESP_PLATFORM
+        const uint32_t cpu_t0 = TaskSelfRuntimeUs();
+#endif
         uint32_t l2_len = 0U, l3_len = 0U, l2_crc = 0U, l3_crc = 0U;
         uint32_t mtx_wait_us = 0U, mtx_hold_us = 0U;
         Nga1ReadTimings rt{};
         bool ok = false;
+        uint32_t cpu_read_us = 0U, cpu_dec_us = 0U, cpu_crc_us = 0U, cpu_bbox_us = 0U;
 #ifdef ESP_PLATFORM
         if (ext_io_mutex_) xSemaphoreTake(static_cast<SemaphoreHandle_t>(ext_io_mutex_), portMAX_DELAY);
         const uint64_t t_hold0 = NowUs();
+        const uint32_t cpu_r0 = TaskSelfRuntimeUs();
         mtx_wait_us = static_cast<uint32_t>(t_hold0 - t_wait0);
         ok = reader_.ReadPairRaw(idx, pair_comp_buf_, pair_comp_cap_, l2_len, l3_len, l2_crc, l3_crc, &rt);
+        cpu_read_us = TaskSelfRuntimeUs() - cpu_r0;
         mtx_hold_us = static_cast<uint32_t>(NowUs() - t_hold0);
         if (ext_io_mutex_) xSemaphoreGive(static_cast<SemaphoreHandle_t>(ext_io_mutex_));
 #else
@@ -1617,28 +1864,56 @@ void NgaPairedStreamer::WorkerLoop() {
 #endif
         uint32_t l2_raw = 0U, l3_raw = 0U, d2 = 0U, d3 = 0U, c2 = 0U, c3 = 0U;
         const bool has_l3 = reader_.HasL3();
+        uint16_t nz2_x1 = 0, nz2_y1 = 0, nz2_x2 = 0, nz2_y2 = 0, nz3_x1 = 0, nz3_y1 = 0, nz3_x2 = 0, nz3_y2 = 0;
+        bool nz2_v = false, nz3_v = false;
+        const auto& ew = reader_.Entry(idx);
         if (ok) {
-            ok = reader_.DecodeLayer(false, idx, pair_comp_buf_, l2_len, s.l2_buf, s.l2_cap, l2_raw, &d2) &&
-                 reader_.VerifyLayerCrc(s.l2_buf, l2_raw, l2_crc, &c2);
+#ifdef ESP_PLATFORM
+            const uint32_t cd0 = TaskSelfRuntimeUs();
+#endif
+            ok = reader_.DecodeLayer(false, idx, pair_comp_buf_, l2_len, s.l2_buf, s.l2_cap, l2_raw, &d2);
+#ifdef ESP_PLATFORM
+            cpu_dec_us += TaskSelfRuntimeUs() - cd0;
+            const uint32_t cc0 = TaskSelfRuntimeUs();
+#endif
+            if (ok) {
+                ok = reader_.VerifyLayerCrcAndMeta(s.l2_buf, ew.l2_w, ew.l2_h, l2_crc,
+                                                   (s.l2_row_cap >= ew.l2_h) ? s.l2_row_sigs : nullptr,
+                                                   nz2_x1, nz2_y1, nz2_x2, nz2_y2, nz2_v, &c2);
+            }
+#ifdef ESP_PLATFORM
+            cpu_crc_us += TaskSelfRuntimeUs() - cc0;
+#endif
         }
         if (ok && has_l3) {
-            ok = reader_.DecodeLayer(true, idx, pair_comp_buf_ + l2_len, l3_len, s.l3_buf, s.l3_cap, l3_raw, &d3) &&
-                 reader_.VerifyLayerCrc(s.l3_buf, l3_raw, l3_crc, &c3);
+#ifdef ESP_PLATFORM
+            const uint32_t cd1 = TaskSelfRuntimeUs();
+#endif
+            ok = reader_.DecodeLayer(true, idx, pair_comp_buf_ + l2_len, l3_len, s.l3_buf, s.l3_cap, l3_raw, &d3);
+#ifdef ESP_PLATFORM
+            cpu_dec_us += TaskSelfRuntimeUs() - cd1;
+            const uint32_t cc1 = TaskSelfRuntimeUs();
+#endif
+            if (ok) {
+                ok = reader_.VerifyLayerCrcAndMeta(s.l3_buf, ew.l3_w, ew.l3_h, l3_crc,
+                                                   (s.l3_row_cap >= ew.l3_h) ? s.l3_row_sigs : nullptr,
+                                                   nz3_x1, nz3_y1, nz3_x2, nz3_y2, nz3_v, &c3);
+            }
+#ifdef ESP_PLATFORM
+            cpu_crc_us += TaskSelfRuntimeUs() - cc1;
+#endif
         }
         rt.dec_us = d2 + d3;
         rt.crc_us = c2 + c3;
-        uint16_t nz2_x1 = 0, nz2_y1 = 0, nz2_x2 = 0, nz2_y2 = 0, nz3_x1 = 0, nz3_y1 = 0, nz3_x2 = 0, nz3_y2 = 0;
-        bool nz2_v = false, nz3_v = false;
-        if (ok) {
-            const auto& ew = reader_.Entry(idx);
-            nz2_v = ComputeAlphaOpaqueBbox(s.l2_buf + static_cast<size_t>(ew.l2_w) * ew.l2_h * 2U,
-                                           ew.l2_w, ew.l2_h, nz2_x1, nz2_y1, nz2_x2, nz2_y2);
-            if (has_l3) {
-                nz3_v = ComputeAlphaOpaqueBbox(s.l3_buf + static_cast<size_t>(ew.l3_w) * ew.l3_h * 2U,
-                                               ew.l3_w, ew.l3_h, nz3_x1, nz3_y1, nz3_x2, nz3_y2);
-            }
-        }
+        // U3.4 v7: bbox scan is fused into the L1-hot row-wise CRC pass above.
+        const uint32_t bbox_us = 0U;
+        cpu_bbox_us = 0U;
         const uint32_t dt_us = static_cast<uint32_t>(NowUs() - t_wait0);
+#ifdef ESP_PLATFORM
+        const uint32_t cpu_pair_us = TaskSelfRuntimeUs() - cpu_t0;
+#else
+        const uint32_t cpu_pair_us = 0U;
+#endif
 #ifdef ESP_PLATFORM
         if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
 #else
@@ -1650,6 +1925,17 @@ void NgaPairedStreamer::WorkerLoop() {
                                       active_gen_.load(std::memory_order_acquire) == gen);
             RecordReadUs(dt_us);
             RecordTimings(rt, mtx_wait_us, mtx_hold_us);
+            diag_samples_++;
+            bbox_sum_us_ += bbox_us;
+            if (bbox_us > bbox_max_us_) bbox_max_us_ = bbox_us;
+            pair_wall_sum_us_ += dt_us;
+            if (dt_us > pair_wall_max_us_) pair_wall_max_us_ = dt_us;
+            pair_cpu_sum_us_ += cpu_pair_us;
+            if (cpu_pair_us > pair_cpu_max_us_) pair_cpu_max_us_ = cpu_pair_us;
+            read_cpu_sum_us_ += cpu_read_us;
+            dec_cpu_sum_us_ += cpu_dec_us;
+            crc_cpu_sum_us_ += cpu_crc_us;
+            bbox_cpu_sum_us_ += cpu_bbox_us;
             if (ok && still_valid) {
                 s.l2_len = l2_raw;
                 s.l3_len = l3_raw;
@@ -1736,6 +2022,7 @@ bool NgaPairedStreamer::AcquirePairForTime(uint32_t elapsed_ms, uint32_t generat
             const auto& e = reader_.Entry(s.pair_idx);
             s.state = SlotState::kDisplaying;
             out.l2_data = s.l2_buf;
+            out.l2_row_sigs = (s.l2_row_cap >= e.l2_h) ? s.l2_row_sigs : nullptr;
             out.l2_len = s.l2_len;
             out.l2_w = e.l2_w;
             out.l2_h = e.l2_h;
@@ -1744,6 +2031,7 @@ bool NgaPairedStreamer::AcquirePairForTime(uint32_t elapsed_ms, uint32_t generat
             out.has_l3 = reader_.HasL3();
             if (out.has_l3) {
                 out.l3_data = s.l3_buf;
+                out.l3_row_sigs = (s.l3_row_cap >= e.l3_h) ? s.l3_row_sigs : nullptr;
                 out.l3_len = s.l3_len;
                 out.l3_w = e.l3_w;
                 out.l3_h = e.l3_h;
@@ -1867,6 +2155,40 @@ StreamerPerfStats NgaPairedStreamer::GetStats() const {
         out.sd_read_p95_us = tmp[std::min(count - 1U, (count * 95U) / 100U)];
     }
     return out;
+}
+
+NgaPairedStreamer::DiagInfo NgaPairedStreamer::GetDiagInfo() const {
+    DiagInfo d{};
+#ifdef ESP_PLATFORM
+    if (lock_) xSemaphoreTake(lock_, portMAX_DELAY);
+#else
+    std::lock_guard<std::mutex> g(mutex_);
+#endif
+    d.samples = diag_samples_;
+    if (diag_samples_ > 0U) {
+        d.bbox_avg_us = static_cast<uint32_t>(bbox_sum_us_ / diag_samples_);
+        d.pair_wall_avg_us = static_cast<uint32_t>(pair_wall_sum_us_ / diag_samples_);
+        d.pair_cpu_avg_us = static_cast<uint32_t>(pair_cpu_sum_us_ / diag_samples_);
+        d.read_cpu_avg_us = static_cast<uint32_t>(read_cpu_sum_us_ / diag_samples_);
+        d.dec_cpu_avg_us = static_cast<uint32_t>(dec_cpu_sum_us_ / diag_samples_);
+        d.crc_cpu_avg_us = static_cast<uint32_t>(crc_cpu_sum_us_ / diag_samples_);
+        d.bbox_cpu_avg_us = static_cast<uint32_t>(bbox_cpu_sum_us_ / diag_samples_);
+    }
+    d.bbox_max_us = bbox_max_us_;
+    d.pair_wall_max_us = pair_wall_max_us_;
+    d.pair_cpu_max_us = pair_cpu_max_us_;
+    d.stack_addr = worker_stack_addr_;
+    d.slab_addr = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(slot_slab_));
+    d.comp_addr = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pair_comp_buf_));
+    d.l2_0_addr = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(slots_[0].l2_buf));
+    d.l2_1_addr = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(slots_[1].l2_buf));
+#ifdef ESP_PLATFORM
+    if (lock_) xSemaphoreGive(lock_);
+    d.stack_in_psram = stack_in_psram_.load(std::memory_order_acquire);
+#endif
+    d.worker_prio = worker_prio_.load(std::memory_order_acquire);
+    d.worker_starts = worker_starts_.load(std::memory_order_acquire);
+    return d;
 }
 
 } // namespace deskbot

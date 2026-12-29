@@ -49,6 +49,8 @@
 #include <driver/i2c_master.h>
 #include <driver/spi_master.h>
 #include <esp_heap_caps.h>
+#include <esp_private/esp_clk.h>
+#include <esp_wifi.h>
 #include <esp_lcd_panel_vendor.h>
 #include <esp_lcd_touch_cst9217.h>
 #include <esp_log.h>
@@ -3225,6 +3227,188 @@ private:
         return result;
     }
 
+    __attribute__((noinline)) std::string BuildGraphicsV2DiagJson(bool reset) {
+        static constexpr size_t kMaxTasks = 48U;
+        struct PrevTask {
+            UBaseType_t num;
+            uint32_t run_us;
+        };
+        static PrevTask* s_prev = nullptr;
+        static size_t s_prev_cnt = 0U;
+        static uint32_t s_prev_total = 0U;
+        static uint32_t s_prev_drops = 0U;
+        static TaskStatus_t* s_tasks = nullptr;
+        if (!s_prev) {
+            s_prev = static_cast<PrevTask*>(heap_caps_calloc(kMaxTasks, sizeof(PrevTask), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        }
+        if (!s_tasks) {
+            s_tasks = static_cast<TaskStatus_t*>(heap_caps_calloc(kMaxTasks, sizeof(TaskStatus_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        }
+        if (reset) {
+            display_->ResetGraphicsV2Diag();
+            music_mgr_.ResetRingHighWater();
+        }
+        uint32_t total_run = 0U;
+        UBaseType_t n_tasks = 0U;
+        if (s_tasks) {
+            n_tasks = uxTaskGetSystemState(s_tasks, kMaxTasks, &total_run);
+        }
+        const uint32_t delta_total = total_run - s_prev_total;
+
+        wifi_ps_type_t wps = WIFI_PS_NONE;
+        esp_wifi_get_ps(&wps);
+        const auto d = display_->GetGraphicsV2DiagInfo();
+        const auto ss = display_->GetGraphicsV2SteadySummary();
+        const auto s2 = display_->GetGraphicsV2L2Stats();
+        const auto ps = display_->GetPerfStats();
+        const uint32_t drops_now = music_mgr_.GetRingDropCount();
+        const uint32_t drops_delta = drops_now - s_prev_drops;
+        deskbot_fw::JukeboxTrack jb_tr{};
+        bool jb_play = false, jb_pause = false;
+        jukebox_.GetCurrentTrackInfo(jb_tr, jb_play, jb_pause);
+        const auto jb_cfg = jukebox_.GetStatusJson();
+        (void)jb_cfg;
+
+        std::string out;
+        out.reserve(2400);
+        char buf[320]{};
+        std::snprintf(
+            buf, sizeof(buf),
+            "{\"ok\":true,\"build\":\"U34_cand\",\"cpu_hz\":%d,\"pm\":%d,\"wifi_ps\":%d,"
+            "\"psram_free\":%lu,\"psram_lg\":%lu,\"dma_free\":%lu,\"dma_min\":%lu,\"dma_lg\":%lu,"
+            "\"sram_free\":%lu,\"sram_min\":%lu,\"total_d_us\":%lu,",
+            esp_clk_cpu_freq(),
+#ifdef CONFIG_PM_ENABLE
+            1,
+#else
+            0,
+#endif
+            static_cast<int>(wps),
+            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+            static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),
+            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)),
+            static_cast<unsigned long>(heap_caps_get_minimum_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)),
+            static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)),
+            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+            static_cast<unsigned long>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+            static_cast<unsigned long>(delta_total));
+        out += buf;
+
+        std::snprintf(
+            buf, sizeof(buf),
+            "\"music\":{\"drops\":%lu,\"drops_d\":%lu,\"ring_hwm\":%lu,\"dsp_avg_us\":%lu,\"stack_hwm\":%lu},"
+            "\"jb\":{\"playing\":%s,\"paused\":%s,\"path\":\"%.63s\"},",
+            static_cast<unsigned long>(drops_now),
+            static_cast<unsigned long>(drops_delta),
+            static_cast<unsigned long>(music_mgr_.GetRingHighWater()),
+            static_cast<unsigned long>(music_mgr_.GetDspAvgUs()),
+            static_cast<unsigned long>(music_mgr_.GetStackHighWaterMark()),
+            jb_play ? "true" : "false",
+            jb_pause ? "true" : "false",
+            jb_tr.path);
+        out += buf;
+
+        std::snprintf(
+            buf, sizeof(buf),
+            "\"disp\":{\"fps\":%.1f,\"eye_fps\":%.1f,\"r_avg\":%.2f,\"r_p95\":%.2f,\"sdf_avg\":%.2f,"
+            "\"sdf_def\":%lu,\"fw_p95\":%.2f,\"wlate_p95\":%lu,\"tslip_p95\":%lu,"
+            "\"l2_p95\":%lu,\"l2_fr\":%lu,\"steady_ms\":%lu,\"und\":%lu,"
+            "\"read_us\":%lu,\"dec_us\":%lu,\"crc_us\":%lu},",
+            static_cast<double>(ps.fps),
+            static_cast<double>(ps.eye_fps),
+            static_cast<double>(ps.render_avg_ms),
+            static_cast<double>(ps.render_p95_ms),
+            static_cast<double>(ps.sdf_avg_ms),
+            static_cast<unsigned long>(ps.eye_sdf_deferred),
+            static_cast<double>(ps.flush_wait_p95_ms),
+            static_cast<unsigned long>(ss.trace_worker_late_p95_us),
+            static_cast<unsigned long>(ss.trace_tick_slip_p95_us),
+            static_cast<unsigned long>(ss.l2_int_p95_us),
+            static_cast<unsigned long>(ss.l2_frames),
+            static_cast<unsigned long>(ss.elapsed_ms),
+            static_cast<unsigned long>(s2.underruns),
+            static_cast<unsigned long>(s2.read_avg_us),
+            static_cast<unsigned long>(s2.dec_avg_us),
+            static_cast<unsigned long>(s2.crc_avg_us));
+        out += buf;
+
+        std::snprintf(
+            buf, sizeof(buf),
+            "\"wrk\":{\"n\":%lu,\"psram\":%d,\"prio\":%u,\"starts\":%lu,"
+            "\"wall_avg\":%lu,\"wall_max\":%lu,\"cpu_avg\":%lu,\"cpu_max\":%lu,"
+            "\"r_cpu\":%lu,\"d_cpu\":%lu,\"c_cpu\":%lu,\"b_wall\":%lu,\"b_max\":%lu,\"b_cpu\":%lu,"
+            "\"stk\":\"0x%08lx\",\"slb\":\"0x%08lx\",\"cmp\":\"0x%08lx\",\"l20\":\"0x%08lx\",\"l21\":\"0x%08lx\"},",
+            static_cast<unsigned long>(d.samples),
+            d.stack_in_psram ? 1 : 0,
+            static_cast<unsigned>(d.worker_prio),
+            static_cast<unsigned long>(d.worker_starts),
+            static_cast<unsigned long>(d.pair_wall_avg_us),
+            static_cast<unsigned long>(d.pair_wall_max_us),
+            static_cast<unsigned long>(d.pair_cpu_avg_us),
+            static_cast<unsigned long>(d.pair_cpu_max_us),
+            static_cast<unsigned long>(d.read_cpu_avg_us),
+            static_cast<unsigned long>(d.dec_cpu_avg_us),
+            static_cast<unsigned long>(d.crc_cpu_avg_us),
+            static_cast<unsigned long>(d.bbox_avg_us),
+            static_cast<unsigned long>(d.bbox_max_us),
+            static_cast<unsigned long>(d.bbox_cpu_avg_us),
+            static_cast<unsigned long>(d.stack_addr),
+            static_cast<unsigned long>(d.slab_addr),
+            static_cast<unsigned long>(d.comp_addr),
+            static_cast<unsigned long>(d.l2_0_addr),
+            static_cast<unsigned long>(d.l2_1_addr));
+        out += buf;
+
+        out += "\"tasks\":[";
+        bool first = true;
+        if (s_tasks && s_prev && delta_total > 0U) {
+            for (UBaseType_t i = 0U; i < n_tasks; ++i) {
+                uint32_t prev_r = 0U;
+                for (size_t j = 0U; j < s_prev_cnt; ++j) {
+                    if (s_prev[j].num == s_tasks[i].xTaskNumber) {
+                        prev_r = s_prev[j].run_us;
+                        break;
+                    }
+                }
+                const uint32_t du = static_cast<uint32_t>(s_tasks[i].ulRunTimeCounter) - prev_r;
+                const float pct = (static_cast<float>(du) * 100.0f) / static_cast<float>(delta_total);
+                if (pct < 0.2f &&
+                    std::strcmp(s_tasks[i].pcTaskName, "ngp1_stream") != 0 &&
+                    std::strcmp(s_tasks[i].pcTaskName, "deskbot_music") != 0 &&
+                    std::strcmp(s_tasks[i].pcTaskName, "deskbot_sfx") != 0 &&
+                    std::strcmp(s_tasks[i].pcTaskName, "audio_afe") != 0 &&
+                    std::strcmp(s_tasks[i].pcTaskName, "LVGL") != 0 &&
+                    std::strcmp(s_tasks[i].pcTaskName, "IDLE0") != 0 &&
+                    std::strcmp(s_tasks[i].pcTaskName, "IDLE1") != 0) {
+                    continue;
+                }
+                const BaseType_t core_id = xTaskGetCoreID(s_tasks[i].xHandle);
+                std::snprintf(
+                    buf, sizeof(buf),
+                    "%s{\"n\":\"%.15s\",\"c\":%d,\"p\":%u,\"pct\":%.1f,\"hwm\":%lu}",
+                    first ? "" : ",",
+                    s_tasks[i].pcTaskName,
+                    static_cast<int>(core_id == tskNO_AFFINITY ? -1 : core_id),
+                    static_cast<unsigned>(s_tasks[i].uxCurrentPriority),
+                    static_cast<double>(pct),
+                    static_cast<unsigned long>(s_tasks[i].usStackHighWaterMark));
+                out += buf;
+                first = false;
+            }
+        }
+        out += "]}";
+        if (s_tasks && s_prev) {
+            s_prev_cnt = std::min<size_t>(n_tasks, kMaxTasks);
+            for (size_t i = 0U; i < s_prev_cnt; ++i) {
+                s_prev[i].num = s_tasks[i].xTaskNumber;
+                s_prev[i].run_us = static_cast<uint32_t>(s_tasks[i].ulRunTimeCounter);
+            }
+        }
+        s_prev_total = total_run;
+        s_prev_drops = drops_now;
+        return out;
+    }
+
     __attribute__((noinline)) bool HandleGraphicsV2Command(const std::string& action,
                                                            const std::string& scene,
                                                            int fps,
@@ -3339,8 +3523,16 @@ private:
             }
         } else if (action == "prio_1") {
             display_->SetGraphicsV2WorkerPriority(1U);
+        } else if (action == "prio_2") {
+            display_->SetGraphicsV2WorkerPriority(2U);
         } else if (action == "prio_3") {
             display_->SetGraphicsV2WorkerPriority(3U);
+        } else if (action == "diag") {
+            out_data = BuildGraphicsV2DiagJson(false);
+            return true;
+        } else if (action == "diag_reset") {
+            out_data = BuildGraphicsV2DiagJson(true);
+            return true;
         } else if (action == "ring_2") {
             display_->SetGraphicsV2RingSlots(2U);
         } else if (action == "ring_3") {
@@ -3349,6 +3541,10 @@ private:
             display_->SetGraphicsV2DirtyRect(true);
         } else if (action == "dirty_off") {
             display_->SetGraphicsV2DirtyRect(false);
+        } else if (action == "eye_fps_12") {
+            display_->SetGraphicsV2EyeFpsCap(12U);
+        } else if (action == "eye_fps_16") {
+            display_->SetGraphicsV2EyeFpsCap(16U);
         } else if (action == "eye_fps_25") {
             display_->SetGraphicsV2EyeFpsCap(25U);
         } else if (action == "eye_fps_30") {

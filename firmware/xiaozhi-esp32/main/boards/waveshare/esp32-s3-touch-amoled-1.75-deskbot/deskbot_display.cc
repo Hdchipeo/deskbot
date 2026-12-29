@@ -83,7 +83,9 @@ DeskbotLcdDisplay::DeskbotLcdDisplay(esp_lcd_panel_io_handle_t io_handle,
 
     lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
     port_cfg.task_stack = 9216;   // +2 KB headroom over default 7168 B for LVGL 9.5 GIF LZW & stdio
-    port_cfg.task_priority = 1;   // Keep strictly below audio_afe (prio 3) & opus_codec (prio 2) so AFE fetch() is never starved
+    // U3.4 v10: Rate-Monotonic Core-1 hierarchy: deskbot_motion(4) > deskbot_sfx(3) = ngp1_stream(3) > taskLVGL(2)
+    // combined with nibble-cache CRC (-1.81 ms/frame), row-sig diff skip, phase-locked lv_timer_ready, and immediate ReleasePair.
+    port_cfg.task_priority = 2;
     port_cfg.timer_period_ms = 2; // 2 ms LVGL tick precision (with CONFIG_FREERTOS_HZ=1000)
 #if CONFIG_SOC_CPU_CORES_NUM > 1
     port_cfg.task_affinity = 1; // Keep LVGL + QSPI flush on Core 1 away from Wi-Fi/TCP on Core 0
@@ -647,6 +649,9 @@ void DeskbotLcdDisplay::V2TimerCb(lv_timer_t* timer) {
         self->v2_last_present_ms_ = now_ms;
         self->v2_pending_acq_us_ = tv1;
         self->v2_pending_flush_start_us_ = 0;
+        if (lv_timer_t* refr_timer = lv_display_get_refr_timer(self->display_); refr_timer != nullptr) {
+            lv_timer_ready(refr_timer);
+        }
     }
 }
 
@@ -749,6 +754,19 @@ void DeskbotLcdDisplay::EyesTimerCb(lv_timer_t* timer) {
             self->v2_scene_active_.store(false, std::memory_order_release);
         }
         const bool v2_active = self->graphics_v2_.IsActive();
+        const uint32_t want_refr = v2_active ? 95U : 16U;
+        if (want_refr != self->v2_refr_period_ms_) {
+            if (lv_timer_t* refr_timer = lv_display_get_refr_timer(self->display_); refr_timer != nullptr) {
+                lv_timer_set_period(refr_timer, want_refr);
+            }
+            if (self->eyes_timer_ != nullptr) {
+                lv_timer_set_period(self->eyes_timer_, v2_active ? 40U : 16U);
+            }
+            if (self->v2_timer_ != nullptr) {
+                lv_timer_set_period(self->v2_timer_, v2_active ? 4U : 16U);
+            }
+            self->v2_refr_period_ms_ = want_refr;
+        }
         const uint32_t eyes_dt_ms = std::clamp<uint32_t>(wall_dt_ms, 1U, 1000U);
         self->eyes_.SetV2SceneActive(v2_active);
         self->eyes_.SetCovered(self->phone_ui_.IsMediaVisible());
@@ -760,7 +778,7 @@ void DeskbotLcdDisplay::EyesTimerCb(lv_timer_t* timer) {
             const bool prop_imminent = (ms_to_next <= 22U);
             const bool prop_flushing = (self->v2_pending_acq_us_ != 0) ||
                                        ((now_ms - self->v2_last_present_ms_) < 12U);
-            if ((prop_imminent || prop_flushing) && self->eyes_accum_dt_ms_ < 64U) {
+            if ((prop_imminent || prop_flushing) && self->eyes_accum_dt_ms_ < 120U) {
                 defer_sdf = true;
                 self->win_eye_sdf_deferred_++;
             }
@@ -1494,7 +1512,7 @@ void DeskbotLcdDisplay::SetGraphicsV2DirtyRect(bool enabled) {
 
 void DeskbotLcdDisplay::SetGraphicsV2EyeFpsCap(uint8_t fps_cap) {
     DisplayLockGuard lock(this);
-    if (fps_cap == 25U || fps_cap == 30U || fps_cap == 60U) {
+    if (fps_cap == 12U || fps_cap == 16U || fps_cap == 20U || fps_cap == 25U || fps_cap == 30U || fps_cap == 60U) {
         v2_eye_fps_cap_ = fps_cap;
         eyes_accum_dt_ms_ = 0U;
     }
@@ -1594,6 +1612,26 @@ std::string DeskbotLcdDisplay::GraphicsV2StatusJson(uint32_t music_drops, uint32
     dp.eye_sdf_deferred = ps.eye_sdf_deferred;
     DisplayLockGuard lock(this);
     return graphics_v2_.StatusJson(music_drops, &dp);
+}
+
+deskbot::NgaPairedStreamer::DiagInfo DeskbotLcdDisplay::GetGraphicsV2DiagInfo() {
+    DisplayLockGuard lock(this);
+    return graphics_v2_.Compositor().GetPairedDiagInfo();
+}
+
+deskbot::GraphicsV2Compositor::SteadySummary DeskbotLcdDisplay::GetGraphicsV2SteadySummary() {
+    DisplayLockGuard lock(this);
+    return graphics_v2_.Compositor().GetSteadySummary();
+}
+
+deskbot::StreamerPerfStats DeskbotLcdDisplay::GetGraphicsV2L2Stats() {
+    DisplayLockGuard lock(this);
+    return graphics_v2_.Compositor().GetL2Stats();
+}
+
+void DeskbotLcdDisplay::ResetGraphicsV2Diag() {
+    DisplayLockGuard lock(this);
+    graphics_v2_.Compositor().ResetPairedDiag();
 }
 
 bool DeskbotLcdDisplay::PanelIoColorTransDoneCb(esp_lcd_panel_io_handle_t io,

@@ -175,6 +175,10 @@ public:
     void SetGraphicsV2PackRoot(const char* abs_root);
     void SetGraphicsV2CueSink(deskbot::IV2CueSink* sink);
     std::string GraphicsV2StatusJson(uint32_t music_drops = 0U, uint32_t ota_defers = 0U);
+    deskbot::NgaPairedStreamer::DiagInfo GetGraphicsV2DiagInfo();
+    deskbot::GraphicsV2Compositor::SteadySummary GetGraphicsV2SteadySummary();
+    deskbot::StreamerPerfStats GetGraphicsV2L2Stats();
+    void ResetGraphicsV2Diag();
     // Async R12-A microbenchmark (dedicated Core-0 worker + 100ms supervisor; only while V2 is OFF).
     std::string StartR12TileDmaMicrobench();
     std::string GetR12TileDmaMicrobenchStatus();
@@ -433,7 +437,8 @@ private:
     uint32_t win_eye_inv_cnt_ = 0;
     uint32_t win_eye_ticks_ = 0;
     uint32_t eyes_accum_dt_ms_ = 0;
-    uint8_t  v2_eye_fps_cap_ = 60U; // Rev.12.1: default 60 Hz avoids dirty-rect coalescing regression (tunable 25|30|60)
+    uint8_t  v2_eye_fps_cap_ = 12U; // U3.4 v6: default 12 Hz during active V2 (60 Hz when V2 OFF; tunable 12|16|20|25|30|60)
+    uint32_t v2_refr_period_ms_ = 16U; // U3.4 v6: coalesce LVGL refr to 66 ms (~15 Hz) during active V2 (16 ms when inactive)
     int64_t  v2_pending_acq_us_ = 0;
     int64_t  v2_pending_flush_start_us_ = 0;
     uint32_t v2_last_present_ms_ = 0;

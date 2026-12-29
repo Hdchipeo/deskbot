@@ -4170,6 +4170,233 @@ bool TestU23OpenLayerLeakFreeAndApproved6V2(lv_display_t* disp) {
     return true;
 }
 
+static bool TestComputeAlphaOpaqueBboxParity() {
+    auto naive = [](const uint8_t* alpha, uint16_t w, uint16_t h,
+                    uint16_t& x1, uint16_t& y1, uint16_t& x2, uint16_t& y2) -> bool {
+        x1 = 0U; y1 = 0U; x2 = 0U; y2 = 0U;
+        if (!alpha || w == 0U || h == 0U) return false;
+        uint16_t mnx = w, mny = h, mxx = 0U, mxy = 0U;
+        bool f = false;
+        for (uint16_t y = 0U; y < h; ++y) {
+            for (uint16_t x = 0U; x < w; ++x) {
+                if (alpha[static_cast<size_t>(y) * w + x] != 0U) {
+                    if (!f) { mnx = mxx = x; mny = mxy = y; f = true; }
+                    else {
+                        if (x < mnx) mnx = x;
+                        if (x > mxx) mxx = x;
+                        if (y < mny) mny = y;
+                        if (y > mxy) mxy = y;
+                    }
+                }
+            }
+        }
+        if (!f) return false;
+        x1 = mnx; y1 = mny; x2 = mxx; y2 = mxy;
+        return true;
+    };
+    const uint16_t widths[] = {1, 2, 3, 4, 5, 7, 8, 13, 60, 176, 184};
+    const uint16_t heights[] = {1, 2, 3, 5, 74, 142};
+    uint32_t seed = 0x13579BDFU;
+    auto rnd = [&]() { seed = seed * 1664525U + 1013904223U; return seed; };
+    uint32_t checked = 0U;
+    for (uint16_t w : widths) {
+        for (uint16_t h : heights) {
+            std::vector<uint8_t> buf(static_cast<size_t>(w) * h, 0U);
+            auto verify = [&](const char* tag) -> bool {
+                uint16_t ax1, ay1, ax2, ay2, bx1, by1, bx2, by2;
+                const bool ra = deskbot::ComputeAlphaOpaqueBbox(buf.data(), w, h, ax1, ay1, ax2, ay2);
+                const bool rb = naive(buf.data(), w, h, bx1, by1, bx2, by2);
+                checked++;
+                if (ra != rb || ax1 != bx1 || ay1 != by1 || ax2 != bx2 || ay2 != by2) {
+                    std::fprintf(stderr, "[FAIL] bbox mismatch (%s %ux%u): fast=%d(%u,%u,%u,%u) naive=%d(%u,%u,%u,%u)\n",
+                                 tag, w, h, ra, ax1, ay1, ax2, ay2, rb, bx1, by1, bx2, by2);
+                    return false;
+                }
+                return true;
+            };
+            if (!verify("empty")) return false;
+            std::fill(buf.begin(), buf.end(), 255U);
+            if (!verify("full")) return false;
+            std::fill(buf.begin(), buf.end(), 0U);
+            buf[0] = 1U;
+            if (!verify("tl")) return false;
+            buf[0] = 0U; buf.back() = 1U;
+            if (!verify("br")) return false;
+            buf.back() = 0U;
+            buf[static_cast<size_t>(h / 2U) * w + (w / 2U)] = 7U;
+            if (!verify("center")) return false;
+            std::fill(buf.begin(), buf.end(), 0U);
+            for (int k = 0; k < 6; ++k) {
+                buf[rnd() % buf.size()] = static_cast<uint8_t>((rnd() % 255U) + 1U);
+            }
+            if (!verify("sparse")) return false;
+        }
+    }
+    std::printf("[PASS] U3.4 ComputeAlphaOpaqueBbox bit-exact parity (%u cases)\n", checked);
+    return true;
+}
+
+bool TestU34FastMathCrcAndLz4() {
+    // (a) Exact integer Div255 parity across [0..65025]
+    for (uint32_t v = 0U; v <= 65025U; ++v) {
+        const uint32_t t = v + 128U;
+        const uint32_t fast = (t + (t >> 8U)) >> 8U;
+        const uint32_t exact = (v + 127U) / 255U;
+        if (fast != exact) {
+            std::fprintf(stderr, "[FAIL] Div255Exact mismatch at %u: %u != %u\n", v, fast, exact);
+            return false;
+        }
+    }
+    // (b) Slice-by-4 IEEE CRC32 vs reference across unaligned offsets and lengths 0..513
+    std::vector<uint8_t> buf(520U);
+    uint32_t s = 0xCAFEBABEU;
+    for (auto& b : buf) {
+        s = s * 1664525U + 1013904223U;
+        b = static_cast<uint8_t>(s >> 24U);
+    }
+    for (size_t off = 0U; off < 4U; ++off) {
+        for (size_t len = 0U; len <= 513U; ++len) {
+            const uint32_t c_fast = deskbot::Nga1Crc32(buf.data() + off, len, 0U);
+            const uint32_t c_soft = deskbot::Nga1Crc32Soft(buf.data() + off, len, 0U);
+            if (c_fast != c_soft) {
+                std::fprintf(stderr, "[FAIL] CRC32 mismatch off=%zu len=%zu: 0x%08X != 0x%08X\n",
+                             off, len, c_fast, c_soft);
+                return false;
+            }
+        }
+    }
+    const uint32_t inc_fast = deskbot::Nga1Crc32(buf.data() + 17U, 100U, deskbot::Nga1Crc32(buf.data() + 1U, 16U, 0U));
+    const uint32_t inc_soft = deskbot::Nga1Crc32Soft(buf.data() + 17U, 100U, deskbot::Nga1Crc32Soft(buf.data() + 1U, 16U, 0U));
+    if (inc_fast != inc_soft) return false;
+
+    // (c) LZ4 small & large literals + non-overlapping/overlapping matches
+    const std::vector<uint8_t> stream = {
+        0x32U, 'A', 'B', 'C', 0x03U, 0x00U,             // lit=3 ("ABC"), match=6 off=3 ("ABCABC")
+        0x20U, 'X', 'Y', 0x01U, 0x00U,                  // lit=2 ("XY"), match=4 off=1 ("YYYY")
+        0x20U, 'P', 'Q', 0x02U, 0x00U,                  // lit=2 ("PQ"), match=4 off=2 ("PQPQ")
+        0xA0U, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9             // trailing lit=10
+    };
+    const std::vector<uint8_t> expected = {
+        'A','B','C','A','B','C','A','B','C',
+        'X','Y','Y','Y','Y','Y',
+        'P','Q','P','Q','P','Q',
+        0,1,2,3,4,5,6,7,8,9
+    };
+    std::vector<uint8_t> out(expected.size(), 0xAAU);
+    if (!deskbot::Nga1DecompressLz4Block(stream.data(), stream.size(), out.data(), out.size()) || out != expected) {
+        std::fprintf(stderr, "[FAIL] LZ4 round-trip mismatch\n");
+        return false;
+    }
+    std::puts("[PASS] U3.4 v2 Div255Exact (65026), Slice4 CRC32 (2056+inc), and LZ4 fast-copy tests");
+    return true;
+}
+
+static bool TestU34V7RowCrcCombineAndBbox() {
+    struct Shape { uint16_t w, h; };
+    const Shape shapes[] = {
+        {1, 1}, {3, 5}, {4, 4}, {7, 9}, {175, 141}, {176, 142}, {184, 116}, {142, 144},
+    };
+    uint32_t rng = 0x13579BDFU;
+    auto next_u32 = [&rng]() {
+        rng ^= rng << 13U;
+        rng ^= rng >> 17U;
+        rng ^= rng << 5U;
+        return rng;
+    };
+    size_t cases = 0U;
+    for (const auto& sh : shapes) {
+        const size_t rgb_bytes = static_cast<size_t>(sh.w) * sh.h * 2U;
+        const size_t alp_bytes = static_cast<size_t>(sh.w) * sh.h;
+        std::vector<uint8_t> buf(rgb_bytes + alp_bytes, 0U);
+        std::vector<uint32_t> sigs_a(sh.h, 0U), sigs_b(sh.h, 0U);
+        auto check_case = [&](bool expect_nz) {
+            const uint32_t expected_crc = deskbot::Nga1Crc32Soft(buf.data(), buf.size());
+            uint16_t rx1 = 0, ry1 = 0, rx2 = 0, ry2 = 0;
+            const bool ref_nz = deskbot::ComputeAlphaOpaqueBbox(buf.data() + rgb_bytes, sh.w, sh.h, rx1, ry1, rx2, ry2);
+            uint16_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+            bool nz = false;
+            if (!deskbot::VerifyRgb565A8CrcAndMeta(buf.data(), sh.w, sh.h, expected_crc, sigs_a.data(),
+                                                   x1, y1, x2, y2, nz, nullptr)) {
+                std::fprintf(stderr, "v7 crc mismatch w=%u h=%u\n", sh.w, sh.h);
+                return false;
+            }
+            if (nz != ref_nz || nz != expect_nz || x1 != rx1 || y1 != ry1 || x2 != rx2 || y2 != ry2) {
+                std::fprintf(stderr, "v7 bbox mismatch w=%u h=%u got=%d(%u,%u,%u,%u) ref=%d(%u,%u,%u,%u)\n",
+                             sh.w, sh.h, nz, x1, y1, x2, y2, ref_nz, rx1, ry1, rx2, ry2);
+                return false;
+            }
+            // Reject 1-bit flip in RGB and Alpha planes.
+            buf[0] ^= 0x01U;
+            if (deskbot::VerifyRgb565A8CrcAndMeta(buf.data(), sh.w, sh.h, expected_crc, nullptr,
+                                                  x1, y1, x2, y2, nz, nullptr)) {
+                std::fprintf(stderr, "v7 failed to reject RGB flip\n");
+                return false;
+            }
+            buf[0] ^= 0x01U;
+            buf[rgb_bytes + alp_bytes - 1U] ^= 0x80U;
+            if (deskbot::VerifyRgb565A8CrcAndMeta(buf.data(), sh.w, sh.h, expected_crc, nullptr,
+                                                  x1, y1, x2, y2, nz, nullptr)) {
+                std::fprintf(stderr, "v7 failed to reject Alpha flip\n");
+                return false;
+            }
+            buf[rgb_bytes + alp_bytes - 1U] ^= 0x80U;
+            ++cases;
+            return true;
+        };
+
+        // 1) All-zero alpha
+        for (size_t i = 0; i < rgb_bytes; ++i) buf[i] = static_cast<uint8_t>(next_u32() & 0xFFU);
+        if (!check_case(false)) return false;
+
+        // 2) Single pixel at each corner
+        const size_t corners[4] = {0U, sh.w - 1U, static_cast<size_t>(sh.h - 1U) * sh.w, alp_bytes - 1U};
+        for (size_t c : corners) {
+            std::fill(buf.begin() + static_cast<ptrdiff_t>(rgb_bytes), buf.end(), 0U);
+            buf[rgb_bytes + c] = 0xFFU;
+            if (!check_case(true)) return false;
+        }
+
+        // 3) Random noisy frames + row-signature stability check
+        for (int trial = 0; trial < 3; ++trial) {
+            for (size_t i = 0; i < rgb_bytes; ++i) buf[i] = static_cast<uint8_t>(next_u32() & 0xFFU);
+            std::fill(buf.begin() + static_cast<ptrdiff_t>(rgb_bytes), buf.end(), 0U);
+            for (uint16_t y = 0; y < sh.h; ++y) {
+                if ((next_u32() & 1U) != 0U) {
+                    const uint16_t px = static_cast<uint16_t>(next_u32() % sh.w);
+                    buf[rgb_bytes + static_cast<size_t>(y) * sh.w + px] = static_cast<uint8_t>(1U + (next_u32() % 255U));
+                }
+            }
+            const bool any_nz = std::any_of(buf.begin() + static_cast<ptrdiff_t>(rgb_bytes), buf.end(),
+                                            [](uint8_t v) { return v != 0U; });
+            if (!check_case(any_nz)) return false;
+
+            // Mutate middle row only and confirm other row signatures are unchanged.
+            const uint16_t mid_y = static_cast<uint16_t>(sh.h / 2U);
+            buf[static_cast<size_t>(mid_y) * sh.w * 2U] ^= 0x5AU;
+            const uint32_t mutated_crc = deskbot::Nga1Crc32Soft(buf.data(), buf.size());
+            uint16_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+            bool nz = false;
+            if (!deskbot::VerifyRgb565A8CrcAndMeta(buf.data(), sh.w, sh.h, mutated_crc, sigs_b.data(),
+                                                   x1, y1, x2, y2, nz, nullptr)) {
+                return false;
+            }
+            for (uint16_t y = 0; y < sh.h; ++y) {
+                const bool same = (sigs_a[y] == sigs_b[y]);
+                if (y == mid_y && same) {
+                    std::fprintf(stderr, "v7 mutated row sig unchanged y=%u\n", y);
+                    return false;
+                }
+                if (y != mid_y && !same) {
+                    std::fprintf(stderr, "v7 clean row sig changed y=%u\n", y);
+                    return false;
+                }
+            }
+        }
+    }
+    std::printf("[PASS] U3.4 v7 GF(2) row CRC32 combine + L1-hot bbox + row sigs (%zu cases)\n", cases);
+    return true;
+}
+
 int main(int argc, char** argv) {
     lv_init();
     TestFb fb{kW, kH, std::vector<uint16_t>(static_cast<size_t>(kW) * kH, 0)};
@@ -4203,6 +4430,9 @@ int main(int argc, char** argv) {
     if (!TestU2Approved6AndCueSink()) return 17;
     if (!TestU21OwnerScopedCueArbiter()) return 18;
     if (!TestU23OpenLayerLeakFreeAndApproved6V2(disp)) return 19;
+    if (!TestComputeAlphaOpaqueBboxParity()) return 20;
+    if (!TestU34FastMathCrcAndLz4()) return 21;
+    if (!TestU34V7RowCrcCombineAndBbox()) return 22;
 
     if (argc >= 3 && std::strcmp(argv[1], "--bundle") == 0) {
         const std::filesystem::path bdir(argv[2]);

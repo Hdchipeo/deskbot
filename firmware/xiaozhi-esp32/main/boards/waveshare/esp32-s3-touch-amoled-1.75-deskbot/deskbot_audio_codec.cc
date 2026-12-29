@@ -21,6 +21,13 @@ constexpr const char* kTag = "DeskbotCodec";
 constexpr const char* kNvsNs = "deskbot_mic";
 constexpr const char* kNvsKey = "cfg_v1";
 
+inline int16_t FastRoundClamp16(float x) {
+    const int32_t v = static_cast<int32_t>(x >= 0.0f ? (x + 0.5f) : (x - 0.5f));
+    return static_cast<int16_t>(std::clamp<int32_t>(v, -32767, 32767));
+}
+
+constexpr float kInv32768 = 1.0f / 32768.0f;
+
 // 1st-order DC-blocking HPF: alpha = exp(-2 * pi * 80 / 24000) ≈ 0.9793
 constexpr float kHpfAlpha = 0.9793f;
 constexpr float kDualSumScale = 0.70710678f; // 1 / sqrt(2)
@@ -721,8 +728,7 @@ bool DeskbotAudioCodec::InputData(std::vector<int16_t>& data) {
             }
 
             // Pre-digital-boost PCM for MusicManager keeps music detection invariant to user digital boost
-            const int32_t music_clamped = std::clamp<int32_t>(static_cast<int32_t>(std::lrintf(combined)), -32767, 32767);
-            music_io_buf_[f * 2U + 0U] = static_cast<int16_t>(music_clamped);
+            music_io_buf_[f * 2U + 0U] = FastRoundClamp16(combined);
             music_io_buf_[f * 2U + 1U] = ref_raw;
 
             // Cap digital boost at <= 0 dB during speaker playback to preserve AEC linearity.
@@ -733,7 +739,7 @@ bool DeskbotAudioCodec::InputData(std::vector<int16_t>& data) {
             float boosted = combined * aec_dig_gain_;
 
             // AEC-safe soft downward expander: only attenuates idle silence when speaker playback + tail are quiet
-            const float norm = boosted / 32768.0f;
+            const float norm = boosted * kInv32768;
             gate_env_sq_ += (norm * norm - gate_env_sq_) * kGateEnvAlpha;
             if (!gate_en || aec_linear_zone) {
                 gate_gain_ += (1.0f - gate_gain_) * kGateAttackAlpha;
@@ -753,7 +759,7 @@ bool DeskbotAudioCodec::InputData(std::vector<int16_t>& data) {
 
             // Keep waveform 100% linear during speaker playback so ESP-SR FD-AEC cancels echo cleanly
             if (lim_en && !aec_linear_zone) {
-                const float x = boosted / 32768.0f;
+                const float x = boosted * kInv32768;
                 const float ax = std::fabs(x);
                 if (ax > 0.70f) {
                     const float ex = ax - 0.70f;
@@ -762,8 +768,7 @@ bool DeskbotAudioCodec::InputData(std::vector<int16_t>& data) {
                 }
             }
 
-            const int32_t clamped = std::clamp<int32_t>(static_cast<int32_t>(std::lrintf(boosted)), -32767, 32767);
-            const int16_t mic_out = static_cast<int16_t>(clamped);
+            const int16_t mic_out = FastRoundClamp16(boosted);
 
             data[dst_idx] = mic_out;
             if (out_ch >= 2U) {

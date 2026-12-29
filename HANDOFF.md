@@ -1,3 +1,18 @@
+# Nemo Graphics V2 Wave 2 / U3.4 DB-001 Pilot (`HOLD` — Restored to `2.6.0-nemo.30`)
+
+- **Date / Branch:** `2026-12-29` · `graphics_v2_db001_wave2` (based on `84dedbb`, **NOT pushed**)
+- **Full Report:** [U3.4_Final_Report.md](docs/graphics/U3.4_Final_Report.md)
+- **Verdict:** **`HOLD`** under strict `p95 ≤ 95 ms` / `und == 0` / `psram_lg ≥ 160 KiB` gate with Jukebox + FD-AEC active.
+  - **Best Build (`Cand v10`):** `e617b94b9253d6df572772b3e84cda5a2b521a16465e3204f5132002e2b62e61` (`4,752,656 B`, `DIRAM = 176,703 B / 51.70%`, `ZERO_BYPASS_VERIFIED=YES`, `components/deskbot_eyes/` untouched).
+  - **6-Scene Steady (`60 s/scene`, Jukebox `vol=15`, FD-AEC):** `11.91–12.00 FPS` (`6/6 PASS`), **`0` FFT drops (`6/6 PASS`)**, `0` underruns (`5/6`; `art_studio=4`), `deskbot_sfx=18.9–19.2%`, `IDLE1=14.0–41.2%`, `psram_lg` recovery `+0 B`, `lib50=True`. Missed strict gate on `p95 = 112–134 ms` (`> 95 ms`) and `art_studio psram_lg = 159,744 B` (`-4,096 B` vs `163,840 B`). 10m smoke `NOT_RUN`.
+  - **Root Cause Proven:** U2.3.2 did NOT cause the regression (`Build A = 6.58` vs `Build B = 6.52 FPS`). ESP-SR FD-AEC in `audio_input (C0p8)` consumes `66.6–71.5%` of Core 0 when Jukebox echoes (`|ref| >= 128`). Core-1 Rate-Monotonic (`deskbot_motion=4 > deskbot_sfx=3 = ngp1_stream=3 > taskLVGL=2`) + GF(2) row-CRC/nibble-cache + row-sig diff skip + phase-locked `lv_timer_ready` improved `art_studio` from `6.52 → 11.99 FPS` and `87 → 0` FFT drops.
+- **DB-001 Restored & Lock Released:** Rolled back `0xd000` to `otadata_pre_u34.bin` (`197c0bb1…`) + `uhubctl` cold cycle; DB-001 online on verified `2.6.0-nemo.30` (`065bb9a8…`, `voice_state=idle`, `scenarios=50`, `sd_mounted=true`, `bench_s=0`, `ps_en=false`). `/tmp/nemo_db001_bench.lock` **released** (`NO_BENCH_LOCKS`, `NO_SERIAL_LOCKS`). **DB-002/003/004, production routing, Worker, D1/R2, fleet OTA untouched.**
+- **Owner Review Pack:** `scenarios/dist/nemo_u3_4_review/` (6 H.264/AAC 466×466 MP4s, contact sheet, storyboard, `README.md`, `SHA256SUMS`; physical AMOLED camera `NOT_RUN` — no USB camera).
+- **Agent 2 Handoff (Nemo Action Engine):** DB-001 is free on `.30`. Keep heavy Action Engine work off Core 0 (FD-AEC saturated), keep Core-1 `deskbot_sfx >= ngp1_stream > taskLVGL`, keep Graphics V2 `OFF` outside DB-001 pilot.
+- **Tóm tắt tiếng Việt:** Đã hoàn tất 10 bản tối ưu (`v1 → v10`), nâng `art_studio + Jukebox` từ `6.52 → 11.99 FPS`, `0` FFT drops (`6/6`), `0` underruns (`5/6`), không rò rỉ PSRAM/TLS, xác định đúng thủ phạm Core-0 FD-AEC. Do `p95 = 112–134 ms` (`> 95 ms`) và `art_studio psram_lg = 159,744 B`, kết luận **`HOLD`** và đã khôi phục sạch DB-001 về **`2.6.0-nemo.30`**, trả khóa `/tmp/nemo_db001_bench.lock` sẵn sàng bàn giao Agent 2.
+
+---
+
 # Nemo `2.6.0-nemo.30` SRAM/DMA Leak Fix & Fleet Rollout Gate (`HOLD` on `DB-004/002/003`)
 
 - **Date / Branch:** `2026-12-29T15:25+07:00` · `feat/nemo-direct-prod-v1`

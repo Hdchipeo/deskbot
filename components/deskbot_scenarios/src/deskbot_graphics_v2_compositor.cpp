@@ -66,6 +66,22 @@ lv_area_t UnionArea(const lv_area_t& a, const lv_area_t& b) {
     };
 }
 
+    // UBSan-safe 4-byte word compare to reduce PSRAM bus transactions vs byte-wise memcmp.
+    inline bool BytesEqualFast(const uint8_t* a, const uint8_t* b, size_t n) {
+        size_t i = 0U;
+        for (; i + 4U <= n; i += 4U) {
+            uint32_t va = 0U;
+            uint32_t vb = 0U;
+            std::memcpy(&va, a + i, 4U);
+            std::memcpy(&vb, b + i, 4U);
+            if (va != vb) return false;
+        }
+        for (; i < n; ++i) {
+            if (a[i] != b[i]) return false;
+        }
+        return true;
+    }
+
     // Rev.12.1: compute up to 2 disjoint vertical dirty bands (split when >= 16 clean rows separate changes)
     // so distant prop changes never coalesce into one oversized bbox overlapping the eyes.
     static constexpr int32_t kBandSplitGapRows = 16;
@@ -77,7 +93,9 @@ lv_area_t UnionArea(const lv_area_t& a, const lv_area_t& b) {
                                    int32_t uy1,
                                    int32_t ux2,
                                    int32_t uy2,
-                                   lv_area_t out_bands[2]) {
+                                   lv_area_t out_bands[2],
+                                   const uint32_t* old_row_sigs = nullptr,
+                                   const uint32_t* new_row_sigs = nullptr) {
         if (!old_data || !new_data || w == 0U || h == 0U || ux1 > ux2 || uy1 > uy2) {
             return 0U;
         }
@@ -99,22 +117,54 @@ lv_area_t UnionArea(const lv_area_t& a, const lv_area_t& b) {
         int32_t clean_run = 0;
 
         for (int32_t y = uy1; y <= uy2; ++y) {
+            if (old_row_sigs != nullptr && new_row_sigs != nullptr && old_row_sigs[y] == new_row_sigs[y]) {
+                if (nb > 0U) clean_run++;
+                continue;
+            }
             const size_t off = static_cast<size_t>(y) * w + static_cast<size_t>(ux1);
-            const bool alp_same = (std::memcmp(old_alp + off, new_alp + off, span_px) == 0);
-            const bool rgb_same = (std::memcmp(old_rgb + off, new_rgb + off, span_px * 2U) == 0);
-            if (alp_same && rgb_same) {
+            const bool alp_same = BytesEqualFast(old_alp + off, new_alp + off, span_px);
+            if (alp_same && BytesEqualFast(reinterpret_cast<const uint8_t*>(old_rgb + off),
+                                           reinterpret_cast<const uint8_t*>(new_rgb + off),
+                                           span_px * 2U)) {
                 if (nb > 0U) clean_run++;
                 continue;
             }
             const size_t row = static_cast<size_t>(y) * w;
             int32_t row_min = w;
             int32_t row_max = -1;
-            for (int32_t x = ux1; x <= ux2; ++x) {
-                const uint8_t oa = old_alp[row + x];
-                const uint8_t na = new_alp[row + x];
-                if (oa != na || (na != 0U && old_rgb[row + x] != new_rgb[row + x])) {
-                    if (row_max < 0) row_min = x;
-                    row_max = x;
+            if (alp_same) {
+                for (int32_t x = ux1; x <= ux2; ++x) {
+                    if (new_alp[row + x] != 0U && old_rgb[row + x] != new_rgb[row + x]) {
+                        row_min = x;
+                        break;
+                    }
+                }
+                if (row_min < w) {
+                    for (int32_t x = ux2; x >= row_min; --x) {
+                        if (new_alp[row + x] != 0U && old_rgb[row + x] != new_rgb[row + x]) {
+                            row_max = x;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                for (int32_t x = ux1; x <= ux2; ++x) {
+                    const uint8_t oa = old_alp[row + x];
+                    const uint8_t na = new_alp[row + x];
+                    if (oa != na || (na != 0U && old_rgb[row + x] != new_rgb[row + x])) {
+                        row_min = x;
+                        break;
+                    }
+                }
+                if (row_min < w) {
+                    for (int32_t x = ux2; x >= row_min; --x) {
+                        const uint8_t oa = old_alp[row + x];
+                        const uint8_t na = new_alp[row + x];
+                        if (oa != na || (na != 0U && old_rgb[row + x] != new_rgb[row + x])) {
+                            row_max = x;
+                            break;
+                        }
+                    }
                 }
             }
             if (row_max < 0) {
@@ -140,6 +190,12 @@ lv_area_t UnionArea(const lv_area_t& a, const lv_area_t& b) {
         }
         return nb;
     }
+
+// Exact integer match to (v + 127U) / 255U for all v in [0..65025] with zero division instructions.
+inline uint32_t Div255Exact(uint32_t v) {
+    const uint32_t t = v + 128U;
+    return (t + (t >> 8U)) >> 8U;
+}
 
 // Direct strip-buffer RGB565A8 alpha blender (zero LVGL task/descriptor overhead).
 void BlitRgb565A8ToStrip(uint8_t* dst_base,
@@ -183,56 +239,75 @@ void BlitRgb565A8ToStrip(uint8_t* dst_base,
     const int32_t count = ix2 - ix1 + 1;
     const int32_t local_x0 = ix1 - draw_x;
 
+    auto blend_px = [](uint16_t sp, uint16_t dp, uint32_t a) -> uint16_t {
+        const uint32_t inv = 255U - a;
+        const uint32_t rr = Div255Exact(((sp >> 11U) & 0x1FU) * a + ((dp >> 11U) & 0x1FU) * inv);
+        const uint32_t rg = Div255Exact(((sp >> 5U) & 0x3FU) * a + ((dp >> 5U) & 0x3FU) * inv);
+        const uint32_t rb = Div255Exact((sp & 0x1FU) * a + (dp & 0x1FU) * inv);
+        return static_cast<uint16_t>((rr << 11U) | (rg << 5U) | rb);
+    };
+
     for (int32_t y = iy1; y <= iy2; ++y) {
         const size_t src_row_off = static_cast<size_t>(y - draw_y) * src_w + static_cast<size_t>(local_x0);
         const uint16_t* srgb = src_rgb_base + src_row_off;
         const uint8_t* salp = src_alp_base + src_row_off;
         uint16_t* dst = reinterpret_cast<uint16_t*>(dst_base + (y - buf_y1) * dst_stride) + (ix1 - buf_x1);
+        int32_t x = 0;
         if (layer_opa == 255U) {
-            for (int32_t x = 0; x < count; ++x) {
+            for (; x + 4 <= count; x += 4) {
+                uint32_t a4 = 0U;
+                std::memcpy(&a4, salp + x, 4U);
+                if (a4 == 0U) continue;
+                if (a4 == 0xFFFFFFFFU) {
+                    std::memcpy(dst + x, srgb + x, 8U);
+                    continue;
+                }
+                for (int32_t k = 0; k < 4; ++k) {
+                    const uint8_t a = salp[x + k];
+                    if (a == 0U) continue;
+                    if (a == 255U) {
+                        dst[x + k] = srgb[x + k];
+                    } else {
+                        dst[x + k] = blend_px(srgb[x + k], dst[x + k], a);
+                    }
+                }
+            }
+            for (; x < count; ++x) {
                 const uint8_t a = salp[x];
                 if (a == 0U) continue;
                 if (a == 255U) {
                     dst[x] = srgb[x];
-                    continue;
+                } else {
+                    dst[x] = blend_px(srgb[x], dst[x], a);
                 }
-                const uint16_t sp = srgb[x];
-                const uint16_t dp = dst[x];
-                const uint32_t inv = 255U - a;
-                const uint32_t sr = (sp >> 11U) & 0x1FU;
-                const uint32_t sg = (sp >> 5U) & 0x3FU;
-                const uint32_t sb = sp & 0x1FU;
-                const uint32_t dr = (dp >> 11U) & 0x1FU;
-                const uint32_t dg = (dp >> 5U) & 0x3FU;
-                const uint32_t db = dp & 0x1FU;
-                const uint32_t rr = (sr * a + dr * inv + 127U) / 255U;
-                const uint32_t rg = (sg * a + dg * inv + 127U) / 255U;
-                const uint32_t rb = (sb * a + db * inv + 127U) / 255U;
-                dst[x] = static_cast<uint16_t>((rr << 11U) | (rg << 5U) | rb);
             }
         } else {
-            for (int32_t x = 0; x < count; ++x) {
+            for (; x + 4 <= count; x += 4) {
+                uint32_t a4 = 0U;
+                std::memcpy(&a4, salp + x, 4U);
+                if (a4 == 0U) continue;
+                for (int32_t k = 0; k < 4; ++k) {
+                    const uint8_t a = salp[x + k];
+                    if (a == 0U) continue;
+                    const uint32_t ea = Div255Exact(static_cast<uint32_t>(a) * layer_opa);
+                    if (ea == 0U) continue;
+                    if (ea == 255U) {
+                        dst[x + k] = srgb[x + k];
+                    } else {
+                        dst[x + k] = blend_px(srgb[x + k], dst[x + k], ea);
+                    }
+                }
+            }
+            for (; x < count; ++x) {
                 const uint8_t a = salp[x];
                 if (a == 0U) continue;
-                const uint32_t ea = (static_cast<uint32_t>(a) * layer_opa + 127U) / 255U;
+                const uint32_t ea = Div255Exact(static_cast<uint32_t>(a) * layer_opa);
                 if (ea == 0U) continue;
                 if (ea == 255U) {
                     dst[x] = srgb[x];
-                    continue;
+                } else {
+                    dst[x] = blend_px(srgb[x], dst[x], ea);
                 }
-                const uint16_t sp = srgb[x];
-                const uint16_t dp = dst[x];
-                const uint32_t inv = 255U - ea;
-                const uint32_t sr = (sp >> 11U) & 0x1FU;
-                const uint32_t sg = (sp >> 5U) & 0x3FU;
-                const uint32_t sb = sp & 0x1FU;
-                const uint32_t dr = (dp >> 11U) & 0x1FU;
-                const uint32_t dg = (dp >> 5U) & 0x3FU;
-                const uint32_t db = dp & 0x1FU;
-                const uint32_t rr = (sr * ea + dr * inv + 127U) / 255U;
-                const uint32_t rg = (sg * ea + dg * inv + 127U) / 255U;
-                const uint32_t rb = (sb * ea + db * inv + 127U) / 255U;
-                dst[x] = static_cast<uint16_t>((rr << 11U) | (rg << 5U) | rb);
             }
         }
     }
@@ -409,11 +484,29 @@ const char* GraphicsV2Compositor::PackSlotName() const {
     return "raw";
 }
 
+bool GraphicsV2Compositor::ManifestHasPairedScene() const {
+    if (!pack_loaded_) return false;
+    for (size_t i = 0U; i < manifest_.scene_count; ++i) {
+        if (manifest_.scenes[i].pair_nga[0] != '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
 void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
     if (pools_enabled_ == enabled) return;
     pools_enabled_ = enabled;
     if (enabled) {
         EnsurePackLoaded();
+        // U2.3.2: prewarm the single persistent NGP1 worker stack strictly while clip is closed
+        // (before Jukebox, reader metadata, or any slab allocation) so it lands at the PSRAM edge.
+        if (!sync_prime_ && ManifestHasPairedScene()) {
+            if (!paired_streamer_.EnsureWorkerStarted()) {
+                std::snprintf(last_err_, sizeof(last_err_), "%s",
+                              paired_streamer_.LastError()[0] ? paired_streamer_.LastError() : "ngp1_worker_prewarm_fail");
+            }
+        }
         if (v2_canvas_) {
             // Keep v2_canvas_ visible (transparent) for the whole V2-enabled session so
             // per-scene close never triggers a full 466x466 LVGL invalidation.
@@ -428,6 +521,12 @@ void GraphicsV2Compositor::SetEnabledPools(bool enabled) {
         l2_.streamer.FreePool();
         l3_.streamer.FreePool();
         paired_streamer_.FreePool();
+        FreeFallbackBuf(l2_.fallback_buf);
+        FreeFallbackBuf(l3_.fallback_buf);
+        l2_.fallback_buf = nullptr;
+        l3_.fallback_buf = nullptr;
+        l2_.fallback_cap = 0U;
+        l3_.fallback_cap = 0U;
     }
 }
 
@@ -1074,7 +1173,7 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
             l2_ready_us = next_p.ready_us;
             // Update both layer views atomically before releasing the prior pair slot.
             auto apply_pair_layer = [&](LayerSlot& slot, bool has_layer,
-                                        const uint8_t* ptr, uint32_t len, uint16_t w, uint16_t h,
+                                        const uint8_t* ptr, const uint32_t* row_sigs, uint32_t len, uint16_t w, uint16_t h,
                                         uint16_t nzx1, uint16_t nzy1, uint16_t nzx2, uint16_t nzy2, bool nzv) -> bool {
                 if (!slot.active || !has_layer || !ptr) return false;
                 const auto& c = slot.timing;
@@ -1131,7 +1230,8 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                     const int32_t ux2 = (slot.nz_valid && nzv) ? std::max<int32_t>(slot.nz_x2, nzx2) : (slot.nz_valid ? slot.nz_x2 : nzx2);
                     const int32_t uy2 = (slot.nz_valid && nzv) ? std::max<int32_t>(slot.nz_y2, nzy2) : (slot.nz_valid ? slot.nz_y2 : nzy2);
                     lv_area_t local_bands[2]{};
-                    const size_t nb = ComputeRgb565A8DiffBands(slot.draw_data, ptr, w, h, ux1, uy1, ux2, uy2, local_bands);
+                    const size_t nb = ComputeRgb565A8DiffBands(slot.draw_data, ptr, w, h, ux1, uy1, ux2, uy2,
+                                                              local_bands, slot.draw_row_sigs, row_sigs);
                     for (size_t i = 0U; i < nb; ++i) {
                         inv_bands[i] = lv_area_t{px + local_bands[i].x1, py + local_bands[i].y1,
                                                  px + local_bands[i].x2, py + local_bands[i].y2};
@@ -1145,6 +1245,7 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                     inv_band_count = 1U;
                 }
                 slot.draw_data = ptr;
+                slot.draw_row_sigs = row_sigs;
                 slot.draw_data_len = len;
                 slot.draw_w = w;
                 slot.draw_h = h;
@@ -1160,10 +1261,10 @@ void GraphicsV2Compositor::UpdateScene(uint32_t elapsed_ms, uint32_t generation,
                 for (size_t i = 0U; i < inv_band_count; ++i) InvalidateScreenArea(inv_bands[i]);
                 return true;
             };
-            l2_disp = apply_pair_layer(l2_, true, next_p.l2_data, next_p.l2_len, next_p.l2_w, next_p.l2_h,
+            l2_disp = apply_pair_layer(l2_, true, next_p.l2_data, next_p.l2_row_sigs, next_p.l2_len, next_p.l2_w, next_p.l2_h,
                                        next_p.l2_nz_x1, next_p.l2_nz_y1, next_p.l2_nz_x2, next_p.l2_nz_y2, next_p.l2_nz_valid);
             if (l3_.active && next_p.has_l3) {
-                l3_disp = apply_pair_layer(l3_, true, next_p.l3_data, next_p.l3_len, next_p.l3_w, next_p.l3_h,
+                l3_disp = apply_pair_layer(l3_, true, next_p.l3_data, next_p.l3_row_sigs, next_p.l3_len, next_p.l3_w, next_p.l3_h,
                                            next_p.l3_nz_x1, next_p.l3_nz_y1, next_p.l3_nz_x2, next_p.l3_nz_y2, next_p.l3_nz_valid);
             }
             if (held_pair_.slot_idx >= 0) {
@@ -1276,6 +1377,7 @@ void GraphicsV2Compositor::RewindScene(uint32_t generation) {
 void GraphicsV2Compositor::CloseLayer(LayerSlot& slot, uint32_t generation, bool hard_hide) {
     slot.visible = false;
     slot.draw_data = nullptr;
+    slot.draw_row_sigs = nullptr;
     if (v2_canvas_ && hard_hide && slot.prev_drawn_valid) {
         InvalidateScreenArea(slot.prev_drawn_rect);
     }
@@ -1305,6 +1407,11 @@ void GraphicsV2Compositor::CancelScene(uint32_t generation, bool hard_hide) {
     paired_streamer_.CloseClip(generation);
     CloseLayer(l2_, generation, hard_hide);
     CloseLayer(l3_, generation, hard_hide);
+    // U2.3.1: reclaim bulk PSRAM slot slabs immediately on stop/idle while keeping persistent
+    // worker tasks alive (worker_starts stays 1 across consecutive scenes).
+    paired_streamer_.FreeSlotBuffers();
+    l2_.streamer.FreeSlotBuffers();
+    l3_.streamer.FreeSlotBuffers();
 }
 
 // ==============================================================================
@@ -1404,7 +1511,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
     // Reuse one small buffer so task stack frame stays well under -Werror=frame-larger-than=1536.
     char buf[720]{};
     std::string out;
-    out.reserve(2816);
+    out.reserve(3200);
     std::snprintf(buf, sizeof(buf),
                   "{\"enabled\":%s,\"state\":\"%s\",\"scene\":\"%s\",\"source\":\"%s\","
                   "\"pack_revision\":\"%s\",\"pack_slot\":\"%s\",\"paired_mode\":%s,\"fps_cap\":%lu,\"worker_prio\":%lu,\"ring_slots\":%lu,\"ring_slots_cfg\":%lu,"
@@ -1547,7 +1654,7 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   "\"l3_seek_avg_us\":%lu,\"l3_seek_max_us\":%lu,\"l3_read_avg_us\":%lu,\"l3_read_max_us\":%lu,"
                   "\"l3_dec_avg_us\":%lu,\"l3_dec_max_us\":%lu,"
                   "\"l3_crc_avg_us\":%lu,\"l3_crc_max_us\":%lu,\"l3_mtx_wait_avg_us\":%lu,\"l3_mtx_wait_max_us\":%lu,"
-                  "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"l3_q_wait_avg_us\":%lu,\"l3_q_wait_max_us\":%lu,\"l3_worker_starts\":%lu,\"last_error\":\"%s\"}",
+                  "\"l3_mtx_hold_avg_us\":%lu,\"l3_mtx_hold_max_us\":%lu,\"l3_q_wait_avg_us\":%lu,\"l3_q_wait_max_us\":%lu,\"l3_worker_starts\":%lu,",
                   static_cast<unsigned long>(s3.frames_decoded),
                   static_cast<unsigned long>(s3.frames_displayed),
                   static_cast<unsigned long>(s3.frames_skipped),
@@ -1571,7 +1678,31 @@ std::string GraphicsV2Runtime::StatusJson(uint32_t music_drops, const DisplayRen
                   static_cast<unsigned long>(s3.mtx_hold_max_us),
                   static_cast<unsigned long>(s3.q_wait_avg_us),
                   static_cast<unsigned long>(s3.q_wait_max_us),
-                  static_cast<unsigned long>(s3.worker_starts),
+                  static_cast<unsigned long>(s3.worker_starts));
+    out += buf;
+    const auto at = compositor_.GetPairedAllocTrace();
+    std::snprintf(buf, sizeof(buf),
+                  "\"u232_slab_b\":%lu,\"u232_wrk_psram\":%s,\"u232_wrk_before_slab\":%s,\"u232_wrk_idle_free\":%s,"
+                  "\"u232_wrk_pre_free\":%lu,\"u232_wrk_pre_lg\":%lu,\"u232_wrk_post_free\":%lu,\"u232_wrk_post_lg\":%lu,"
+                  "\"u232_slab_pre_free\":%lu,\"u232_slab_pre_lg\":%lu,\"u232_slab_post_free\":%lu,\"u232_slab_post_lg\":%lu,"
+                  "\"u232_rdr_post_free\":%lu,\"u232_rdr_post_lg\":%lu,\"u232_stop_post_free\":%lu,\"u232_stop_post_lg\":%lu,"
+                  "\"last_error\":\"%s\"}",
+                  static_cast<unsigned long>(at.slab_bytes),
+                  at.worker_stack_in_psram ? "true" : "false",
+                  at.worker_created_before_slab ? "true" : "false",
+                  at.worker_idle_before_free ? "true" : "false",
+                  static_cast<unsigned long>(at.worker_pre_free),
+                  static_cast<unsigned long>(at.worker_pre_largest),
+                  static_cast<unsigned long>(at.worker_post_free),
+                  static_cast<unsigned long>(at.worker_post_largest),
+                  static_cast<unsigned long>(at.slab_pre_free),
+                  static_cast<unsigned long>(at.slab_pre_largest),
+                  static_cast<unsigned long>(at.slab_post_free),
+                  static_cast<unsigned long>(at.slab_post_largest),
+                  static_cast<unsigned long>(at.reader_post_free),
+                  static_cast<unsigned long>(at.reader_post_largest),
+                  static_cast<unsigned long>(at.stop_post_free),
+                  static_cast<unsigned long>(at.stop_post_largest),
                   st.last_error);
     out += buf;
     return out;

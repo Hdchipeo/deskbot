@@ -40,6 +40,8 @@ public:
     deskbot::MusicDebugMetrics GetDebugMetrics() const;
     uint32_t GetStackHighWaterMark() const { return stack_hwm_.load(std::memory_order_acquire); }
     uint32_t GetRingDropCount() const { return ring_drops_.load(std::memory_order_acquire); }
+    uint32_t GetRingHighWater() const { return ring_hwm_.load(std::memory_order_acquire); }
+    void ResetRingHighWater() { ring_hwm_.store(0U, std::memory_order_release); }
     uint32_t GetDspAvgUs() const { return dsp_avg_us_.load(std::memory_order_acquire); }
     uint32_t TakeDspMaxUs() { return dsp_max_us_.exchange(0U, std::memory_order_acq_rel); }
     float GetLatestMicRms() const { return mic_rms_.load(std::memory_order_acquire); }
@@ -71,6 +73,7 @@ private:
     std::atomic<uint32_t> ring_head_{0};
     std::atomic<uint32_t> ring_tail_{0};
     std::atomic<uint32_t> ring_drops_{0};
+    std::atomic<uint32_t> ring_hwm_{0};
 
     std::atomic<bool> suspended_{false};
     std::atomic<bool> auto_detect_enabled_{true};

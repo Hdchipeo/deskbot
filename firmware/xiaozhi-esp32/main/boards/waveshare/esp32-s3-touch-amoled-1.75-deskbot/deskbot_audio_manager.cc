@@ -53,7 +53,8 @@ bool DeskbotAudioManager::Init(DeskbotAudioCodec* codec, DeskbotLcdDisplay* disp
         }
     }
 
-    // Core 1 prio 2: below audio_afe (3) & deskbot_motion (4), above lvgl_port (1).
+    // U3.4 v5: Core 1 prio 3 matches taskLVGL(3) so display/V2 never starves Jukebox or Foley
+    // audio decode, while staying below deskbot_motion(4), audio_output(4), and audio_input(8).
     // RunTaskLoop never writes to SPI flash/NVS, so PSRAM stack avoids 24 KB internal SRAM cost.
     BaseType_t ok = pdFAIL;
     sfx_stack_in_psram_ = false;
@@ -63,7 +64,7 @@ bool DeskbotAudioManager::Init(DeskbotAudioCodec* codec, DeskbotLcdDisplay* disp
         "deskbot_sfx",
         kSfxTaskStackBytes,
         this,
-        2,
+        3,
         &sfx_task_,
         1,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -73,7 +74,7 @@ bool DeskbotAudioManager::Init(DeskbotAudioCodec* codec, DeskbotLcdDisplay* disp
 #endif
     if (ok != pdPASS || sfx_task_ == nullptr) {
         ok = xTaskCreatePinnedToCore(
-            TaskEntry, "deskbot_sfx", kSfxTaskStackBytes, this, 2, &sfx_task_, 1);
+            TaskEntry, "deskbot_sfx", kSfxTaskStackBytes, this, 3, &sfx_task_, 1);
     }
     if (ok != pdPASS || sfx_task_ == nullptr) {
         ESP_LOGE(kTag, "Failed to create deskbot_sfx task");
