@@ -1,3 +1,26 @@
+# Nemo `2.6.0-nemo.30` SRAM/DMA Leak Fix & Fleet Rollout Gate (`HOLD` on `DB-004/002/003`)
+
+- **Date / Branch:** `2026-12-29T15:25+07:00` · `feat/nemo-direct-prod-v1`
+- **Full Report:** [Nemo_2_6_0_nemo_30_Leak_Fix_Cellular_Gate_and_Rollout_Report.md](docs/release/Nemo_2_6_0_nemo_30_Leak_Fix_Cellular_Gate_and_Rollout_Report.md)
+- **Root Cause Found & Fixed (ESP-IDF v6.0.2 Cross-Signed Cert Leak):**
+  - `nemo.28` leaked **`~196–204 B`/TLS** of internal SRAM/DMA (`T0=33,131 → T2=26,811 B`, `C1→C5=-1,800 B`) because `esp_crt_ca_cb_callback()` allocates `subject_raw.p` + RDN `oid.p`/`val.p` (`<=256 B` → internal DMA) with `raw.p==NULL`, and upstream `mbedtls_x509_crt_free()` only frees `raw.p` (`own_buffer=1`).
+  - `nemo.29` (`b3f135c3...`, `enabled=0`) was **stopped pre-flash** after Xtensa `CALL8` decoding caught same-TU bypass of `--wrap=mbedtls_x509_crt_free` in `x509_crt.c.obj`.
+  - **`2.6.0-nemo.30` (`deskbot_crt_leak_fix.c`):** wraps cross-TU `mbedtls_ssl_conf_ca_cb()` (`ZERO_BYPASS_VERIFIED=YES`, `esp_crt_bundle_attach → 0x4205c280`), repacking synthetic CA certs into one `mbedtls_calloc()` PSRAM arena assigned to `raw.p`/`own_buffer=1`.
+- **Signed Active Candidate `2.6.0-nemo.30` (`pilot-p256`, `4,741,968 B`, `18%` free, `BINARY_PURITY=CLEAN`, `19/19` OTA security gates PASS, `enabled=0`, allowlist=`['deskbot-01']`):**
+  - `update.bin` SHA-256: **`065bb9a8c839fc07eb930b20eed25cf0e16e3a562a301ba25063aa4d921546c2`**
+  - DB-001 Cloud HTTPS OTA `28 → 30` over cellular (`bbea21d1`): **`valid / 100%`**, `suspend_seen=True`, `0` `EAGAIN`, `0` `Channel timeout`.
+  - **SRAM/DMA Convergence PASS:** `T0=33,675 B → T1=33,655 B (-20 B) → C1..C5=33,631..33,659 B (+28 B) → T2[1..4]=33,651 B` (**`0 B` drift across 4 consecutive 30s OTA polls**), `largest_dma=12,800 B` (floor `12,800 B`), `0` alloc failures, `d1_usage_vs_log_diff_sec=0`. *(Sample 5 `31,575 B` & `24 s` log entry were active wake `7259beb8_s1` + `wk_b5b1a_5`, bouncing back to `33,391 B` / `largest_dma=12,800 B`.)*
+- **Also Verified PASS:**
+  - Known-good rollback: **`2.6.0-nemo.25`** (`d7acadd4...`, ECDSA `pilot-p256` verified, D1 `enabled=0`) + customer resident `.18`/`.17`. Excluded `.26–.29`.
+  - Unattended `:8444` proxy recovery: `SIGKILL` `99422 → 8686` (`1.02 s`), DB-001 auto-reconnected `~5 s`, health `ok: true` (`cert 89.89 d`), **`:8080` PID `96146` preserved**, DDNS/TLS-renew/logrotate `status=0`.
+  - Verbatim sanitized `voice_route_sync_ack` captured via `wrangler tail` (`ok: true`, Direct primary + Tunnel secondary, `has_token: true`).
+- **Remaining `HOLD` Items Before `DB-004 → DB-002 → DB-003` (`nemo-25..30` ALL `enabled=0`, deny file absent):**
+  1. Re-run short post-reboot `nemo.30` check on **`iP Chót nè 👀`** (absent during `task-1764` reboot, so `.30` ran on `Minh Tam` hairpin; `.28` already proved `independent_external_cellular` `peer_sha16=956514e781957d5c`).
+  2. **`DB-004`**=`18` (`mode=xiaozhi`, `claimed=1`, **`poll_age_min=28.6`** > `15 m`) · **`DB-002`**=`17` (`poll_age_min=1.7`, **`claimed=0`**) · **`DB-003`**=`18` (`claimed=1`, **`poll_age_min=1,293.9`**).
+- **Tóm tắt tiếng Việt:** Đã tìm ra và sửa tận gốc lỗi **rò rỉ `~196–204 B`/TLS** do ESP-IDF v6.0.2 (`esp_crt_ca_cb_callback`) trên **`2.6.0-nemo.30`** (`ZERO_BYPASS_VERIFIED=YES`), không flash `.29` (bị bypass `CALL8`). OTA DB-001 `28 → 30` **`valid/100%`**, **`0 B` leak qua 4 lần poll OTA 30s** (`33,651 B` phẳng, `largest_dma=12,800 B` phẳng, `C1→C5=+28 B`, `0` lỗi cấp phát), `launchd` tự bật lại proxy `:8444` trong `1.02s` (không đụng `:8080` `PID 96146`), đã có `voice_route_sync_ack` nguyên văn và rollback `.25`. **Giữ `HOLD` với `DB-004/002/003`** (`nemo-30` `enabled=0`) chờ: (1) bật hotspot `iP Chót nè 👀` xác nhận lại `nemo.30` sau reboot, (2) bật nguồn/Wi-Fi `DB-004` (`poll_age<=15m`) để OTA **`DB-004` trước**, rồi mới tới `DB-002` (cần claim) và `DB-003` (cần online).
+
+---
+
 # Nemo `2.6.0-nemo.28` Direct Prod Full-Gate & Rollout Status (`HOLD` on Fleet OTA)
 
 - **Date / Branch:** `2026-12-29T14:12+07:00` · `feat/nemo-direct-prod-v1`

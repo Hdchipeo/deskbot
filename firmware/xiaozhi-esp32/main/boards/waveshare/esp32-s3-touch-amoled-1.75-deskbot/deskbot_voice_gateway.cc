@@ -205,6 +205,7 @@ public:
                 route_selector_.OnPrimarySuccess();
                 UpdateRuntimeStats(policy_, esp_timer_get_time());
                 UpdateRouteStats(route_selector_, esp_timer_get_time());
+                ESP_LOGI(kTag, "Opened Nemo Primary Direct channel (preconnect)");
                 return true;
             }
             primary_->ReleaseIdleResources();
@@ -230,6 +231,7 @@ public:
                 const int64_t ok_us = esp_timer_get_time();
                 route_selector_.OnSecondarySuccess(ok_us);
                 UpdateRouteStats(route_selector_, ok_us);
+                ESP_LOGI(kTag, "Opened Nemo Secondary Tunnel channel (preconnect)");
                 return true;
             }
             secondary_->ReleaseIdleResources();
