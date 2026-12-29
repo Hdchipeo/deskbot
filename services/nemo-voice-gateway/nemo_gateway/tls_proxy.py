@@ -116,6 +116,7 @@ class ProxyConfig:
     idle_timeout_s: float = 0.0
     expiry_file: str = ''
     bind_retry_s: float = 0.0
+    deny_devices_file: str = ''
 
     @staticmethod
     def from_env() -> 'ProxyConfig':
@@ -135,7 +136,41 @@ class ProxyConfig:
             idle_timeout_s=max(0.0, float(os.environ.get('NEMO_PROXY_IDLE_TIMEOUT_S', '0'))),
             expiry_file=os.environ.get('NEMO_PROXY_EXPIRY_FILE', '').strip(),
             bind_retry_s=max(0.0, min(300.0, float(os.environ.get('NEMO_PROXY_BIND_RETRY_S', '0')))),
+            deny_devices_file=os.environ.get('NEMO_PROXY_DENY_DEVICES_FILE', '').strip(),
         )
+
+
+def _load_denied_devices(path: str) -> set[str]:
+    """Load device IDs from an optional fault-injection deny file (empty if absent)."""
+    if not path:
+        return set()
+    p = Path(path)
+    if not p.is_file():
+        return set()
+    try:
+        out = set()
+        for raw in p.read_text(encoding='utf-8').splitlines():
+            line = raw.strip().lower()
+            if line and not line.startswith('#'):
+                out.add(line)
+        return out
+    except Exception:
+        return set()
+
+
+def extract_device_id(raw_header: bytes) -> str:
+    """Extract normalized X-Nemo-Device-Id header without logging secrets."""
+    try:
+        text = raw_header.decode('iso-8859-1')
+    except Exception:
+        return ''
+    for line in text.split('\r\n')[1:]:
+        if ':' not in line:
+            continue
+        name, value = line.split(':', 1)
+        if name.strip().lower() == 'x-nemo-device-id':
+            return value.strip().lower()
+    return ''
 
 
 def build_ssl_context(cert_path: str, key_path: str) -> ssl.SSLContext:
@@ -233,19 +268,33 @@ class TlsWebSocketProxy:
         self._expired_event = asyncio.Event()
         self._expiry_task: asyncio.Task | None = None
         self._active_writers: set[asyncio.StreamWriter] = set()
+        self._writer_devices: dict[asyncio.StreamWriter, str] = {}
 
     def is_expired(self) -> bool:
         return self._expires_at is not None and time.time() >= self._expires_at
 
     def reload_cert(self) -> bool:
-        """Reload TLS cert/key in-place for zero-downtime certificate renewal."""
+        """Reload TLS cert/key in-place and enforce per-device fault-injection drops."""
+        ok = False
         try:
             self.ssl_ctx.load_cert_chain(certfile=self.cfg.cert_path, keyfile=self.cfg.key_path)
             log.info('reloaded TLS certificate from %s', self.cfg.cert_path)
-            return True
+            ok = True
         except Exception as exc:
             log.error('failed to reload TLS certificate (keeping active cert): %s', type(exc).__name__)
-            return False
+        denied = _load_denied_devices(self.cfg.deny_devices_file)
+        if denied:
+            closed_by_dev: dict[str, int] = {}
+            for writer, dev in list(self._writer_devices.items()):
+                if dev in denied:
+                    closed_by_dev[dev] = closed_by_dev.get(dev, 0) + 1
+                    try:
+                        writer.close()
+                    except Exception:
+                        pass
+            for dev, cnt in sorted(closed_by_dev.items()):
+                log.warning('fault_injected_closed_active device=%s count=%d', dev, cnt)
+        return ok
 
     def _allow_ip_rate(self, peer_ip: str, now: float) -> bool:
         limit = self.cfg.rate_limit_per_min
@@ -370,6 +419,7 @@ class TlsWebSocketProxy:
         if writer is None:
             return
         self._active_writers.discard(writer)
+        self._writer_devices.pop(writer, None)
         try:
             writer.close()
             await asyncio.wait_for(writer.wait_closed(), timeout=2.0)
@@ -497,6 +547,12 @@ class TlsWebSocketProxy:
                         await self._send_error(c_writer, status)
                         return
 
+                    device_id = extract_device_id(raw_hdr)
+                    if device_id and device_id in _load_denied_devices(self.cfg.deny_devices_file):
+                        outcome = 'denied:fault_injected'
+                        await self._send_error(c_writer, '503 Service Unavailable')
+                        return
+
                     up_t0 = time.monotonic()
                     try:
                         u_reader, up_writer = await asyncio.wait_for(
@@ -508,6 +564,9 @@ class TlsWebSocketProxy:
                         await self._send_error(c_writer, '502 Bad Gateway')
                         return
                     self._active_writers.add(up_writer)
+                    if device_id:
+                        self._writer_devices[c_writer] = device_id
+                        self._writer_devices[up_writer] = device_id
                     upstream_ms = (time.monotonic() - up_t0) * 1000.0
 
                     up_writer.write(raw_hdr)

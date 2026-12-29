@@ -29,6 +29,7 @@ import {
 } from "./studio_devices.mjs";
 import { authenticateUser, handleNemoApiRequest, verifyNemoWsAuth, releaseDeviceTransfer } from "./nemo_api.mjs";
 import {
+  buildVoiceGatewayRpcParams,
   handleAdminDeviceVoiceConfig,
   handleOwnerVoiceUsage,
   handleAdminVoicePolicy,
@@ -531,6 +532,13 @@ export class DeskbotSessionDO extends DurableObject {
     } catch {
       telemetry = null;
     }
+    let voiceRouteSyncAck = null;
+    try {
+      const rawAck = this._getMeta("last_voice_route_ack", "");
+      voiceRouteSyncAck = rawAck ? JSON.parse(rawAck) : null;
+    } catch {
+      voiceRouteSyncAck = null;
+    }
     return {
       device_id: this._getMeta("device_id"),
       online,
@@ -538,7 +546,49 @@ export class DeskbotSessionDO extends DurableObject {
       client_count: this._clientSockets().length,
       storage_mode: this.env.SD_STAGING ? "r2" : "do_sqlite",
       telemetry,
+      voice_route_sync_ack: voiceRouteSyncAck,
     };
+  }
+
+  async _syncDeviceVoiceRouteIfNeeded(ws, session) {
+    if (this._getMeta("voice_route_sync_session") === session) return;
+    this._setMeta("voice_route_sync_session", session);
+    if (!this.env.NEMO_DB) return;
+    const deviceId = this._getMeta("device_id");
+    if (!deviceId) return;
+    try {
+      const cfg = await this.env.NEMO_DB
+        .prepare("SELECT * FROM device_voice_configs WHERE device_id=?")
+        .bind(deviceId)
+        .first();
+      if (!cfg || cfg.mode !== "nemo_pilot" || typeof cfg.ws_url_override !== "string" || !cfg.ws_url_override) {
+        return;
+      }
+      const { rpcParams } = await buildVoiceGatewayRpcParams(this.env, this.env.NEMO_DB, deviceId, cfg);
+      if (!rpcParams || session !== this._getMeta("session") || !(await this._authorizedSocket(ws))) {
+        return;
+      }
+      const reqId = "vrs_" + crypto.randomUUID();
+      this._setMeta("voice_route_sync_req_id", reqId);
+      ws.send(JSON.stringify({
+        type: "rpc",
+        cmd: "voice_gateway_config",
+        params: rpcParams,
+        device_id: deviceId,
+        req_id: reqId,
+      }));
+      logEvent("info", "voice_route_sync_sent", {
+        deviceId,
+        reqId,
+        url: rpcParams.url,
+        secondary_url: rpcParams.secondary_url || "",
+      });
+    } catch (err) {
+      logEvent("warn", "voice_route_sync_failed", {
+        deviceId,
+        error: String(err?.message || err),
+      });
+    }
   }
 
   async getStudioPresence(keyVersion, includeTelemetry = false) {
@@ -883,6 +933,31 @@ export class DeskbotSessionDO extends DurableObject {
     const ack = frame.type === "sd_pull_ack";
     const key = ack ? frame.file_id : frame.req_id;
     if (typeof key !== "string") return;
+    if (!ack && frame.type === "rpc_reply" && key === this._getMeta("voice_route_sync_req_id")) {
+      let data = frame.data;
+      if (typeof data === "string") {
+        try { data = JSON.parse(data); } catch { data = null; }
+      }
+      const safe = data && typeof data === "object" ? data : {};
+      const summary = {
+        ok: Boolean(frame.ok),
+        url: typeof safe.url === "string" ? safe.url : null,
+        secondary_url: typeof safe.secondary_url === "string" ? safe.secondary_url : null,
+        has_token: Boolean(safe.has_token),
+        active_route: typeof safe.active_route === "string" ? safe.active_route : null,
+        active_transport: typeof safe.active_transport === "string" ? safe.active_transport : null,
+        secondary_failover_count: Number.isFinite(safe.secondary_failover_count) ? safe.secondary_failover_count : null,
+        fallback_count: Number.isFinite(safe.fallback_count) ? safe.fallback_count : null,
+        error: frame.error || null,
+        ts: new Date().toISOString(),
+      };
+      this._setMeta("last_voice_route_ack", JSON.stringify(summary));
+      logEvent("info", "voice_route_sync_ack", {
+        deviceId: this._getMeta("device_id"),
+        ...summary,
+      });
+      return;
+    }
     const sql = this.ctx.storage.sql;
     const route = sql.exec(ack ?
       "SELECT * FROM rpc_routes WHERE file_id=? AND expires>?" :
@@ -993,6 +1068,7 @@ export class DeskbotSessionDO extends DurableObject {
             } catch {}
           }
         }
+        await this._syncDeviceVoiceRouteIfNeeded(ws, session);
       }
       if (parsed.type === "rpc_reply" || parsed.type === "sd_pull_ack") {
         return this._routeReply(parsed);

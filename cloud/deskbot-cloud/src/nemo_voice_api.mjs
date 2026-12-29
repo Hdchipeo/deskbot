@@ -296,7 +296,25 @@ export async function buildVoiceGatewayRpcParams(env, db, deviceId, next) {
       deviceId,
       next.token_version ?? 1,
     );
-    const urls = resolveEffectiveDeviceUrls(next, policy);
+    let effective = next;
+    if (!Object.hasOwn(next, "ws_url_override") || !Object.hasOwn(next, "secondary_ws_url")) {
+      try {
+        const routeRow = await db
+          .prepare("SELECT ws_url_override, secondary_ws_url FROM device_voice_configs WHERE device_id=?")
+          .bind(deviceId)
+          .first();
+        if (routeRow) {
+          effective = {
+            ...next,
+            ws_url_override: routeRow.ws_url_override ?? null,
+            secondary_ws_url: routeRow.secondary_ws_url ?? null,
+          };
+        }
+      } catch {
+        // Pre-0015 schema fallback: keep global policy URL.
+      }
+    }
+    const urls = resolveEffectiveDeviceUrls(effective, policy);
     return {
       rpcParams: {
         action: "set",

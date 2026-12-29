@@ -686,3 +686,21 @@ test("0015 per-device direct route override leaves global fleet policy untouched
   assert.equal(d2Body.config.ws_url, "wss://voice.chotdiy.store/voice");
   assert.equal(d2Body.config.effective_secondary_ws_url, null);
 });
+
+test("buildVoiceGatewayRpcParams resolves D1 route overrides when omitted from next", async () => {
+  const { sqlite, env } = makeEnv();
+  const { buildVoiceGatewayRpcParams } = await import("../src/nemo_voice_api.mjs");
+  sqlite.exec(`
+    INSERT INTO device_voice_configs(device_id, mode, token_version, ws_url_override, secondary_ws_url)
+    VALUES ('deskbot-01', 'nemo_pilot', 1, 'wss://voice-direct.chotdiy.store:8444/voice', 'wss://voice.chotdiy.store/voice');
+  `);
+  const { rpcParams } = await buildVoiceGatewayRpcParams(env, env.NEMO_DB, "deskbot-01", {
+    mode: "nemo_pilot",
+    token_version: 1,
+    wake_greeting_enabled: 1,
+  });
+  assert.equal(rpcParams.url, "wss://voice-direct.chotdiy.store:8444/voice");
+  assert.equal(rpcParams.secondary_url, "wss://voice.chotdiy.store/voice");
+  assert.equal(rpcParams.wake_greeting_enabled, true);
+  assert.equal(rpcParams.failover_threshold, 2);
+});

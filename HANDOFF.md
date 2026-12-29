@@ -1,3 +1,23 @@
+# Nemo `2.6.0-nemo.28` Direct Prod Full-Gate & Rollout Status (`HOLD` on Fleet OTA)
+
+- **Date / Branch:** `2026-12-29T14:12+07:00` · `feat/nemo-direct-prod-v1`
+- **Full Report:** [Nemo_2_6_0_nemo_28_Direct_Prod_Full_Gate_and_Rollout_Report.md](docs/release/Nemo_2_6_0_nemo_28_Direct_Prod_Full_Gate_and_Rollout_Report.md)
+- **Live Worker (100%):** **`4fc44cb7-6562-4c81-8f82-b0c16186af86`** (`181/181` Cloud tests, `20/20` binding diff `[]`, `7/7` live digests PASS; rollback pins `3c01d3d4` & `718af499`; D1 bookmark `000000fd-00000248-00005150-3b1904796e584cf407cd63faf752a9d4`). Fixed Voice Studio override push + DO connect-time route sync & sanitized ACK capture.
+- **Direct Proxy `:8444` (`PID 99422`):** Added `NEMO_PROXY_DENY_DEVICES_FILE` + `SIGHUP` per-device drop (`88/88` tests OK, 9 skipped; deny file absent). **Shared `:8080` Gateway (`PID 96146`) NEVER stopped.**
+- **Signed Firmware `2.6.0-nemo.28` (`pilot-p256`, `4,741,472 B`, `18%` free, `BINARY_PURITY=CLEAN`, `19/19` OTA security gates PASS, `enabled=0`):**
+  - `update.bin` SHA-256: **`0855017bff8a81d0b1bb3e3ed721d9d4ee9c4ec59c4866755057f641cde0ed02`**
+  - DB-001 Cloud HTTPS OTA `27 → 28` (`7351ce11`): **`valid / 100%`**, `suspend_seen=True`, `0` `EAGAIN`, `0` `Channel timeout`.
+  - **All 3 `nemo.27` hardware bugs fixed & verified:** (1) `SendHeartbeat()` idle recovery probe (`recovered_to_direct: true` in C & D, `resume_ack_ms=59 ms`), (2) `WebsocketProtocol::ReleaseIdleResources()` + stale socket release (**`minimal_sram_global_floor = 6,427 B`, +8.7× vs `739 B`**; `dma_largest_floor = 6,144 B`), (3) accurate `WKT` route labels (`nemo_pilot` vs `xiaozhi_fallback`).
+  - **Also PASS:** Both-routes-down → XiaoZhi (`open_ms=1402`, `spk_ms=7740`) → Direct recovery; **zero duplicate billing** (`voice_sessions_log` `83/83` = `1,696 s` == `voice_usage_daily`, `billing_diff_sec: 0`); **5-min idle `0 s`** / `11→13` pings / `0` `1006`; reboot persistence (`min_sram=12,127 B`).
+- **3 Remaining `HOLD` Items Before `DB-004 → DB-002 → DB-003` OTA (`nemo-25/26/27/28` ALL `enabled=0`):**
+  1. Re-run `nemo.28` on an **independent 4G/5G cellular hotspot** (run `task-1473` rejoined home Wi-Fi `Minh Tam` `192.168.1.9` hairpin after `13:48:25`; `nemo.27` had proved external cellular at `13:18:44`).
+  2. Verify post-burst SRAM/DMA convergence after 5× reconnects (`E1` dipped `free_sram 32,359 → 24,679 B`, `dma_largest 12,288 → 8,192 B` before auto-reconnecting on `conn=33`).
+  3. Capture verbatim `voice_route_sync_ack` JSON (`url`, `secondary_url`, `has_token`, `active_route`).
+- **Fleet State:** `DB-001`=`28` (`0.2m`) · `DB-004`=`18` (`0.5m`, `mode=xiaozhi`, **HOLD**) · `DB-002`=`17` (`836.2m`, unclaimed, **HOLD**) · `DB-003`=`18` (`1,223.1m`, **HOLD**).
+- **Tóm tắt tiếng Việt:** Đã vá Cloud (`4fc44cb7`), thêm fault-injection cô lập theo máy trên proxy `:8444` (không dừng `:8080` `PID 96146`), sửa 3 lỗi firmware và phát hành **`2.6.0-nemo.28`** (`19/19` security gates, OTA thật `27 → 28` `valid/100%`, sàn `min_sram` tăng **8,7×** lên `6,427 B`, tự phục hồi Direct **PASS**, both-routes-down → XiaoZhi → Direct **PASS**, nhãn `WKT` đúng, `billing_diff_sec=0`, 5 phút idle `0 s`). **Giữ `HOLD` với `DB-004/002/003`** (`nemo-28` đang `enabled=0`) để chạy lại 1 lượt `nemo.28` trên hotspot 4G/5G độc lập (lượt vừa rồi dính Wi-Fi nhà `Minh Tam`), xác nhận hội tụ `free_sram` sau burst reconnect, và ghi log nguyên văn JSON `voice_route_sync_ack`.
+
+---
+
 # Coordinated Production Control-Plane Cutover (`3c01d3d4`) & Web Handoff
 
 - **Date / Branch / Operator:** `2026-12-29T12:52+07:00` · `feat/nemo-direct-prod-v1` · Agent 1 (single deployment operator)

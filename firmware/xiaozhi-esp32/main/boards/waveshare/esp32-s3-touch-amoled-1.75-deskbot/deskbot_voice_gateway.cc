@@ -40,7 +40,14 @@ void UpdateRuntimeStats(const VoiceFallbackPolicy& policy, int64_t now_us) {
 void UpdateRouteStats(const VoiceRouteSelector& selector, int64_t now_us) {
     std::lock_guard<std::mutex> lock(g_state_mutex);
     g_runtime_stats.secondary_failover_count = selector.secondary_failover_count();
-    g_runtime_stats.active_route = VoiceRouteSelector::TierName(selector.active());
+    const auto tier = selector.active();
+    g_runtime_stats.active_route = VoiceRouteSelector::TierName(tier);
+    if (tier == VoiceRouteSelector::RouteTier::kPrimary ||
+        tier == VoiceRouteSelector::RouteTier::kSecondary) {
+        g_runtime_stats.active_transport = "nemo_pilot";
+    } else if (tier == VoiceRouteSelector::RouteTier::kTertiary) {
+        g_runtime_stats.active_transport = "xiaozhi";
+    }
     g_runtime_stats.in_cooldown = !selector.ShouldAttemptPrimary(now_us);
 }
 
@@ -200,6 +207,7 @@ public:
                 UpdateRouteStats(route_selector_, esp_timer_get_time());
                 return true;
             }
+            primary_->ReleaseIdleResources();
             if (!cancel_requested_.load(std::memory_order_acquire)) {
                 const int64_t fail_us = esp_timer_get_time();
                 route_selector_.OnPrimaryFailure(fail_us);
@@ -217,20 +225,32 @@ public:
                     active_ = secondary_.get();
                     SyncMetadataFromLocked(active_);
                     last_open_metrics_ = secondary_->GetLastOpenMetrics();
-                    last_open_metrics_.used_fallback = true;
+                    last_open_metrics_.used_fallback = false;
                 }
                 const int64_t ok_us = esp_timer_get_time();
                 route_selector_.OnSecondarySuccess(ok_us);
                 UpdateRouteStats(route_selector_, ok_us);
                 return true;
             }
+            secondary_->ReleaseIdleResources();
         }
         return false;
     }
 
     bool SendHeartbeat() override {
         Protocol* target = ActivePtr();
-        return target != nullptr && target->SendHeartbeat();
+        if (target == nullptr) {
+            return false;
+        }
+        const int64_t now_us = esp_timer_get_time();
+        if (primary_ != nullptr && target == secondary_.get() &&
+            route_selector_.ShouldProbePrimary(now_us, true)) {
+            ESP_LOGI(kTag, "Idle recovery probe: switching Secondary Tunnel -> Primary Direct");
+            CloseAudioChannel(false);
+            secondary_->ReleaseIdleResources();
+            return false;
+        }
+        return target->SendHeartbeat();
     }
 
     bool server_instant_connect() const override {
@@ -272,6 +292,7 @@ public:
                          static_cast<long>((esp_timer_get_time() - open_t0_us) / 1000LL));
                 return true;
             }
+            primary_->ReleaseIdleResources();
             if (cancel_requested_.load(std::memory_order_acquire)) {
                 ESP_LOGI(kTag, "Primary open cancelled; skipping fallback");
                 return false;
@@ -298,7 +319,7 @@ public:
                     active_ = secondary_.get();
                     SyncMetadataFromLocked(active_);
                     last_open_metrics_ = secondary_->GetLastOpenMetrics();
-                    last_open_metrics_.used_fallback = true;
+                    last_open_metrics_.used_fallback = false;
                     last_open_metrics_.fallback_ms =
                         static_cast<int32_t>((sec_done_us - sec_t0_us) / 1000LL);
                 }
@@ -308,6 +329,7 @@ public:
                          static_cast<long>((sec_done_us - sec_t0_us) / 1000LL));
                 return true;
             }
+            secondary_->ReleaseIdleResources();
             ESP_LOGW(kTag, "Nemo Secondary Tunnel unavailable (fallback=%d)",
                      cfg_.fallback_to_xiaozhi ? 1 : 0);
         }
@@ -335,7 +357,9 @@ public:
                     static_cast<int32_t>((fb_done_us - fb_t0_us) / 1000LL);
             }
             policy_.OnFallbackSuccess();
+            route_selector_.OnTertiarySuccess();
             UpdateRuntimeStats(policy_, fb_done_us);
+            UpdateRouteStats(route_selector_, fb_done_us);
             ESP_LOGI(kTag, "Opened XiaoZhi fallback channel (open_ms=%ld, total_ms=%ld)",
                      static_cast<long>((fb_done_us - fb_t0_us) / 1000LL),
                      static_cast<long>((fb_done_us - open_t0_us) / 1000LL));

@@ -319,6 +319,16 @@ void WebsocketProtocol::CloseAudioChannel(bool send_goodbye) {
     NotifyAudioChannelClosedOnce();
 }
 
+void WebsocketProtocol::ReleaseIdleResources() {
+    close_gate_.ClearScheduledClose();
+    resume_ack_pending_.store(false, std::memory_order_release);
+    auto ws = TakeWebSocket();
+    if (ws && ws->IsConnected() && !error_occurred_) {
+        ws->Close();
+    }
+    ws.reset();
+}
+
 bool WebsocketProtocol::OpenAudioChannel() {
     owner_task_.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
     if (!config_preloaded_) {
@@ -380,6 +390,15 @@ bool WebsocketProtocol::OpenAudioChannel() {
                 std::memcpy(ip_bytes, resolved->h_addr_list[0], 4U);
                 dns_cache_.Store(host.c_str(), ip_bytes, dns_t1_us);
             }
+        }
+    }
+
+    // Release any stale disconnected socket before allocating a new WebSocket/EspSsl
+    // so two TLS stacks can never overlap in internal SRAM/DMA during reconnects.
+    {
+        auto stale_ws = TakeWebSocket();
+        if (stale_ws != nullptr) {
+            stale_ws.reset();
         }
     }
 

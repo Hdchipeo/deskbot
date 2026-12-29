@@ -544,3 +544,30 @@ test("explicit XiaoZhi mode switch uses CAS, pushes RPC, and suppresses stale Ge
   assert.equal(pushes[1].params.fallback_to_xiaozhi, true);
   assert.match(pushes[1].params.token, /^nv1\.studio-bot-a\.1\./);
 });
+
+test("Voice Studio wake greeting toggle pushes Direct primary + Tunnel secondary override", async t => {
+  const f = await fixture(t);
+  f.sqlite.exec(`
+    UPDATE device_voice_configs
+    SET ws_url_override='wss://voice-direct.chotdiy.store:8444/voice',
+        secondary_ws_url='wss://voice.chotdiy.store/voice'
+    WHERE device_id='${A}';
+  `);
+  const pushes = [];
+  const pushRpc = async (cmd, params) => { pushes.push({ cmd, params }); return { pushed: true }; };
+  const { handleDeviceStudioConfig } = await import("../src/voice_studio.mjs");
+  const { buildVoiceGatewayRpcParams } = await import("../src/nemo_voice_api.mjs");
+  const device = { device_id: A, owner_user_id: "owner-a", ownership_version: 1 };
+
+  const res = await check(handleDeviceStudioConfig(
+    request(studio(A), "PATCH", { expected_config_version: 1, wake_greeting_enabled: true }, f.a),
+    f.env, device, pushRpc, buildVoiceGatewayRpcParams,
+  ));
+  assert.equal(res.wake_greeting_enabled, true);
+  assert.equal(pushes.length, 1);
+  assert.equal(pushes[0].cmd, "voice_gateway_config");
+  assert.equal(pushes[0].params.url, "wss://voice-direct.chotdiy.store:8444/voice");
+  assert.equal(pushes[0].params.secondary_url, "wss://voice.chotdiy.store/voice");
+  assert.equal(pushes[0].params.wake_greeting_enabled, true);
+  assert.match(pushes[0].params.token, /^nv1\.studio-bot-a\.1\./);
+});

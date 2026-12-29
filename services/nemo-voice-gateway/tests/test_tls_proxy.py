@@ -331,6 +331,77 @@ class TestTlsProxy(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_deny_devices_file_rejects_and_drops_only_target_device(self):
+        async def run():
+            async def upstream_handler(ws):
+                try:
+                    await ws.send('ready')
+                    async for msg in ws:
+                        await ws.send(f'echo:{msg}')
+                except websockets.exceptions.ConnectionClosed:
+                    pass
+
+            with tempfile.TemporaryDirectory() as td:
+                td_path = Path(td)
+                cert, key = _generate_self_signed_cert(td_path)
+                deny_file = td_path / 'deny.txt'
+                async with websockets.serve(upstream_handler, '127.0.0.1', 0) as upstream:
+                    up_port = upstream.sockets[0].getsockname()[1]
+                    cfg = ProxyConfig(
+                        host='127.0.0.1', port=0,
+                        upstream_host='127.0.0.1', upstream_port=up_port,
+                        cert_path=str(cert), key_path=str(key),
+                        deny_devices_file=str(deny_file),
+                    )
+                    proxy = TlsWebSocketProxy(cfg)
+                    await proxy.start()
+                    p = proxy.bound_port
+                    c_ctx = ssl.create_default_context(cafile=str(cert))
+                    hdr_01 = {'X-Nemo-Device-Id': 'deskbot-01'}
+                    hdr_04 = {'X-Nemo-Device-Id': 'deskbot-04'}
+
+                    async with websockets.connect(
+                        f'wss://127.0.0.1:{p}/voice', ssl=c_ctx,
+                        additional_headers=hdr_01, ping_interval=None,
+                    ) as ws01, websockets.connect(
+                        f'wss://127.0.0.1:{p}/voice', ssl=c_ctx,
+                        additional_headers=hdr_04, ping_interval=None,
+                    ) as ws04:
+                        self.assertEqual(await ws01.recv(), 'ready')
+                        self.assertEqual(await ws04.recv(), 'ready')
+
+                        # Deny ONLY deskbot-01 and trigger reload_cert (SIGHUP handler).
+                        deny_file.write_text('deskbot-01\n', encoding='utf-8')
+                        self.assertTrue(proxy.reload_cert())
+
+                        with self.assertRaises(websockets.exceptions.ConnectionClosed):
+                            await asyncio.wait_for(ws01.recv(), timeout=2.0)
+
+                        # Unrelated device stays connected and functional.
+                        await ws04.send('alive')
+                        self.assertEqual(await asyncio.wait_for(ws04.recv(), timeout=2.0), 'echo:alive')
+
+                    # New connection from denied device receives 503.
+                    with self.assertRaises(Exception) as exc_ctx:
+                        async with websockets.connect(
+                            f'wss://127.0.0.1:{p}/voice', ssl=c_ctx,
+                            additional_headers=hdr_01, ping_interval=None,
+                        ):
+                            pass
+                    self.assertIn('503', str(exc_ctx.exception))
+
+                    # Removing deny file restores access immediately.
+                    deny_file.unlink()
+                    async with websockets.connect(
+                        f'wss://127.0.0.1:{p}/voice', ssl=c_ctx,
+                        additional_headers=hdr_01, ping_interval=None,
+                    ) as ws01_back:
+                        self.assertEqual(await ws01_back.recv(), 'ready')
+
+                    await proxy.close()
+
+        asyncio.run(run())
+
 
 if __name__ == '__main__':
     unittest.main()

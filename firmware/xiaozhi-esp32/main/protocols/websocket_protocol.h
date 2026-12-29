@@ -45,6 +45,7 @@ public:
     bool OpenAudioChannel() override;
     bool OpenPreconnectChannel() override;
     bool SendHeartbeat() override;
+    void ReleaseIdleResources() override;
     void CloseAudioChannel(bool send_goodbye = true) override;
     bool IsAudioChannelOpened() const override;
 
