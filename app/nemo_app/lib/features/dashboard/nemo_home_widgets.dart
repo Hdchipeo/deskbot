@@ -242,21 +242,22 @@ class NemoHomeHeroCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Product-first Nemo visual stage using approved original photograph.
+          // Product-first Nemo visual stage: genuine muted-loop clip with poster & reduced-motion fallback.
           Semantics(
             image: true,
             label: 'Ảnh sản phẩm robot $name',
             child: Container(
               height: imageHeight,
               color: c.subtleSurface,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.asset(
-                    DeskbotMedia.heroFor(
-                      width: MediaQuery.sizeOf(context).width,
-                      dark: Theme.of(context).brightness == Brightness.dark,
-                    ),
+              child: Builder(
+                builder: (context) {
+                  final reduceMotion = MediaQuery.disableAnimationsOf(context);
+                  final posterPath = DeskbotMedia.heroFor(
+                    width: MediaQuery.sizeOf(context).width,
+                    dark: Theme.of(context).brightness == Brightness.dark,
+                  );
+                  final poster = Image.asset(
+                    posterPath,
                     fit: BoxFit.cover,
                     alignment: const Alignment(0.0, -0.05),
                     excludeFromSemantics: true,
@@ -265,26 +266,44 @@ class NemoHomeHeroCard extends StatelessWidget {
                       fit: BoxFit.cover,
                       excludeFromSemantics: true,
                     ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 36,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            c.surface.withValues(alpha: 0.22),
-                          ],
+                  );
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (reduceMotion)
+                        poster
+                      else
+                        Image.asset(
+                          DeskbotMedia.heroLoop,
+                          fit: BoxFit.cover,
+                          alignment: const Alignment(0.0, -0.05),
+                          gaplessPlayback: true,
+                          excludeFromSemantics: true,
+                          frameBuilder: (_, child, frame, __) =>
+                              frame == null ? poster : child,
+                          errorBuilder: (_, __, ___) => poster,
+                        ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 36,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                c.surface.withValues(alpha: 0.22),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                ],
+                    ],
+                  );
+                },
               ),
             ),
           ),

@@ -159,9 +159,10 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // Redundant robot name removed from inner chat header.
+    // Redundant robot name removed from inner chat header; truthful online status shown.
     expect(find.text('Nemo Bàn'), findsNothing);
-    expect(find.text('Đang đồng bộ trực tiếp'), findsOneWidget);
+    expect(find.text('Trực tuyến'), findsOneWidget);
+    expect(find.text('Đang đồng bộ trực tiếp'), findsNothing);
 
     // Known wake prompt rendered as Vietnamese status pill, not English bubble.
     expect(find.text('Gọi ‘Nemo’ để đánh thức'), findsOneWidget);

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/media/deskbot_media.dart';
 import '../../core/theme/nemo_theme.dart';
 
 enum QuickStartGesture {
@@ -68,25 +69,54 @@ class _QuickStartIllustrationState extends State<QuickStartIllustration>
     super.dispose();
   }
 
+  String get _assetForGesture => switch (widget.gesture) {
+        QuickStartGesture.voice => DeskbotMedia.cardWakeRender,
+        QuickStartGesture.tap => DeskbotMedia.cardTapRender,
+        QuickStartGesture.doubleTap => DeskbotMedia.cardDoubleTapRender,
+        QuickStartGesture.swipe => DeskbotMedia.cardSwipeRender,
+        QuickStartGesture.pet => DeskbotMedia.cardTouchRender,
+      };
+
   @override
   Widget build(BuildContext context) {
     final c = context.nemoColors;
+    final reduced = _reducedMotion == true;
+    final artwork = Image.asset(
+      _assetForGesture,
+      fit: BoxFit.contain,
+      alignment: Alignment.center,
+      excludeFromSemantics: true,
+      errorBuilder: (_, __, ___) => CustomPaint(
+        painter: _GesturePainter(widget.gesture, _controller, reduced),
+      ),
+    );
     return Semantics(
       image: true,
       label: 'Minh họa ${widget.gesture.label.toLowerCase()}',
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: c.subtleSurface,
+          color: const Color(0xFFDCDCDE),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: c.border),
         ),
-        child: SizedBox(
-          height: 192,
-          width: double.infinity,
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: _GesturePainter(
-                  widget.gesture, _controller, _reducedMotion == true),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15),
+          child: SizedBox(
+            height: 192,
+            width: double.infinity,
+            child: RepaintBoundary(
+              child: reduced
+                  ? artwork
+                  : AnimatedBuilder(
+                      animation: _controller,
+                      builder: (_, child) {
+                        final t = Curves.easeOutCubic
+                            .transform(_controller.value.clamp(0.0, 1.0));
+                        final scale = 0.96 + 0.04 * (t == 0 ? 1.0 : t);
+                        return Transform.scale(scale: scale, child: child);
+                      },
+                      child: artwork,
+                    ),
             ),
           ),
         ),

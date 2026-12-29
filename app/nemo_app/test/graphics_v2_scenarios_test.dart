@@ -74,12 +74,31 @@ void main() {
     expect(ctrl.state.enabledIds.contains('s03_coding'), isFalse);
   });
 
-  testWidgets('ScenariosScreen switches cleanly between Library50 and Graphics V2', (tester) async {
+  testWidgets('ScenariosScreen hides Graphics V2 in consumer mode and preserves admin override', (tester) async {
     await tester.pumpWidget(
       const ProviderScope(
         child: MaterialApp(home: Scaffold(body: ScenariosScreen())),
       ),
     );
+    await tester.pumpAndSettle();
+
+    // Consumer mode completely hides unreleased Graphics V2 tabs & technical metadata.
+    expect(find.text('Graphics V2'), findsNothing);
+    expect(find.text('Library50'), findsNothing);
+    expect(find.textContaining('P5-F RC1'), findsNothing);
+    expect(find.textContaining('PSRAM'), findsNothing);
+    expect(find.textContaining('Foley'), findsNothing);
+    expect(find.text('V2: OFF'), findsNothing);
+
+    // Admin/dev preview override still accesses Graphics V2 cleanly.
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: ScenariosScreen(allowGraphicsV2Override: true)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Library50'), findsOneWidget);
     expect(find.text('Graphics V2'), findsOneWidget);
 

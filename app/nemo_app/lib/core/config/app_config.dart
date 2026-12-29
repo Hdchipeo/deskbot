@@ -63,4 +63,16 @@ class AppConfig {
   static const Duration receiveTimeout = Duration(seconds: 15);
   static const Duration rpcTimeout = Duration(seconds: 8);
   static const Duration wsHeartbeatInterval = Duration(seconds: 15);
+
+  /// Release gate for unreleased Graphics V2 consumer UI.
+  /// Both a release/admin flag AND device capability (`graphics_v2_enabled`)
+  /// are required before exposing Graphics V2 tabs or metadata.
+  static const bool graphicsV2ConsumerRelease = bool.fromEnvironment(
+    'NEMO_GRAPHICS_V2_RELEASE',
+    defaultValue: false,
+  );
+  static const bool graphicsV2AdminPreview = bool.fromEnvironment(
+    'NEMO_GRAPHICS_V2_ADMIN_PREVIEW',
+    defaultValue: false,
+  );
 }

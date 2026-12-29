@@ -164,6 +164,78 @@ def add_touch_arc_cue(mat, parent, front_y, center_z):
     return [arc, dot]
 
 
+def add_ring_cue(name, mat, parent, location, major_radius, minor_radius=0.0012):
+    bpy.ops.mesh.primitive_torus_add(
+        major_segments=40,
+        minor_segments=12,
+        major_radius=major_radius,
+        minor_radius=minor_radius,
+        location=location,
+        rotation=(math.pi * 0.5, 0.0, 0.0),
+    )
+    ring = bpy.context.active_object
+    ring.name = name
+    ring.data.materials.clear()
+    ring.data.materials.append(mat)
+    bpy.ops.object.shade_smooth()
+    ring.parent = parent
+    return ring
+
+
+def add_tap_cue(mat, parent, front_y, center_z):
+    y = front_y - 0.0035
+    x = -0.0086
+    ring = add_ring_cue("cue_tap_ring", mat, parent, (x, y, center_z), 0.0088, 0.0013)
+    dot = make_eye_shape("cue_tap_dot", mat, parent, (x, y, center_z), (0.0026, 0.0012, 0.0026))
+    return [ring, dot]
+
+
+def add_double_tap_cue(mat, parent, front_y, center_z):
+    y = front_y - 0.0035
+    z = center_z - 0.0065
+    inner = add_ring_cue("cue_dtap_inner", mat, parent, (0.0, y, z), 0.0068, 0.0012)
+    outer = add_ring_cue("cue_dtap_outer", mat, parent, (0.0, y, z), 0.0118, 0.0011)
+    dot = make_eye_shape("cue_dtap_dot", mat, parent, (0.0, y, z), (0.0024, 0.0012, 0.0024))
+    return [inner, outer, dot]
+
+
+def add_swipe_cue(mat, parent, front_y, center_z):
+    # Right-to-left horizontal swipe bar + arrowhead across lower display face
+    y = front_y - 0.0040
+    z = center_z - 0.0105
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=20,
+        radius=0.0015,
+        depth=0.026,
+        location=(0.001, y, z),
+        rotation=(0.0, math.pi * 0.5, 0.0),
+    )
+    shaft = bpy.context.active_object
+    shaft.name = "cue_swipe_shaft"
+    shaft.data.materials.clear()
+    shaft.data.materials.append(mat)
+    bpy.ops.object.shade_smooth()
+    shaft.parent = parent
+
+    bpy.ops.mesh.primitive_cone_add(
+        vertices=20,
+        radius1=0.0042,
+        radius2=0.0,
+        depth=0.0075,
+        location=(-0.0145, y, z),
+        rotation=(0.0, -math.pi * 0.5, 0.0),
+    )
+    head = bpy.context.active_object
+    head.name = "cue_swipe_head"
+    head.data.materials.clear()
+    head.data.materials.append(mat)
+    bpy.ops.object.shade_smooth()
+    head.parent = parent
+
+    dot = make_eye_shape("cue_swipe_start", mat, parent, (0.014, y, z), (0.0025, 0.0014, 0.0025))
+    return [shaft, head, dot]
+
+
 def add_voice_wave_cue(mat, parent, front_y, center_z):
     # Balanced 3-bar orange acoustic wave beside Nemo's head
     objs = []
@@ -325,6 +397,20 @@ def render_pose(filename, pan_deg, tilt_deg, eye_mode, cue_mode):
         make_rounded_rect_eye(
             "eye_right", mat_eye_cyan, head_empty, (0.0088, front_y, 0.0028), 0.0102, 0.0036, 0.0016
         )
+    elif eye_mode == "wink_left":
+        make_rounded_rect_eye(
+            "eye_left", mat_eye_cyan, head_empty, (-0.0088, front_y, eye_z), 0.0102, 0.0032, 0.0015
+        )
+        make_rounded_rect_eye(
+            "eye_right", mat_eye_cyan, head_empty, (0.0086, front_y, eye_z), 0.0098, 0.0114, 0.0030
+        )
+    elif eye_mode == "glance_left":
+        make_rounded_rect_eye(
+            "eye_left", mat_eye_cyan, head_empty, (-0.0108, front_y, eye_z), 0.0096, 0.0112, 0.0030
+        )
+        make_rounded_rect_eye(
+            "eye_right", mat_eye_cyan, head_empty, (0.0064, front_y, eye_z), 0.0096, 0.0112, 0.0030
+        )
     else:
         make_rounded_rect_eye(
             "eye_left", mat_eye_cyan, head_empty, (-0.0086, front_y, eye_z), 0.0098, 0.0114, 0.0030
@@ -337,6 +423,12 @@ def render_pose(filename, pan_deg, tilt_deg, eye_mode, cue_mode):
         add_touch_arc_cue(mat_accent_orange, head_empty, front_y, eye_z)
     elif cue_mode == "voice":
         add_voice_wave_cue(mat_accent_orange, head_empty, front_y, eye_z)
+    elif cue_mode == "tap":
+        add_tap_cue(mat_accent_orange, head_empty, front_y, eye_z)
+    elif cue_mode == "double_tap":
+        add_double_tap_cue(mat_accent_orange, head_empty, front_y, eye_z)
+    elif cue_mode == "swipe":
+        add_swipe_cue(mat_accent_orange, head_empty, front_y, eye_z)
 
     out_path = os.path.join(MASTER_DIR, filename)
     scene.render.filepath = out_path
@@ -345,9 +437,15 @@ def render_pose(filename, pan_deg, tilt_deg, eye_mode, cue_mode):
 
 
 def main():
-    render_pose("card_touch.png", pan_deg=-10.0, tilt_deg=11.0, eye_mode="happy", cue_mode="touch")
-    render_pose("card_wake_conversation.png", pan_deg=12.0, tilt_deg=6.0, eye_mode="awake", cue_mode="voice")
-    render_pose("card_rest.png", pan_deg=0.0, tilt_deg=-8.0, eye_mode="rest", cue_mode="none")
+    import sys
+    only_qs = "--only-quick-start" in sys.argv
+    if not only_qs:
+        render_pose("card_touch.png", pan_deg=-10.0, tilt_deg=11.0, eye_mode="happy", cue_mode="touch")
+        render_pose("card_wake_conversation.png", pan_deg=12.0, tilt_deg=6.0, eye_mode="awake", cue_mode="voice")
+        render_pose("card_rest.png", pan_deg=0.0, tilt_deg=-8.0, eye_mode="rest", cue_mode="none")
+    render_pose("card_tap.png", pan_deg=0.0, tilt_deg=3.0, eye_mode="wink_left", cue_mode="tap")
+    render_pose("card_double_tap.png", pan_deg=0.0, tilt_deg=2.0, eye_mode="awake", cue_mode="double_tap")
+    render_pose("card_swipe.png", pan_deg=-14.0, tilt_deg=2.0, eye_mode="glance_left", cue_mode="swipe")
 
 
 if __name__ == "__main__":

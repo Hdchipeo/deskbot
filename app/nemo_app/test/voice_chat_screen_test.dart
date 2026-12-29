@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -103,7 +104,8 @@ void main() {
     expect(find.text('Chào Nemo hôm nay thế nào?'), findsOneWidget);
     expect(find.text('Mình rất khỏe, cảm ơn bạn!'), findsOneWidget);
     expect(find.text('Đã ngắt lời'), findsOneWidget);
-    expect(find.text('Đang đồng bộ trực tiếp'), findsOneWidget);
+    expect(find.text('Trực tuyến'), findsOneWidget);
+    expect(find.text('Đang đồng bộ trực tiếp'), findsNothing);
   });
 
   testWidgets(
@@ -264,7 +266,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Hiện câu trả lời trên màn hình Nemo'));
+    // Desktop/TV icon removed from default composer; option preserved inside overflow menu.
+    expect(find.byIcon(CupertinoIcons.tv), findsNothing);
+    expect(find.byIcon(CupertinoIcons.tv_fill), findsNothing);
+    await tester.tap(find.byTooltip('Tùy chọn hội thoại'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hiện trên màn hình Nemo'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Chào Nemo nhé');
     await tester.pump();
     await tester.tap(find.bySemanticsLabel('Gửi tin nhắn'));

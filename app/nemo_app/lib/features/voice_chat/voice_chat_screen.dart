@@ -242,14 +242,12 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
 
     final syncColor = devState.ready
         ? colors.success
-        : (devState.wsState.name == 'connected'
-            ? colors.accent
-            : colors.textMuted);
+        : colors.textMuted;
     final syncLabel = devState.ready
-        ? 'Đang đồng bộ trực tiếp'
+        ? 'Trực tuyến'
         : (devState.wsState.name == 'connected'
-            ? 'Đồng bộ đám mây'
-            : 'Ngoại tuyến — vẫn chat được');
+            ? 'Robot ngoại tuyến'
+            : 'Ngoại tuyến');
 
     final canCompose = activeId != null && activeId.isNotEmpty;
     final canSend = canCompose && _hasDraft && !chatState.sending;
@@ -307,9 +305,34 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
                 icon: Icon(CupertinoIcons.ellipsis,
                     size: 20, color: colors.textSecondary),
                 onSelected: (value) {
-                  if (value == 'clear') _confirmClear();
+                  if (value == 'clear') {
+                    _confirmClear();
+                  } else if (value == 'show_on_robot') {
+                    ref
+                        .read(voiceChatControllerProvider.notifier)
+                        .toggleShowOnRobot();
+                  }
                 },
                 itemBuilder: (_) => [
+                  if (devState.ready)
+                    PopupMenuItem<String>(
+                      value: 'show_on_robot',
+                      child: Row(
+                        children: [
+                          Icon(
+                            chatState.showOnRobot
+                                ? CupertinoIcons.checkmark_circle_fill
+                                : CupertinoIcons.circle,
+                            size: 18,
+                            color: chatState.showOnRobot
+                                ? colors.accent
+                                : colors.textSecondary,
+                          ),
+                          const SizedBox(width: 10),
+                          const Text('Hiện trên màn hình Nemo'),
+                        ],
+                      ),
+                    ),
                   PopupMenuItem<String>(
                     value: 'clear',
                     enabled: chatState.messages.isNotEmpty && !chatState.clearing,
@@ -581,10 +604,10 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
           ),
         ),
 
-        // Interactive iMessage composer bar
+        // Interactive simplified iMessage composer bar
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           decoration: BoxDecoration(
             color: colors.surface,
             border: Border(top: BorderSide(color: colors.border, width: 0.7)),
@@ -592,23 +615,6 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (devState.ready)
-                IconButton(
-                  tooltip: 'Hiện câu trả lời trên màn hình Nemo',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => ref
-                      .read(voiceChatControllerProvider.notifier)
-                      .toggleShowOnRobot(),
-                  icon: Icon(
-                    chatState.showOnRobot
-                        ? CupertinoIcons.tv_fill
-                        : CupertinoIcons.tv,
-                    size: 21,
-                    color: chatState.showOnRobot
-                        ? colors.accent
-                        : colors.textSecondary,
-                  ),
-                ),
               Expanded(
                 child: Container(
                   decoration: BoxDecoration(

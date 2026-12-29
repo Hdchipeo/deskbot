@@ -161,7 +161,11 @@ void main() {
           .whereType<AssetImage>()
           .map((a) => a.assetName)
           .toSet();
-      expect(paths, contains(expectedHero));
+      // v1.1.1 renders muted hero-loop.webp (with responsive/dark poster fallback inside frameBuilder).
+      expect(
+        paths.contains(DeskbotMedia.heroLoop) || paths.contains(expectedHero),
+        isTrue,
+      );
       expect(paths, contains(DeskbotMedia.cardWakeRender));
       expect(paths, contains(DeskbotMedia.cardTouchRender));
       expect(paths, contains(DeskbotMedia.cardRestRender));

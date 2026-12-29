@@ -23,6 +23,8 @@ class DeskbotMedia {
   static const String heroPhotoSmall = 'assets/images/nemo/hero-small.webp';
   static const String heroPhoto = 'assets/images/nemo/hero.webp';
   static const String heroPhotoNight = 'assets/images/nemo/night.webp';
+  /// Genuine 8.0 s muted looping WebP clip cut from `chotdiy_web@134221e:demo-one.mp4`.
+  static const String heroLoop = 'assets/images/nemo/hero-loop.webp';
   static const String frontPhoto = 'assets/images/nemo/front.webp';
   static const String profilePhoto = 'assets/images/nemo/profile.webp';
 
@@ -31,6 +33,10 @@ class DeskbotMedia {
   static const String cardWakeRender =
       'assets/images/nemo/renders/card_wake_conversation.webp';
   static const String cardRestRender = 'assets/images/nemo/renders/card_rest.webp';
+  static const String cardTapRender = 'assets/images/nemo/renders/card_tap.webp';
+  static const String cardDoubleTapRender =
+      'assets/images/nemo/renders/card_double_tap.webp';
+  static const String cardSwipeRender = 'assets/images/nemo/renders/card_swipe.webp';
 
   static const String closeupPhoto = 'assets/images/deskbot/img_8026.webp';
   static const String companionPhoto = 'assets/images/deskbot/img_8034.webp';

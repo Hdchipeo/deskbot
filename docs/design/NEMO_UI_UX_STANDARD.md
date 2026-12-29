@@ -1,7 +1,7 @@
-# Nemo UI/UX Standard — v1.1
-- **Status:** Owner-approved polish baseline · 29 December 2026
-- **Source of approved changes:** `Nemo_UI_UX_Polish_Master_Plan_v1.1.md` (P0–P5)
-- **Previous version (provenance):** [`docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md`](history/NEMO_UI_UX_STANDARD_v1.0.md) (commits `94a75e6` / `6a8d47c`)
+# Nemo UI/UX Standard — v1.1.1
+- **Status:** Owner-approved live beta feedback polish · 30 December 2026
+- **Source of approved changes:** Owner live DB-001 beta review (`v1.1.1` polish + isolated `v1.2` English Reply Suggestions feature flag)
+- **Previous versions (provenance):** [`docs/design/history/NEMO_UI_UX_STANDARD_v1.1.md`](history/NEMO_UI_UX_STANDARD_v1.1.md) (`e1de0b1`) · [`docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md`](history/NEMO_UI_UX_STANDARD_v1.0.md) (`94a75e6` / `6a8d47c`)
 **Canonical repository destination:** `docs/design/NEMO_UI_UX_STANDARD.md`  
 **Applies to:** Nemo consumer Web/PWA, iOS and Android; shared Flutter design system. Admin/Deskbot Studio must preserve its own information architecture while reusing compatible primitives.  
 **Audience:** All engineering, design and coding agents.
@@ -134,6 +134,15 @@ These rules refine (and do not replace) the v1.0 tokens, navigation, and hardwar
 - **Authentic product visuals:** Use genuine Nemo photography or CAD-accurate 3D renders for Overview hero and supported interaction cards. Never depict generic fake robots or physical buttons that Nemo lacks. Keep neutral lighting, consistent framing, and localized native UI text rather than baked-in imagery text.
 - **Cross-platform visual evidence:** Component/widget tests alone do not pass the UI gate. Attach before/after screenshots at matching viewports across light/dark themes and large text scaling (plus safe area/keyboard checks where applicable), and clearly label fixture vs device vs production verification.
 
+## 9. v1.1.1 Live Beta Feedback Rules (Approved 2026-12-30)
+
+- **CAD-accurate 3D visuals everywhere in Quick Start & detail views:** Replace remaining 2D vector robot drawings in Quick Start / interaction detail sheets with matching Blender CAD renders derived from `sim/mujoco_sim/assets/meshes/` (red side accents, red base, rounded-rect cyan eyes, seamless shadow-catcher studio, zero fictitious buttons). Keep instructions concise, consistent, and physically accurate; keep 2D painter strictly as `errorBuilder` fallback only.
+- **Genuine muted-loop Hero with zero layout shift:** Overview hero may play a short (6–10 s) muted looping clip (`hero-loop.webp`) sourced exclusively from authentic Nemo video media (`chotdiy_web` / authorized Deskbot Drive). Must preserve fixed container height (zero CLS), display the static local poster (`heroFor`) until decoded or on error, and stay static when system reduced motion (`disableAnimations`) is enabled. Keep all robot status/action controls untouched.
+- **Hide unreleased Graphics V2 from consumer UI:** Never expose unreleased `Graphics V2` tabs, staging labels, `P5-F RC1`, `PSRAM`, or `Foley` technical metadata to consumer users unless **both** a production release/admin preview flag **and** explicit device capability (`graphics_v2_enabled == true`) allow it. Preserve `Library50` as default consumer experience and keep existing RBAC / admin preview controllers intact.
+- **Truthful chat online/offline status & simplified composer:** Display concise, truthful status (`"Trực tuyến"` / `"Robot ngoại tuyến"` / `"Ngoại tuyến"`) instead of live-sync jargon. Remove the desktop/monitor icon from the default composer row; preserve `"Hiện trên màn hình Nemo"` inside the header overflow menu when the robot is online without removing existing behavior.
+- **v1.2 Feature-Flagged English Reply Suggestions:** When enabled and the user is in an active English-learning conversation (last turn is finalized assistant English, not wake prompt, not sending/partial), render 2–3 short beginner-friendly (A1–A2) reply chips above the composer. Tapping fills an **editable draft** and **never auto-sends**. Zero extra chips in Vietnamese mode, zero fabricated personal facts, zero stale chips after a new user turn, and zero extra blocking network calls. Prefer structured provider `reply_suggestions` when available.
+
 ## Changelog
+- v1.1.1 (2026-12-30): Incorporated live DB-001 beta owner feedback: CAD 3D Quick Start/detail visuals, genuine muted-loop hero (`hero-loop.webp`) with poster & reduced-motion fallback, consumer hiding of unreleased Graphics V2, truthful chat online/offline status & simplified composer (display-on-robot moved to overflow menu), and v1.2 feature-flagged English Reply Suggestions contract. Archived v1.1 at `docs/design/history/NEMO_UI_UX_STANDARD_v1.1.md` (`e1de0b1`).
 - v1.1 (2026-12-29): Added approved consumer polish rules from `Nemo_UI_UX_Polish_Master_Plan_v1.1.md`: consumer-first simplicity under existing tokens, removal of consumer OTA/asset-pack sync controls, one primary action per section, truthful streaming/interruption/reduced-motion chat rules, authentic Nemo photography/CAD-accurate 3D visual rules, and mandatory cross-platform before/after visual evidence. Preserved v1.0 snapshot at `docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md` (`94a75e6` / `6a8d47c`).
 - v1.0 (2026-12-28): Owner-directed initial standard; references original Reachy-inspired visual tokens, new Nemo product-first Overview, Quick Start discovery, minimal Voice Studio with explicit XiaoZhi, accessibility, and agent design governance.

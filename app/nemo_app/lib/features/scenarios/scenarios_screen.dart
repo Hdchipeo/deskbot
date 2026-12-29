@@ -2,13 +2,19 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
 import 'graphics_v2_catalog.dart';
 import 'scenario_catalog.dart';
 
 class ScenariosScreen extends ConsumerStatefulWidget {
-  const ScenariosScreen({super.key});
+  const ScenariosScreen({super.key, this.allowGraphicsV2Override});
+
+  /// Optional override strictly for admin/dev previews and automated tests.
+  /// Consumer builds default to `false` unless both release/admin flag and
+  /// active device capability (`graphics_v2_enabled`) allow it.
+  final bool? allowGraphicsV2Override;
 
   @override
   ConsumerState<ScenariosScreen> createState() => _ScenariosScreenState();
@@ -99,7 +105,14 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final wsConnected = ref.watch(deviceControllerProvider.select((s) => s.ready));
+    final devState = ref.watch(deviceControllerProvider);
+    final wsConnected = devState.ready;
+    final activeDevice = devState.activeDevice;
+    final showGraphicsV2 = widget.allowGraphicsV2Override ??
+        ((AppConfig.graphicsV2ConsumerRelease ||
+                AppConfig.graphicsV2AdminPreview) &&
+            (activeDevice?.graphicsV2Enabled == true));
+    final effectiveMode = showGraphicsV2 ? _catalogMode : 0;
     final scState = ref.watch(scenariosControllerProvider);
     ref.listen<bool>(
       deviceControllerProvider.select((s) => s.ready),
@@ -138,32 +151,36 @@ class _ScenariosScreenState extends ConsumerState<ScenariosScreen> {
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-          child: SizedBox(
-            width: double.infinity,
-            child: CupertinoSlidingSegmentedControl<int>(
-              groupValue: _catalogMode,
-              children: const {
-                0: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Text('Library50', style: TextStyle(fontSize: 13)),
-                ),
-                1: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Text('Graphics V2', style: TextStyle(fontSize: 13)),
-                ),
-              },
-              onValueChanged: (v) {
-                if (v == null) return;
-                setState(() => _catalogMode = v);
-                final selectedId = ref.read(deviceControllerProvider.notifier).selectedId;
-                ref.read(graphicsV2ControllerProvider.notifier).bindDevice(selectedId);
-              },
+        if (showGraphicsV2)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: SizedBox(
+              width: double.infinity,
+              child: CupertinoSlidingSegmentedControl<int>(
+                groupValue: effectiveMode,
+                children: const {
+                  0: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Text('Library50', style: TextStyle(fontSize: 13)),
+                  ),
+                  1: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Text('Graphics V2', style: TextStyle(fontSize: 13)),
+                  ),
+                },
+                onValueChanged: (v) {
+                  if (v == null) return;
+                  setState(() => _catalogMode = v);
+                  final selectedId =
+                      ref.read(deviceControllerProvider.notifier).selectedId;
+                  ref
+                      .read(graphicsV2ControllerProvider.notifier)
+                      .bindDevice(selectedId);
+                },
+              ),
             ),
           ),
-        ),
-        if (_catalogMode == 1)
+        if (effectiveMode == 1)
           const Expanded(child: _GraphicsV2CatalogView())
         else ...[
         Padding(
