@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/nemo_models.dart';
 import '../../core/providers/app_providers.dart';
-import '../../core/services/audio_ota_sync.dart';
 import '../../core/theme/nemo_theme.dart';
 import 'schedule_controller.dart';
 
@@ -30,58 +29,6 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
 
   int _focusMinutes = 25;
   bool _importing = false;
-  bool _otaSyncing = false;
-  bool _otaCancelRequested = false;
-  AudioSyncProgress? _otaProgress;
-
-  Future<void> _syncRingtonesOta() async {
-    final deviceId = ref.read(deviceControllerProvider).activeDeviceId;
-    if (_otaSyncing || deviceId == null) return;
-    setState(() {
-      _otaSyncing = true;
-      _otaCancelRequested = false;
-      _otaProgress = null;
-    });
-    try {
-      final service = AudioOtaSyncService(
-        dio: ref.read(apiClientProvider).raw,
-        sendRpc: (cmd, {params, timeout}) => ref
-            .read(deviceControllerProvider.notifier)
-            .sendRpc(cmd, params: params ?? const {}, timeout: timeout),
-      );
-      final summary = await service.syncGroups(
-        deviceId: deviceId,
-        groups: const ['alarms', 'notify_flagship'],
-        bundleKey: 'ringtones',
-        pruneLegacyAlarms: true,
-        setDefaultRingtones: true,
-        isCancelled: () => _otaCancelRequested || !mounted,
-        onProgress: (p) {
-          if (mounted) setState(() => _otaProgress = p);
-        },
-      );
-      if (mounted) {
-        await ref.read(scheduleControllerProvider.notifier).loadSounds();
-        if (!mounted) return;
-        final msg = _otaCancelRequested
-            ? 'Đã dừng đồng bộ (${summary.synced}/${summary.total} file mới)'
-            : summary.failed == 0
-                ? 'Đã đồng bộ ${summary.synced} chuông mới (${summary.skipped} đã có, xóa ${summary.prunedCount} cũ)'
-                : 'Đồng bộ xong ${summary.synced}/${summary.total}, lỗi ${summary.failed} file (có thể bấm lại để tiếp tục)';
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(SnackBar(content: Text(msg)));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(SnackBar(content: Text('Lỗi đồng bộ nhạc chuông: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _otaSyncing = false);
-    }
-  }
 
   Future<void> _syncCalendar(bool reminders) async {
     final deviceId = ref.read(deviceControllerProvider).activeDeviceId;
@@ -414,254 +361,262 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
         }
       },
     );
+    final colors = context.nemoColors;
     final items = st.visibleItems;
 
     return Scaffold(
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: NemoTheme.obsidian,
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'TẬP TRUNG',
-                    style: NemoTheme.eyebrowStyle(
-                        dark: true, color: NemoTheme.accentHover),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          final ctrl = ref.read(scheduleControllerProvider.notifier);
+          await ctrl.load();
+          await ctrl.loadSounds();
+        },
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: NemoTheme.obsidian,
+                    borderRadius: BorderRadius.circular(24),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        width: 78,
-                        height: 78,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            SizedBox(
-                              width: 78,
-                              height: 78,
-                              child: CircularProgressIndicator(
-                                value: _focusMinutes / 60.0,
-                                strokeWidth: 6,
-                                backgroundColor: const Color(0xFF35353C),
-                                valueColor: const AlwaysStoppedAnimation<Color>(
-                                    NemoTheme.accentHover),
-                              ),
-                            ),
-                            Text(
-                              '${_focusMinutes}p',
-                              style: NemoTheme.monoStyle(
-                                size: 17,
-                                color: Colors.white,
-                                weight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
+                      Text(
+                        'TẬP TRUNG',
+                        style: NemoTheme.eyebrowStyle(
+                            dark: true, color: NemoTheme.accentHover),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Hẹn giờ tập trung nhanh',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15),
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [5, 15, 25, 45].map((m) {
-                                final selected = _focusMinutes == m;
-                                return ChoiceChip(
-                                  label: Text('${m}p'),
-                                  selected: selected,
-                                  selectedColor: NemoTheme.accent,
-                                  backgroundColor: const Color(0xFF1F222A),
-                                  side: BorderSide(
-                                    color: selected
-                                        ? NemoTheme.accent
-                                        : const Color(0xFF3F4452),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 78,
+                            height: 78,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                SizedBox(
+                                  width: 78,
+                                  height: 78,
+                                  child: CircularProgressIndicator(
+                                    value: _focusMinutes / 60.0,
+                                    strokeWidth: 6,
+                                    backgroundColor: const Color(0xFF35353C),
+                                    valueColor:
+                                        const AlwaysStoppedAnimation<Color>(
+                                            NemoTheme.accentHover),
                                   ),
-                                  labelStyle: TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: selected
-                                        ? NemoTheme.accentInk
-                                        : Colors.white,
+                                ),
+                                Text(
+                                  '${_focusMinutes}p',
+                                  style: NemoTheme.monoStyle(
+                                    size: 17,
+                                    color: Colors.white,
+                                    weight: FontWeight.w700,
                                   ),
-                                  onSelected: (_) =>
-                                      setState(() => _focusMinutes = m),
-                                );
-                              }).toList(),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          style: studioDarkCardButtonStyle(primary: true),
-                          onPressed: () => _startQuickTimer(_focusMinutes),
-                          child: const Text('Bắt đầu hẹn giờ'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        style: studioDarkCardButtonStyle(),
-                        onPressed: wsConnected
-                            ? () => ref
-                                .read(deviceControllerProvider.notifier)
-                                .sendRpc('alarm', params: {'action': 'dismiss'})
-                            : null,
-                        child: const Text('Tắt chuông'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Card(
-              child: ExpansionTile(
-                tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                leading: const Icon(CupertinoIcons.music_note_2,
-                    color: NemoTheme.accent, size: 20),
-                title: const Text(
-                  'Nhạc chuông & Âm lượng',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                ),
-                subtitle: Text(
-                  'Báo thức ${st.soundConfig.alarmVolumePct}% · Thông báo ${st.soundConfig.notifyVolumePct}%',
-                  style: const TextStyle(
-                      fontSize: 12, color: NemoTheme.inkMuted),
-                ),
-                children: [
-                  _SoundSettingRow(
-                    label: 'Chuông báo thức',
-                    value: st.soundConfig.alarmSound,
-                    options: st.alarmSounds,
-                    volumePct: st.soundConfig.alarmVolumePct,
-                    enabled: wsConnected && !st.savingSound,
-                    onChanged: (v) async {
-                      final ok = await ref
-                          .read(scheduleControllerProvider.notifier)
-                          .saveSoundConfig(
-                              st.soundConfig.copyWith(alarmSound: v));
-                      if (mounted && !ok) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Chưa lưu được chuông báo thức')),
-                        );
-                      }
-                    },
-                    onVolumeChanged: (vol) => ref
-                        .read(scheduleControllerProvider.notifier)
-                        .saveSoundConfig(
-                            st.soundConfig.copyWith(alarmVolumePct: vol)),
-                    onPreview: () => ref
-                        .read(scheduleControllerProvider.notifier)
-                        .previewSound(st.soundConfig.alarmSound,
-                            st.soundConfig.alarmVolumePct),
-                  ),
-                  const SizedBox(height: 12),
-                  _SoundSettingRow(
-                    label: 'Chuông thông báo & nhắc nhở',
-                    value: st.soundConfig.notifySound,
-                    options: st.notifySounds,
-                    volumePct: st.soundConfig.notifyVolumePct,
-                    enabled: wsConnected && !st.savingSound,
-                    onChanged: (v) async {
-                      final ok = await ref
-                          .read(scheduleControllerProvider.notifier)
-                          .saveSoundConfig(
-                              st.soundConfig.copyWith(notifySound: v));
-                      if (mounted && !ok) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Chưa lưu được chuông thông báo')),
-                        );
-                      }
-                    },
-                    onVolumeChanged: (vol) => ref
-                        .read(scheduleControllerProvider.notifier)
-                        .saveSoundConfig(
-                            st.soundConfig.copyWith(notifyVolumePct: vol)),
-                    onPreview: () => ref
-                        .read(scheduleControllerProvider.notifier)
-                        .previewSound(st.soundConfig.notifySound,
-                            st.soundConfig.notifyVolumePct),
-                  ),
-                  const Divider(height: 20),
-                  if (_otaSyncing && _otaProgress != null) ...[
-                    LinearProgressIndicator(
-                      value: _otaProgress!.total > 0
-                          ? _otaProgress!.fraction
-                          : null,
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${_otaProgress!.done}/${_otaProgress!.total} · ${_otaProgress!.currentLabel}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: NemoTheme.inkMuted,
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: () =>
-                              setState(() => _otaCancelRequested = true),
-                          child: const Text('Dừng'),
-                        ),
-                      ],
-                    ),
-                  ] else
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed:
-                            wsConnected && !_otaSyncing ? _syncRingtonesOta : null,
-                        icon: const Icon(CupertinoIcons.cloud_download, size: 18),
-                        label: const Text('Đồng bộ nhạc chuông mới (OTA)'),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Hẹn giờ tập trung nhanh',
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 15),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [5, 15, 25, 45].map((m) {
+                                    final selected = _focusMinutes == m;
+                                    return ChoiceChip(
+                                      label: Text('${m}p'),
+                                      selected: selected,
+                                      selectedColor: NemoTheme.accent,
+                                      backgroundColor: const Color(0xFF1F222A),
+                                      side: BorderSide(
+                                        color: selected
+                                            ? NemoTheme.accent
+                                            : const Color(0xFF3F4452),
+                                      ),
+                                      labelStyle: TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: selected
+                                            ? NemoTheme.accentInk
+                                            : Colors.white,
+                                      ),
+                                      onSelected: (_) =>
+                                          setState(() => _focusMinutes = m),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                ],
+                      const SizedBox(height: 12),
+                      if (MediaQuery.textScalerOf(context).scale(14) > 20)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            OutlinedButton(
+                              style: studioDarkCardButtonStyle(primary: true),
+                              onPressed: () => _startQuickTimer(_focusMinutes),
+                              child: const Text('Bắt đầu hẹn giờ'),
+                            ),
+                            const SizedBox(height: 8),
+                            OutlinedButton(
+                              style: studioDarkCardButtonStyle(),
+                              onPressed: wsConnected
+                                  ? () => ref
+                                      .read(deviceControllerProvider.notifier)
+                                      .sendRpc('alarm',
+                                          params: {'action': 'dismiss'})
+                                  : null,
+                              child: const Text('Tắt chuông'),
+                            ),
+                          ],
+                        )
+                      else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                style: studioDarkCardButtonStyle(primary: true),
+                                onPressed: () => _startQuickTimer(_focusMinutes),
+                                child: const Text('Bắt đầu hẹn giờ'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              style: studioDarkCardButtonStyle(),
+                              onPressed: wsConnected
+                                  ? () => ref
+                                      .read(deviceControllerProvider.notifier)
+                                      .sendRpc('alarm',
+                                          params: {'action': 'dismiss'})
+                                  : null,
+                              child: const Text('Tắt chuông'),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-          if (!kIsWeb &&
-              (defaultTargetPlatform == TargetPlatform.iOS ||
-                  defaultTargetPlatform == TargetPlatform.android))
-            Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                child: Row(children: [
-                  Expanded(
-                      child: OutlinedButton.icon(
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Card(
+                  child: ExpansionTile(
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    leading: Icon(CupertinoIcons.music_note_2,
+                        color: colors.accentText, size: 20),
+                    title: Text(
+                      'Nhạc chuông & Âm lượng',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: colors.textPrimary),
+                    ),
+                    subtitle: Text(
+                      'Báo thức ${st.soundConfig.alarmVolumePct}% · Thông báo ${st.soundConfig.notifyVolumePct}%',
+                      style: TextStyle(
+                          fontSize: 12, color: colors.textSecondary),
+                    ),
+                    children: [
+                      _SoundSettingRow(
+                        label: 'Chuông báo thức',
+                        value: st.soundConfig.alarmSound,
+                        options: st.alarmSounds,
+                        volumePct: st.soundConfig.alarmVolumePct,
+                        enabled: wsConnected && !st.savingSound,
+                        onChanged: (v) async {
+                          final ok = await ref
+                              .read(scheduleControllerProvider.notifier)
+                              .saveSoundConfig(
+                                  st.soundConfig.copyWith(alarmSound: v));
+                          if (mounted && !ok) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content:
+                                      Text('Chưa lưu được chuông báo thức')),
+                            );
+                          }
+                        },
+                        onVolumeChanged: (vol) => ref
+                            .read(scheduleControllerProvider.notifier)
+                            .saveSoundConfig(
+                                st.soundConfig.copyWith(alarmVolumePct: vol)),
+                        onPreview: () => ref
+                            .read(scheduleControllerProvider.notifier)
+                            .previewSound(st.soundConfig.alarmSound,
+                                st.soundConfig.alarmVolumePct),
+                      ),
+                      const SizedBox(height: 16),
+                      _SoundSettingRow(
+                        label: 'Chuông thông báo & nhắc nhở',
+                        value: st.soundConfig.notifySound,
+                        options: st.notifySounds,
+                        volumePct: st.soundConfig.notifyVolumePct,
+                        enabled: wsConnected && !st.savingSound,
+                        onChanged: (v) async {
+                          final ok = await ref
+                              .read(scheduleControllerProvider.notifier)
+                              .saveSoundConfig(
+                                  st.soundConfig.copyWith(notifySound: v));
+                          if (mounted && !ok) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content:
+                                      Text('Chưa lưu được chuông thông báo')),
+                            );
+                          }
+                        },
+                        onVolumeChanged: (vol) => ref
+                            .read(scheduleControllerProvider.notifier)
+                            .saveSoundConfig(
+                                st.soundConfig.copyWith(notifyVolumePct: vol)),
+                        onPreview: () => ref
+                            .read(scheduleControllerProvider.notifier)
+                            .previewSound(st.soundConfig.notifySound,
+                                st.soundConfig.notifyVolumePct),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (!kIsWeb &&
+                (defaultTargetPlatform == TargetPlatform.iOS ||
+                    defaultTargetPlatform == TargetPlatform.android))
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
                           onPressed: _importing || st.syncing
                               ? null
                               : () => _syncCalendar(false),
@@ -669,162 +624,174 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                           label: Text(
                               defaultTargetPlatform == TargetPlatform.iOS
                                   ? 'Lịch Apple / Google'
-                                  : 'Lịch Google'))),
-                  if (defaultTargetPlatform == TargetPlatform.iOS) ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                        child: OutlinedButton.icon(
+                                  : 'Lịch Google'),
+                        ),
+                      ),
+                      if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
                             onPressed: _importing || st.syncing
                                 ? null
                                 : () => _syncCalendar(true),
                             icon: const Icon(CupertinoIcons.checkmark_circle),
-                            label: const Text('Lời nhắc Apple'))),
-                  ],
-                ])),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: NemoTheme.surfaceSoft,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: NemoTheme.border),
-              ),
-              child: Row(
-                children: [
-                  _KindTabPill(
-                    label: 'Tất cả',
-                    selected: st.filterKind == null,
-                    onTap: () => ref
-                        .read(scheduleControllerProvider.notifier)
-                        .setFilter(null),
-                  ),
-                  ..._kindLabels.entries.map(
-                    (e) => _KindTabPill(
-                      label: e.value,
-                      selected: st.filterKind == e.key,
-                      onTap: () => ref
-                          .read(scheduleControllerProvider.notifier)
-                          .setFilter(e.key),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (st.loading || st.syncing)
-            const LinearProgressIndicator(color: NemoTheme.accent),
-          if (st.error != null)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(st.error!,
-                  style: const TextStyle(color: NemoTheme.danger)),
-            ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () async {
-                final ctrl = ref.read(scheduleControllerProvider.notifier);
-                await ctrl.load();
-                await ctrl.loadSounds();
-              },
-              child: items.isEmpty
-                  ? ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: const [
-                        SizedBox(height: 90),
-                        Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Text(
-                              'Chưa có lịch nào. Nhấn + để tạo báo thức, nhắc nhở hoặc thời khóa biểu.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: NemoTheme.inkMuted),
-                            ),
+                            label: const Text('Lời nhắc Apple'),
                           ),
                         ),
                       ],
-                    )
-                  : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 84),
-                    itemCount: items.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
-                    itemBuilder: (_, idx) {
-                      final item = items[idx];
-                      final label =
-                          item.payload['source_kind'] == 'apple_reminder'
-                              ? 'Lời nhắc'
-                              : _kindLabels[item.kind] ?? item.kindWireName;
-                      final start = item.payload['start_ms'];
-                      final timeStr = start is int
-                          ? DateFormat(item.payload['all_day'] == true
-                                  ? 'dd/MM'
-                                  : 'dd/MM HH:mm')
-                              .format(
-                                  DateTime.fromMillisecondsSinceEpoch(start))
-                          : item.kind == ScheduleKind.timer
-                              ? '${item.payload['timer_min'] ?? 0} phút'
-                              : '${(item.payload['hour'] ?? 7).toString().padLeft(2, '0')}:${(item.payload['minute'] ?? 0).toString().padLeft(2, '0')}';
-                      return Card(
-                        child: ListTile(
-                          title: Text(
-                            item.title,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: NemoTheme.ink),
-                          ),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 7, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: NemoTheme.accentSoft,
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  child: Text(
-                                    label,
-                                    style: const TextStyle(
-                                      color: NemoTheme.accentDeep,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                    ],
+                  ),
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      _KindTabPill(
+                        label: 'Tất cả',
+                        selected: st.filterKind == null,
+                        onTap: () => ref
+                            .read(scheduleControllerProvider.notifier)
+                            .setFilter(null),
+                      ),
+                      ..._kindLabels.entries.map(
+                        (e) => _KindTabPill(
+                          label: e.value,
+                          selected: st.filterKind == e.key,
+                          onTap: () => ref
+                              .read(scheduleControllerProvider.notifier)
+                              .setFilter(e.key),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (st.loading || st.syncing)
+              const SliverToBoxAdapter(
+                child: LinearProgressIndicator(color: NemoTheme.accent),
+              ),
+            if (st.error != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(st.error!,
+                      style: TextStyle(color: colors.danger)),
+                ),
+              ),
+            if (items.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 56, 24, 24),
+                  child: Text(
+                    'Chưa có lịch nào. Nhấn + để tạo báo thức, nhắc nhở hoặc thời khóa biểu.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: colors.textSecondary),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                sliver: SliverList.separated(
+                  itemCount: items.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) {
+                    final item = items[idx];
+                    final label =
+                        item.payload['source_kind'] == 'apple_reminder'
+                            ? 'Lời nhắc'
+                            : _kindLabels[item.kind] ?? item.kindWireName;
+                    final start = item.payload['start_ms'];
+                    final timeStr = start is int
+                        ? DateFormat(item.payload['all_day'] == true
+                                ? 'dd/MM'
+                                : 'dd/MM HH:mm')
+                            .format(
+                                DateTime.fromMillisecondsSinceEpoch(start))
+                        : item.kind == ScheduleKind.timer
+                            ? '${item.payload['timer_min'] ?? 0} phút'
+                            : '${(item.payload['hour'] ?? 7).toString().padLeft(2, '0')}:${(item.payload['minute'] ?? 0).toString().padLeft(2, '0')}';
+                    return Card(
+                      child: ListTile(
+                        title: Text(
+                          item.title,
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: colors.textPrimary),
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: colors.accentWash,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  label,
+                                  style: TextStyle(
+                                    color: colors.accentText,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Text(timeStr,
-                                    style: NemoTheme.monoStyle(
-                                        size: 12, color: NemoTheme.inkMuted)),
-                              ],
-                            ),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Switch(
-                                value: item.enabled,
-                                onChanged: (v) => ref
-                                    .read(scheduleControllerProvider.notifier)
-                                    .toggleEnabled(item, v),
                               ),
-                              IconButton(
-                                icon: const Icon(CupertinoIcons.trash,
-                                    size: 19, color: NemoTheme.danger),
-                                onPressed: () => ref
-                                    .read(scheduleControllerProvider.notifier)
-                                    .remove(item.id),
-                              ),
+                              Text(timeStr,
+                                  style: NemoTheme.monoStyle(
+                                      size: 12, color: colors.textSecondary)),
                             ],
                           ),
                         ),
-                      );
-                    },
-                  ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Switch(
+                              value: item.enabled,
+                              onChanged: (v) => ref
+                                  .read(scheduleControllerProvider.notifier)
+                                  .toggleEnabled(item, v),
+                            ),
+                            IconButton(
+                              tooltip: 'Xóa lịch',
+                              constraints: const BoxConstraints(
+                                  minWidth: 48, minHeight: 48),
+                              icon: Icon(CupertinoIcons.trash,
+                                  size: 19, color: colors.danger),
+                              onPressed: () => ref
+                                  .read(scheduleControllerProvider.notifier)
+                                  .remove(item.id),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            SliverToBoxAdapter(
+              child:
+                  SizedBox(height: 96 + MediaQuery.paddingOf(context).bottom),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: NemoTheme.accent,
@@ -851,28 +818,23 @@ class _KindTabPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.nemoColors;
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        constraints: const BoxConstraints(minHeight: 40),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? NemoTheme.canvas : Colors.transparent,
+          color: selected ? colors.accentWash : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
-          boxShadow: selected
-              ? const [
-                  BoxShadow(
-                      color: Color(0x14000000),
-                      blurRadius: 6,
-                      offset: Offset(0, 2))
-                ]
-              : null,
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 12,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? NemoTheme.accentDeep : NemoTheme.inkMuted,
+            color: selected ? colors.accentText : colors.textSecondary,
           ),
         ),
       ),
@@ -910,13 +872,16 @@ class _SoundSettingRowState extends State<_SoundSettingRow> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.nemoColors;
     final vol = (_draftVolume ?? widget.volumePct.toDouble()).clamp(10.0, 100.0);
-    final selected =
-        widget.options.contains(widget.value) ? widget.value : widget.options.first;
+    final selected = widget.options.contains(widget.value)
+        ? widget.value
+        : widget.options.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
@@ -927,6 +892,16 @@ class _SoundSettingRowState extends State<_SoundSettingRow> {
                   labelText: widget.label,
                   isDense: true,
                 ),
+                selectedItemBuilder: (context) => widget.options
+                    .map((s) => Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            AlarmSoundConfig.formatSoundLabel(s),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ))
+                    .toList(),
                 items: widget.options
                     .map((s) => DropdownMenuItem(
                           value: s,
@@ -943,9 +918,10 @@ class _SoundSettingRowState extends State<_SoundSettingRow> {
                       },
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             IconButton.outlined(
               tooltip: 'Nghe thử',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               onPressed: widget.enabled ? widget.onPreview : null,
               icon: const Icon(CupertinoIcons.play_fill, size: 16),
             ),
@@ -954,8 +930,8 @@ class _SoundSettingRowState extends State<_SoundSettingRow> {
         const SizedBox(height: 6),
         Row(
           children: [
-            const Text('Âm lượng',
-                style: TextStyle(fontSize: 12.5, color: NemoTheme.inkMuted)),
+            Text('Âm lượng',
+                style: TextStyle(fontSize: 12.5, color: colors.textSecondary)),
             Expanded(
               child: Slider(
                 value: vol,
@@ -973,12 +949,16 @@ class _SoundSettingRowState extends State<_SoundSettingRow> {
                       },
               ),
             ),
-            SizedBox(
-              width: 40,
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44),
               child: Text(
                 '${vol.round()}%',
                 textAlign: TextAlign.right,
-                style: NemoTheme.monoStyle(size: 12, color: NemoTheme.accentDeep),
+                style: NemoTheme.monoStyle(
+                    size: 12,
+                    color: widget.enabled
+                        ? colors.accentText
+                        : colors.textSecondary),
               ),
             ),
           ],

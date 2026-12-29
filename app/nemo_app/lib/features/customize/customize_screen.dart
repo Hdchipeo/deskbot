@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/app_providers.dart';
-import '../../core/services/audio_ota_sync.dart';
 import '../../core/theme/nemo_theme.dart';
 import 'calibration_card.dart';
 import 'lyrics_panel.dart';
@@ -21,7 +20,7 @@ class CustomizeScreen extends ConsumerStatefulWidget {
 
 class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   static const List<MapEntry<String, String>> _soundPacks = [
-    MapEntry('nemo_cyber_future', 'Nemo Tương lai (Sci-Fi / Minion)'),
+    MapEntry('nemo_cyber_future', 'Nemo Tương Lai'),
     MapEntry('droid_sci_fi', 'Robot Sci-Fi'),
     MapEntry('deskbot_core', 'Mặc định'),
     MapEntry('synth', 'Âm tổng hợp'),
@@ -58,57 +57,6 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
   bool _eyeBusy = false;
   String _selectedEye = 'emo_classic';
   bool _changingPack = false;
-  bool _syncingSfx = false;
-  bool _sfxCancelRequested = false;
-  AudioSyncProgress? _sfxProgress;
-
-  Future<void> _syncSfxPackOta() async {
-    final deviceId = ref.read(deviceControllerProvider).activeDeviceId;
-    if (_syncingSfx || deviceId == null) return;
-    setState(() {
-      _syncingSfx = true;
-      _sfxCancelRequested = false;
-      _sfxProgress = null;
-    });
-    try {
-      final service = AudioOtaSyncService(
-        dio: ref.read(apiClientProvider).raw,
-        sendRpc: (cmd, {params, timeout}) => ref
-            .read(deviceControllerProvider.notifier)
-            .sendRpc(cmd, params: params ?? const {}, timeout: timeout),
-      );
-      final summary = await service.syncGroups(
-        deviceId: deviceId,
-        groups: const ['nemo_cyber_future'],
-        bundleKey: 'nemo_cyber_future',
-        activatePack: 'nemo_cyber_future',
-        isCancelled: () => _sfxCancelRequested || !mounted,
-        onProgress: (p) {
-          if (mounted) setState(() => _sfxProgress = p);
-        },
-      );
-      if (mounted) {
-        await ref.read(deviceControllerProvider.notifier).refreshStatus();
-        if (!mounted) return;
-        final msg = _sfxCancelRequested
-            ? 'Đã dừng đồng bộ (${summary.done}/${summary.total}). Bấm lại để tiếp tục.'
-            : summary.failed == 0
-                ? 'Đã đồng bộ ${summary.synced} SFX Tương lai (${summary.skipped} đã có) và kích hoạt!'
-                : 'Đã đồng bộ ${summary.synced}/${summary.total}, lỗi ${summary.failed} file (bấm lại để tiếp tục)';
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(SnackBar(content: Text(msg)));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(SnackBar(content: Text('Lỗi đồng bộ SFX: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _syncingSfx = false);
-    }
-  }
 
   String _selectedDance = 'auto';
   double _volumePct = 75;
@@ -340,7 +288,7 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     crossAxisCount: largeEyeLabels ? 3 : 4,
                     mainAxisSpacing: 8,
                     crossAxisSpacing: 8,
-                    childAspectRatio: 0.96,
+                    mainAxisExtent: largeEyeLabels ? 124 : 78,
                   ),
                   itemBuilder: (_, idx) {
                     final spec = NemoTheme.eyeThemes[idx];
@@ -771,14 +719,24 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text('Âm lượng loa',
-                          style: TextStyle(fontWeight: FontWeight.w600)),
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: colors.textPrimary)),
                     ),
                     const SizedBox(width: 12),
-                    Text('${_volumePct.round()}%',
-                        style:
-                            NemoTheme.monoStyle(color: colors.accentText)),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 44),
+                      child: Text(
+                        '${_volumePct.round()}%',
+                        textAlign: TextAlign.right,
+                        style: NemoTheme.monoStyle(
+                            color: wsConnected
+                                ? colors.accentText
+                                : colors.textSecondary),
+                      ),
+                    ),
                   ],
                 ),
                 Slider(
@@ -786,14 +744,18 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                   min: 0,
                   max: 100,
                   divisions: 20,
-                  onChanged: (v) => setState(() => _volumePct = v),
-                  onChangeEnd: (v) => _send(
-                    'set_audio_config',
-                    {'volume_pct': v.round()},
-                    'Đã đặt âm lượng ${v.round()}%',
-                  ),
+                  onChanged: wsConnected
+                      ? (v) => setState(() => _volumePct = v)
+                      : null,
+                  onChangeEnd: wsConnected
+                      ? (v) => _send(
+                            'set_audio_config',
+                            {'volume_pct': v.round()},
+                            'Đã đặt âm lượng ${v.round()}%',
+                          )
+                      : null,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   key: ValueKey((selectedPack, _changingPack)),
                   initialValue: selectedPack,
@@ -805,9 +767,21 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     isDense: true,
                     prefixIcon: Icon(CupertinoIcons.speaker_2, size: 19),
                   ),
+                  selectedItemBuilder: (context) => _soundPacks
+                      .map((p) => Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              p.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ))
+                      .toList(),
                   items: _soundPacks
-                      .map((p) =>
-                          DropdownMenuItem(value: p.key, child: Text(p.value)))
+                      .map((p) => DropdownMenuItem(
+                            value: p.key,
+                            child: Text(p.value),
+                          ))
                       .toList(),
                   onChanged: !wsConnected || _changingPack
                       ? null
@@ -820,23 +794,44 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                           try {
                             final reply = await controller
                                 .sendRpc('set_sound_pack', params: {'pack': v});
-                            if (reply['ok'] != true ||
-                                reply['data'] is! Map ||
+                            if (reply['ok'] != true) {
+                              final rawErr =
+                                  (reply['error'] ?? '').toString().toLowerCase();
+                              final missingOrUnsupported =
+                                  rawErr.contains('not found') ||
+                                      rawErr.contains('missing') ||
+                                      rawErr.contains('unsupported') ||
+                                      rawErr.contains('unknown');
+                              final message = missingOrUnsupported
+                                  ? 'Gói âm thanh chưa sẵn sàng trên Nemo'
+                                  : 'Không xác nhận được thay đổi';
+                              if (mounted) {
+                                ScaffoldMessenger.of(context)
+                                  ..clearSnackBars()
+                                  ..showSnackBar(
+                                      SnackBar(content: Text(message)));
+                              }
+                              return;
+                            }
+                            if (reply['data'] is! Map ||
                                 reply['data']['pack'] != v) {
                               throw StateError(
                                   'Gói âm thanh chưa được xác nhận');
                             }
                             if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                                  content: Text(
-                                      'Đã đổi hiệu ứng: ${_soundPacks.firstWhere((p) => p.key == v).value}')));
+                              ScaffoldMessenger.of(context)
+                                ..clearSnackBars()
+                                ..showSnackBar(SnackBar(
+                                    content: Text(
+                                        'Đã đổi hiệu ứng: ${_soundPacks.firstWhere((p) => p.key == v).value}')));
                             }
                           } catch (_) {
                             if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                      content: Text(
-                                          'Không xác nhận được thay đổi')));
+                              ScaffoldMessenger.of(context)
+                                ..clearSnackBars()
+                                ..showSnackBar(const SnackBar(
+                                    content: Text(
+                                        'Không xác nhận được thay đổi')));
                             }
                           } finally {
                             if (mounted &&
@@ -850,61 +845,30 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                           }
                         },
                 ),
-                const SizedBox(height: 8),
-                if (_syncingSfx && _sfxProgress != null) ...[
-                  LinearProgressIndicator(
-                    value:
-                        _sfxProgress!.total > 0 ? _sfxProgress!.fraction : null,
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${_sfxProgress!.done}/${_sfxProgress!.total} · ${_sfxProgress!.currentLabel}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () =>
-                            setState(() => _sfxCancelRequested = true),
-                        child: const Text('Dừng'),
-                      ),
-                    ],
-                  ),
-                ] else
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed:
-                          wsConnected && !_syncingSfx ? _syncSfxPackOta : null,
-                      icon: const Icon(CupertinoIcons.cloud_download, size: 18),
-                      label: const Text('Đồng bộ gói SFX Tương lai (OTA)'),
-                    ),
-                  ),
-                const Divider(height: 22),
+                const Divider(height: 24),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Nhảy theo nhạc',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  title: Text('Nhảy theo nhạc',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary)),
                   value: _danceEnabled,
-                  onChanged: (v) {
-                    setState(() => _danceEnabled = v);
-                    _send(
-                      'set_dance_mode',
-                      {
-                        'enabled': v,
-                        'style': _selectedDance,
-                        'dance_intensity_pct': _danceIntensity.round(),
-                      },
-                      v ? 'Đã bật nhảy theo nhạc' : 'Đã tắt nhảy theo nhạc',
-                    );
-                  },
+                  onChanged: wsConnected
+                      ? (v) {
+                          setState(() => _danceEnabled = v);
+                          _send(
+                            'set_dance_mode',
+                            {
+                              'enabled': v,
+                              'style': _selectedDance,
+                              'dance_intensity_pct': _danceIntensity.round(),
+                            },
+                            v
+                                ? 'Đã bật nhảy theo nhạc'
+                                : 'Đã tắt nhảy theo nhạc',
+                          );
+                        }
+                      : null,
                 ),
                 if (_danceEnabled) ...[
                   const SizedBox(height: 6),
@@ -918,34 +882,58 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                       isDense: true,
                       prefixIcon: Icon(CupertinoIcons.music_note_2, size: 19),
                     ),
+                    selectedItemBuilder: (context) => _danceStyles
+                        .map((s) => Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                s.value,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ))
+                        .toList(),
                     items: _danceStyles
                         .map((s) => DropdownMenuItem(
                             value: s.key, child: Text(s.value)))
                         .toList(),
-                    onChanged: (v) {
-                      if (v == null) return;
-                      final label =
-                          _danceStyles.firstWhere((e) => e.key == v).value;
-                      setState(() => _selectedDance = v);
-                      _send(
-                        'set_dance_mode',
-                        {
-                          'enabled': _danceEnabled,
-                          'style': v,
-                          'dance_intensity_pct': _danceIntensity.round(),
-                        },
-                        'Đã đổi điệu nhảy: $label',
-                      );
-                    },
+                    onChanged: wsConnected
+                        ? (v) {
+                            if (v == null) return;
+                            final label = _danceStyles
+                                .firstWhere((e) => e.key == v)
+                                .value;
+                            setState(() => _selectedDance = v);
+                            _send(
+                              'set_dance_mode',
+                              {
+                                'enabled': _danceEnabled,
+                                'style': v,
+                                'dance_intensity_pct': _danceIntensity.round(),
+                              },
+                              'Đã đổi điệu nhảy: $label',
+                            );
+                          }
+                        : null,
                   ),
                   const SizedBox(height: 8),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Độ sôi động'),
-                      Text('${_danceIntensity.round()}%',
-                          style:
-                              NemoTheme.monoStyle(color: colors.accentText)),
+                      Expanded(
+                        child: Text('Độ sôi động',
+                            style: TextStyle(color: colors.textSecondary)),
+                      ),
+                      const SizedBox(width: 12),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 44),
+                        child: Text(
+                          '${_danceIntensity.round()}%',
+                          textAlign: TextAlign.right,
+                          style: NemoTheme.monoStyle(
+                              color: wsConnected
+                                  ? colors.accentText
+                                  : colors.textSecondary),
+                        ),
+                      ),
                     ],
                   ),
                   Slider(
@@ -953,16 +941,20 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
                     min: 0,
                     max: 100,
                     divisions: 10,
-                    onChanged: (v) => setState(() => _danceIntensity = v),
-                    onChangeEnd: (v) => _send(
-                      'set_dance_mode',
-                      {
-                        'enabled': _danceEnabled,
-                        'style': _selectedDance,
-                        'dance_intensity_pct': v.round(),
-                      },
-                      'Đã lưu độ sôi động ${v.round()}%',
-                    ),
+                    onChanged: wsConnected
+                        ? (v) => setState(() => _danceIntensity = v)
+                        : null,
+                    onChangeEnd: wsConnected
+                        ? (v) => _send(
+                              'set_dance_mode',
+                              {
+                                'enabled': _danceEnabled,
+                                'style': _selectedDance,
+                                'dance_intensity_pct': v.round(),
+                              },
+                              'Đã lưu độ sôi động ${v.round()}%',
+                            )
+                        : null,
                   ),
                 ],
               ],
@@ -1142,6 +1134,7 @@ class _EyePairPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
     final double w;
     final double h;
     final double spacing;
