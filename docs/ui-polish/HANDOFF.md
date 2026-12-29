@@ -11,10 +11,10 @@
 | --- | --- | --- | --- | --- |
 | P0 | UI/UX Standard v1.1, v1.0 provenance, baseline audit & BEFORE screenshots | **DONE** | `13f8b39` | [`Nemo_UI_UX_Polish_P0_Report.md`](Nemo_UI_UX_Polish_P0_Report.md) |
 | P1 | Remove consumer OTA buttons, fix dropdown clipping/overflow & inline Add Schedule | **DONE** | `e7ddd9e`, `d5806e3` | [`Nemo_UI_UX_Polish_P1_Report.md`](Nemo_UI_UX_Polish_P1_Report.md) |
-| P2 | Calendar one-tap "Đồng bộ tất cả", dedupe & 32-item capacity guard | **DONE** | `f0b2b06` | [`Nemo_UI_UX_Polish_P2_Report.md`](Nemo_UI_UX_Polish_P2_Report.md) |
-| P3 | Conversation smooth typing, smart scroll & truthful state | **DONE** | (this commit) | [`Nemo_UI_UX_Polish_P3_Report.md`](Nemo_UI_UX_Polish_P3_Report.md) |
-| P4 | Authentic hero photo & CAD-accurate 3D discovery cards | NOT_STARTED | — | — |
-| P5 | Cross-platform QA (Web/iOS/Android), release candidate & rollback | NOT_STARTED | — | — |
+| P2 | Calendar one-tap "Đồng bộ tất cả", preflight 32-item preservation & ACK verification | **DONE** | `f0b2b06`, `6ea3d60` | [`Nemo_UI_UX_Polish_P2_Report.md`](Nemo_UI_UX_Polish_P2_Report.md) |
+| P3 | Conversation smooth typing, smart scroll & truthful state | **DONE** | `7d299c2` | [`Nemo_UI_UX_Polish_P3_Report.md`](Nemo_UI_UX_Polish_P3_Report.md) |
+| P4 | Authentic `chotdiy_web@134221e` hero photo & Blender 3D CAD pilot cards | **DONE** | (this commit) | [`Nemo_UI_UX_Polish_P4_Report.md`](Nemo_UI_UX_Polish_P4_Report.md) |
+| P5 | Cross-platform QA (Web/iOS/Android), release candidate & rollback | **IN PROGRESS** | pending | pending |
 
 ## Hard Boundaries
 

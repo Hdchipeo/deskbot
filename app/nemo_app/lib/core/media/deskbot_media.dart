@@ -20,10 +20,27 @@ class DeskbotPhoto {
 class DeskbotMedia {
   const DeskbotMedia._();
 
-  static const String heroPhoto = 'assets/images/deskbot/img_8054.webp';
+  static const String heroPhotoSmall = 'assets/images/nemo/hero-small.webp';
+  static const String heroPhoto = 'assets/images/nemo/hero.webp';
+  static const String heroPhotoNight = 'assets/images/nemo/night.webp';
+  static const String frontPhoto = 'assets/images/nemo/front.webp';
+  static const String profilePhoto = 'assets/images/nemo/profile.webp';
+
+  /// Blender 5.3.1 studio renders generated from actual Deskbot-2 CAD STLs.
+  static const String cardTouchRender = 'assets/images/nemo/renders/card_touch.webp';
+  static const String cardWakeRender =
+      'assets/images/nemo/renders/card_wake_conversation.webp';
+  static const String cardRestRender = 'assets/images/nemo/renders/card_rest.webp';
+
   static const String closeupPhoto = 'assets/images/deskbot/img_8026.webp';
   static const String companionPhoto = 'assets/images/deskbot/img_8034.webp';
   static const String musicPhoto = 'assets/images/deskbot/img_8027.webp';
+
+  /// Selects the authentic local hero asset for the current viewport and theme.
+  static String heroFor({required double width, required bool dark}) {
+    if (dark) return heroPhotoNight;
+    return width < 600 ? heroPhotoSmall : heroPhoto;
+  }
 
   static const List<DeskbotPhoto> gallery = [
     DeskbotPhoto(

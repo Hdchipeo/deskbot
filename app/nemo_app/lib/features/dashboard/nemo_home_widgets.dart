@@ -253,10 +253,18 @@ class NemoHomeHeroCard extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   Image.asset(
-                    DeskbotMedia.heroPhoto,
+                    DeskbotMedia.heroFor(
+                      width: MediaQuery.sizeOf(context).width,
+                      dark: Theme.of(context).brightness == Brightness.dark,
+                    ),
                     fit: BoxFit.cover,
                     alignment: const Alignment(0.0, -0.05),
                     excludeFromSemantics: true,
+                    errorBuilder: (_, __, ___) => Image.asset(
+                      DeskbotMedia.frontPhoto,
+                      fit: BoxFit.cover,
+                      excludeFromSemantics: true,
+                    ),
                   ),
                   Positioned(
                     left: 0,
@@ -345,21 +353,24 @@ class NemoHomeHeroCard extends StatelessWidget {
                             Semantics(
                               label: power!.semanticsLabel,
                               excludeSemantics: true,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(power!.icon,
-                                      size: 16, color: c.textSecondary),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    power!.label,
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: c.textSecondary,
-                                      fontWeight: FontWeight.w500,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(power!.icon,
+                                        size: 16, color: c.textSecondary),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        power!.label,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: c.textSecondary,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
+                                  ],
+                                ),
                             ),
                         ],
                       ),
@@ -567,12 +578,26 @@ class NemoDiscoveryArtwork extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.nemoColors;
-    return CustomPaint(
-      painter: _DiscoveryArtPainter(
-        kind: kind,
-        accent: c.accent,
-        stage: c.subtleSurface,
-        border: c.border,
+    final assetPath = switch (kind) {
+      DiscoveryArtKind.conversation => DeskbotMedia.cardWakeRender,
+      DiscoveryArtKind.interaction => DeskbotMedia.cardTouchRender,
+      DiscoveryArtKind.voice => DeskbotMedia.cardRestRender,
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(color: c.subtleSurface),
+      child: Image.asset(
+        assetPath,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        excludeFromSemantics: true,
+        errorBuilder: (_, __, ___) => CustomPaint(
+          painter: _DiscoveryArtPainter(
+            kind: kind,
+            accent: c.accent,
+            stage: c.subtleSurface,
+            border: c.border,
+          ),
+        ),
       ),
     );
   }
@@ -784,76 +809,86 @@ class NemoDiscoveryCard extends StatelessWidget {
         ),
         child: InkWell(
           onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 100,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    visual,
-                    if (completed)
-                      Positioned(
-                        top: 8,
-                        right: 8,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: c.surface,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: c.success.withValues(alpha: 0.4),
-                            ),
-                          ),
-                          child: Icon(
-                            Icons.check_rounded,
-                            size: 14,
-                            color: c.successInk,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
+          child: Builder(
+            builder: (context) {
+              final screenWidth = MediaQuery.sizeOf(context).width;
+              final imgHeight = screenWidth >= 1024
+                  ? 164.0
+                  : screenWidth >= 840
+                      ? 136.0
+                      : 108.0;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: imgHeight,
+                    child: Stack(
+                      fit: StackFit.expand,
                       children: [
-                        Expanded(
-                          child: Text(
-                            actionLabel,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: c.accentText,
-                              fontWeight: FontWeight.w500,
+                        visual,
+                        if (completed)
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: c.surface,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: c.success.withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.check_rounded,
+                                size: 14,
+                                color: c.successInk,
+                              ),
                             ),
                           ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleSmall,
                         ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          CupertinoIcons.chevron_right,
-                          size: 14,
-                          color: c.accentText,
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                actionLabel,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: c.accentText,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              CupertinoIcons.chevron_right,
+                              size: 14,
+                              color: c.accentText,
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-            ],
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
