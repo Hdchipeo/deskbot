@@ -211,7 +211,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Câu cần xóa'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Xóa lịch sử thoại'));
+    await tester.tap(find.byTooltip('Tùy chọn hội thoại'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xóa lịch sử thoại'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Xóa'));
     await tester.pumpAndSettle();
@@ -400,7 +402,7 @@ void main() {
         'created_at': 1000,
       },
     });
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Xin chào ▍'), findsOneWidget);
     expect(find.text('Đang nói…'), findsOneWidget);
 
@@ -417,7 +419,7 @@ void main() {
         'created_at': 1000,
       },
     });
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Xin chào Minh Tâm!'), findsOneWidget);
     expect(find.text('Đang nói…'), findsNothing);
 

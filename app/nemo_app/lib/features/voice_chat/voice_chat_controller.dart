@@ -10,6 +10,7 @@ class VoiceChatState {
   const VoiceChatState({
     required this.deviceId,
     this.messages = const [],
+    this.historyMessageIds = const {},
     this.loaded = false,
     this.loading = false,
     this.loadingMore = false,
@@ -22,6 +23,9 @@ class VoiceChatState {
 
   final String deviceId;
   final List<VoiceTranscriptMessage> messages;
+  /// IDs loaded from server history (`loadInitial` / `loadOlder`) so the UI
+  /// renders pre-existing messages immediately without typewriter animation.
+  final Set<String> historyMessageIds;
   final bool loaded;
   final bool loading;
   final bool loadingMore;
@@ -33,6 +37,7 @@ class VoiceChatState {
 
   VoiceChatState copyWith({
     List<VoiceTranscriptMessage>? messages,
+    Set<String>? historyMessageIds,
     bool? loaded,
     bool? loading,
     bool? loadingMore,
@@ -46,6 +51,7 @@ class VoiceChatState {
       VoiceChatState(
         deviceId: deviceId,
         messages: messages ?? this.messages,
+        historyMessageIds: historyMessageIds ?? this.historyMessageIds,
         loaded: loaded ?? this.loaded,
         loading: loading ?? this.loading,
         loadingMore: loadingMore ?? this.loadingMore,
@@ -192,7 +198,11 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
       _partialEpoch.clear();
       _partialStaleTimer?.cancel();
       _partialStaleTimer = null;
-      state = state.copyWith(messages: const [], hasMore: false);
+      state = state.copyWith(
+        messages: const [],
+        historyMessageIds: const {},
+        hasMore: false,
+      );
     }
   }
 
@@ -206,12 +216,16 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
       if (existing != null) {
         // Ignore stale partial packet arriving after a finalized message.
         if (!existing.partial && m.partial) continue;
+        // Preserve already-shown user text on reconcile/replay.
+        final nextText = existing.isUser && m.isUser && m.text.isEmpty
+            ? existing.text
+            : m.text;
         map[m.id] = VoiceTranscriptMessage(
           id: m.id,
           deviceId: m.deviceId,
           sessionId: m.sessionId,
           role: m.role,
-          text: m.text,
+          text: nextText,
           interrupted: m.interrupted,
           partial: m.partial,
           createdAtMs: existing.createdAtMs,
@@ -330,6 +344,7 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
         loading: false,
         hasMore: result.hasMore,
         messages: result.messages,
+        historyMessageIds: {for (final m in result.messages) m.id},
         clearError: true,
       );
     } catch (_) {
@@ -355,7 +370,14 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
       final result = await _fetch(deviceId, limit: 60, before: oldest);
       if (!mounted || seq != _reqSeq) return;
       _mergeMessages(result.messages);
-      state = state.copyWith(loadingMore: false, hasMore: result.hasMore);
+      state = state.copyWith(
+        loadingMore: false,
+        hasMore: result.hasMore,
+        historyMessageIds: {
+          ...state.historyMessageIds,
+          for (final m in result.messages) m.id,
+        },
+      );
     } catch (_) {
       if (!mounted || seq != _reqSeq) return;
       state = state.copyWith(loadingMore: false);
@@ -423,6 +445,7 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
       state = state.copyWith(
         clearing: false,
         messages: const [],
+        historyMessageIds: const {},
         hasMore: false,
         clearError: true,
       );
