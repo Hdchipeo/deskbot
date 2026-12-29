@@ -3,7 +3,7 @@
 > Before any user-facing UI/UX change, read `docs/design/NEMO_UI_UX_STANDARD.md` and inspect existing shared theme/components. Follow its semantic colors, typography, spacing, assets, layout and state contracts. Do not change the approved style or navigation without explicit owner approval. Reuse components, add responsive/accessibility tests, and attach before/after screenshots. If requirements conflict, stop that design decision and ask the owner; continue independent compliant work. Never overwrite other AGENTS.md rules.
 
 ## Canonical References
-- UI/UX Standard (source of truth): [`docs/design/NEMO_UI_UX_STANDARD.md`](../../docs/design/NEMO_UI_UX_STANDARD.md) — **v1.0** (2026-12-28)
+- UI/UX Standard (source of truth): [`docs/design/NEMO_UI_UX_STANDARD.md`](../../docs/design/NEMO_UI_UX_STANDARD.md) — **v1.1** (2026-12-29; archived v1.0 at [`docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md`](../../docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md))
 - Shared design tokens & themes: [`lib/core/theme/nemo_theme.dart`](lib/core/theme/nemo_theme.dart) (`NemoColors.light`, `NemoColors.dark`, `NemoTheme.studio()`, `NemoTheme.studioDark()`)
 - Approved offline Nemo imagery: [`lib/core/media/deskbot_media.dart`](lib/core/media/deskbot_media.dart) (original Deskbot-2 photos only; never reuse Reachy Mini or EMO assets)
 - Root repository rules: [`Agent.md`](../../Agent.md)
@@ -20,7 +20,7 @@
 - Changes to `docs/design/NEMO_UI_UX_STANDARD.md` require explicit owner sign-off, a version increment, and a changelog entry.
 
 ## UI PR Checklist (Mandatory)
-- [ ] States exact standard version (`NEMO_UI_UX_STANDARD.md v1.0`).
+- [ ] States exact standard version (`NEMO_UI_UX_STANDARD.md v1.1`).
 - [ ] Reuses shared tokens/components (`NemoColors`, `DeskbotMedia`, `NemoTheme`).
 - [ ] Lists intentional differences from standard (`none` by default; owner sign-off required for any departure).
 - [ ] Visual matrix attached (before/after at matching viewports): `360`, `390`, `430`, `768`, `1280` px; Light & Dark; `200%` text scale; safe areas.

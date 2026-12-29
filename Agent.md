@@ -40,9 +40,9 @@ Giới hạn trên là mặc định. Đọc `config.h` của board, sơ đồ �
 | Mô phỏng | `sim/macos_deskbot_sim/` dùng SDL2, LVGL 9.5 RGB565 và FFmpeg. `sim/mujoco_sim/` nạp motion qua C ABI. Dùng `uv` với môi trường riêng từng dự án Python. Git lưu CAD gốc ở `3D model/DeskBot-2.iges.gz`, chỉ giải nén khi cần. |
 | Kịch bản và media | Đối chiếu `scenarios/**/*.deskbot.json`, `scenarios/catalog.library50.json`, `scenarios/library50-aliases.json` và registry C++. Giữ ID cũ qua alias khi đổi tên. Codec ở `tools/scenario_studio/`, công cụ tạo và kiểm tra ở `tools/asset_pipeline/`. Sửa nguồn rồi sinh lại output liên quan, tránh sửa tay `*_generated.inc` và `scenarios/dist/`. |
 | Cloud | `cloud/deskbot-cloud/` gồm Worker, Durable Object, D1, R2 và dashboard. Sửa `public/index.html`, `public/assets/studio.js`, `public/assets/studio.css`. Build sinh `src/dashboard_ui.mjs`. Kiểm tra migration D1 khi đổi schema. |
-| Nemo App | `app/nemo_app/` chứa Flutter, tích hợp Android và iOS. Theo luồng từ `lib/features/pairing/device_controller.dart` đến màn hình liên quan. Kiểm tra cả quyền truy cập và dữ liệu hiển thị khi đổi robot. Đọc [NEMO_UI_UX_STANDARD.md](docs/design/NEMO_UI_UX_STANDARD.md) (v1.0) và [app/nemo_app/AGENTS.md](app/nemo_app/AGENTS.md) trước mọi thay đổi UI/UX. |
+| Nemo App | `app/nemo_app/` chứa Flutter, tích hợp Android và iOS. Theo luồng từ `lib/features/pairing/device_controller.dart` đến màn hình liên quan. Kiểm tra cả quyền truy cập và dữ liệu hiển thị khi đổi robot. Đọc [NEMO_UI_UX_STANDARD.md](docs/design/NEMO_UI_UX_STANDARD.md) (v1.1) và [app/nemo_app/AGENTS.md](app/nemo_app/AGENTS.md) trước mọi thay đổi UI/UX. |
 
-### Quy tắc UI/UX bắt buộc (v1.0)
+### Quy tắc UI/UX bắt buộc (v1.1)
 
 > Before any user-facing UI/UX change, read `docs/design/NEMO_UI_UX_STANDARD.md` and inspect existing shared theme/components. Follow its semantic colors, typography, spacing, assets, layout and state contracts. Do not change the approved style or navigation without explicit owner approval. Reuse components, add responsive/accessibility tests, and attach before/after screenshots. If requirements conflict, stop that design decision and ask the owner; continue independent compliant work. Never overwrite other AGENTS.md rules.
 

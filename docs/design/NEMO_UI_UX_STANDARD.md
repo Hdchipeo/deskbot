@@ -1,5 +1,7 @@
-# Nemo UI/UX Standard — v1.0
-**Status:** Owner-directed design baseline · 28 December 2026  
+# Nemo UI/UX Standard — v1.1
+- **Status:** Owner-approved polish baseline · 29 December 2026
+- **Source of approved changes:** `Nemo_UI_UX_Polish_Master_Plan_v1.1.md` (P0–P5)
+- **Previous version (provenance):** [`docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md`](history/NEMO_UI_UX_STANDARD_v1.0.md) (commits `94a75e6` / `6a8d47c`)
 **Canonical repository destination:** `docs/design/NEMO_UI_UX_STANDARD.md`  
 **Applies to:** Nemo consumer Web/PWA, iOS and Android; shared Flutter design system. Admin/Deskbot Studio must preserve its own information architecture while reusing compatible primitives.  
 **Audience:** All engineering, design and coding agents.
@@ -121,5 +123,17 @@ Install this file at `docs/design/NEMO_UI_UX_STANDARD.md`, refer to it from repo
 **Required agent instruction:**
 > Before any user-facing UI/UX change, read docs/design/NEMO_UI_UX_STANDARD.md and inspect existing shared theme/components. Follow its semantic colors, typography, spacing, assets, layout and state contracts. Do not change the approved style or navigation without explicit owner approval. Reuse components, add responsive/accessibility tests, and attach before/after screenshots. If requirements conflict, stop that design decision and ask the owner; continue independent compliant work. Never overwrite other AGENTS.md rules.
 
+## 8. v1.1 Consumer Polish Rules (Approved 2026-12-29)
+
+These rules refine (and do not replace) the v1.0 tokens, navigation, and hardware-honesty contracts:
+
+- **Consumer-first simplicity:** Apple Settings / Apple Music–inspired restraint under the existing approved Nemo tokens (`NemoColors`, `NemoTheme`, bundled `Inter`). No competing theme or ad-hoc palette changes. Maintain 44–48 logical-px touch targets (48×48 for primary controls/icon buttons, consistent with platform guidelines) and zero clipped, truncated, or overlapping controls at `320–430` logical px or up to `200%` text scaling.
+- **No technical or OTA controls on consumer screens:** Remove debug, developer, asset-pack sync, OTA sync, and revision controls from end-user views (including SFX pack and ringtone pack OTA triggers). Keep necessary recovery/provisioning services and APIs intact on backend/admin surfaces. Show user-friendly readiness/error states only when actionable.
+- **One primary action per section:** Minimize duplicate titles, descriptions, and unnecessary helper text. Keep Vietnamese UI labels in Vietnamese for the Vietnamese locale. Concise display labels (e.g., `"Nemo Tương Lai"`) must preserve underlying persisted IDs (`nemo_cyber_future`). Preserve established chat bubble colors and familiar choices unless explicitly approved.
+- **Conversation streaming & motion:** Render real streaming deltas smoothly with frame coalescing and bounded catch-up, preserving Vietnamese diacritics, emoji, and Markdown boundaries. Never duplicate replayed events, fake streaming/progress/read receipts, or animate pre-existing history. Handle interruption truthfully (preserve text that actually arrived and mark interrupted state). Respect system reduced-motion settings. Keep local wake/system status (e.g., `"Gọi ‘Nemo’ để đánh thức"`) separate from assistant chat bubbles.
+- **Authentic product visuals:** Use genuine Nemo photography or CAD-accurate 3D renders for Overview hero and supported interaction cards. Never depict generic fake robots or physical buttons that Nemo lacks. Keep neutral lighting, consistent framing, and localized native UI text rather than baked-in imagery text.
+- **Cross-platform visual evidence:** Component/widget tests alone do not pass the UI gate. Attach before/after screenshots at matching viewports across light/dark themes and large text scaling (plus safe area/keyboard checks where applicable), and clearly label fixture vs device vs production verification.
+
 ## Changelog
+- v1.1 (2026-12-29): Added approved consumer polish rules from `Nemo_UI_UX_Polish_Master_Plan_v1.1.md`: consumer-first simplicity under existing tokens, removal of consumer OTA/asset-pack sync controls, one primary action per section, truthful streaming/interruption/reduced-motion chat rules, authentic Nemo photography/CAD-accurate 3D visual rules, and mandatory cross-platform before/after visual evidence. Preserved v1.0 snapshot at `docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md` (`94a75e6` / `6a8d47c`).
 - v1.0 (2026-12-28): Owner-directed initial standard; references original Reachy-inspired visual tokens, new Nemo product-first Overview, Quick Start discovery, minimal Voice Studio with explicit XiaoZhi, accessibility, and agent design governance.
