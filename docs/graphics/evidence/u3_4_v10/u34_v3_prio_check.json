@@ -1,0 +1,234 @@
+{
+  "tests": {
+    "prio_1": {
+      "ok": true,
+      "fps": 9.81,
+      "p95_ms": 184.0,
+      "und": 327,
+      "drops_d": 1,
+      "psram_lg": 176128,
+      "dma_min": 6327,
+      "dma_lg": 12800,
+      "read_us": 34405,
+      "dec_us": 22349,
+      "crc_us": 19055,
+      "wall_avg": 85686,
+      "cpu_avg": 18939,
+      "b_wall": 5413,
+      "b_cpu": 2052,
+      "tslip_p95": 26000,
+      "wlate_p95": 220000,
+      "r_avg": 18.1,
+      "sdf_avg": 0,
+      "eye_fps": 12.4,
+      "tasks": [
+        {
+          "n": "audio_input",
+          "c": 0,
+          "p": 8,
+          "pct": 68.3,
+          "hwm": 4268
+        },
+        {
+          "n": "deskbot_cloud",
+          "c": 1,
+          "p": 2,
+          "pct": 0.4,
+          "hwm": 3068
+        },
+        {
+          "n": "deskbot_music",
+          "c": 0,
+          "p": 2,
+          "pct": 2.7,
+          "hwm": 3032
+        },
+        {
+          "n": "ngp1_stream",
+          "c": -1,
+          "p": 1,
+          "pct": 19.5,
+          "hwm": 2144
+        },
+        {
+          "n": "mn_detect",
+          "c": 0,
+          "p": 1,
+          "pct": 13.3,
+          "hwm": 6820
+        },
+        {
+          "n": "IDLE1",
+          "c": 1,
+          "p": 0,
+          "pct": 11,
+          "hwm": 736
+        },
+        {
+          "n": "IDLE0",
+          "c": 0,
+          "p": 0,
+          "pct": 1.6,
+          "hwm": 744
+        },
+        {
+          "n": "taskLVGL",
+          "c": 1,
+          "p": 2,
+          "pct": 48.5,
+          "hwm": 4248
+        },
+        {
+          "n": "deskbot_sfx",
+          "c": 1,
+          "p": 2,
+          "pct": 19,
+          "hwm": 15612
+        },
+        {
+          "n": "deskbot_motion",
+          "c": 1,
+          "p": 4,
+          "pct": 6.2,
+          "hwm": 2364
+        },
+        {
+          "n": "audio_afe",
+          "c": 0,
+          "p": 3,
+          "pct": 1.9,
+          "hwm": 1884
+        },
+        {
+          "n": "wifi",
+          "c": 0,
+          "p": 23,
+          "pct": 3.2,
+          "hwm": 4248
+        },
+        {
+          "n": "esp_timer",
+          "c": 0,
+          "p": 22,
+          "pct": 3.7,
+          "hwm": 3064
+        }
+      ]
+    },
+    "prio_2": {
+      "ok": true,
+      "fps": 11.88,
+      "p95_ms": 124.0,
+      "und": 64,
+      "drops_d": 0,
+      "psram_lg": 176128,
+      "dma_min": 6231,
+      "dma_lg": 12800,
+      "read_us": 24912,
+      "dec_us": 10985,
+      "crc_us": 13184,
+      "wall_avg": 55043,
+      "cpu_avg": 19425,
+      "b_wall": 3843,
+      "b_cpu": 2141,
+      "tslip_p95": 56000,
+      "wlate_p95": 104000,
+      "r_avg": 28.6,
+      "sdf_avg": 0,
+      "eye_fps": 11.8,
+      "tasks": [
+        {
+          "n": "deskbot_cloud",
+          "c": 1,
+          "p": 2,
+          "pct": 0.4,
+          "hwm": 3068
+        },
+        {
+          "n": "taskLVGL",
+          "c": 1,
+          "p": 2,
+          "pct": 48.5,
+          "hwm": 4248
+        },
+        {
+          "n": "mn_detect",
+          "c": 0,
+          "p": 1,
+          "pct": 10,
+          "hwm": 6820
+        },
+        {
+          "n": "IDLE1",
+          "c": 1,
+          "p": 0,
+          "pct": 8.8,
+          "hwm": 736
+        },
+        {
+          "n": "IDLE0",
+          "c": 0,
+          "p": 0,
+          "pct": 1.4,
+          "hwm": 744
+        },
+        {
+          "n": "deskbot_music",
+          "c": 0,
+          "p": 2,
+          "pct": 2.7,
+          "hwm": 3032
+        },
+        {
+          "n": "deskbot_motion",
+          "c": 1,
+          "p": 4,
+          "pct": 6.2,
+          "hwm": 2364
+        },
+        {
+          "n": "deskbot_sfx",
+          "c": 1,
+          "p": 2,
+          "pct": 18.2,
+          "hwm": 15612
+        },
+        {
+          "n": "audio_input",
+          "c": 0,
+          "p": 8,
+          "pct": 69.8,
+          "hwm": 4268
+        },
+        {
+          "n": "ngp1_stream",
+          "c": -1,
+          "p": 2,
+          "pct": 24.4,
+          "hwm": 2096
+        },
+        {
+          "n": "audio_afe",
+          "c": 0,
+          "p": 3,
+          "pct": 2,
+          "hwm": 1884
+        },
+        {
+          "n": "wifi",
+          "c": 0,
+          "p": 23,
+          "pct": 3.3,
+          "hwm": 4248
+        },
+        {
+          "n": "esp_timer",
+          "c": 0,
+          "p": 22,
+          "pct": 3.8,
+          "hwm": 3064
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,732 @@
+{
+  "schema_version": 1,
+  "phase": "U3_4_db001_pilot",
+  "prio_act": "prio_3",
+  "eye_act": "eye_fps_12",
+  "jukebox_track": "music/acoustic/campfire_folk_92bpm.ogg",
+  "jukebox_vol": 15,
+  "started_utc": "2026-12-29T12:15:35Z",
+  "before_worker_v2_off": {
+    "psram_free": 559304,
+    "psram_largest": 483328,
+    "frag_gap": 75976,
+    "dma_free": 23855,
+    "dma_min": 5887,
+    "dma_largest": 12800
+  },
+  "after_worker_v2_on_idle": {
+    "psram_free": 569200,
+    "psram_largest": 483328,
+    "frag_gap": 85872,
+    "dma_free": 25695,
+    "dma_min": 5887,
+    "dma_largest": 12800,
+    "u232_wrk_psram": true,
+    "u232_wrk_before_slab": true
+  },
+  "coffee_first_trace": {
+    "coffee": {
+      "ok": false,
+      "play_err": "",
+      "source": "sd_nga1",
+      "slab_b": 179584,
+      "lg_before": 483328,
+      "lg_during": 303104,
+      "lg_after": 483328,
+      "lg_rec_d": 0,
+      "wrk": 3,
+      "wrk_psram": true,
+      "before_slab": true,
+      "idle_free": true
+    },
+    "art_studio": {
+      "ok": false,
+      "play_err": "",
+      "source": "sd_nga1",
+      "slab_b": 309788,
+      "lg_before": 483328,
+      "lg_during": 172032,
+      "lg_after": 483328,
+      "lg_rec_d": 0,
+      "wrk": 3,
+      "wrk_psram": true,
+      "before_slab": true,
+      "idle_free": true
+    },
+    "water": {
+      "ok": false,
+      "play_err": "",
+      "source": "sd_nga1",
+      "slab_b": 195708,
+      "lg_before": 483328,
+      "lg_during": 483328,
+      "lg_after": 483328,
+      "lg_rec_d": 0,
+      "wrk": 3,
+      "wrk_psram": true,
+      "before_slab": true,
+      "idle_free": true
+    },
+    "coding": {
+      "ok": false,
+      "play_err": "",
+      "source": "sd_nga1",
+      "slab_b": 199976,
+      "lg_before": 483328,
+      "lg_during": 483328,
+      "lg_after": 483328,
+      "lg_rec_d": 0,
+      "wrk": 3,
+      "wrk_psram": true,
+      "before_slab": true,
+      "idle_free": true
+    },
+    "bedtime": {
+      "ok": false,
+      "play_err": "",
+      "source": "sd_nga1",
+      "slab_b": 29628,
+      "lg_before": 483328,
+      "lg_during": 483328,
+      "lg_after": 483328,
+      "lg_rec_d": 0,
+      "wrk": 3,
+      "wrk_psram": true,
+      "before_slab": true,
+      "idle_free": true
+    },
+    "workout": {
+      "ok": false,
+      "play_err": "",
+      "source": "sd_nga1",
+      "slab_b": 195400,
+      "lg_before": 483328,
+      "lg_during": 286720,
+      "lg_after": 483328,
+      "lg_rec_d": 0,
+      "wrk": 3,
+      "wrk_psram": true,
+      "before_slab": true,
+      "idle_free": true
+    }
+  },
+  "aux_checks": {
+    "review_required_rejected": {
+      "s04_reading": {
+        "rejected": true,
+        "err": "play_rejected"
+      },
+      "p003": {
+        "rejected": true,
+        "err": "play_rejected"
+      },
+      "reading": {
+        "rejected": true,
+        "err": "play_rejected"
+      },
+      "s05_puzzle": {
+        "rejected": true,
+        "err": "play_rejected"
+      }
+    },
+    "all_review_required_rejected": true,
+    "rapid_switch_12x": {
+      "monotonic": true,
+      "lg_d": 0,
+      "wrk": 3
+    },
+    "cancel_stress_5x": {
+      "monotonic": true,
+      "lg_d": 0,
+      "wrk": 3
+    },
+    "library50_preemption": {
+      "ok": false,
+      "pre_before": 0,
+      "pre_after": 0,
+      "scenarios": 50
+    }
+  },
+  "steady_6_scenes": {
+    "all_pass": false,
+    "scenes": {
+      "art_studio": {
+        "pass": false,
+        "source": "sd_nga1",
+        "paired_mode": true,
+        "fps": 11.8,
+        "p50_ms": 84.0,
+        "p95_ms": 142.0,
+        "underruns": 177,
+        "music_drops_delta": 0,
+        "steady_s": 76.55,
+        "frames": 903,
+        "psram_free": 204332,
+        "psram_largest": 172032,
+        "frag_gap": 32300,
+        "dma_free": 25271,
+        "dma_min": 5795,
+        "dma_largest": 12800,
+        "psram_lg_after": 483328,
+        "read_avg_us": 30628,
+        "dec_avg_us": 10821,
+        "crc_avg_us": 19303,
+        "bbox_avg_us": 0,
+        "bbox_cpu_us": 0,
+        "worker_wall_avg_us": 64047,
+        "worker_cpu_avg_us": 21344,
+        "worker_late_p95_ms": 106.0,
+        "tick_slip_p95_ms": 40.0,
+        "render_avg_ms": 28.67,
+        "render_p95_ms": 62.32,
+        "sdf_avg_ms": 0,
+        "eye_fps": 8.1,
+        "wrk_starts": 3,
+        "sram_free": 32195,
+        "sram_min": 5799,
+        "top_tasks": [
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 68.8,
+            "hwm": 4320
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 3,
+            "pct": 39.2,
+            "hwm": 4248
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 1,
+            "p": 3,
+            "pct": 26.6,
+            "hwm": 1920
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 3,
+            "pct": 17.9,
+            "hwm": 15436
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 16.1,
+            "hwm": 6828
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 10,
+            "hwm": 736
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6,
+            "hwm": 2364
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 3.5,
+            "hwm": 3064
+          }
+        ]
+      },
+      "coffee": {
+        "pass": false,
+        "source": "sd_nga1",
+        "paired_mode": true,
+        "fps": 12.0,
+        "p50_ms": 84.0,
+        "p95_ms": 124.0,
+        "underruns": 22,
+        "music_drops_delta": 0,
+        "steady_s": 69.74,
+        "frames": 837,
+        "psram_free": 335616,
+        "psram_largest": 303104,
+        "frag_gap": 32512,
+        "dma_free": 25271,
+        "dma_min": 5795,
+        "dma_largest": 12800,
+        "psram_lg_after": 483328,
+        "read_avg_us": 24498,
+        "dec_avg_us": 6575,
+        "crc_avg_us": 15077,
+        "bbox_avg_us": 0,
+        "bbox_cpu_us": 0,
+        "worker_wall_avg_us": 49398,
+        "worker_cpu_avg_us": 13989,
+        "worker_late_p95_ms": 20.0,
+        "tick_slip_p95_ms": 48.0,
+        "render_avg_ms": 38.24,
+        "render_p95_ms": 79.69,
+        "sdf_avg_ms": 14.15,
+        "eye_fps": 7.9,
+        "wrk_starts": 3,
+        "sram_free": 32123,
+        "sram_min": 5799,
+        "top_tasks": [
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 68.2,
+            "hwm": 4320
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 3,
+            "pct": 45.4,
+            "hwm": 4248
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 1,
+            "p": 3,
+            "pct": 18.3,
+            "hwm": 1920
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 3,
+            "pct": 18.2,
+            "hwm": 15436
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 16.5,
+            "hwm": 6828
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 11.8,
+            "hwm": 736
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6,
+            "hwm": 2364
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 3.6,
+            "hwm": 3064
+          }
+        ]
+      },
+      "water": {
+        "pass": false,
+        "source": "sd_nga1",
+        "paired_mode": true,
+        "fps": 12.0,
+        "p50_ms": 84.0,
+        "p95_ms": 104.0,
+        "underruns": 6,
+        "music_drops_delta": 1,
+        "steady_s": 70.07,
+        "frames": 841,
+        "psram_free": 319464,
+        "psram_largest": 286720,
+        "frag_gap": 32744,
+        "dma_free": 25275,
+        "dma_min": 5795,
+        "dma_largest": 12800,
+        "psram_lg_after": 483328,
+        "read_avg_us": 35564,
+        "dec_avg_us": 7878,
+        "crc_avg_us": 11094,
+        "bbox_avg_us": 0,
+        "bbox_cpu_us": 0,
+        "worker_wall_avg_us": 57544,
+        "worker_cpu_avg_us": 14453,
+        "worker_late_p95_ms": 16.0,
+        "tick_slip_p95_ms": 18.0,
+        "render_avg_ms": 42.06,
+        "render_p95_ms": 75.87,
+        "sdf_avg_ms": 9.54,
+        "eye_fps": 7.8,
+        "wrk_starts": 3,
+        "sram_free": 32123,
+        "sram_min": 5799,
+        "top_tasks": [
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 68.7,
+            "hwm": 4320
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 3,
+            "pct": 43.1,
+            "hwm": 4248
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 1,
+            "p": 3,
+            "pct": 18.7,
+            "hwm": 1920
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 3,
+            "pct": 18.1,
+            "hwm": 15436
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 16.1,
+            "hwm": 6828
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 13.8,
+            "hwm": 736
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6,
+            "hwm": 2364
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 3.6,
+            "hwm": 3064
+          }
+        ]
+      },
+      "coding": {
+        "pass": false,
+        "source": "sd_nga1",
+        "paired_mode": true,
+        "fps": 12.01,
+        "p50_ms": 84.0,
+        "p95_ms": 102.0,
+        "underruns": 5,
+        "music_drops_delta": 0,
+        "steady_s": 70.84,
+        "frames": 851,
+        "psram_free": 315256,
+        "psram_largest": 278528,
+        "frag_gap": 36728,
+        "dma_free": 21163,
+        "dma_min": 5699,
+        "dma_largest": 12800,
+        "psram_lg_after": 483328,
+        "read_avg_us": 23640,
+        "dec_avg_us": 7678,
+        "crc_avg_us": 16576,
+        "bbox_avg_us": 0,
+        "bbox_cpu_us": 0,
+        "worker_wall_avg_us": 50960,
+        "worker_cpu_avg_us": 15626,
+        "worker_late_p95_ms": 10.0,
+        "tick_slip_p95_ms": 26.0,
+        "render_avg_ms": 25.26,
+        "render_p95_ms": 48.81,
+        "sdf_avg_ms": 21.42,
+        "eye_fps": 8.4,
+        "wrk_starts": 3,
+        "sram_free": 32183,
+        "sram_min": 5703,
+        "top_tasks": [
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 67.7,
+            "hwm": 4320
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 3,
+            "pct": 39,
+            "hwm": 4248
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 1,
+            "p": 3,
+            "pct": 20.2,
+            "hwm": 1920
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 3,
+            "pct": 18.3,
+            "hwm": 15436
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 16,
+            "hwm": 6828
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 15.3,
+            "hwm": 736
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6,
+            "hwm": 2364
+          },
+          {
+            "n": "wifi",
+            "c": 0,
+            "p": 23,
+            "pct": 3.5,
+            "hwm": 4252
+          }
+        ]
+      },
+      "bedtime": {
+        "pass": false,
+        "source": "sd_nga1",
+        "paired_mode": true,
+        "fps": 12.0,
+        "p50_ms": 84.0,
+        "p95_ms": 98.0,
+        "underruns": 0,
+        "music_drops_delta": 0,
+        "steady_s": 80.69,
+        "frames": 968,
+        "psram_free": 486204,
+        "psram_largest": 450560,
+        "frag_gap": 35644,
+        "dma_free": 25339,
+        "dma_min": 5699,
+        "dma_largest": 12800,
+        "psram_lg_after": 483328,
+        "read_avg_us": 5038,
+        "dec_avg_us": 569,
+        "crc_avg_us": 2320,
+        "bbox_avg_us": 0,
+        "bbox_cpu_us": 0,
+        "worker_wall_avg_us": 9149,
+        "worker_cpu_avg_us": 2151,
+        "worker_late_p95_ms": 2.0,
+        "tick_slip_p95_ms": 18.0,
+        "render_avg_ms": 25.42,
+        "render_p95_ms": 66.83,
+        "sdf_avg_ms": 12.47,
+        "eye_fps": 8.5,
+        "wrk_starts": 3,
+        "sram_free": 32195,
+        "sram_min": 5703,
+        "top_tasks": [
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 65,
+            "hwm": 4320
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 3,
+            "pct": 37.7,
+            "hwm": 4248
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 31.5,
+            "hwm": 736
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 3,
+            "pct": 19.6,
+            "hwm": 15436
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 18.6,
+            "hwm": 6828
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6,
+            "hwm": 2364
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 4.8,
+            "hwm": 744
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 1,
+            "p": 3,
+            "pct": 4.8,
+            "hwm": 1920
+          }
+        ]
+      },
+      "workout": {
+        "pass": false,
+        "source": "sd_nga1",
+        "paired_mode": true,
+        "fps": 12.0,
+        "p50_ms": 84.0,
+        "p95_ms": 102.0,
+        "underruns": 6,
+        "music_drops_delta": 1,
+        "steady_s": 68.67,
+        "frames": 824,
+        "psram_free": 319204,
+        "psram_largest": 278528,
+        "frag_gap": 40676,
+        "dma_free": 25323,
+        "dma_min": 5699,
+        "dma_largest": 12800,
+        "psram_lg_after": 483328,
+        "read_avg_us": 20090,
+        "dec_avg_us": 7179,
+        "crc_avg_us": 12438,
+        "bbox_avg_us": 0,
+        "bbox_cpu_us": 0,
+        "worker_wall_avg_us": 42697,
+        "worker_cpu_avg_us": 12191,
+        "worker_late_p95_ms": 2.0,
+        "tick_slip_p95_ms": 36.0,
+        "render_avg_ms": 42.27,
+        "render_p95_ms": 78.53,
+        "sdf_avg_ms": 18.28,
+        "eye_fps": 8.4,
+        "wrk_starts": 3,
+        "sram_free": 32115,
+        "sram_min": 5703,
+        "top_tasks": [
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 67.4,
+            "hwm": 4320
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 3,
+            "pct": 41.6,
+            "hwm": 4248
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 3,
+            "pct": 18.4,
+            "hwm": 15436
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 17.5,
+            "hwm": 736
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 17,
+            "hwm": 6828
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 1,
+            "p": 3,
+            "pct": 16.2,
+            "hwm": 1920
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6,
+            "hwm": 2364
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 3.8,
+            "hwm": 744
+          }
+        ]
+      }
+    }
+  },
+  "smoke_10m": {
+    "pass": false,
+    "status": "NOT_RUN",
+    "reason": "steady_all_pass=False"
+  },
+  "teardown": {
+    "v2_enabled": false,
+    "v2_state": "idle",
+    "scenarios": 50,
+    "uptime_s": 1317,
+    "sram_free": 33079,
+    "psram_free": 573616,
+    "psram_largest": 483328,
+    "frag_gap": 90288,
+    "dma_free": 25959,
+    "dma_min": 5699,
+    "dma_largest": 12800
+  },
+  "finished_utc": "2026-12-29T12:31:08Z"
+}

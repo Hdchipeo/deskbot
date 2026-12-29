@@ -1,0 +1,234 @@
+{
+  "tests": {
+    "prio_2": {
+      "ok": true,
+      "fps": 10.65,
+      "p95_ms": 168.0,
+      "und": 336,
+      "drops_d": 1,
+      "psram_lg": 172032,
+      "dma_min": 6179,
+      "dma_lg": 12800,
+      "read_us": 22671,
+      "dec_us": 16542,
+      "crc_us": 21680,
+      "wall_avg": 65156,
+      "cpu_avg": 19604,
+      "b_wall": 0,
+      "b_cpu": 0,
+      "tslip_p95": 8000,
+      "wlate_p95": 176000,
+      "r_avg": 16.65,
+      "sdf_avg": 13.17,
+      "eye_fps": 7.4,
+      "tasks": [
+        {
+          "n": "deskbot_cloud",
+          "c": 1,
+          "p": 2,
+          "pct": 0.3,
+          "hwm": 3068
+        },
+        {
+          "n": "mn_detect",
+          "c": 0,
+          "p": 1,
+          "pct": 17.3,
+          "hwm": 6828
+        },
+        {
+          "n": "IDLE1",
+          "c": 1,
+          "p": 0,
+          "pct": 13.1,
+          "hwm": 736
+        },
+        {
+          "n": "IDLE0",
+          "c": 0,
+          "p": 0,
+          "pct": 3.5,
+          "hwm": 744
+        },
+        {
+          "n": "deskbot_motion",
+          "c": 1,
+          "p": 4,
+          "pct": 6,
+          "hwm": 2364
+        },
+        {
+          "n": "deskbot_music",
+          "c": 0,
+          "p": 2,
+          "pct": 2.7,
+          "hwm": 3032
+        },
+        {
+          "n": "deskbot_sfx",
+          "c": 1,
+          "p": 3,
+          "pct": 19.4,
+          "hwm": 15628
+        },
+        {
+          "n": "audio_input",
+          "c": 0,
+          "p": 8,
+          "pct": 67.2,
+          "hwm": 4320
+        },
+        {
+          "n": "ngp1_stream",
+          "c": 1,
+          "p": 2,
+          "pct": 21.7,
+          "hwm": 1920
+        },
+        {
+          "n": "taskLVGL",
+          "c": 1,
+          "p": 3,
+          "pct": 39.4,
+          "hwm": 4328
+        },
+        {
+          "n": "wifi",
+          "c": 0,
+          "p": 23,
+          "pct": 3.3,
+          "hwm": 4252
+        },
+        {
+          "n": "audio_afe",
+          "c": 0,
+          "p": 3,
+          "pct": 1.9,
+          "hwm": 1884
+        },
+        {
+          "n": "esp_timer",
+          "c": 0,
+          "p": 22,
+          "pct": 3.4,
+          "hwm": 3064
+        }
+      ]
+    },
+    "prio_3": {
+      "ok": true,
+      "fps": 11.76,
+      "p95_ms": 144.0,
+      "und": 109,
+      "drops_d": 0,
+      "psram_lg": 163840,
+      "dma_min": 5887,
+      "dma_lg": 12800,
+      "read_us": 30938,
+      "dec_us": 10964,
+      "crc_us": 19355,
+      "wall_avg": 64541,
+      "cpu_avg": 21360,
+      "b_wall": 0,
+      "b_cpu": 0,
+      "tslip_p95": 46000,
+      "wlate_p95": 114000,
+      "r_avg": 29.63,
+      "sdf_avg": 20.33,
+      "eye_fps": 7.8,
+      "tasks": [
+        {
+          "n": "audio_input",
+          "c": 0,
+          "p": 8,
+          "pct": 68.9,
+          "hwm": 4320
+        },
+        {
+          "n": "deskbot_cloud",
+          "c": 1,
+          "p": 2,
+          "pct": 0.3,
+          "hwm": 3068
+        },
+        {
+          "n": "deskbot_music",
+          "c": 0,
+          "p": 2,
+          "pct": 2.7,
+          "hwm": 3032
+        },
+        {
+          "n": "mn_detect",
+          "c": 0,
+          "p": 1,
+          "pct": 16.1,
+          "hwm": 6828
+        },
+        {
+          "n": "IDLE0",
+          "c": 0,
+          "p": 0,
+          "pct": 2.8,
+          "hwm": 744
+        },
+        {
+          "n": "IDLE1",
+          "c": 1,
+          "p": 0,
+          "pct": 9.4,
+          "hwm": 736
+        },
+        {
+          "n": "ngp1_stream",
+          "c": 1,
+          "p": 3,
+          "pct": 26.2,
+          "hwm": 1920
+        },
+        {
+          "n": "deskbot_motion",
+          "c": 1,
+          "p": 4,
+          "pct": 6,
+          "hwm": 2364
+        },
+        {
+          "n": "deskbot_sfx",
+          "c": 1,
+          "p": 3,
+          "pct": 18,
+          "hwm": 15436
+        },
+        {
+          "n": "taskLVGL",
+          "c": 1,
+          "p": 3,
+          "pct": 40.1,
+          "hwm": 4248
+        },
+        {
+          "n": "wifi",
+          "c": 0,
+          "p": 23,
+          "pct": 3.5,
+          "hwm": 4252
+        },
+        {
+          "n": "audio_afe",
+          "c": 0,
+          "p": 3,
+          "pct": 2,
+          "hwm": 1884
+        },
+        {
+          "n": "esp_timer",
+          "c": 0,
+          "p": 22,
+          "pct": 3.5,
+          "hwm": 3064
+        }
+      ]
+    }
+  }
+}

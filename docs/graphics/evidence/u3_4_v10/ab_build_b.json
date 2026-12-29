@@ -1,0 +1,1807 @@
+{
+  "build_label": "build_b_u232",
+  "started_utc": "2026-12-29T10:21:08Z",
+  "jukebox_track": "music/acoustic/campfire_folk_92bpm.ogg",
+  "jukebox_vol": 15,
+  "duration_s": 20,
+  "cells": {
+    "art_studio__jb_off_p3_e60": {
+      "ok": true,
+      "scene": "art_studio",
+      "cond": "jb_off_p3_e60",
+      "source": "sd_nga1",
+      "paired_mode": true,
+      "fps": 11.91,
+      "l2_p95_ms": 102.0,
+      "underruns": 33,
+      "music_drops_d": 0,
+      "music_drops_start": 354,
+      "music_drops_end": 354,
+      "diag": {
+        "ok": true,
+        "build": "B_u232_diag",
+        "cpu_hz": 240000000,
+        "pm": 0,
+        "wifi_ps": 0,
+        "psram_free": 246940,
+        "psram_lg": 200704,
+        "dma_free": 25735,
+        "dma_min": 6495,
+        "dma_lg": 12800,
+        "sram_free": 32811,
+        "sram_min": 6499,
+        "total_d_us": 28961679,
+        "music": {
+          "drops": 354,
+          "drops_d": 0,
+          "ring_hwm": 2400,
+          "dsp_avg_us": 3823,
+          "stack_hwm": 3016
+        },
+        "jb": {
+          "playing": false,
+          "paused": false,
+          "path": ""
+        },
+        "disp": {
+          "fps": 32.6,
+          "eye_fps": 32.6,
+          "r_avg": 9.48,
+          "r_p95": 15.45,
+          "sdf_avg": 0,
+          "sdf_def": 862,
+          "fw_p95": 0.54,
+          "wlate_p95": 114000,
+          "tslip_p95": 14000,
+          "l2_p95": 102000,
+          "l2_fr": 410,
+          "steady_ms": 34470,
+          "und": 33,
+          "read_us": 20415,
+          "dec_us": 9325,
+          "crc_us": 11021
+        },
+        "wrk": {
+          "n": 345,
+          "psram": 1,
+          "prio": 3,
+          "starts": 1,
+          "wall_avg": 48617,
+          "wall_max": 107999,
+          "cpu_avg": 20001,
+          "cpu_max": 23877,
+          "r_cpu": 3438,
+          "d_cpu": 5345,
+          "c_cpu": 7019,
+          "b_wall": 6422,
+          "b_max": 26739,
+          "b_cpu": 4145,
+          "stk": "0x3c795580",
+          "slb": "0x3cbf2b38",
+          "cmp": "0x3cc36938",
+          "l20": "0x3cbf2b38",
+          "l21": "0x3cc14a38"
+        },
+        "tasks": [
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 27.5,
+            "hwm": 4252
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 2,
+            "pct": 0.4,
+            "hwm": 15452
+          },
+          {
+            "n": "deskbot_cloud",
+            "c": 1,
+            "p": 2,
+            "pct": 0.3,
+            "hwm": 3228
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 1,
+            "pct": 44.2,
+            "hwm": 4472
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 22.3,
+            "hwm": 744
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 48.5,
+            "hwm": 736
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6.4,
+            "hwm": 2364
+          },
+          {
+            "n": "deskbot_music",
+            "c": 0,
+            "p": 2,
+            "pct": 13.7,
+            "hwm": 3016
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 2.8,
+            "hwm": 6956
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 0,
+            "p": 3,
+            "pct": 25.4,
+            "hwm": 2156
+          },
+          {
+            "n": "audio_afe",
+            "c": 0,
+            "p": 3,
+            "pct": 1.6,
+            "hwm": 1884
+          },
+          {
+            "n": "btController",
+            "c": 0,
+            "p": 23,
+            "pct": 0.3,
+            "hwm": 2580
+          },
+          {
+            "n": "wifi",
+            "c": 0,
+            "p": 23,
+            "pct": 2.9,
+            "hwm": 4248
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 3.2,
+            "hwm": 2952
+          }
+        ]
+      },
+      "status_end": {
+        "psram_free": 250624,
+        "psram_largest": 200704,
+        "dma_free": 25931,
+        "dma_min": 6495,
+        "dma_largest": 12800,
+        "l2_read_avg_us": 20405,
+        "l2_dec_avg_us": 9319,
+        "l2_crc_avg_us": 11043,
+        "l2_seek_avg_us": 1084,
+        "l2_mtx_wait_avg_us": 38,
+        "l2_mtx_hold_avg_us": 21581,
+        "l2_q_wait_avg_us": 5790,
+        "l2_worker_starts": 1,
+        "trace_worker_late_p95_us": 114000,
+        "trace_tick_slip_p95_us": 14000,
+        "render_avg_ms": 9.48,
+        "render_p95_ms": 15.45,
+        "sdf_avg_ms": 0,
+        "eye_fps": 32.6,
+        "eye_sdf_deferred": 862,
+        "flush_wait_p95_ms": 0.54,
+        "steady_ms": 35195,
+        "steady_l2_frames": 419
+      }
+    },
+    "art_studio__jb_on_p3_e60": {
+      "ok": true,
+      "scene": "art_studio",
+      "cond": "jb_on_p3_e60",
+      "source": "sd_nga1",
+      "paired_mode": true,
+      "fps": 6.52,
+      "l2_p95_ms": 192.0,
+      "underruns": 172,
+      "music_drops_d": 87,
+      "music_drops_start": 383,
+      "music_drops_end": 467,
+      "diag": {
+        "ok": true,
+        "build": "B_u232_diag",
+        "cpu_hz": 240000000,
+        "pm": 0,
+        "wifi_ps": 0,
+        "psram_free": 202804,
+        "psram_lg": 167936,
+        "dma_free": 25379,
+        "dma_min": 6331,
+        "dma_lg": 12800,
+        "sram_free": 32455,
+        "sram_min": 6335,
+        "total_d_us": 23671450,
+        "music": {
+          "drops": 457,
+          "drops_d": 87,
+          "ring_hwm": 5760,
+          "dsp_avg_us": 136,
+          "stack_hwm": 3016
+        },
+        "jb": {
+          "playing": true,
+          "paused": false,
+          "path": "music/acoustic/campfire_folk_92bpm.ogg"
+        },
+        "disp": {
+          "fps": 31.7,
+          "eye_fps": 12.9,
+          "r_avg": 8.9,
+          "r_p95": 21.13,
+          "sdf_avg": 18.03,
+          "sdf_def": 768,
+          "fw_p95": 0.53,
+          "wlate_p95": 240000,
+          "tslip_p95": 64000,
+          "l2_p95": 194000,
+          "l2_fr": 188,
+          "steady_ms": 28888,
+          "und": 156,
+          "read_us": 50228,
+          "dec_us": 23554,
+          "crc_us": 26459
+        },
+        "wrk": {
+          "n": 155,
+          "psram": 1,
+          "prio": 3,
+          "starts": 1,
+          "wall_avg": 119856,
+          "wall_max": 187858,
+          "cpu_avg": 20923,
+          "cpu_max": 23962,
+          "r_cpu": 3716,
+          "d_cpu": 5710,
+          "c_cpu": 7219,
+          "b_wall": 15999,
+          "b_max": 55608,
+          "b_cpu": 4212,
+          "stk": "0x3c795580",
+          "slb": "0x3cbf87c0",
+          "cmp": "0x3cc3c5c0",
+          "l20": "0x3cbf87c0",
+          "l21": "0x3cc1a6c0"
+        },
+        "tasks": [
+          {
+            "n": "ngp1_stream",
+            "c": 0,
+            "p": 3,
+            "pct": 14.4,
+            "hwm": 2156
+          },
+          {
+            "n": "audio_afe",
+            "c": 0,
+            "p": 3,
+            "pct": 1.9,
+            "hwm": 1884
+          },
+          {
+            "n": "deskbot_music",
+            "c": 0,
+            "p": 2,
+            "pct": 1.9,
+            "hwm": 3016
+          },
+          {
+            "n": "deskbot_cloud",
+            "c": 1,
+            "p": 2,
+            "pct": 0.4,
+            "hwm": 3228
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 1,
+            "pct": 48.9,
+            "hwm": 4328
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 7,
+            "hwm": 6828
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 1,
+            "hwm": 744
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 22,
+            "hwm": 736
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 2,
+            "pct": 22.2,
+            "hwm": 15452
+          },
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 66,
+            "hwm": 4252
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6.4,
+            "hwm": 2364
+          },
+          {
+            "n": "btController",
+            "c": 0,
+            "p": 23,
+            "pct": 0.4,
+            "hwm": 2580
+          },
+          {
+            "n": "wifi",
+            "c": 0,
+            "p": 23,
+            "pct": 3.4,
+            "hwm": 4248
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 3.8,
+            "hwm": 2952
+          }
+        ]
+      },
+      "status_end": {
+        "psram_free": 205260,
+        "psram_largest": 167936,
+        "dma_free": 21455,
+        "dma_min": 6331,
+        "dma_largest": 12800,
+        "l2_read_avg_us": 50517,
+        "l2_dec_avg_us": 23666,
+        "l2_crc_avg_us": 26265,
+        "l2_seek_avg_us": 3363,
+        "l2_mtx_wait_avg_us": 48,
+        "l2_mtx_hold_avg_us": 53979,
+        "l2_q_wait_avg_us": 10781,
+        "l2_worker_starts": 1,
+        "trace_worker_late_p95_us": 240000,
+        "trace_tick_slip_p95_us": 62000,
+        "render_avg_ms": 9.05,
+        "render_p95_ms": 48.47,
+        "sdf_avg_ms": 11.23,
+        "eye_fps": 12.7,
+        "eye_sdf_deferred": 826,
+        "flush_wait_p95_ms": 0.54,
+        "steady_ms": 31305,
+        "steady_l2_frames": 204
+      }
+    },
+    "art_studio__jb_on_p2_e60": {
+      "ok": true,
+      "scene": "art_studio",
+      "cond": "jb_on_p2_e60",
+      "source": "sd_nga1",
+      "paired_mode": true,
+      "fps": 5.92,
+      "l2_p95_ms": 220.0,
+      "underruns": 146,
+      "music_drops_d": 0,
+      "music_drops_start": 470,
+      "music_drops_end": 470,
+      "diag": {
+        "ok": true,
+        "build": "B_u232_diag",
+        "cpu_hz": 240000000,
+        "pm": 0,
+        "wifi_ps": 0,
+        "psram_free": 202844,
+        "psram_lg": 167936,
+        "dma_free": 21251,
+        "dma_min": 6207,
+        "dma_lg": 12800,
+        "sram_free": 28199,
+        "sram_min": 6211,
+        "total_d_us": 23856370,
+        "music": {
+          "drops": 470,
+          "drops_d": 0,
+          "ring_hwm": 1920,
+          "dsp_avg_us": 179,
+          "stack_hwm": 3016
+        },
+        "jb": {
+          "playing": true,
+          "paused": false,
+          "path": "music/acoustic/campfire_folk_92bpm.ogg"
+        },
+        "disp": {
+          "fps": 41.6,
+          "eye_fps": 12.9,
+          "r_avg": 9.7,
+          "r_p95": 17.7,
+          "sdf_avg": 6.62,
+          "sdf_def": 877,
+          "fw_p95": 0.54,
+          "wlate_p95": 240000,
+          "tslip_p95": 56000,
+          "l2_p95": 220000,
+          "l2_fr": 200,
+          "steady_ms": 33608,
+          "und": 143,
+          "read_us": 54561,
+          "dec_us": 26965,
+          "crc_us": 30823
+        },
+        "wrk": {
+          "n": 142,
+          "psram": 1,
+          "prio": 2,
+          "starts": 1,
+          "wall_avg": 136847,
+          "wall_max": 193963,
+          "cpu_avg": 21021,
+          "cpu_max": 23700,
+          "r_cpu": 3764,
+          "d_cpu": 5664,
+          "c_cpu": 7131,
+          "b_wall": 20125,
+          "b_max": 61593,
+          "b_cpu": 4418,
+          "stk": "0x3c795580",
+          "slb": "0x3cbf87c0",
+          "cmp": "0x3cc3c5c0",
+          "l20": "0x3cbf87c0",
+          "l21": "0x3cc1a6c0"
+        },
+        "tasks": [
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 66.2,
+            "hwm": 4252
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 0,
+            "p": 2,
+            "pct": 13,
+            "hwm": 2156
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 2,
+            "pct": 22,
+            "hwm": 15452
+          },
+          {
+            "n": "deskbot_cloud",
+            "c": 1,
+            "p": 2,
+            "pct": 0.4,
+            "hwm": 3228
+          },
+          {
+            "n": "deskbot_music",
+            "c": 0,
+            "p": 2,
+            "pct": 2.8,
+            "hwm": 3016
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 1,
+            "pct": 48.3,
+            "hwm": 4328
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 7.5,
+            "hwm": 6828
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 22.7,
+            "hwm": 736
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 0.9,
+            "hwm": 744
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6.4,
+            "hwm": 2364
+          },
+          {
+            "n": "audio_afe",
+            "c": 0,
+            "p": 3,
+            "pct": 1.8,
+            "hwm": 1884
+          },
+          {
+            "n": "btController",
+            "c": 0,
+            "p": 23,
+            "pct": 0.4,
+            "hwm": 2580
+          },
+          {
+            "n": "wifi",
+            "c": 0,
+            "p": 23,
+            "pct": 3.3,
+            "hwm": 4248
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 3.9,
+            "hwm": 2952
+          }
+        ]
+      },
+      "status_end": {
+        "psram_free": 205280,
+        "psram_largest": 167936,
+        "dma_free": 25587,
+        "dma_min": 6207,
+        "dma_largest": 12800,
+        "l2_read_avg_us": 55359,
+        "l2_dec_avg_us": 26862,
+        "l2_crc_avg_us": 30762,
+        "l2_seek_avg_us": 3105,
+        "l2_mtx_wait_avg_us": 35,
+        "l2_mtx_hold_avg_us": 58905,
+        "l2_q_wait_avg_us": 10850,
+        "l2_worker_starts": 1,
+        "trace_worker_late_p95_us": 260000,
+        "trace_tick_slip_p95_us": 56000,
+        "render_avg_ms": 10.36,
+        "render_p95_ms": 29.75,
+        "sdf_avg_ms": 0,
+        "eye_fps": 13.3,
+        "eye_sdf_deferred": 936,
+        "flush_wait_p95_ms": 0.56,
+        "steady_ms": 34272,
+        "steady_l2_frames": 203
+      }
+    },
+    "art_studio__jb_on_p3_e30": {
+      "ok": true,
+      "scene": "art_studio",
+      "cond": "jb_on_p3_e30",
+      "source": "sd_nga1",
+      "paired_mode": true,
+      "fps": 6.4,
+      "l2_p95_ms": 198.0,
+      "underruns": 168,
+      "music_drops_d": 95,
+      "music_drops_start": 494,
+      "music_drops_end": 590,
+      "diag": {
+        "ok": true,
+        "build": "B_u232_diag",
+        "cpu_hz": 240000000,
+        "pm": 0,
+        "wifi_ps": 0,
+        "psram_free": 202780,
+        "psram_lg": 163840,
+        "dma_free": 25383,
+        "dma_min": 5951,
+        "dma_lg": 12288,
+        "sram_free": 32459,
+        "sram_min": 5955,
+        "total_d_us": 25193394,
+        "music": {
+          "drops": 586,
+          "drops_d": 95,
+          "ring_hwm": 4800,
+          "dsp_avg_us": 261,
+          "stack_hwm": 3016
+        },
+        "jb": {
+          "playing": true,
+          "paused": false,
+          "path": "music/acoustic/campfire_folk_92bpm.ogg"
+        },
+        "disp": {
+          "fps": 40.5,
+          "eye_fps": 13.2,
+          "r_avg": 8.54,
+          "r_p95": 23.87,
+          "sdf_avg": 11.89,
+          "sdf_def": 811,
+          "fw_p95": 0.55,
+          "wlate_p95": 240000,
+          "tslip_p95": 66000,
+          "l2_p95": 196000,
+          "l2_fr": 198,
+          "steady_ms": 30998,
+          "und": 164,
+          "read_us": 49519,
+          "dec_us": 23774,
+          "crc_us": 26710
+        },
+        "wrk": {
+          "n": 163,
+          "psram": 1,
+          "prio": 3,
+          "starts": 1,
+          "wall_avg": 119898,
+          "wall_max": 168212,
+          "cpu_avg": 20722,
+          "cpu_max": 23859,
+          "r_cpu": 3748,
+          "d_cpu": 5595,
+          "c_cpu": 7052,
+          "b_wall": 15740,
+          "b_max": 57524,
+          "b_cpu": 4256,
+          "stk": "0x3c795580",
+          "slb": "0x3cbf9304",
+          "cmp": "0x3cc3d104",
+          "l20": "0x3cbf9304",
+          "l21": "0x3cc1b204"
+        },
+        "tasks": [
+          {
+            "n": "ngp1_stream",
+            "c": 0,
+            "p": 3,
+            "pct": 14.2,
+            "hwm": 2156
+          },
+          {
+            "n": "deskbot_cloud",
+            "c": 1,
+            "p": 2,
+            "pct": 0.4,
+            "hwm": 3228
+          },
+          {
+            "n": "deskbot_music",
+            "c": 0,
+            "p": 2,
+            "pct": 2,
+            "hwm": 3016
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 1,
+            "pct": 49.4,
+            "hwm": 4328
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 7.5,
+            "hwm": 6828
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 21.7,
+            "hwm": 736
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 0.9,
+            "hwm": 744
+          },
+          {
+            "n": "tcpip",
+            "c": -1,
+            "p": 18,
+            "pct": 0.2,
+            "hwm": 1864
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 2,
+            "pct": 22.2,
+            "hwm": 15452
+          },
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 65.9,
+            "hwm": 4252
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6.2,
+            "hwm": 2364
+          },
+          {
+            "n": "audio_afe",
+            "c": 0,
+            "p": 3,
+            "pct": 1.8,
+            "hwm": 1884
+          },
+          {
+            "n": "wifi",
+            "c": 0,
+            "p": 23,
+            "pct": 3.4,
+            "hwm": 4248
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 3.8,
+            "hwm": 2952
+          }
+        ]
+      },
+      "status_end": {
+        "psram_free": 205024,
+        "psram_largest": 163840,
+        "dma_free": 21455,
+        "dma_min": 5951,
+        "dma_largest": 12288,
+        "l2_read_avg_us": 49693,
+        "l2_dec_avg_us": 23564,
+        "l2_crc_avg_us": 26874,
+        "l2_seek_avg_us": 3459,
+        "l2_mtx_wait_avg_us": 75,
+        "l2_mtx_hold_avg_us": 53472,
+        "l2_q_wait_avg_us": 10544,
+        "l2_worker_starts": 1,
+        "trace_worker_late_p95_us": 240000,
+        "trace_tick_slip_p95_us": 66000,
+        "render_avg_ms": 8.54,
+        "render_p95_ms": 23.87,
+        "sdf_avg_ms": 11.89,
+        "eye_fps": 13.2,
+        "eye_sdf_deferred": 811,
+        "flush_wait_p95_ms": 0.55,
+        "steady_ms": 31694,
+        "steady_l2_frames": 203
+      }
+    },
+    "bedtime__jb_off_p3_e60": {
+      "ok": true,
+      "scene": "bedtime",
+      "cond": "jb_off_p3_e60",
+      "source": "sd_nga1",
+      "paired_mode": true,
+      "fps": 12.01,
+      "l2_p95_ms": 88.0,
+      "underruns": 0,
+      "music_drops_d": 0,
+      "music_drops_start": 610,
+      "music_drops_end": 610,
+      "diag": {
+        "ok": true,
+        "build": "B_u232_diag",
+        "cpu_hz": 240000000,
+        "pm": 0,
+        "wifi_ps": 0,
+        "psram_free": 530272,
+        "psram_lg": 483328,
+        "dma_free": 25643,
+        "dma_min": 5951,
+        "dma_lg": 12800,
+        "sram_free": 32719,
+        "sram_min": 5955,
+        "total_d_us": 25680557,
+        "music": {
+          "drops": 610,
+          "drops_d": 0,
+          "ring_hwm": 960,
+          "dsp_avg_us": 2018,
+          "stack_hwm": 3016
+        },
+        "jb": {
+          "playing": false,
+          "paused": false,
+          "path": ""
+        },
+        "disp": {
+          "fps": 39.1,
+          "eye_fps": 32.8,
+          "r_avg": 4.6,
+          "r_p95": 12.75,
+          "sdf_avg": 5.91,
+          "sdf_def": 708,
+          "fw_p95": 0.55,
+          "wlate_p95": 0,
+          "tslip_p95": 6000,
+          "l2_p95": 88000,
+          "l2_fr": 357,
+          "steady_ms": 29756,
+          "und": 0,
+          "read_us": 2870,
+          "dec_us": 712,
+          "crc_us": 1003
+        },
+        "wrk": {
+          "n": 308,
+          "psram": 1,
+          "prio": 3,
+          "starts": 1,
+          "wall_avg": 5790,
+          "wall_max": 31988,
+          "cpu_avg": 1573,
+          "cpu_max": 4063,
+          "r_cpu": 643,
+          "d_cpu": 202,
+          "c_cpu": 354,
+          "b_wall": 603,
+          "b_max": 4260,
+          "b_cpu": 351,
+          "stk": "0x3c795580",
+          "slb": "0x3cbf2b38",
+          "cmp": "0x3cbf9348",
+          "l20": "0x3cbf2b38",
+          "l21": "0x3cbf5f40"
+        },
+        "tasks": [
+          {
+            "n": "deskbot_cloud",
+            "c": 1,
+            "p": 2,
+            "pct": 0.4,
+            "hwm": 3228
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 5.5,
+            "hwm": 6828
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 1,
+            "pct": 42,
+            "hwm": 4328
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 50.6,
+            "hwm": 736
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 35.7,
+            "hwm": 744
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6.4,
+            "hwm": 2364
+          },
+          {
+            "n": "deskbot_music",
+            "c": 0,
+            "p": 2,
+            "pct": 14.7,
+            "hwm": 3016
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 2,
+            "pct": 0.6,
+            "hwm": 15452
+          },
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 31.5,
+            "hwm": 4252
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 0,
+            "p": 3,
+            "pct": 4.2,
+            "hwm": 2124
+          },
+          {
+            "n": "audio_afe",
+            "c": 0,
+            "p": 3,
+            "pct": 1.6,
+            "hwm": 1884
+          },
+          {
+            "n": "wifi",
+            "c": 0,
+            "p": 23,
+            "pct": 3,
+            "hwm": 4248
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 3.3,
+            "hwm": 2952
+          }
+        ]
+      },
+      "status_end": {
+        "psram_free": 532740,
+        "psram_largest": 483328,
+        "dma_free": 26071,
+        "dma_min": 5951,
+        "dma_largest": 12800,
+        "l2_read_avg_us": 2844,
+        "l2_dec_avg_us": 705,
+        "l2_crc_avg_us": 998,
+        "l2_seek_avg_us": 407,
+        "l2_mtx_wait_avg_us": 34,
+        "l2_mtx_hold_avg_us": 3327,
+        "l2_q_wait_avg_us": 6597,
+        "l2_worker_starts": 1,
+        "trace_worker_late_p95_us": 0,
+        "trace_tick_slip_p95_us": 6000,
+        "render_avg_ms": 5.8,
+        "render_p95_ms": 14.71,
+        "sdf_avg_ms": 9.2,
+        "eye_fps": 29.3,
+        "eye_sdf_deferred": 753,
+        "flush_wait_p95_ms": 0.12,
+        "steady_ms": 30462,
+        "steady_l2_frames": 366
+      }
+    },
+    "bedtime__jb_on_p3_e60": {
+      "ok": true,
+      "scene": "bedtime",
+      "cond": "jb_on_p3_e60",
+      "source": "sd_nga1",
+      "paired_mode": true,
+      "fps": 12.01,
+      "l2_p95_ms": 124.0,
+      "underruns": 1,
+      "music_drops_d": 0,
+      "music_drops_start": 610,
+      "music_drops_end": 610,
+      "diag": {
+        "ok": true,
+        "build": "B_u232_diag",
+        "cpu_hz": 240000000,
+        "pm": 0,
+        "wifi_ps": 0,
+        "psram_free": 484572,
+        "psram_lg": 450560,
+        "dma_free": 25315,
+        "dma_min": 5951,
+        "dma_lg": 12800,
+        "sram_free": 32391,
+        "sram_min": 5955,
+        "total_d_us": 25373457,
+        "music": {
+          "drops": 610,
+          "drops_d": 0,
+          "ring_hwm": 2400,
+          "dsp_avg_us": 114,
+          "stack_hwm": 3016
+        },
+        "jb": {
+          "playing": true,
+          "paused": false,
+          "path": "music/acoustic/campfire_folk_92bpm.ogg"
+        },
+        "disp": {
+          "fps": 38,
+          "eye_fps": 21,
+          "r_avg": 10.6,
+          "r_p95": 22.46,
+          "sdf_avg": 7.14,
+          "sdf_def": 481,
+          "fw_p95": 0.56,
+          "wlate_p95": 2000,
+          "tslip_p95": 46000,
+          "l2_p95": 122000,
+          "l2_fr": 348,
+          "steady_ms": 28953,
+          "und": 1,
+          "read_us": 7235,
+          "dec_us": 1204,
+          "crc_us": 2231
+        },
+        "wrk": {
+          "n": 305,
+          "psram": 1,
+          "prio": 3,
+          "starts": 1,
+          "wall_avg": 13210,
+          "wall_max": 87077,
+          "cpu_avg": 1855,
+          "cpu_max": 4589,
+          "r_cpu": 816,
+          "d_cpu": 208,
+          "c_cpu": 494,
+          "b_wall": 1091,
+          "b_max": 26109,
+          "b_cpu": 308,
+          "stk": "0x3c795580",
+          "slb": "0x3cbf82c0",
+          "cmp": "0x3cbfead0",
+          "l20": "0x3cbf82c0",
+          "l21": "0x3cbfb6c8"
+        },
+        "tasks": [
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 68,
+            "hwm": 4252
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 0,
+            "p": 3,
+            "pct": 3.8,
+            "hwm": 2124
+          },
+          {
+            "n": "deskbot_cloud",
+            "c": 1,
+            "p": 2,
+            "pct": 0.4,
+            "hwm": 3228
+          },
+          {
+            "n": "deskbot_music",
+            "c": 0,
+            "p": 2,
+            "pct": 2.7,
+            "hwm": 3016
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 1,
+            "pct": 53.4,
+            "hwm": 4328
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 13.5,
+            "hwm": 6828
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 16.9,
+            "hwm": 736
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 2.3,
+            "hwm": 744
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 2,
+            "pct": 23.1,
+            "hwm": 15452
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6.1,
+            "hwm": 2364
+          },
+          {
+            "n": "audio_afe",
+            "c": 0,
+            "p": 3,
+            "pct": 1.9,
+            "hwm": 1884
+          },
+          {
+            "n": "wifi",
+            "c": 0,
+            "p": 23,
+            "pct": 3.1,
+            "hwm": 4248
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 4.1,
+            "hwm": 2952
+          }
+        ]
+      },
+      "status_end": {
+        "psram_free": 487256,
+        "psram_largest": 450560,
+        "dma_free": 25595,
+        "dma_min": 5951,
+        "dma_largest": 12800,
+        "l2_read_avg_us": 7222,
+        "l2_dec_avg_us": 1182,
+        "l2_crc_avg_us": 2258,
+        "l2_seek_avg_us": 845,
+        "l2_mtx_wait_avg_us": 58,
+        "l2_mtx_hold_avg_us": 8404,
+        "l2_q_wait_avg_us": 14995,
+        "l2_worker_starts": 1,
+        "trace_worker_late_p95_us": 2000,
+        "trace_tick_slip_p95_us": 48000,
+        "render_avg_ms": 10.6,
+        "render_p95_ms": 22.46,
+        "sdf_avg_ms": 7.14,
+        "eye_fps": 21,
+        "eye_sdf_deferred": 481,
+        "flush_wait_p95_ms": 0.56,
+        "steady_ms": 29803,
+        "steady_l2_frames": 358
+      }
+    },
+    "bedtime__jb_on_p2_e60": {
+      "ok": true,
+      "scene": "bedtime",
+      "cond": "jb_on_p2_e60",
+      "source": "sd_nga1",
+      "paired_mode": true,
+      "fps": 12.0,
+      "l2_p95_ms": 128.0,
+      "underruns": 4,
+      "music_drops_d": 0,
+      "music_drops_start": 611,
+      "music_drops_end": 611,
+      "diag": {
+        "ok": true,
+        "build": "B_u232_diag",
+        "cpu_hz": 240000000,
+        "pm": 0,
+        "wifi_ps": 0,
+        "psram_free": 484772,
+        "psram_lg": 450560,
+        "dma_free": 25179,
+        "dma_min": 5951,
+        "dma_lg": 12800,
+        "sram_free": 32255,
+        "sram_min": 5955,
+        "total_d_us": 21685223,
+        "music": {
+          "drops": 611,
+          "drops_d": 0,
+          "ring_hwm": 2400,
+          "dsp_avg_us": 153,
+          "stack_hwm": 3016
+        },
+        "jb": {
+          "playing": true,
+          "paused": false,
+          "path": "music/acoustic/campfire_folk_92bpm.ogg"
+        },
+        "disp": {
+          "fps": 39.3,
+          "eye_fps": 22.3,
+          "r_avg": 10.77,
+          "r_p95": 27.46,
+          "sdf_avg": 8.88,
+          "sdf_def": 453,
+          "fw_p95": 0.26,
+          "wlate_p95": 2000,
+          "tslip_p95": 48000,
+          "l2_p95": 126000,
+          "l2_fr": 330,
+          "steady_ms": 27474,
+          "und": 3,
+          "read_us": 6947,
+          "dec_us": 1602,
+          "crc_us": 2275
+        },
+        "wrk": {
+          "n": 261,
+          "psram": 1,
+          "prio": 2,
+          "starts": 1,
+          "wall_avg": 14142,
+          "wall_max": 85581,
+          "cpu_avg": 1943,
+          "cpu_max": 4692,
+          "r_cpu": 778,
+          "d_cpu": 270,
+          "c_cpu": 550,
+          "b_wall": 1680,
+          "b_max": 27153,
+          "b_cpu": 313,
+          "stk": "0x3c795580",
+          "slb": "0x3cbf82c0",
+          "cmp": "0x3cbfead0",
+          "l20": "0x3cbf82c0",
+          "l21": "0x3cbfb6c8"
+        },
+        "tasks": [
+          {
+            "n": "deskbot_cloud",
+            "c": 1,
+            "p": 2,
+            "pct": 0.4,
+            "hwm": 3228
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 13.1,
+            "hwm": 6828
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 1,
+            "pct": 53.1,
+            "hwm": 4328
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 2.1,
+            "hwm": 744
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 17,
+            "hwm": 736
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6.3,
+            "hwm": 2364
+          },
+          {
+            "n": "deskbot_music",
+            "c": 0,
+            "p": 2,
+            "pct": 2.7,
+            "hwm": 3016
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 2,
+            "pct": 23,
+            "hwm": 15452
+          },
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 68.2,
+            "hwm": 4252
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 0,
+            "p": 2,
+            "pct": 3.7,
+            "hwm": 2124
+          },
+          {
+            "n": "wifi",
+            "c": 0,
+            "p": 23,
+            "pct": 3.6,
+            "hwm": 4248
+          },
+          {
+            "n": "audio_afe",
+            "c": 0,
+            "p": 3,
+            "pct": 1.9,
+            "hwm": 1884
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 4.1,
+            "hwm": 2952
+          }
+        ]
+      },
+      "status_end": {
+        "psram_free": 485940,
+        "psram_largest": 450560,
+        "dma_free": 25619,
+        "dma_min": 5951,
+        "dma_largest": 12800,
+        "l2_read_avg_us": 7302,
+        "l2_dec_avg_us": 1572,
+        "l2_crc_avg_us": 2116,
+        "l2_seek_avg_us": 902,
+        "l2_mtx_wait_avg_us": 73,
+        "l2_mtx_hold_avg_us": 8351,
+        "l2_q_wait_avg_us": 16289,
+        "l2_worker_starts": 1,
+        "trace_worker_late_p95_us": 2000,
+        "trace_tick_slip_p95_us": 50000,
+        "render_avg_ms": 12.96,
+        "render_p95_ms": 57.04,
+        "sdf_avg_ms": 10.68,
+        "eye_fps": 20,
+        "eye_sdf_deferred": 594,
+        "flush_wait_p95_ms": 0.54,
+        "steady_ms": 35754,
+        "steady_l2_frames": 429
+      }
+    },
+    "bedtime__jb_on_p3_e30": {
+      "ok": true,
+      "scene": "bedtime",
+      "cond": "jb_on_p3_e30",
+      "source": "sd_nga1",
+      "paired_mode": true,
+      "fps": 12.0,
+      "l2_p95_ms": 122.0,
+      "underruns": 2,
+      "music_drops_d": 0,
+      "music_drops_start": 611,
+      "music_drops_end": 611,
+      "diag": {
+        "ok": true,
+        "build": "B_u232_diag",
+        "cpu_hz": 240000000,
+        "pm": 0,
+        "wifi_ps": 0,
+        "psram_free": 485252,
+        "psram_lg": 442368,
+        "dma_free": 21187,
+        "dma_min": 5951,
+        "dma_lg": 12800,
+        "sram_free": 28263,
+        "sram_min": 5955,
+        "total_d_us": 40757874,
+        "music": {
+          "drops": 611,
+          "drops_d": 0,
+          "ring_hwm": 2400,
+          "dsp_avg_us": 124,
+          "stack_hwm": 3016
+        },
+        "jb": {
+          "playing": true,
+          "paused": false,
+          "path": "music/acoustic/campfire_folk_92bpm.ogg"
+        },
+        "disp": {
+          "fps": 41.7,
+          "eye_fps": 17.4,
+          "r_avg": 8.69,
+          "r_p95": 19.68,
+          "sdf_avg": 7.63,
+          "sdf_def": 724,
+          "fw_p95": 0.55,
+          "wlate_p95": 0,
+          "tslip_p95": 2000,
+          "l2_p95": 122000,
+          "l2_fr": 552,
+          "steady_ms": 45914,
+          "und": 2,
+          "read_us": 6834,
+          "dec_us": 1256,
+          "crc_us": 1627
+        },
+        "wrk": {
+          "n": 489,
+          "psram": 1,
+          "prio": 3,
+          "starts": 1,
+          "wall_avg": 12414,
+          "wall_max": 85299,
+          "cpu_avg": 1788,
+          "cpu_max": 4310,
+          "r_cpu": 793,
+          "d_cpu": 233,
+          "c_cpu": 458,
+          "b_wall": 1100,
+          "b_max": 27077,
+          "b_cpu": 278,
+          "stk": "0x3c795580",
+          "slb": "0x3cbf95c4",
+          "cmp": "0x3cbffdd4",
+          "l20": "0x3cbf95c4",
+          "l21": "0x3cbfc9cc"
+        },
+        "tasks": [
+          {
+            "n": "deskbot_cloud",
+            "c": 1,
+            "p": 2,
+            "pct": 0.4,
+            "hwm": 3228
+          },
+          {
+            "n": "mn_detect",
+            "c": 0,
+            "p": 1,
+            "pct": 14.6,
+            "hwm": 6828
+          },
+          {
+            "n": "taskLVGL",
+            "c": 1,
+            "p": 1,
+            "pct": 49.6,
+            "hwm": 4328
+          },
+          {
+            "n": "IDLE1",
+            "c": 1,
+            "p": 0,
+            "pct": 20.6,
+            "hwm": 736
+          },
+          {
+            "n": "IDLE0",
+            "c": 0,
+            "p": 0,
+            "pct": 2.4,
+            "hwm": 744
+          },
+          {
+            "n": "deskbot_motion",
+            "c": 1,
+            "p": 4,
+            "pct": 6.3,
+            "hwm": 2364
+          },
+          {
+            "n": "tcpip",
+            "c": -1,
+            "p": 18,
+            "pct": 0.2,
+            "hwm": 1848
+          },
+          {
+            "n": "deskbot_sfx",
+            "c": 1,
+            "p": 2,
+            "pct": 23,
+            "hwm": 15452
+          },
+          {
+            "n": "audio_input",
+            "c": 0,
+            "p": 8,
+            "pct": 67,
+            "hwm": 4252
+          },
+          {
+            "n": "ngp1_stream",
+            "c": 0,
+            "p": 3,
+            "pct": 3.8,
+            "hwm": 2124
+          },
+          {
+            "n": "deskbot_music",
+            "c": 0,
+            "p": 2,
+            "pct": 2.7,
+            "hwm": 3016
+          },
+          {
+            "n": "wifi",
+            "c": 0,
+            "p": 23,
+            "pct": 3.1,
+            "hwm": 4248
+          },
+          {
+            "n": "esp_timer",
+            "c": 0,
+            "p": 22,
+            "pct": 4,
+            "hwm": 2952
+          },
+          {
+            "n": "audio_afe",
+            "c": 0,
+            "p": 3,
+            "pct": 1.9,
+            "hwm": 1884
+          }
+        ]
+      },
+      "status_end": {
+        "psram_free": 487600,
+        "psram_largest": 442368,
+        "dma_free": 25567,
+        "dma_min": 5951,
+        "dma_largest": 12800,
+        "l2_read_avg_us": 6796,
+        "l2_dec_avg_us": 1239,
+        "l2_crc_avg_us": 1611,
+        "l2_seek_avg_us": 913,
+        "l2_mtx_wait_avg_us": 142,
+        "l2_mtx_hold_avg_us": 7868,
+        "l2_q_wait_avg_us": 14336,
+        "l2_worker_starts": 1,
+        "trace_worker_late_p95_us": 0,
+        "trace_tick_slip_p95_us": 2000,
+        "render_avg_ms": 10.33,
+        "render_p95_ms": 26.68,
+        "sdf_avg_ms": 16.93,
+        "eye_fps": 15,
+        "eye_sdf_deferred": 749,
+        "flush_wait_p95_ms": 0.25,
+        "steady_ms": 46823,
+        "steady_l2_frames": 562
+      }
+    }
+  },
+  "enable": {
+    "ok": true,
+    "err": "",
+    "pack_revision": "u2-approved6-v2",
+    "pack_slot": "approved6"
+  },
+  "idle_v2on_jboff": {
+    "ok": true,
+    "build": "B_u232_diag",
+    "cpu_hz": 240000000,
+    "pm": 0,
+    "wifi_ps": 0,
+    "psram_free": 576652,
+    "psram_lg": 524288,
+    "dma_free": 25883,
+    "dma_min": 8415,
+    "dma_lg": 12800,
+    "sram_free": 32959,
+    "sram_min": 8419,
+    "total_d_us": 8618728,
+    "music": {
+      "drops": 353,
+      "drops_d": 0,
+      "ring_hwm": 960,
+      "dsp_avg_us": 1667,
+      "stack_hwm": 3032
+    },
+    "jb": {
+      "playing": false,
+      "paused": false,
+      "path": ""
+    },
+    "disp": {
+      "fps": 9.4,
+      "eye_fps": 59,
+      "r_avg": 12.49,
+      "r_p95": 14.27,
+      "sdf_avg": 0,
+      "sdf_def": 0,
+      "fw_p95": 0.55,
+      "wlate_p95": 0,
+      "tslip_p95": 0,
+      "l2_p95": 0,
+      "l2_fr": 0,
+      "steady_ms": 0,
+      "und": 0,
+      "read_us": 0,
+      "dec_us": 0,
+      "crc_us": 0
+    },
+    "wrk": {
+      "n": 0,
+      "psram": 1,
+      "prio": 3,
+      "starts": 1,
+      "wall_avg": 0,
+      "wall_max": 0,
+      "cpu_avg": 0,
+      "cpu_max": 0,
+      "r_cpu": 0,
+      "d_cpu": 0,
+      "c_cpu": 0,
+      "b_wall": 0,
+      "b_max": 0,
+      "b_cpu": 0,
+      "stk": "0x3c795580",
+      "slb": "0x00000000",
+      "cmp": "0x00000000",
+      "l20": "0x00000000",
+      "l21": "0x00000000"
+    },
+    "tasks": [
+      {
+        "n": "audio_input",
+        "c": 0,
+        "p": 8,
+        "pct": 31.8,
+        "hwm": 4252
+      },
+      {
+        "n": "deskbot_cloud",
+        "c": 1,
+        "p": 2,
+        "pct": 0.4,
+        "hwm": 3228
+      },
+      {
+        "n": "taskLVGL",
+        "c": 1,
+        "p": 1,
+        "pct": 24.9,
+        "hwm": 4472
+      },
+      {
+        "n": "IDLE0",
+        "c": 0,
+        "p": 0,
+        "pct": 34.5,
+        "hwm": 744
+      },
+      {
+        "n": "IDLE1",
+        "c": 1,
+        "p": 0,
+        "pct": 65.4,
+        "hwm": 736
+      },
+      {
+        "n": "deskbot_motion",
+        "c": 1,
+        "p": 4,
+        "pct": 6.1,
+        "hwm": 2364
+      },
+      {
+        "n": "ngp1_stream",
+        "c": 0,
+        "p": 3,
+        "pct": 0.1,
+        "hwm": 3116
+      },
+      {
+        "n": "deskbot_music",
+        "c": 0,
+        "p": 2,
+        "pct": 13.1,
+        "hwm": 3032
+      },
+      {
+        "n": "mn_detect",
+        "c": 0,
+        "p": 1,
+        "pct": 11.9,
+        "hwm": 6956
+      },
+      {
+        "n": "tcpip",
+        "c": -1,
+        "p": 18,
+        "pct": 0.2,
+        "hwm": 1864
+      },
+      {
+        "n": "deskbot_sfx",
+        "c": 1,
+        "p": 2,
+        "pct": 3,
+        "hwm": 15452
+      },
+      {
+        "n": "main",
+        "c": 0,
+        "p": 10,
+        "pct": 0.2,
+        "hwm": 4688
+      },
+      {
+        "n": "audio_afe",
+        "c": 0,
+        "p": 3,
+        "pct": 1.7,
+        "hwm": 1884
+      },
+      {
+        "n": "wifi",
+        "c": 0,
+        "p": 23,
+        "pct": 3,
+        "hwm": 4248
+      },
+      {
+        "n": "btController",
+        "c": 0,
+        "p": 23,
+        "pct": 0.3,
+        "hwm": 2580
+      },
+      {
+        "n": "esp_timer",
+        "c": 0,
+        "p": 22,
+        "pct": 3.1,
+        "hwm": 2952
+      }
+    ]
+  },
+  "finished_utc": "2026-12-29T10:27:34Z"
+}
