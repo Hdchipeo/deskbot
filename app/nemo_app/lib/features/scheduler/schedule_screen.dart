@@ -35,98 +35,67 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
     if (_importing || deviceId == null) return;
     setState(() => _importing = true);
     try {
-      const channel = MethodChannel('store.chotdiy.nemo/phone_bridge');
-      final raw = await channel
-          .invokeListMethod<dynamic>('readCalendar', {'reminders': reminders});
+      final reader = ref.read(calendarReaderProvider);
+      final raw = await reader(reminders);
       if (!mounted ||
-          ref.read(deviceControllerProvider).activeDeviceId != deviceId) return;
-      final rows = (raw ?? const [])
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
+          ref.read(deviceControllerProvider).activeDeviceId != deviceId) {
+        return;
+      }
+      final seenKeys = <String>{};
+      final rows = raw
           .where((item) =>
               item['id'] is String &&
               item['start_ms'] is int &&
               (item['title'] as String? ?? '').trim().isNotEmpty)
           .map((item) => {
                 ...item,
-                'source_kind': reminders ? 'apple_reminder' : 'calendar'
+                'title': (item['title'] as String).trim(),
+                'source_kind': reminders ? 'apple_reminder' : 'calendar',
               })
+          .where((item) =>
+              seenKeys.add(ScheduleController.calendarKeyForRow(item)))
           .toList()
         ..sort(
             (a, b) => (a['start_ms'] as int).compareTo(b['start_ms'] as int));
+
       if (rows.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Không có mục nào trong 7 ngày tới')));
+          const SnackBar(content: Text('Không có mục nào trong 7 ngày tới')),
+        );
         return;
       }
-      final selected = <int>{};
-      final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (dialog) => StatefulBuilder(
-              builder: (dialog, update) => AlertDialog(
-                    title: Text(
-                        reminders ? 'Lời nhắc Apple' : 'Lịch trên điện thoại'),
-                    content: SizedBox(
-                        width: 360,
-                        height: 340,
-                        child: Column(children: [
-                          const Text(
-                              'Chọn tối đa 20 mục để gửi tiêu đề và thời gian đến Nemo Cloud và Deskbot.'),
-                          Expanded(
-                              child: ListView.builder(
-                                  itemCount: rows.length,
-                                  itemBuilder: (_, index) {
-                                    final item = rows[index];
-                                    final date =
-                                        DateTime.fromMillisecondsSinceEpoch(
-                                            item['start_ms'] as int);
-                                    return CheckboxListTile(
-                                        contentPadding: EdgeInsets.zero,
-                                        value: selected.contains(index),
-                                        onChanged: (value) => update(() {
-                                              if (value == true &&
-                                                  selected.length < 20)
-                                                selected.add(index);
-                                              if (value == false)
-                                                selected.remove(index);
-                                            }),
-                                        title: Text(item['title'] as String),
-                                        subtitle: Text(
-                                            '${DateFormat('dd/MM HH:mm').format(date)} · ${item['calendar'] ?? ''}'));
-                                  })),
-                        ])),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(dialog, false),
-                          child: const Text('Hủy')),
-                      FilledButton(
-                          onPressed: selected.isEmpty
-                              ? null
-                              : () => Navigator.pop(dialog, true),
-                          child: Text('Đồng bộ (${selected.length})'))
-                    ],
-                  )));
-      if (confirmed != true ||
-          !mounted ||
-          ref.read(deviceControllerProvider).activeDeviceId != deviceId) return;
-      final ok = await ref
-          .read(scheduleControllerProvider.notifier)
-          .importCalendar(selected.map((index) => rows[index]).toList());
-      if (mounted)
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(ok
-                ? 'Đã đồng bộ lịch lên Deskbot'
-                : 'Kiểm tra lịch đã lưu và kết nối thẻ SD. Có thể đồng bộ lại.')));
+
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogCtx) => CalendarSyncDialog(
+          reminders: reminders,
+          rows: rows,
+          onSync: (selectedRows, {required isCancelled, required onProgress}) {
+            return ref
+                .read(scheduleControllerProvider.notifier)
+                .importCalendarBatch(
+                  selectedRows,
+                  isCancelled: isCancelled,
+                  onProgress: onProgress,
+                );
+          },
+        ),
+      );
     } on PlatformException catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(error.code == 'PERMISSION'
-                ? 'Hãy cấp quyền đọc lịch trong Cài đặt.'
-                : 'Không đọc được lịch trên điện thoại.')));
+          content: Text(error.code == 'PERMISSION'
+              ? 'Hãy cấp quyền đọc lịch trong Cài đặt.'
+              : 'Không đọc được lịch trên điện thoại.'),
+        ));
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Chưa đồng bộ được lịch')));
+          const SnackBar(content: Text('Chưa đồng bộ được lịch')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -1074,6 +1043,409 @@ class _SoundSettingRowState extends State<_SoundSettingRow> {
           ],
         ),
       ],
+    );
+  }
+}
+
+typedef CalendarBatchRunner = Future<CalendarImportResult> Function(
+  List<Map<String, dynamic>> rows, {
+  required bool Function() isCancelled,
+  required void Function(int done, int total) onProgress,
+});
+
+/// One-tap bulk calendar sync dialog following UI/UX Standard v1.1 (`P2`).
+class CalendarSyncDialog extends StatefulWidget {
+  const CalendarSyncDialog({
+    super.key,
+    required this.reminders,
+    required this.rows,
+    required this.onSync,
+    this.initialSelectMode = false,
+    this.initialResult,
+  });
+
+  final bool reminders;
+  final List<Map<String, dynamic>> rows;
+  final CalendarBatchRunner onSync;
+  final bool initialSelectMode;
+  final CalendarImportResult? initialResult;
+
+  @override
+  State<CalendarSyncDialog> createState() => _CalendarSyncDialogState();
+}
+
+class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
+  late bool _selectMode = widget.initialSelectMode;
+  late final Set<int> _selected = {
+    for (var i = 0; i < widget.rows.length; i++) i,
+  };
+  bool _running = false;
+  bool _cancelRequested = false;
+  int _done = 0;
+  int _total = 0;
+  late CalendarImportResult? _result = widget.initialResult;
+
+  List<String> get _calendarNames {
+    final names = <String>{};
+    for (final row in widget.rows) {
+      final cal = (row['calendar'] as String? ?? '').trim();
+      if (cal.isNotEmpty) names.add(cal);
+    }
+    return names.toList();
+  }
+
+  int get _timedCount => widget.rows.where((r) => r['all_day'] != true).length;
+
+  Future<void> _startSync(List<Map<String, dynamic>> targetRows) async {
+    if (_running || targetRows.isEmpty) return;
+    setState(() {
+      _running = true;
+      _cancelRequested = false;
+      _done = 0;
+      _total = targetRows.length;
+      _result = null;
+    });
+    final res = await widget.onSync(
+      targetRows,
+      isCancelled: () => _cancelRequested || !mounted,
+      onProgress: (done, total) {
+        if (!mounted) return;
+        setState(() {
+          _done = done;
+          _total = total;
+        });
+      },
+    );
+    if (!mounted) return;
+    setState(() {
+      _running = false;
+      _result = res;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.nemoColors;
+    final title = widget.reminders ? 'Đồng bộ lời nhắc Apple' : 'Đồng bộ lịch';
+    final calendars = _calendarNames;
+    final scopeLine = calendars.isEmpty
+        ? '7 ngày tới · ${widget.rows.length} mục'
+        : '7 ngày tới · ${calendars.length} lịch (${calendars.take(2).join(', ')}${calendars.length > 2 ? ', …' : ''})';
+    final overCapacity =
+        _timedCount > ScheduleController.maxDeviceUpcomingEvents;
+
+    if (_result != null) {
+      final r = _result!;
+      return AlertDialog(
+        title: Text(title),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SyncStatRow(
+                label: 'Đã thêm mới',
+                value: '${r.imported}',
+                color: colors.successInk,
+              ),
+              _SyncStatRow(
+                label: 'Đã cập nhật',
+                value: '${r.updated}',
+                color: colors.accentText,
+              ),
+              _SyncStatRow(
+                label: 'Đã có sẵn (bỏ qua trùng)',
+                value: '${r.alreadySynced}',
+                color: colors.textSecondary,
+              ),
+              if (r.skippedCapacity > 0)
+                _SyncStatRow(
+                  label: 'Chưa nạp (vượt giới hạn ${ScheduleController.maxDeviceUpcomingEvents} mục)',
+                  value: '${r.skippedCapacity}',
+                  color: colors.warningInk,
+                ),
+              if (r.failedRows.isNotEmpty)
+                _SyncStatRow(
+                  label: 'Lỗi tạm thời',
+                  value: '${r.failedRows.length}',
+                  color: colors.danger,
+                ),
+              const SizedBox(height: 10),
+              Text(
+                r.cancelled
+                    ? 'Đã dừng đồng bộ giữa chừng.'
+                    : r.deviceSynced
+                        ? 'Đã đồng bộ lên Nemo Cloud và Deskbot.'
+                        : 'Đã lưu trên Cloud, chưa xác nhận được trên Deskbot.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: r.deviceSynced ? colors.successInk : colors.warningInk,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          if (r.failedRows.isNotEmpty)
+            FilledButton(
+              onPressed: () => _startSync(r.failedRows),
+              style: FilledButton.styleFrom(
+                backgroundColor: NemoTheme.accent,
+                foregroundColor: NemoTheme.accentInk,
+              ),
+              child: Text('Thử lại mục lỗi (${r.failedRows.length})'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Đóng'),
+          ),
+        ],
+      );
+    }
+
+    if (_running) {
+      final frac = _total > 0 ? (_done / _total).clamp(0.0, 1.0) : null;
+      return AlertDialog(
+        title: Text(title),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Đang đồng bộ $_done/$_total…',
+                style: TextStyle(fontSize: 14, color: colors.textPrimary),
+              ),
+              const SizedBox(height: 12),
+              LinearProgressIndicator(value: frac, color: NemoTheme.accent),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _cancelRequested
+                ? null
+                : () => setState(() => _cancelRequested = true),
+            child: Text(_cancelRequested ? 'Đang dừng…' : 'Dừng'),
+          ),
+        ],
+      );
+    }
+
+    final primaryCount = _selectMode ? _selected.length : widget.rows.length;
+    final primaryLabel = _selectMode
+        ? 'Đồng bộ ($primaryCount)'
+        : 'Đồng bộ tất cả ($primaryCount)';
+
+    return AlertDialog(
+      title: Text(title),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380, maxHeight: 420),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.subtleSurface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      scopeLine,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Chỉ gửi tiêu đề và thời gian đến Nemo Cloud & Deskbot.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (overCapacity) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colors.warningBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: colors.warningBorder),
+                  ),
+                  child: Text(
+                    'Robot lưu tối đa ${ScheduleController.maxDeviceUpcomingEvents} sự kiện sắp tới — sẽ ưu tiên ${ScheduleController.maxDeviceUpcomingEvents} sự kiện gần nhất.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: colors.warningInk,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              TextButton.icon(
+                key: const Key('calendar_toggle_select_mode'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  minimumSize: const Size(44, 44),
+                ),
+                onPressed: () => setState(() => _selectMode = !_selectMode),
+                icon: Icon(
+                  _selectMode
+                      ? CupertinoIcons.chevron_up
+                      : CupertinoIcons.checkmark_square,
+                  size: 16,
+                ),
+                label: Text(_selectMode ? 'Thu gọn danh sách' : 'Chọn từng mục'),
+              ),
+              if (_selectMode) ...[
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _selected
+                          ..clear()
+                          ..addAll(List.generate(widget.rows.length, (i) => i));
+                      }),
+                      child: const Text('Chọn tất cả'),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(_selected.clear),
+                      child: const Text('Bỏ chọn'),
+                    ),
+                  ],
+                ),
+                SizedBox(
+                  height: 220,
+                  width: double.maxFinite,
+                  child: ListView.builder(
+                    itemCount: widget.rows.length,
+                    itemBuilder: (_, index) {
+                      final item = widget.rows[index];
+                      final date = DateTime.fromMillisecondsSinceEpoch(
+                          item['start_ms'] as int);
+                      final cal = (item['calendar'] as String? ?? '').trim();
+                      final timeStr = item['all_day'] == true
+                          ? DateFormat('dd/MM · Cả ngày').format(date)
+                          : DateFormat('dd/MM HH:mm').format(date);
+                      return CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        value: _selected.contains(index),
+                        onChanged: (value) => setState(() {
+                          if (value == true) {
+                            _selected.add(index);
+                          } else {
+                            _selected.remove(index);
+                          }
+                        }),
+                        title: Text(
+                          item['title'] as String,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: colors.textPrimary),
+                        ),
+                        subtitle: Text(
+                          cal.isEmpty ? timeStr : '$timeStr · $cal',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: colors.textSecondary),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        FilledButton(
+          key: const Key('calendar_sync_primary_btn'),
+          style: FilledButton.styleFrom(
+            backgroundColor: NemoTheme.accent,
+            foregroundColor: NemoTheme.accentInk,
+            minimumSize: const Size(44, 44),
+            textStyle: const TextStyle(
+              fontFamily: NemoTheme.fontFamily,
+              fontFamilyFallback: NemoTheme.fontFamilyFallback,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          onPressed: primaryCount == 0
+              ? null
+              : () {
+                  final target = _selectMode
+                      ? (_selected.toList()..sort())
+                          .map((i) => widget.rows[i])
+                          .toList()
+                      : widget.rows;
+                  _startSync(target);
+                },
+          child: Text(primaryLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _SyncStatRow extends StatelessWidget {
+  const _SyncStatRow({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.nemoColors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 13.5, color: colors.textPrimary),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            value,
+            style: NemoTheme.monoStyle(
+              size: 13.5,
+              color: color,
+              weight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

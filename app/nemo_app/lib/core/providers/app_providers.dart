@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/auth/auth_controller.dart';
@@ -100,6 +101,23 @@ final scenariosControllerProvider =
     deviceCtrl: ref.watch(deviceControllerProvider.notifier),
     boundDeviceId: deviceId,
   );
+});
+
+typedef CalendarEventReader = Future<List<Map<String, dynamic>>> Function(
+  bool reminders,
+);
+
+/// Injectable platform calendar/reminder reader for unit & widget testing.
+final calendarReaderProvider = Provider<CalendarEventReader>((ref) {
+  return (bool reminders) async {
+    const channel = MethodChannel('store.chotdiy.nemo/phone_bridge');
+    final raw = await channel
+        .invokeListMethod<dynamic>('readCalendar', {'reminders': reminders});
+    return (raw ?? const [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+  };
 });
 
 final scheduleControllerProvider =

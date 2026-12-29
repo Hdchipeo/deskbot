@@ -172,7 +172,37 @@ class ScheduleState {
       );
 }
 
+class CalendarImportResult {
+  const CalendarImportResult({
+    this.totalRequested = 0,
+    this.imported = 0,
+    this.updated = 0,
+    this.alreadySynced = 0,
+    this.skippedCapacity = 0,
+    this.failedRows = const [],
+    this.cancelled = false,
+    this.deviceSynced = false,
+    this.error,
+  });
+
+  final int totalRequested;
+  final int imported;
+  final int updated;
+  final int alreadySynced;
+  final int skippedCapacity;
+  final List<Map<String, dynamic>> failedRows;
+  final bool cancelled;
+  final bool deviceSynced;
+  final String? error;
+
+  int get processed => imported + updated + alreadySynced;
+  bool get hasFailures => failedRows.isNotEmpty;
+}
+
 class ScheduleController extends StateNotifier<ScheduleState> {
+  /// Matches ESP32 firmware `DeskbotRtcScheduler::kMaxDatedEvents`.
+  static const int maxDeviceUpcomingEvents = 32;
+
   ScheduleController({
     required NemoApiClient api,
     required DeviceController deviceCtrl,
@@ -180,6 +210,19 @@ class ScheduleController extends StateNotifier<ScheduleState> {
         _deviceCtrl = deviceCtrl,
         _boundId = deviceCtrl.selectedId,
         super(const ScheduleState());
+
+  static String calendarKeyForRow(Map<String, dynamic> row) {
+    final timestamp = row['start_ms'] as int;
+    final occurrence = row['recurring'] == true ? ':$timestamp' : '';
+    return '${row['source_kind']}:${row['id']}$occurrence';
+  }
+
+  static bool isUpcomingTimedPayload(Map<dynamic, dynamic> payload, int nowMs) {
+    final start = payload['start_ms'];
+    return start is num &&
+        start > nowMs &&
+        payload['all_day'] != true;
+  }
 
   final NemoApiClient _api;
   final DeviceController _deviceCtrl;
@@ -378,67 +421,211 @@ class ScheduleController extends StateNotifier<ScheduleState> {
     } catch (_) {}
   }
 
-  // Import selected dated items. Existing imported occurrences are updated in
-  // place, and other schedules on the robot are left intact.
-  Future<bool> importCalendar(List<Map<String, dynamic>> rows) async {
+  // Import dated items in bounded sequential batches with idempotent keys,
+  // preserving existing user-created schedules and honoring the robot's
+  // hardware capacity (`maxDeviceUpcomingEvents = 32` upcoming timed events).
+  Future<CalendarImportResult> importCalendarBatch(
+    List<Map<String, dynamic>> rows, {
+    bool Function()? isCancelled,
+    void Function(int done, int total)? onProgress,
+    int batchSize = 10,
+  }) async {
     final id = _deviceId;
-    if (id == null || state.syncing) return false;
+    if (id == null || state.syncing) {
+      return CalendarImportResult(
+        totalRequested: rows.length,
+        error: 'Chưa sẵn sàng đồng bộ lịch.',
+      );
+    }
+    if (rows.isEmpty) {
+      return const CalendarImportResult();
+    }
+
     state = state.copyWith(syncing: true, error: null);
+    var imported = 0;
+    var updated = 0;
+    var alreadySynced = 0;
+    var skippedCapacity = 0;
+    var cancelled = false;
+    final failedRows = <Map<String, dynamic>>[];
+
     try {
       final url = '/api/v1/devices/$id/schedules';
       final existing = await _api.raw.get<Map<String, dynamic>>(url);
+      if (!_current) {
+        return CalendarImportResult(
+          totalRequested: rows.length,
+          cancelled: true,
+        );
+      }
+
       final saved = (existing.data?['items'] as List? ?? [])
           .whereType<Map>()
           .map((value) =>
-              ScheduleItem.fromJson(Map<String, dynamic>.from(value)));
-      final byKey = {
+              ScheduleItem.fromJson(Map<String, dynamic>.from(value)))
+          .toList();
+      final byKey = <String, ScheduleItem>{
         for (final item in saved)
           if (item.payload['calendar_key'] is String)
-            item.payload['calendar_key']: item
+            item.payload['calendar_key'] as String: item
       };
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+      // Deduplicate input occurrences by stable identity and sort nearest first.
+      final deduped = <String, Map<String, dynamic>>{};
       for (final row in rows) {
-        if (!_current) return false;
-        final timestamp = row['start_ms'] as int;
-        final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
-        final occurrence = row['recurring'] == true ? ':$timestamp' : '';
-        final key = '${row['source_kind']}:${row['id']}$occurrence';
-        final data = {
-          'kind': 'event',
-          'title': row['title'],
-          'payload': {
-            'calendar_key': key,
-            'source_kind': row['source_kind'],
-            'start_ms': timestamp,
-            'all_day': row['all_day'] == true,
-            'date': date.toIso8601String().split('T').first,
-            'hour': date.hour,
-            'minute': date.minute,
-          },
-        };
-        final previous = byKey[key];
-        if (previous != null) {
-          await _api.raw
-              .put<Map<String, dynamic>>('$url/${previous.id}', data: data);
-        } else {
-          final response =
-              await _api.raw.post<Map<String, dynamic>>(url, data: data);
-          final created = response.data?['item'];
-          if (created is Map<String, dynamic>)
-            byKey[key] = ScheduleItem.fromJson(created);
-        }
+        if (row['id'] is! String || row['start_ms'] is! int) continue;
+        final title = (row['title'] as String? ?? '').trim();
+        if (title.isEmpty) continue;
+        deduped[calendarKeyForRow(row)] = {...row, 'title': title};
       }
-      if (!_current) return false;
+      final ordered = deduped.entries.toList()
+        ..sort((a, b) =>
+            (a.value['start_ms'] as int).compareTo(b.value['start_ms'] as int));
+
+      // Count existing upcoming timed calendar items already occupying robot slots.
+      final upcomingTimedKeys = <String>{
+        for (final item in saved)
+          if (item.payload['calendar_key'] is String &&
+              isUpcomingTimedPayload(item.payload, nowMs))
+            item.payload['calendar_key'] as String,
+      };
+
+      final eligible = <MapEntry<String, Map<String, dynamic>>>[];
+      for (final entry in ordered) {
+        final isTimedUpcoming =
+            isUpcomingTimedPayload(entry.value, nowMs);
+        if (isTimedUpcoming && !upcomingTimedKeys.contains(entry.key)) {
+          if (upcomingTimedKeys.length >= maxDeviceUpcomingEvents) {
+            skippedCapacity++;
+            continue;
+          }
+          upcomingTimedKeys.add(entry.key);
+        }
+        eligible.add(entry);
+      }
+
+      final total = eligible.length;
+      final safeBatch = batchSize < 1 ? 1 : batchSize;
+      var done = 0;
+      onProgress?.call(done, total);
+
+      for (var start = 0; start < eligible.length; start += safeBatch) {
+        final end =
+            (start + safeBatch) < eligible.length ? start + safeBatch : eligible.length;
+        for (var i = start; i < end; i++) {
+          if (!_current || isCancelled?.call() == true) {
+            cancelled = true;
+            break;
+          }
+          final key = eligible[i].key;
+          final row = eligible[i].value;
+          final timestamp = row['start_ms'] as int;
+          final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
+          final title = (row['title'] as String).trim();
+          final allDay = row['all_day'] == true;
+          final sourceKind = row['source_kind'] as String? ?? 'calendar';
+          final data = {
+            'kind': 'event',
+            'title': title,
+            'payload': {
+              'calendar_key': key,
+              'source_kind': sourceKind,
+              'start_ms': timestamp,
+              'all_day': allDay,
+              'date': date.toIso8601String().split('T').first,
+              'hour': date.hour,
+              'minute': date.minute,
+            },
+          };
+
+          final previous = byKey[key];
+          try {
+            if (previous != null) {
+              final prevStart = previous.payload['start_ms'];
+              final prevAllDay = previous.payload['all_day'] == true;
+              final unchanged = previous.title == title &&
+                  prevStart == timestamp &&
+                  prevAllDay == allDay;
+              if (unchanged) {
+                alreadySynced++;
+              } else {
+                await _api.raw
+                    .put<Map<String, dynamic>>('$url/${previous.id}', data: data);
+                updated++;
+              }
+            } else {
+              final response =
+                  await _api.raw.post<Map<String, dynamic>>(url, data: data);
+              final created = response.data?['item'];
+              if (created is Map) {
+                byKey[key] =
+                    ScheduleItem.fromJson(Map<String, dynamic>.from(created));
+              }
+              imported++;
+            }
+          } catch (_) {
+            failedRows.add(row);
+          } finally {
+            done++;
+            onProgress?.call(done, total);
+          }
+        }
+        if (cancelled) break;
+      }
+
+      if (!_current) {
+        return CalendarImportResult(
+          totalRequested: ordered.length,
+          imported: imported,
+          updated: updated,
+          alreadySynced: alreadySynced,
+          skippedCapacity: skippedCapacity,
+          failedRows: failedRows,
+          cancelled: true,
+        );
+      }
+
       await load();
-      if (!_current) return false;
-      return await syncDatedCalendar();
+      final deviceSynced = _current ? await syncDatedCalendar() : false;
+      final errorMsg = failedRows.isNotEmpty
+          ? 'Chưa lưu được ${failedRows.length} mục. Có thể thử lại các mục lỗi.'
+          : null;
+      if (_current && errorMsg != null) {
+        state = state.copyWith(error: errorMsg);
+      }
+      return CalendarImportResult(
+        totalRequested: ordered.length,
+        imported: imported,
+        updated: updated,
+        alreadySynced: alreadySynced,
+        skippedCapacity: skippedCapacity,
+        failedRows: failedRows,
+        cancelled: cancelled,
+        deviceSynced: deviceSynced,
+        error: errorMsg,
+      );
     } catch (_) {
-      if (_current)
-        state = state.copyWith(
-            error: 'Chưa lưu được toàn bộ lịch. Có thể thử đồng bộ lại.');
-      return false;
+      const msg = 'Chưa lưu được toàn bộ lịch. Có thể thử đồng bộ lại.';
+      if (_current) state = state.copyWith(error: msg);
+      return CalendarImportResult(
+        totalRequested: rows.length,
+        imported: imported,
+        updated: updated,
+        alreadySynced: alreadySynced,
+        skippedCapacity: skippedCapacity,
+        failedRows: failedRows.isEmpty ? rows : failedRows,
+        error: msg,
+      );
     } finally {
       if (_current) state = state.copyWith(syncing: false);
     }
+  }
+
+  Future<bool> importCalendar(List<Map<String, dynamic>> rows) async {
+    final res = await importCalendarBatch(rows);
+    return !res.hasFailures && !res.cancelled && res.deviceSynced;
   }
 
   Future<bool>? _calendarSync;
@@ -459,14 +646,17 @@ class ScheduleController extends StateNotifier<ScheduleState> {
       final response = await _api.raw
           .get<Map<String, dynamic>>('/api/v1/devices/$id/schedules/bundle');
       if (!_current || response.data?['device_id'] != id) return false;
-      final rows = (response.data?['items'] as List? ?? [])
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final sorted = (response.data?['items'] as List? ?? [])
           .whereType<Map>()
           .where((item) =>
               item['payload'] is Map &&
-              item['payload']['start_ms'] is num &&
-              item['payload']['start_ms'] >
-                  DateTime.now().millisecondsSinceEpoch &&
-              item['payload']['all_day'] != true)
+              isUpcomingTimedPayload(item['payload'] as Map, nowMs))
+          .toList()
+        ..sort((a, b) => ((a['payload']['start_ms'] as num)
+            .compareTo(b['payload']['start_ms'] as num)));
+      final rows = sorted
+          .take(maxDeviceUpcomingEvents)
           .map((item) => {
                 'title': item['title'],
                 'payload': {
