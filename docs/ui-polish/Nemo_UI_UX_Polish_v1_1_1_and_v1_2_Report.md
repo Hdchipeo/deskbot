@@ -5,9 +5,9 @@
 - **Canonical Standard:** [`docs/design/NEMO_UI_UX_STANDARD.md`](../design/NEMO_UI_UX_STANDARD.md) **v1.1.1** (v1.1 archived at [`docs/design/history/NEMO_UI_UX_STANDARD_v1.1.md`](../design/history/NEMO_UI_UX_STANDARD_v1.1.md))
 - **Code Commits (separated cleanly):**
   - **v1.1.1:** `e29081a` (`feat(app): implement UI/UX Polish v1.1.1 (CAD Quick Start, hero loop, hide Graphics V2, simplified chat)`)
-  - **v1.2:** `29f57fa` (`feat(chat): add v1.2 feature-flagged English Reply Suggestions`)
+  - **v1.2:** `38a7089` (`feat(chat): add v1.2 feature-flagged English Reply Suggestions`, updated cleanly in place — production default **OFF**, A-or-B choice replies + strict suppression)
 - **Isolated DB-001 Beta Preview (LIVE):** **`https://nemo.chotdiy.store/app/db001-beta/`**
-- **Active Worker Version:** **`v75` (`37b4299b-7b91-416b-ba43-98e15cc42cf6`)**
+- **Active Worker Version:** **`v76` (`65dd0260-ecbf-49f9-8890-aa58efaf32d0`)** (beta built with `--dart-define=NEMO_ENGLISH_REPLY_SUGGESTIONS=true`; production default remains `false`)
 - **Rollback Pin (`v73`):** **`9e0b4a5d-9d7f-4862-aa08-91ccdde4165a`**
 - **Production `/app/` Status:** **UNCHANGED (`944ae1b33b46a14b1f31e99122423896f26cb89d0dfaf0f1d94e042ecf7c6eaa`) — HOLD pending explicit owner GO**
 
@@ -44,13 +44,15 @@
    - Replaced `"Đang đồng bộ trực tiếp"` / `"Đồng bộ đám mây"` / `"Ngoại tuyến — vẫn chat được"` with `"Trực tuyến"` / `"Robot ngoại tuyến"` / `"Ngoại tuyến"`.
    - Removed the `CupertinoIcons.tv` monitor icon from the default composer row; preserved `"Hiện trên màn hình Nemo"` inside the header overflow (`...`) menu when `devState.ready == true`.
 
-### v1.2 (`29f57fa`) — Feature-Flagged English Reply Suggestions
-- Added `AppConfig.englishReplySuggestionsEnabled` (`NEMO_ENGLISH_REPLY_SUGGESTIONS`, default `true`) and optional `VoiceTranscriptMessage.replySuggestions` parsing (`json['reply_suggestions']`).
-- Added pure helper [`english_reply_suggestions.dart`](../../app/nemo_app/lib/features/voice_chat/english_reply_suggestions.dart):
-  - Returns `[]` when disabled, sending, empty, partial, user turn, wake prompt, or Vietnamese conversation.
+### v1.2 (`38a7089`) — Feature-Flagged English Reply Suggestions (Polished)
+- Added `AppConfig.englishReplySuggestionsEnabled` (`NEMO_ENGLISH_REPLY_SUGGESTIONS`, **default `false` in production**; isolated DB-001 beta opts in with `--dart-define=NEMO_ENGLISH_REPLY_SUGGESTIONS=true`) and optional `VoiceTranscriptMessage.replySuggestions` parsing (`json['reply_suggestions']`).
+- Polished pure helper [`english_reply_suggestions.dart`](../../app/nemo_app/lib/features/voice_chat/english_reply_suggestions.dart):
+  - Returns `[]` when disabled, **offline**, sending, empty, partial, user turn, wake prompt, or Vietnamese conversation.
   - Prefers sanitized structured `last.replySuggestions` (2–3 short safe English strings) from backend/provider when available.
-  - Otherwise derives 2–3 beginner-friendly (A1–A2) context-aware English draft chips with zero fabricated personal facts and zero extra blocking requests.
-- Rendered horizontally scrollable warm-orange pill chips above the composer (`fontFamily: NemoTheme.fontFamily` explicitly set after visual screenshot audit caught chip label fallback). Tapping fills an editable draft and focuses input — **never auto-sends**.
+  - Recognizes **explicit A-or-B choice questions** before yes/no detection and offers direct beginner-friendly answers + one natural follow-up (e.g., `"Great! Would you like to practice English greetings or vocabulary today?"` → `"Let’s practice greetings."`, `"Let’s practice vocabulary."`, `"Which one is easier?"`).
+  - **Never emits generic yes/no replies** to choice (`or`) or open-ended (`what/which/why/where/when/who/how`) questions, and **suppresses chips** whenever intent cannot be inferred reliably.
+  - Zero fabricated personal facts and zero extra blocking requests.
+- Rendered horizontally scrollable warm-orange pill chips above the composer (`fontFamily: NemoTheme.fontFamily` explicitly set). Tapping fills an editable draft and focuses input — **never auto-sends**.
 
 ### Isolated Backend Proposal for Structured Suggestions (NOT Deployed / Out of UI Scope)
 To upgrade v1.2 from deterministic intent matching to LLM-generated contextual chips without affecting UI stability or latency:
@@ -60,19 +62,19 @@ To upgrade v1.2 from deterministic intent matching to LLM-generated contextual c
 
 ## 2. Deployment & Parity Proof (Isolated DB-001 Beta Only)
 
-| Check | Baseline (`v73`) | Deployed (`v75`) | Status |
+| Check | Baseline (`v73`) | Deployed (`v76`) | Status |
 | --- | --- | --- | --- |
-| Worker Version ID | `9e0b4a5d-9d7f-4862-aa08-91ccdde4165a` | `37b4299b-7b91-416b-ba43-98e15cc42cf6` | **ACTIVE** |
+| Worker Version ID | `9e0b4a5d-9d7f-4862-aa08-91ccdde4165a` | `65dd0260-ecbf-49f9-8890-aa58efaf32d0` | **ACTIVE** |
 | Bundled `worker.js` SHA-256 | `7b7162b62e5ec6ce1f65f5f1dc3de8302e9fa232653841805da05f8103910e62` | `7b7162b62e5ec6ce1f65f5f1dc3de8302e9fa232653841805da05f8103910e62` | **EXACT BYTE MATCH** |
 | Bindings & Env Vars | `20` bindings | `20` bindings (`binding_diffs = []`) | **20/20 EXACT MATCH** |
-| Changed Assets Uploaded | `169` unchanged | `9` files under `/app/db001-beta/` only | **ISOLATED** |
+| Changed Assets Uploaded | `175` unchanged | `3` files under `/app/db001-beta/` only | **ISOLATED** |
 | Prod `/app/main.dart.js` | `944ae1b33b46a14b1f31e99122423896f26cb89d0dfaf0f1d94e042ecf7c6eaa` | `944ae1b33b46a14b1f31e99122423896f26cb89d0dfaf0f1d94e042ecf7c6eaa` | **UNCHANGED** |
-| Beta `/app/db001-beta/main.dart.js` | `e7d7659f…` (`v74`) | `974b3dccb2e556829c97fbad441b96fe30870557da837a10bbd8fe036cf4219f` | **VERIFIED (`29f57fa`)** |
-| New Assets Verified Live | — | `hero-loop.webp`, `card_tap.webp`, `card_double_tap.webp`, `card_swipe.webp` | **4/4 EXACT SHA-256** |
+| Beta `/app/db001-beta/main.dart.js` | `974b3dcc…` (`v75`) | `a83d554c027c76dc3d4f8603f65816062c46bc6afe61351d9fd33a5fad3922bb` | **VERIFIED (`38a7089`, beta flag ON)** |
+| v1.1.1 Visual Assets | `e29081a` | `git diff e29081a..HEAD -- app/nemo_app/assets/` empty | **100% FROZEN** |
 
 ## 3. Verification & Evidence Screenshots
 
-- **Automated:** `flutter analyze --no-fatal-infos` (**0 errors, 0 warnings**), `flutter test` (**119/119 PASS** including `v1_1_1_polish_test.dart`, `v1_2_english_reply_suggestions_test.dart`, `graphics_v2_scenarios_test.dart`, `voice_chat_screen_test.dart`, `p3_voice_chat_polish_test.dart`, `p4_assets_overview_test.dart`).
+- **Automated:** `flutter analyze --no-fatal-infos` (**0 errors, 0 warnings**), `v1_2_english_reply_suggestions_test.dart` (**5/5 PASS**: default OFF, greetings-or-vocabulary A-or-B direct choices + follow-up, open-ended/ambiguous/Vietnamese/offline/stale suppression, draft-only tap & clear on next turn), full suite (**121/121 PASS**).
 - **Live Chrome Read-Only QA on `https://nemo.chotdiy.store/app/db001-beta/` (`v75`):**
   - **36/36 network requests HTTP `200`, 0 console errors, 0 horizontal overflow (`1280×800`, `390×844`).**
   - `hero-loop.webp` verified animating inside fixed hero container (800ms apart, zero layout shift).
