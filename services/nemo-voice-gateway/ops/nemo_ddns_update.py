@@ -19,13 +19,16 @@ from pathlib import Path
 
 HOSTNAME = "voice-direct.chotdiy.store"
 DEFAULT_TTL = 120
-IP_CHECK_URLS = ("https://api.ipify.org", "https://ifconfig.me")
+IP_CHECK_URLS = ("https://api.ipify.org", "https://ipv4.icanhazip.com")
 DEFAULT_STATE_FILE = Path.home() / ".config/nemo-voice-gateway/direct-prod/ddns_state.json"
 
 
 def validate_public_ipv4(raw: str) -> str:
     s = raw.strip()
-    ip = ipaddress.ip_address(s)
+    try:
+        ip = ipaddress.ip_address(s)
+    except ValueError as exc:
+        raise ValueError("invalid_ipv4_response") from exc
     if ip.version != 4 or not ip.is_global:
         raise ValueError("non_global_or_non_ipv4")
     return s
