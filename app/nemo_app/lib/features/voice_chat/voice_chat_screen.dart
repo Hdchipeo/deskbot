@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/models/nemo_models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
+import 'english_reply_suggestions.dart';
 
 /// Returns true only for the known firmware/gateway wake prompt so it renders
 /// as a localized Vietnamese status pill rather than an English assistant bubble.
@@ -22,7 +24,10 @@ bool isKnownWakePrompt(VoiceTranscriptMessage message) {
 /// synced between the active Deskbot Nemo robot and its owner, plus interactive
 /// text chat with Nemo powered by Workers AI.
 class VoiceChatScreen extends ConsumerStatefulWidget {
-  const VoiceChatScreen({super.key});
+  const VoiceChatScreen({super.key, this.enableEnglishReplySuggestions});
+
+  /// Optional override for tests/staged toggles; defaults to [AppConfig.englishReplySuggestionsEnabled].
+  final bool? enableEnglishReplySuggestions;
 
   @override
   ConsumerState<VoiceChatScreen> createState() => _VoiceChatScreenState();
@@ -252,6 +257,16 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
     final canCompose = activeId != null && activeId.isNotEmpty;
     final canSend = canCompose && _hasDraft && !chatState.sending;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final isOnline = devState.ready || devState.wsState.name == 'connected';
+    final suggestions = canCompose
+        ? buildEnglishReplySuggestions(
+            messages: chatState.messages,
+            sending: chatState.sending,
+            enabled: widget.enableEnglishReplySuggestions ??
+                AppConfig.englishReplySuggestionsEnabled,
+            online: isOnline,
+          )
+        : const <String>[];
 
     return Column(
       children: [
@@ -603,6 +618,52 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
             ],
           ),
         ),
+
+        // v1.2 feature-flagged English reply chips (fill editable draft, never auto-send)
+        if (suggestions.isNotEmpty)
+          Container(
+            width: double.infinity,
+            color: colors.surface,
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < suggestions.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    ActionChip(
+                      key: Key('english_reply_chip_$i'),
+                      label: Text(
+                        suggestions[i],
+                        style: TextStyle(
+                          fontFamily: NemoTheme.fontFamily,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      backgroundColor: colors.accentWash,
+                      side: BorderSide(
+                        color: colors.accent.withValues(alpha: 0.35),
+                      ),
+                      shape: const StadiumBorder(),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        final draft = suggestions[i];
+                        _inputController.value = TextEditingValue(
+                          text: draft,
+                          selection:
+                              TextSelection.collapsed(offset: draft.length),
+                        );
+                        _inputFocus.requestFocus();
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
 
         // Interactive simplified iMessage composer bar
         Container(

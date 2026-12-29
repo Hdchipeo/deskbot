@@ -75,4 +75,12 @@ class AppConfig {
     'NEMO_GRAPHICS_V2_ADMIN_PREVIEW',
     defaultValue: false,
   );
+
+  /// Feature flag for v1.2 English Reply Suggestions above the chat composer.
+  /// Production defaults OFF until explicit owner approval; isolated beta builds
+  /// opt in with `--dart-define=NEMO_ENGLISH_REPLY_SUGGESTIONS=true`.
+  static const bool englishReplySuggestionsEnabled = bool.fromEnvironment(
+    'NEMO_ENGLISH_REPLY_SUGGESTIONS',
+    defaultValue: false,
+  );
 }

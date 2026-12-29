@@ -386,6 +386,7 @@ class VoiceTranscriptMessage {
     required this.text,
     this.interrupted = false,
     this.partial = false,
+    this.replySuggestions = const [],
     required this.createdAtMs,
   });
 
@@ -396,21 +397,34 @@ class VoiceTranscriptMessage {
   final String text;
   final bool interrupted;
   final bool partial;
+  /// Optional structured reply chips supplied by the backend/provider.
+  final List<String> replySuggestions;
   final int createdAtMs;
 
   bool get isUser => role == 'user';
   DateTime get createdAt => DateTime.fromMillisecondsSinceEpoch(createdAtMs);
 
-  factory VoiceTranscriptMessage.fromJson(Map<String, dynamic> json) =>
-      VoiceTranscriptMessage(
-        id: json['id'] as String? ?? '',
-        deviceId: json['device_id'] as String? ?? '',
-        sessionId: json['session_id'] as String? ?? '',
-        role: json['role'] == 'user' ? 'user' : 'assistant',
-        text: json['text'] as String? ?? '',
-        interrupted: json['interrupted'] == true || json['interrupted'] == 1,
-        partial: json['partial'] == true,
-        createdAtMs: (json['created_at'] as num?)?.toInt() ??
-            DateTime.now().millisecondsSinceEpoch,
-      );
+  factory VoiceTranscriptMessage.fromJson(Map<String, dynamic> json) {
+    final rawSuggestions = json['reply_suggestions'];
+    final suggestions = rawSuggestions is List
+        ? rawSuggestions
+            .whereType<String>()
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .take(3)
+            .toList(growable: false)
+        : const <String>[];
+    return VoiceTranscriptMessage(
+      id: json['id'] as String? ?? '',
+      deviceId: json['device_id'] as String? ?? '',
+      sessionId: json['session_id'] as String? ?? '',
+      role: json['role'] == 'user' ? 'user' : 'assistant',
+      text: json['text'] as String? ?? '',
+      interrupted: json['interrupted'] == true || json['interrupted'] == 1,
+      partial: json['partial'] == true,
+      replySuggestions: suggestions,
+      createdAtMs: (json['created_at'] as num?)?.toInt() ??
+          DateTime.now().millisecondsSinceEpoch,
+    );
+  }
 }
