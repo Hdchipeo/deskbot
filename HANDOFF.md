@@ -1,3 +1,26 @@
+# Coordinated Production Control-Plane Cutover (`3c01d3d4`) & Web Handoff
+
+- **Date / Branch / Operator:** `2026-12-29T12:52+07:00` · `feat/nemo-direct-prod-v1` · Agent 1 (single deployment operator)
+- **Full Report:** [Nemo_Control_Plane_Cutover_and_Web_Handoff_Report.md](docs/release/Nemo_Control_Plane_Cutover_and_Web_Handoff_Report.md)
+- **Live Worker Version (100%):** **`3c01d3d4-bc64-4f98-885e-50b38f272336`** (`Startup 9 ms`, `20/20` bindings/vars/secrets diff = `[]` vs `718af499`)
+- **Exact Rollback Pin:** **`718af499-05d2-4da2-a401-220ca735d91e`** (`wrangler rollback 718af499-05d2-4da2-a401-220ca735d91e --yes`; no D1 restore needed since `0015` is additive/nullable)
+- **D1 Pre-`0015` Recovery Bookmark:** **`000000fd-00000248-00005150-3b1904796e584cf407cd63faf752a9d4`** · `0015_voice_direct_route.sql` applied (`No migrations to apply!`)
+- **Verified Live Assets (`https://nemo.chotdiy.store`, `159/159` local + `7/7` live PASS, `179/179` Cloud tests PASS):**
+  - Stable `/app/` **unchanged**: `main.dart.js` `f8e762b68f3afa6c65db7d83bed5e658b34bdb7497a3d99429ec74fc5e5da896`, `cc=no-cache` on `/app/`
+  - Private `/app/db001-beta/` **Agent 2 RC1 overlay LIVE**: `main.dart.js` `8c8f9e2a3e01d167d0b6a0cddf0dac31ab33f07c5c9c52a71eddefa5a918f62d`, `flutter_bootstrap.js` `13df8ca9...`, `.last_build_id` `04b1e51e...`, `cc=no-cache` on `/app/db001-beta/` (stable `/app/` promotion **HELD** until live private smoke PASS)
+- **Fail-Closed & Local Health:** `/authorize` no-secret `401`, `/api/v1/devices` no-auth `401`, forged token `401 invalid_token`, Gateway `:8080/healthz` `200`, `nemo-direct-health.jsonl` `ok: true` (`cert 89.95d`).
+- **D1 Routing (`voice_gateway_policy.public_ws_url` unchanged `wss://voice.chotdiy.store/voice`, `240/500/5`):**
+  - `deskbot-01`: `ws_url_override = wss://voice-direct.chotdiy.store:8444/voice`, `secondary_ws_url = wss://voice.chotdiy.store/voice` (`config_version=89`, awaiting authenticated RPC push)
+  - `deskbot-04`: `mode=xiaozhi`, `ws_url_override=NULL`, `secondary_ws_url=NULL` (**now online**, `stale_min: 0.1`, build `18`)
+  - `DB-002` (`17`, `757.3 min`, unclaimed) · `DB-003` (`18`, `1,144.2 min`) · `nemo-25/26/27` ALL **`enabled=0`**.
+- **Owner-Gated Next Steps:**
+  1. Sign in to `https://nemo.chotdiy.store/app/db001-beta/` and toggle Wake Greeting (`ON→OFF→ON`) or save one DB-001 voice edit to verify live Web ACK and trigger Cloud's authenticated `voice_gateway_config` push (Direct + Tunnel URLs).
+  2. Move DB-001 (`90:70:69:fd:be:ec`, currently on home LAN `192.168.1.13`) to an independent 4G/5G cellular hotspot to run real external voice, Direct↔Tunnel failover, both-routes-down recovery, duplicate billing check, and SRAM floor monitoring (`min_sram = 927 B` advisory).
+  3. Confirm DB-004 5 V power & Wi-Fi readiness before promoting `2.6.0-nemo.27` sequentially **`DB-004 → DB-002 → DB-003`**.
+- **Tóm tắt tiếng Việt:** Đã hoàn tất cutover Control-Plane thống nhất: D1 bookmark `000000fd-00000248-00005150-3b1904796e584cf407cd63faf752a9d4`, migration `0015` xong, Worker **`3c01d3d4-bc64-4f98-885e-50b38f272336`** chạy `100%` (diff `20/20` bindings = `[]` so với rollback `718af499`), `179/179` Cloud test PASS, `7/7` hash live PASS (giữ nguyên `/app/`, lên overlay `/app/db001-beta/` của Agent 2), fail-closed `401`, Gateway/Direct `ok: true`. D1 chỉ bật Direct+Tunnel cho **`deskbot-01`**, không đụng URL toàn cục hay `DB-004/002/003`, `nemo-25/26/27` giữ `enabled=0`. **Chờ chủ thiết bị:** (1) mở `/app/db001-beta/` lưu/toggle 1 mục để đẩy RPC thật & check ACK live; (2) chuyển DB-001 sang hotspot 4G/5G để test voice ngoài mạng + failover/recovery + SRAM; (3) xác nhận nguồn 5 V & Wi-Fi `DB-004` (đã online `.18`) trước khi OTA **`DB-004 → DB-002 → DB-003`**.
+
+---
+
 # Nemo Direct Gateway 24/7 LIVE (Mac mini M4) & `2.6.0-nemo.27` — Handoff
 
 - **Date / Branch / Code SHA:** `2026-12-29T12:40+07:00` · `feat/nemo-direct-prod-v1` · DDNS fix **`3e99d0a`**, FW **`c416269`**
