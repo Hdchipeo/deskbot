@@ -175,7 +175,18 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
               children: [
                 DropdownButtonFormField<ScheduleKind>(
                   initialValue: kind,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Loại'),
+                  selectedItemBuilder: (context) => _kindLabels.entries
+                      .map((e) => Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              e.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ))
+                      .toList(),
                   items: _kindLabels.entries
                       .map((e) =>
                           DropdownMenuItem(value: e.key, child: Text(e.value)))
@@ -270,6 +281,18 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                             : st0.notifySounds.first),
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Nhạc chuông'),
+                    selectedItemBuilder: (context) => (kind == ScheduleKind.alarm
+                            ? st0.alarmSounds
+                            : st0.notifySounds)
+                        .map((s) => Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                AlarmSoundConfig.formatSoundLabel(s),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ))
+                        .toList(),
                     items: (kind == ScheduleKind.alarm
                             ? st0.alarmSounds
                             : st0.notifySounds)
@@ -477,7 +500,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                             OutlinedButton(
                               style: studioDarkCardButtonStyle(primary: true),
                               onPressed: () => _startQuickTimer(_focusMinutes),
-                              child: const Text('Bắt đầu hẹn giờ'),
+                              child: const Text('Bắt đầu', maxLines: 1),
                             ),
                             const SizedBox(height: 8),
                             OutlinedButton(
@@ -499,7 +522,7 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                               child: OutlinedButton(
                                 style: studioDarkCardButtonStyle(primary: true),
                                 onPressed: () => _startQuickTimer(_focusMinutes),
-                                child: const Text('Bắt đầu hẹn giờ'),
+                                child: const Text('Bắt đầu', maxLines: 1),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -690,12 +713,21 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
                       style: TextStyle(color: colors.danger)),
                 ),
               ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                child: _ScheduleListHeader(
+                  count: items.length,
+                  onAdd: _openCreateDialog,
+                ),
+              ),
+            ),
             if (items.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 56, 24, 24),
+                  padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
                   child: Text(
-                    'Chưa có lịch nào. Nhấn + để tạo báo thức, nhắc nhở hoặc thời khóa biểu.',
+                    'Chưa có lịch nào. Nhấn "Thêm lịch" để tạo báo thức, nhắc nhở hoặc thời khóa biểu.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: colors.textSecondary),
                   ),
@@ -788,19 +820,97 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
               ),
             SliverToBoxAdapter(
               child:
-                  SizedBox(height: 96 + MediaQuery.paddingOf(context).bottom),
+                  SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom),
             ),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
+    );
+  }
+}
+
+class _ScheduleListHeader extends StatelessWidget {
+  const _ScheduleListHeader({
+    required this.count,
+    required this.onAdd,
+  });
+
+  final int count;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.nemoColors;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) >= 21;
+    final titleRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            'Lịch đã đặt',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: colors.textPrimary,
+            ),
+          ),
+        ),
+        if (count > 0) ...[
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.accentWash,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: NemoTheme.monoStyle(
+                size: 11.5,
+                color: colors.accentText,
+                weight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+    final addBtn = FilledButton.icon(
+      key: const Key('schedule_inline_add_button'),
+      onPressed: onAdd,
+      style: FilledButton.styleFrom(
         backgroundColor: NemoTheme.accent,
         foregroundColor: NemoTheme.accentInk,
-        onPressed: _openCreateDialog,
-        icon: const Icon(CupertinoIcons.alarm_fill, size: 19),
-        label: const Text('Thêm lịch',
-            style: TextStyle(fontWeight: FontWeight.w700)),
+        minimumSize: const Size(44, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(
+          fontFamily: NemoTheme.fontFamily,
+          fontFamilyFallback: NemoTheme.fontFamilyFallback,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+        ),
       ),
+      icon: const Icon(CupertinoIcons.add, size: 17),
+      label: const Text('Thêm lịch'),
+    );
+    if (largeText) {
+      return Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [titleRow, addBtn],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: titleRow),
+        const SizedBox(width: 12),
+        addBtn,
+      ],
     );
   }
 }

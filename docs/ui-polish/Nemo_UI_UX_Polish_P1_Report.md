@@ -62,5 +62,13 @@ Note: Thick black outline around `FloatingActionButton.extended` in headless tes
 | Backend / Cloud / Worker / D1 / Firmware impact | NONE | Diff restricted to `Agent.md`, `app/nemo_app/AGENTS.md`, `app/nemo_app/lib/features/{customize,scheduler}/`, `app/nemo_app/test/p1_ui_polish_test.dart`, `docs/design/`, and `docs/ui-polish/` |
 | Physical device / Safari / Chrome / Native CI | NOT_RUN | Deferred to P5 (local/fixture verification only in P1) |
 
+### P1 Follow-up Update (Owner Review)
+- Removed `floatingActionButton` from `ScheduleScreen` completely so no floating button ever obscures alarm rows at any scroll position (top, intermediate, bottom).
+- Added compact inline `_ScheduleListHeader` (`'Lịch đã đặt'` + count badge + primary `FilledButton.icon` `'Thêm lịch'`, `minHeight: 44`, explicit `NemoTheme.fontFamily`, wraps cleanly at large text scales `>= 1.5×`).
+- Shortened Quick Timer primary CTA from `'Bắt đầu hẹn giờ'` to single-line `'Bắt đầu'` (`maxLines: 1`).
+- Added `isExpanded: true` + `selectedItemBuilder` ellipsis on both dropdowns inside the `'Thêm lịch mới'` dialog so narrow widths never overflow.
+- Updated `p1_ui_polish_test.dart` to assert zero `FloatingActionButton`, zero overlap with Switches/delete buttons at `scroll = 0.0 / 0.4 / 1.0`, single-line `'Bắt đầu'`, and dialog open/close.
+- Updated screenshots under `docs/ui-polish/screenshots/p1/after/` including `schedule_360_mid.png`.
+
 ### Rollback
 Revert P1 commit (or reset `feat/nemo-ui-ux-polish-v1-1` to `13f8b39` for P0 only, or `6a8d47c` for untouched Wave 1 baseline). No backend, D1, Worker, firmware, or OTA migrations exist.

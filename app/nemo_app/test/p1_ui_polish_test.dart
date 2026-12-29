@@ -323,7 +323,7 @@ void main() {
 
   group('P1-B ScheduleScreen', () {
     testWidgets(
-        'hides ringtone OTA button, keeps Play/volume/dropdown working, and keeps last item clear of FAB',
+        'hides ringtone OTA button, removes FAB, places inline Thêm lịch in header, shortens CTA to Bắt đầu, and prevents overlap at all scroll positions',
         (tester) async {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(360, 800);
@@ -346,6 +346,17 @@ void main() {
         child: const ScheduleScreen(),
       ));
       await tester.pumpAndSettle();
+
+      // Quick timer CTA shortened to single-line "Bắt đầu".
+      expect(find.text('Bắt đầu'), findsOneWidget);
+      expect(find.text('Bắt đầu hẹn giờ'), findsNothing);
+      final startWidget = tester.widget<Text>(find.text('Bắt đầu'));
+      expect(startWidget.maxLines, 1);
+
+      // FloatingActionButton must be completely removed.
+      expect(find.byType(FloatingActionButton), findsNothing);
+      final addBtn = find.byKey(const Key('schedule_inline_add_button'));
+      expect(addBtn, findsOneWidget);
 
       await tester.tap(find.text('Nhạc chuông & Âm lượng'));
       await tester.pumpAndSettle();
@@ -374,20 +385,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(sch.lastSavedConfig?.alarmSound, 'alarms/apple_radial_chimes.ogg');
 
-      // Scroll to bottom and assert last item is fully above "Thêm lịch" FAB.
+      // Check top, intermediate (40%), and bottom scroll positions: inline Add
+      // button must never overlap any visible Switch or delete IconButton.
       final scrollable = tester.state<ScrollableState>(
         find.byType(Scrollable).first,
       );
-      scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
-      await tester.pumpAndSettle();
+      for (final factor in [0.0, 0.4, 1.0]) {
+        scrollable.position.jumpTo(scrollable.position.maxScrollExtent * factor);
+        await tester.pumpAndSettle();
+        if (addBtn.evaluate().isNotEmpty) {
+          final addRect = tester.getRect(addBtn);
+          for (final sw in find.byType(Switch).evaluate()) {
+            expect(addRect.overlaps(tester.getRect(find.byElementPredicate((e) => e == sw))),
+                isFalse,
+                reason: 'Inline Thêm lịch overlaps a Switch at scroll=$factor');
+          }
+          for (final del in find.byTooltip('Xóa lịch').evaluate()) {
+            expect(addRect.overlaps(tester.getRect(find.byElementPredicate((e) => e == del))),
+                isFalse,
+                reason: 'Inline Thêm lịch overlaps a delete button at scroll=$factor');
+          }
+        }
+      }
 
-      final lastItemRect = tester.getRect(find.text('Lịch mẫu số 10'));
-      final fabRect = tester.getRect(find.byType(FloatingActionButton));
-      expect(
-        lastItemRect.bottom,
-        lessThanOrEqualTo(fabRect.top),
-        reason: 'Last schedule item must not be obscured by the Thêm lịch FAB',
+      // Scroll back to header and confirm tapping inline "Thêm lịch" opens dialog.
+      scrollable.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        addBtn,
+        150,
+        scrollable: find.byType(Scrollable).first,
       );
+      await tester.pumpAndSettle();
+      await tester.tap(addBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Thêm lịch mới'), findsOneWidget);
+      await tester.tap(find.text('Hủy'));
+      await tester.pumpAndSettle();
     });
 
     for (final entry in <(Size, bool, double)>[
