@@ -65,12 +65,21 @@ class _ScheduleScreenState extends ConsumerState<ScheduleScreen> {
         return;
       }
 
+      final preflight = await ref
+          .read(scheduleControllerProvider.notifier)
+          .preflightCalendarImport(rows);
+      if (!mounted ||
+          ref.read(deviceControllerProvider).activeDeviceId != deviceId) {
+        return;
+      }
+
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (dialogCtx) => CalendarSyncDialog(
           reminders: reminders,
           rows: rows,
+          preflight: preflight,
           onSync: (selectedRows, {required isCancelled, required onProgress}) {
             return ref
                 .read(scheduleControllerProvider.notifier)
@@ -1060,6 +1069,7 @@ class CalendarSyncDialog extends StatefulWidget {
     required this.reminders,
     required this.rows,
     required this.onSync,
+    this.preflight,
     this.initialSelectMode = false,
     this.initialResult,
   });
@@ -1067,6 +1077,7 @@ class CalendarSyncDialog extends StatefulWidget {
   final bool reminders;
   final List<Map<String, dynamic>> rows;
   final CalendarBatchRunner onSync;
+  final CalendarSyncPreflight? preflight;
   final bool initialSelectMode;
   final CalendarImportResult? initialResult;
 
@@ -1131,8 +1142,18 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
     final scopeLine = calendars.isEmpty
         ? '7 ngày tới · ${widget.rows.length} mục'
         : '7 ngày tới · ${calendars.length} lịch (${calendars.take(2).join(', ')}${calendars.length > 2 ? ', …' : ''})';
-    final overCapacity =
-        _timedCount > ScheduleController.maxDeviceUpcomingEvents;
+    final pf = widget.preflight;
+    final existingCount = pf?.existingEnabledTimedCount ?? 0;
+    final totalIncoming = pf?.totalIncoming ?? widget.rows.length;
+    final applyNowCount = pf?.toApplyNow.length ??
+        (_timedCount > ScheduleController.maxDeviceUpcomingEvents
+            ? ScheduleController.maxDeviceUpcomingEvents
+            : widget.rows.length);
+    final deferredCount = pf?.deferredOverflow.length ??
+        (_timedCount > ScheduleController.maxDeviceUpcomingEvents
+            ? _timedCount - ScheduleController.maxDeviceUpcomingEvents
+            : 0);
+    final overCapacity = deferredCount > 0;
 
     if (_result != null) {
       final r = _result!;
@@ -1144,6 +1165,15 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(
+                'Trên Cloud',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 2),
               _SyncStatRow(
                 label: 'Đã thêm mới',
                 value: '${r.imported}',
@@ -1161,29 +1191,46 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
               ),
               if (r.skippedCapacity > 0)
                 _SyncStatRow(
-                  label: 'Chưa nạp (vượt giới hạn ${ScheduleController.maxDeviceUpcomingEvents} mục)',
+                  label:
+                      'Tạm hoãn (vượt giới hạn ${ScheduleController.maxDeviceUpcomingEvents})',
                   value: '${r.skippedCapacity}',
                   color: colors.warningInk,
                 ),
               if (r.failedRows.isNotEmpty)
                 _SyncStatRow(
-                  label: 'Lỗi tạm thời',
+                  label: 'Lỗi lưu Cloud',
                   value: '${r.failedRows.length}',
                   color: colors.danger,
                 ),
-              const SizedBox(height: 10),
+              const Divider(height: 18),
               Text(
-                r.cancelled
-                    ? 'Đã dừng đồng bộ giữa chừng.'
-                    : r.deviceSynced
-                        ? 'Đã đồng bộ lên Nemo Cloud và Deskbot.'
-                        : 'Đã lưu trên Cloud, chưa xác nhận được trên Deskbot.',
+                'Trên robot Nemo',
                 style: TextStyle(
-                  fontSize: 13,
-                  color: r.deviceSynced ? colors.successInk : colors.warningInk,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textSecondary,
                 ),
               ),
+              const SizedBox(height: 4),
+              if (r.deviceSynced)
+                _SyncStatRow(
+                  label: 'Đã áp dụng trên Nemo',
+                  value:
+                      '${r.deviceAppliedCount}/${ScheduleController.maxDeviceUpcomingEvents}',
+                  color: colors.successInk,
+                )
+              else
+                Text(
+                  r.cancelled
+                      ? 'Đã dừng đồng bộ giữa chừng.'
+                      : (r.deviceError ??
+                          'Đã lưu trên Cloud, chưa xác nhận được trên Nemo.'),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colors.warningInk,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
             ],
           ),
         ),
@@ -1235,10 +1282,12 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
       );
     }
 
-    final primaryCount = _selectMode ? _selected.length : widget.rows.length;
+    final primaryCount = _selectMode ? _selected.length : applyNowCount;
     final primaryLabel = _selectMode
         ? 'Đồng bộ ($primaryCount)'
-        : 'Đồng bộ tất cả ($primaryCount)';
+        : overCapacity
+            ? 'Đồng bộ $applyNowCount/$totalIncoming mục'
+            : 'Đồng bộ tất cả ($totalIncoming)';
 
     return AlertDialog(
       title: Text(title),
@@ -1290,7 +1339,9 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
                     border: Border.all(color: colors.warningBorder),
                   ),
                   child: Text(
-                    'Robot lưu tối đa ${ScheduleController.maxDeviceUpcomingEvents} sự kiện sắp tới — sẽ ưu tiên ${ScheduleController.maxDeviceUpcomingEvents} sự kiện gần nhất.',
+                    existingCount > 0
+                        ? 'Robot lưu tối đa ${ScheduleController.maxDeviceUpcomingEvents} sự kiện sắp tới (đang giữ $existingCount lịch bật sẵn) — sẽ nạp $applyNowCount/$totalIncoming mục gần nhất, tạm hoãn $deferredCount mục.'
+                        : 'Robot lưu tối đa ${ScheduleController.maxDeviceUpcomingEvents} sự kiện sắp tới — sẽ nạp $applyNowCount/$totalIncoming mục gần nhất, tạm hoãn $deferredCount mục.',
                     style: TextStyle(
                       fontSize: 12.5,
                       color: colors.warningInk,

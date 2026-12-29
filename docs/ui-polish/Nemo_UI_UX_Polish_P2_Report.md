@@ -40,5 +40,12 @@
 - Backend / Worker / D1 / Firmware impact: **NONE**
 - Real iOS/Android calendar permission tests: **NOT_RUN** (deferred to P5 physical device gate; synthetic fixtures only)
 
+### Safety Hardening Update (Owner Review)
+- Added `CalendarSyncPreflight` + `preflightCalendarImport(rows)`: merges existing **enabled** upcoming timed schedules with incoming rows BEFORE any Cloud write or robot RPC; preserves all existing enabled items first, excludes disabled/cancelled items from slot counts, and explicitly defers overflow instead of silently dropping or evicting prior events.
+- Batches **only Cloud writes** (`POST`/`PUT` chunks of 10); NEVER calls `calendar_sync` inside the batch loop. Calls `_syncDatedCalendarDetailed()` **exactly once** after `load()`.
+- Hardened `_syncDatedCalendarDetailed()` to **fail closed** when `eligible.length > 32` (removed `.take(32)`), detect older firmware without `calendar_sync` (`olderFirmware = true`), and verify **all three ACK fields**: `reply['ok'] == true`, `reply['data']['persisted'] == true`, and `reply['data']['count'] == rows.length`.
+- Updated `CalendarSyncDialog` CTA to truthful **`Đồng bộ 32/35 mục`** (when overflow exists) and separated result sections **`Trên Cloud`** vs **`Trên robot Nemo`** (`appliedCount/32` or explicit error/older-firmware notice).
+- Expanded `p2_calendar_sync_test.dart` to **8/8 PASS**: `19 → 21 → 32 → 33` progression, 5 existing + 30 incoming with single `calendar_sync` RPC, moved/cancelled recurring occurrences, partial Cloud write failure, older firmware, ACK count mismatch, direct `syncDatedCalendar()` >32 fail-closed, and dialog CTA/result breakdown.
+
 ### Rollback
 Revert the P2 commit back to `d5806e3`. No schema, API, or firmware rollback required.

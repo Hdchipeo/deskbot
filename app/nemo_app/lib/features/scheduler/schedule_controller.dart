@@ -172,6 +172,39 @@ class ScheduleState {
       );
 }
 
+class CalendarSyncPreflight {
+  const CalendarSyncPreflight({
+    required this.existingEnabledTimedCount,
+    required this.availableNewTimedSlots,
+    required this.toApplyNow,
+    required this.deferredOverflow,
+    this.error,
+  });
+
+  final int existingEnabledTimedCount;
+  final int availableNewTimedSlots;
+  final List<Map<String, dynamic>> toApplyNow;
+  final List<Map<String, dynamic>> deferredOverflow;
+  final String? error;
+
+  int get totalIncoming => toApplyNow.length + deferredOverflow.length;
+  bool get hasDeferredOverflow => deferredOverflow.isNotEmpty;
+}
+
+class CalendarDeviceSyncResult {
+  const CalendarDeviceSyncResult({
+    this.synced = false,
+    this.appliedCount = 0,
+    this.olderFirmware = false,
+    this.error,
+  });
+
+  final bool synced;
+  final int appliedCount;
+  final bool olderFirmware;
+  final String? error;
+}
+
 class CalendarImportResult {
   const CalendarImportResult({
     this.totalRequested = 0,
@@ -179,9 +212,13 @@ class CalendarImportResult {
     this.updated = 0,
     this.alreadySynced = 0,
     this.skippedCapacity = 0,
+    this.existingPreservedCount = 0,
     this.failedRows = const [],
     this.cancelled = false,
     this.deviceSynced = false,
+    this.deviceAppliedCount = 0,
+    this.olderFirmware = false,
+    this.deviceError,
     this.error,
   });
 
@@ -190,12 +227,18 @@ class CalendarImportResult {
   final int updated;
   final int alreadySynced;
   final int skippedCapacity;
+  final int existingPreservedCount;
   final List<Map<String, dynamic>> failedRows;
   final bool cancelled;
   final bool deviceSynced;
+  final int deviceAppliedCount;
+  final bool olderFirmware;
+  final String? deviceError;
   final String? error;
 
-  int get processed => imported + updated + alreadySynced;
+  int get cloudSaved => imported + updated + alreadySynced;
+  int get deferredOverflowCount => skippedCapacity;
+  int get processed => cloudSaved;
   bool get hasFailures => failedRows.isNotEmpty;
 }
 
@@ -421,9 +464,100 @@ class ScheduleController extends StateNotifier<ScheduleState> {
     } catch (_) {}
   }
 
-  // Import dated items in bounded sequential batches with idempotent keys,
-  // preserving existing user-created schedules and honoring the robot's
-  // hardware capacity (`maxDeviceUpcomingEvents = 32` upcoming timed events).
+  CalendarSyncPreflight _computePreflight({
+    required List<ScheduleItem> saved,
+    required List<Map<String, dynamic>> rows,
+    required int nowMs,
+  }) {
+    // Deduplicate incoming occurrences by stable identity and sort nearest first.
+    final deduped = <String, Map<String, dynamic>>{};
+    for (final row in rows) {
+      if (row['id'] is! String || row['start_ms'] is! int) continue;
+      final title = (row['title'] as String? ?? '').trim();
+      if (title.isEmpty) continue;
+      deduped[calendarKeyForRow(row)] = {...row, 'title': title};
+    }
+    final ordered = deduped.entries.toList()
+      ..sort((a, b) =>
+          (a.value['start_ms'] as int).compareTo(b.value['start_ms'] as int));
+
+    // Preserve ALL existing ENABLED upcoming timed schedules first.
+    // Disabled/cancelled schedules do not occupy robot alarm slots.
+    final existingEnabledTimedKeys = <String>{
+      for (final item in saved)
+        if (item.enabled &&
+            item.payload['calendar_key'] is String &&
+            isUpcomingTimedPayload(item.payload, nowMs))
+          item.payload['calendar_key'] as String,
+    };
+    final existingCount = existingEnabledTimedKeys.length;
+    final slotsLeft =
+        (maxDeviceUpcomingEvents - existingCount).clamp(0, maxDeviceUpcomingEvents);
+
+    final reservedKeys = {...existingEnabledTimedKeys};
+    final toApplyNow = <Map<String, dynamic>>[];
+    final deferredOverflow = <Map<String, dynamic>>[];
+    for (final entry in ordered) {
+      final isTimedUpcoming = isUpcomingTimedPayload(entry.value, nowMs);
+      if (isTimedUpcoming && !reservedKeys.contains(entry.key)) {
+        if (reservedKeys.length >= maxDeviceUpcomingEvents) {
+          deferredOverflow.add(entry.value);
+          continue;
+        }
+        reservedKeys.add(entry.key);
+      }
+      toApplyNow.add(entry.value);
+    }
+
+    return CalendarSyncPreflight(
+      existingEnabledTimedCount: existingCount,
+      availableNewTimedSlots: slotsLeft,
+      toApplyNow: toApplyNow,
+      deferredOverflow: deferredOverflow,
+    );
+  }
+
+  /// Preflights the full merged existing-enabled + incoming calendar set before
+  /// writing any Cloud row or replacing robot alarms.
+  Future<CalendarSyncPreflight> preflightCalendarImport(
+    List<Map<String, dynamic>> rows,
+  ) async {
+    final id = _deviceId;
+    if (id == null) {
+      return CalendarSyncPreflight(
+        existingEnabledTimedCount: 0,
+        availableNewTimedSlots: maxDeviceUpcomingEvents,
+        toApplyNow: const [],
+        deferredOverflow: rows,
+        error: 'Chưa chọn robot Deskbot.',
+      );
+    }
+    try {
+      final existing = await _api.raw
+          .get<Map<String, dynamic>>('/api/v1/devices/$id/schedules');
+      final saved = (existing.data?['items'] as List? ?? [])
+          .whereType<Map>()
+          .map((v) => ScheduleItem.fromJson(Map<String, dynamic>.from(v)))
+          .toList();
+      return _computePreflight(
+        saved: saved,
+        rows: rows,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (_) {
+      return CalendarSyncPreflight(
+        existingEnabledTimedCount: 0,
+        availableNewTimedSlots: maxDeviceUpcomingEvents,
+        toApplyNow: const [],
+        deferredOverflow: rows,
+        error: 'Chưa kiểm tra được lịch hiện có trên Cloud.',
+      );
+    }
+  }
+
+  // Import dated items in bounded sequential Cloud-only batches with idempotent
+  // keys, preserving all existing enabled schedules and replacing the robot's
+  // dated event list AT MOST ONCE after preflight passes (<= 32 items).
   Future<CalendarImportResult> importCalendarBatch(
     List<Map<String, dynamic>> rows, {
     bool Function()? isCancelled,
@@ -446,6 +580,7 @@ class ScheduleController extends StateNotifier<ScheduleState> {
     var updated = 0;
     var alreadySynced = 0;
     var skippedCapacity = 0;
+    var existingPreservedCount = 0;
     var cancelled = false;
     final failedRows = <Map<String, dynamic>>[];
 
@@ -471,56 +606,29 @@ class ScheduleController extends StateNotifier<ScheduleState> {
       };
 
       final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final preflight =
+          _computePreflight(saved: saved, rows: rows, nowMs: nowMs);
+      existingPreservedCount = preflight.existingEnabledTimedCount;
+      skippedCapacity = preflight.deferredOverflow.length;
 
-      // Deduplicate input occurrences by stable identity and sort nearest first.
-      final deduped = <String, Map<String, dynamic>>{};
-      for (final row in rows) {
-        if (row['id'] is! String || row['start_ms'] is! int) continue;
-        final title = (row['title'] as String? ?? '').trim();
-        if (title.isEmpty) continue;
-        deduped[calendarKeyForRow(row)] = {...row, 'title': title};
-      }
-      final ordered = deduped.entries.toList()
-        ..sort((a, b) =>
-            (a.value['start_ms'] as int).compareTo(b.value['start_ms'] as int));
-
-      // Count existing upcoming timed calendar items already occupying robot slots.
-      final upcomingTimedKeys = <String>{
-        for (final item in saved)
-          if (item.payload['calendar_key'] is String &&
-              isUpcomingTimedPayload(item.payload, nowMs))
-            item.payload['calendar_key'] as String,
-      };
-
-      final eligible = <MapEntry<String, Map<String, dynamic>>>[];
-      for (final entry in ordered) {
-        final isTimedUpcoming =
-            isUpcomingTimedPayload(entry.value, nowMs);
-        if (isTimedUpcoming && !upcomingTimedKeys.contains(entry.key)) {
-          if (upcomingTimedKeys.length >= maxDeviceUpcomingEvents) {
-            skippedCapacity++;
-            continue;
-          }
-          upcomingTimedKeys.add(entry.key);
-        }
-        eligible.add(entry);
-      }
-
+      final eligible = preflight.toApplyNow;
       final total = eligible.length;
       final safeBatch = batchSize < 1 ? 1 : batchSize;
       var done = 0;
       onProgress?.call(done, total);
 
+      // Batch ONLY Cloud writes; NEVER invoke robot replacement RPC mid-loop.
       for (var start = 0; start < eligible.length; start += safeBatch) {
-        final end =
-            (start + safeBatch) < eligible.length ? start + safeBatch : eligible.length;
+        final end = (start + safeBatch) < eligible.length
+            ? start + safeBatch
+            : eligible.length;
         for (var i = start; i < end; i++) {
           if (!_current || isCancelled?.call() == true) {
             cancelled = true;
             break;
           }
-          final key = eligible[i].key;
-          final row = eligible[i].value;
+          final row = eligible[i];
+          final key = calendarKeyForRow(row);
           final timestamp = row['start_ms'] as int;
           final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
           final title = (row['title'] as String).trim();
@@ -551,8 +659,9 @@ class ScheduleController extends StateNotifier<ScheduleState> {
               if (unchanged) {
                 alreadySynced++;
               } else {
-                await _api.raw
-                    .put<Map<String, dynamic>>('$url/${previous.id}', data: data);
+                await _api.raw.put<Map<String, dynamic>>(
+                    '$url/${previous.id}',
+                    data: data);
                 updated++;
               }
             } else {
@@ -577,33 +686,40 @@ class ScheduleController extends StateNotifier<ScheduleState> {
 
       if (!_current) {
         return CalendarImportResult(
-          totalRequested: ordered.length,
+          totalRequested: preflight.totalIncoming,
           imported: imported,
           updated: updated,
           alreadySynced: alreadySynced,
           skippedCapacity: skippedCapacity,
+          existingPreservedCount: existingPreservedCount,
           failedRows: failedRows,
           cancelled: true,
         );
       }
 
       await load();
-      final deviceSynced = _current ? await syncDatedCalendar() : false;
+      final devResult = _current
+          ? await _syncDatedCalendarDetailed()
+          : const CalendarDeviceSyncResult(error: 'Đã đổi thiết bị.');
       final errorMsg = failedRows.isNotEmpty
-          ? 'Chưa lưu được ${failedRows.length} mục. Có thể thử lại các mục lỗi.'
+          ? 'Chưa lưu được ${failedRows.length} mục trên Cloud. Có thể thử lại mục lỗi.'
           : null;
       if (_current && errorMsg != null) {
         state = state.copyWith(error: errorMsg);
       }
       return CalendarImportResult(
-        totalRequested: ordered.length,
+        totalRequested: preflight.totalIncoming,
         imported: imported,
         updated: updated,
         alreadySynced: alreadySynced,
         skippedCapacity: skippedCapacity,
+        existingPreservedCount: existingPreservedCount,
         failedRows: failedRows,
         cancelled: cancelled,
-        deviceSynced: deviceSynced,
+        deviceSynced: devResult.synced,
+        deviceAppliedCount: devResult.appliedCount,
+        olderFirmware: devResult.olderFirmware,
+        deviceError: devResult.error,
         error: errorMsg,
       );
     } catch (_) {
@@ -615,6 +731,7 @@ class ScheduleController extends StateNotifier<ScheduleState> {
         updated: updated,
         alreadySynced: alreadySynced,
         skippedCapacity: skippedCapacity,
+        existingPreservedCount: existingPreservedCount,
         failedRows: failedRows.isEmpty ? rows : failedRows,
         error: msg,
       );
@@ -632,31 +749,47 @@ class ScheduleController extends StateNotifier<ScheduleState> {
   Future<bool> syncDatedCalendar() {
     final previous = _calendarSync;
     if (previous != null) return previous.then((_) => syncDatedCalendar());
-    final pending = _syncDatedCalendar();
+    final pending = _syncDatedCalendarDetailed().then((r) => r.synced);
     _calendarSync = pending;
     return pending.whenComplete(() {
       if (identical(_calendarSync, pending)) _calendarSync = null;
     });
   }
 
-  Future<bool> _syncDatedCalendar() async {
+  Future<CalendarDeviceSyncResult> _syncDatedCalendarDetailed() async {
     final id = _deviceId;
-    if (id == null) return false;
+    if (id == null) {
+      return const CalendarDeviceSyncResult(error: 'Chưa chọn thiết bị.');
+    }
     try {
       final response = await _api.raw
           .get<Map<String, dynamic>>('/api/v1/devices/$id/schedules/bundle');
-      if (!_current || response.data?['device_id'] != id) return false;
+      if (!_current || response.data?['device_id'] != id) {
+        return const CalendarDeviceSyncResult(error: 'Đã đổi thiết bị.');
+      }
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      final sorted = (response.data?['items'] as List? ?? [])
+      final eligible = (response.data?['items'] as List? ?? [])
           .whereType<Map>()
           .where((item) =>
+              item['enabled'] != false &&
+              item['enabled'] != 0 &&
               item['payload'] is Map &&
               isUpcomingTimedPayload(item['payload'] as Map, nowMs))
           .toList()
         ..sort((a, b) => ((a['payload']['start_ms'] as num)
             .compareTo(b['payload']['start_ms'] as num)));
-      final rows = sorted
-          .take(maxDeviceUpcomingEvents)
+
+      // Fail closed rather than silently dropping prior enabled events on robot.
+      if (eligible.length > maxDeviceUpcomingEvents) {
+        return CalendarDeviceSyncResult(
+          synced: false,
+          appliedCount: 0,
+          error:
+              'Đang có ${eligible.length} sự kiện sắp tới vượt giới hạn $maxDeviceUpcomingEvents trên Nemo — chưa ghi đè lịch trên robot.',
+        );
+      }
+
+      final rows = eligible
           .map((item) => {
                 'title': item['title'],
                 'payload': {
@@ -667,12 +800,45 @@ class ScheduleController extends StateNotifier<ScheduleState> {
           .toList();
       final reply =
           await _deviceCtrl.sendRpc('calendar_sync', params: {'items': rows});
-      return _current &&
-          reply['ok'] == true &&
-          reply['data'] is Map &&
-          reply['data']['persisted'] == true;
+      if (!_current) {
+        return const CalendarDeviceSyncResult(error: 'Đã đổi thiết bị.');
+      }
+      if (reply['ok'] != true) {
+        final rawErr = (reply['error'] ?? '').toString().toLowerCase();
+        final unsupported = rawErr.contains('unknown') ||
+            rawErr.contains('unsupported') ||
+            rawErr.contains('not found');
+        return CalendarDeviceSyncResult(
+          synced: false,
+          appliedCount: 0,
+          olderFirmware: unsupported,
+          error: unsupported
+              ? 'Firmware hiện tại chưa hỗ trợ đồng bộ lịch trực tiếp lên Nemo (đã lưu trên Cloud).'
+              : 'Nemo chưa xác nhận cập nhật lịch (đã lưu trên Cloud).',
+        );
+      }
+      final data = reply['data'];
+      final persisted = data is Map && data['persisted'] == true;
+      final ackCount = data is Map && data['count'] is num
+          ? (data['count'] as num).toInt()
+          : -1;
+      if (!persisted || ackCount != rows.length) {
+        return CalendarDeviceSyncResult(
+          synced: false,
+          appliedCount: 0,
+          error:
+              'Xác nhận từ Nemo không khớp (${ackCount < 0 ? "?" : ackCount}/${rows.length}). Đã lưu trên Cloud.',
+        );
+      }
+      return CalendarDeviceSyncResult(
+        synced: true,
+        appliedCount: ackCount,
+      );
     } catch (_) {
-      return false;
+      return const CalendarDeviceSyncResult(
+        synced: false,
+        error: 'Chưa kết nối được Nemo để áp dụng lịch (đã lưu trên Cloud).',
+      );
     }
   }
 
