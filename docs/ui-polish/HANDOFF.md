@@ -1,24 +1,25 @@
-# Nemo UI/UX Polish v1.1 — HANDOFF
+# Nemo UI/UX Polish — HANDOFF
 
-**Branch:** `feat/nemo-ui-ux-polish-v1-1`
-**Base SHA:** `6a8d47c` (`origin/fix/nemo-ui-release-readiness`)
-**Standard:** [`docs/design/NEMO_UI_UX_STANDARD.md`](../design/NEMO_UI_UX_STANDARD.md) (**v1.1**)
-**Archived v1.0:** [`docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md`](../design/history/NEMO_UI_UX_STANDARD_v1.0.md)
+**Active Beta Branch:** `feat/nemo-ui-ux-polish-v1-1-1` (branched from `e1de0b1`)
+**Canonical Standard:** [`docs/design/NEMO_UI_UX_STANDARD.md`](../design/NEMO_UI_UX_STANDARD.md) (**v1.1.1**)
+**Previous Standards:** [`v1.1`](../design/history/NEMO_UI_UX_STANDARD_v1.1.md) (`e1de0b1`) · [`v1.0`](../design/history/NEMO_UI_UX_STANDARD_v1.0.md) (`94a75e6` / `6a8d47c`)
+**Isolated DB-001 Beta Preview (LIVE):** **`https://nemo.chotdiy.store/app/db001-beta/`**
+**Active Worker Version:** **`v75` (`37b4299b-7b91-416b-ba43-98e15cc42cf6`)** · **Rollback Pin (`v73`):** **`9e0b4a5d-9d7f-4862-aa08-91ccdde4165a`**
 
 ## Milestone Status
 
 | Phase | Scope | Status | Commit | Report |
 | --- | --- | --- | --- | --- |
-| P0 | UI/UX Standard v1.1, v1.0 provenance, baseline audit & BEFORE screenshots | **DONE** | `13f8b39` | [`Nemo_UI_UX_Polish_P0_Report.md`](Nemo_UI_UX_Polish_P0_Report.md) |
-| P1 | Remove consumer OTA buttons, fix dropdown clipping/overflow & inline Add Schedule | **DONE** | `e7ddd9e`, `d5806e3` | [`Nemo_UI_UX_Polish_P1_Report.md`](Nemo_UI_UX_Polish_P1_Report.md) |
-| P2 | Calendar one-tap "Đồng bộ tất cả", preflight 32-item preservation & ACK verification | **DONE** | `f0b2b06`, `6ea3d60` | [`Nemo_UI_UX_Polish_P2_Report.md`](Nemo_UI_UX_Polish_P2_Report.md) |
-| P3 | Conversation smooth typing, smart scroll & truthful state | **DONE** | `7d299c2` | [`Nemo_UI_UX_Polish_P3_Report.md`](Nemo_UI_UX_Polish_P3_Report.md) |
-| P4 | Authentic `chotdiy_web@134221e` hero photo & Blender 3D CAD pilot cards | **DONE** | `208864a` | [`Nemo_UI_UX_Polish_P4_Report.md`](Nemo_UI_UX_Polish_P4_Report.md) |
-| P5 | Web release build, CI audit, QA matrix & rollback runbook (live/device QA pending) | **PARTIAL / READY** | (this commit) | [`Nemo_UI_UX_Polish_P5_Report.md`](Nemo_UI_UX_Polish_P5_Report.md) |
+| P0–P4 | Standard v1.1, OTA cleanup, calendar sync hardening, chat polish, authentic hero & Blender CAD pilot cards | **DONE (FROZEN)** | `13f8b39`..`e1de0b1` | [`P4`](Nemo_UI_UX_Polish_P4_Report.md) |
+| P5 / P5.1 | Icon-font proof, unsigned Android/iOS CI on `e1de0b1`, live DB-001 beta `v74` & rollback drill | **DONE** | `94b3b0c`, `eca9a72`, `367bac5` | [`P5.1`](Nemo_UI_UX_Polish_P5_1_Release_Closure_Report.md) |
+| **v1.1.1** | CAD 3D Quick Start/detail visuals, genuine 8s muted `hero-loop.webp`, hide unreleased Graphics V2, truthful chat status & simplified composer | **LIVE ON DB-001 BETA (`v75`)** | `e29081a` | [`v1.1.1 + v1.2 Report`](Nemo_UI_UX_Polish_v1_1_1_and_v1_2_Report.md) |
+| **v1.2** | Feature-flagged English Reply Suggestions (draft-only chips, zero VI chips, structured-provider ready) | **LIVE ON DB-001 BETA (`v75`)** | `29f57fa` | [`v1.1.1 + v1.2 Report`](Nemo_UI_UX_Polish_v1_1_1_and_v1_2_Report.md) |
 
-## Hard Boundaries
+## Verification Snapshot (`29f57fa`)
 
-- Offline development only — no firmware flash, OTA, SD, serial, voice routing, quota, live Worker/D1/R2, or customer robot changes.
-- `AudioOtaSyncService` (`app/nemo_app/lib/core/services/audio_ota_sync.dart`) and its tests stay intact for admin/provisioning surfaces.
-- Synthetic fixtures only in tests and screenshots.
-- Do not push or deploy without explicit review and approval.
+- `flutter analyze --no-fatal-infos`: **0 errors, 0 warnings** · `flutter test`: **119/119 PASS**
+- Worker `v75` (`37b4299b-7b91-416b-ba43-98e15cc42cf6`): `worker.js` byte-for-byte match to `v73` (`7b7162b6…10e62`), **20/20 bindings identical**, only 9 files uploaded under `/app/db001-beta/`.
+- Production `/app/main.dart.js`: **UNCHANGED** (`944ae1b33b46a14b1f31e99122423896f26cb89d0dfaf0f1d94e042ecf7c6eaa`)
+- Beta `/app/db001-beta/main.dart.js`: `974b3dccb2e556829c97fbad441b96fe30870557da837a10bbd8fe036cf4219f`
+- Live Chrome RO QA (`v75`): **36/36 HTTP `200`, 0 console errors, 0 overflow (`1280×800`, `390×844`)**, `hero-loop.webp` animating, Quick Start 3D CAD renders active, Graphics V2 completely hidden, truthful `Trực tuyến`, no desktop/TV icon in composer, zero English chips in Vietnamese conversation.
+- **Pending Owner Action:** Brief real review on `https://nemo.chotdiy.store/app/db001-beta/` (plus Safari 26.2 manual check & English conversation test for v1.2 chips). **No production `/app/` promotion, firmware, or fleet OTA without explicit owner GO.**
