@@ -11,6 +11,29 @@ on:
         description: "Override NEMO_WS_URL (empty = default prod)"
         required: false
         default: ""
+      release_channel:
+        description: "Build channel label (stable or beta)"
+        type: choice
+        required: false
+        default: "stable"
+        options:
+          - stable
+          - beta
+      english_reply_suggestions:
+        description: "Enable NEMO_ENGLISH_REPLY_SUGGESTIONS dart-define"
+        type: boolean
+        required: false
+        default: false
+      graphics_v2_release:
+        description: "Enable NEMO_GRAPHICS_V2_RELEASE dart-define"
+        type: boolean
+        required: false
+        default: false
+      qa_debug_sign:
+        description: "Debug-sign release APK for physical QA (never for Play Store)"
+        type: boolean
+        required: false
+        default: false
       signed_release:
         description: "Run trusted release-android signed job (requires secrets)"
         type: boolean
@@ -31,7 +54,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Build Unsigned Release APK & AAB (Compile Gate)
+    name: Build Android APK / AAB (${{ inputs.release_channel || 'unsigned-gate' }})
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -58,26 +81,92 @@ jobs:
           flutter --version
           flutter pub get
           flutter analyze --no-fatal-infos
-          flutter test
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            flutter test test/v1_1_1_polish_test.dart test/v1_2_english_reply_suggestions_test.dart test/graphics_v2_scenarios_test.dart test/voice_chat_screen_test.dart
+          else
+            flutter test
+          fi
 
-      - name: Build Android Release APK (unsigned)
+      - name: Resolve build channel metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANNEL: ${{ inputs.release_channel || 'stable' }}
+          EN_CHIPS: ${{ inputs.english_reply_suggestions || false }}
+          GFX_V2: ${{ inputs.graphics_v2_release || false }}
+          QA_DEBUG: ${{ inputs.qa_debug_sign || false }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$CHANNEL" = "beta" ]; then
+            APP_ID="store.chotdiy.nemo.nemo_app.beta"
+            APP_ID_SUFFIX=".beta"
+            APP_NAME="Nemo Beta"
+            LABEL="Beta-v1.2"
+          else
+            APP_ID="store.chotdiy.nemo.nemo_app"
+            APP_ID_SUFFIX=""
+            APP_NAME="Nemo"
+            LABEL="Stable-v1.1.1"
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$QA_DEBUG" = "true" ]; then
+            SIGN_STATE="qa-debug-signed"
+            APK_NAME="NemoApp-${LABEL}-qa-debug.apk"
+            ARTIFACT_NAME="NemoApp-Android-${LABEL}-qa-debug"
+            BUILD_AAB="false"
+          else
+            SIGN_STATE="unsigned"
+            APK_NAME="NemoApp-unsigned.apk"
+            ARTIFACT_NAME="NemoApp-Android-unsigned"
+            BUILD_AAB="true"
+          fi
+          {
+            echo "channel=$CHANNEL"
+            echo "app_id=$APP_ID"
+            echo "app_id_suffix=$APP_ID_SUFFIX"
+            echo "app_name=$APP_NAME"
+            echo "en_chips=$EN_CHIPS"
+            echo "gfx_v2=$GFX_V2"
+            echo "sign_state=$SIGN_STATE"
+            echo "apk_name=$APK_NAME"
+            echo "artifact_name=$ARTIFACT_NAME"
+            echo "build_aab=$BUILD_AAB"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+      - name: Build Android Release APK
         env:
           NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
           NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
+          EN_CHIPS: ${{ steps.meta.outputs.en_chips }}
+          GFX_V2: ${{ steps.meta.outputs.gfx_v2 }}
+          ORG_GRADLE_PROJECT_appIdSuffix: ${{ steps.meta.outputs.app_id_suffix }}
+          ORG_GRADLE_PROJECT_appName: ${{ steps.meta.outputs.app_name }}
+          ORG_GRADLE_PROJECT_useDebugSigning: ${{ inputs.qa_debug_sign || false }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
         run: |
-          DART_DEFINES=()
+          DART_DEFINES=(
+            "--dart-define=NEMO_ENGLISH_REPLY_SUGGESTIONS=$EN_CHIPS"
+            "--dart-define=NEMO_GRAPHICS_V2_RELEASE=$GFX_V2"
+          )
           if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
           if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
           flutter build apk --release "${DART_DEFINES[@]}"
-          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/NemoApp-unsigned.apk
-          ls -lh build/app/outputs/flutter-apk/NemoApp-unsigned.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/${APK_NAME}"
+          ls -lh "build/app/outputs/flutter-apk/${APK_NAME}"
 
       - name: Build Android Release App Bundle (AAB, unsigned)
+        if: steps.meta.outputs.build_aab == 'true'
         env:
           NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
           NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
+          EN_CHIPS: ${{ steps.meta.outputs.en_chips }}
+          GFX_V2: ${{ steps.meta.outputs.gfx_v2 }}
+          ORG_GRADLE_PROJECT_appIdSuffix: ${{ steps.meta.outputs.app_id_suffix }}
+          ORG_GRADLE_PROJECT_appName: ${{ steps.meta.outputs.app_name }}
         run: |
-          DART_DEFINES=()
+          DART_DEFINES=(
+            "--dart-define=NEMO_ENGLISH_REPLY_SUGGESTIONS=$EN_CHIPS"
+            "--dart-define=NEMO_GRAPHICS_V2_RELEASE=$GFX_V2"
+          )
           if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
           if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
           flutter build appbundle --release "${DART_DEFINES[@]}"
@@ -85,30 +174,43 @@ jobs:
           ls -lh build/app/outputs/bundle/release/NemoApp-unsigned.aab
 
       - name: Write build provenance manifest
+        env:
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          BUILD_AAB: ${{ steps.meta.outputs.build_aab }}
         run: |
-          APK_SHA="$(sha256sum build/app/outputs/flutter-apk/NemoApp-unsigned.apk | awk '{print $1}')"
-          AAB_SHA="$(sha256sum build/app/outputs/bundle/release/NemoApp-unsigned.aab | awk '{print $1}')"
+          APK_SHA="$(sha256sum "build/app/outputs/flutter-apk/${APK_NAME}" | awk '{print $1}')"
+          AAB_SHA=""
+          if [ "$BUILD_AAB" = "true" ] && [ -f build/app/outputs/bundle/release/NemoApp-unsigned.aab ]; then
+            AAB_SHA="$(sha256sum build/app/outputs/bundle/release/NemoApp-unsigned.aab | awk '{print $1}')"
+          fi
           cat > build/android-build-provenance.json <<EOF
           {
             "platform": "android",
-            "signing_state": "unsigned",
+            "channel": "${{ steps.meta.outputs.channel }}",
+            "application_id": "${{ steps.meta.outputs.app_id }}",
+            "display_name": "${{ steps.meta.outputs.app_name }}",
+            "english_reply_suggestions": ${{ steps.meta.outputs.en_chips }},
+            "graphics_v2_release": ${{ steps.meta.outputs.gfx_v2 }},
+            "signing_state": "${{ steps.meta.outputs.sign_state }}",
             "git_sha": "${GITHUB_SHA}",
             "git_ref": "${GITHUB_REF}",
             "run_id": "${GITHUB_RUN_ID}",
+            "apk_file": "${APK_NAME}",
             "apk_sha256": "${APK_SHA}",
             "aab_sha256": "${AAB_SHA}"
           }
           EOF
           cat build/android-build-provenance.json
 
-      - name: Upload NemoApp-Android-unsigned artifacts
+      - name: Upload Android QA/compile-gate artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: NemoApp-Android-unsigned
+          name: ${{ steps.meta.outputs.artifact_name }}
           path: |
-            app/nemo_app/build/app/outputs/flutter-apk/NemoApp-unsigned.apk
+            app/nemo_app/build/app/outputs/flutter-apk/${{ steps.meta.outputs.apk_name }}
             app/nemo_app/build/app/outputs/bundle/release/NemoApp-unsigned.aab
             app/nemo_app/build/android-build-provenance.json
+          if-no-files-found: warn
           retention-days: 30
 
   build-android-signed:
@@ -162,9 +264,14 @@ jobs:
         env:
           NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
           NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
+          EN_CHIPS: ${{ inputs.english_reply_suggestions || false }}
+          GFX_V2: ${{ inputs.graphics_v2_release || false }}
         run: |
           flutter pub get
-          DART_DEFINES=()
+          DART_DEFINES=(
+            "--dart-define=NEMO_ENGLISH_REPLY_SUGGESTIONS=$EN_CHIPS"
+            "--dart-define=NEMO_GRAPHICS_V2_RELEASE=$GFX_V2"
+          )
           if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
           if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
           flutter build apk --release "${DART_DEFINES[@]}"

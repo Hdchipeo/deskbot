@@ -11,6 +11,24 @@ on:
         description: "Override NEMO_WS_URL (empty = default prod)"
         required: false
         default: ""
+      release_channel:
+        description: "Build channel label (stable or beta)"
+        type: choice
+        required: false
+        default: "stable"
+        options:
+          - stable
+          - beta
+      english_reply_suggestions:
+        description: "Enable NEMO_ENGLISH_REPLY_SUGGESTIONS dart-define"
+        type: boolean
+        required: false
+        default: false
+      graphics_v2_release:
+        description: "Enable NEMO_GRAPHICS_V2_RELEASE dart-define"
+        type: boolean
+        required: false
+        default: false
       signed_release:
         description: "Run trusted release-ios signed job (requires Apple signing secrets)"
         type: boolean
@@ -31,7 +49,7 @@ permissions:
 
 jobs:
   build-ios:
-    name: Build Unsigned iOS IPA (Compile Gate)
+    name: Build iOS IPA (${{ inputs.release_channel || 'unsigned-gate' }})
     runs-on: macos-15-intel
     defaults:
       run:
@@ -44,7 +62,7 @@ jobs:
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          channel: "stable"
           cache: true
 
       - name: Inspect toolchain versions
@@ -57,45 +75,109 @@ jobs:
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
-          flutter test
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            flutter test test/v1_1_1_polish_test.dart test/v1_2_english_reply_suggestions_test.dart test/graphics_v2_scenarios_test.dart test/voice_chat_screen_test.dart
+          else
+            flutter test
+          fi
+
+      - name: Resolve build channel metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANNEL: ${{ inputs.release_channel || 'stable' }}
+          EN_CHIPS: ${{ inputs.english_reply_suggestions || false }}
+          GFX_V2: ${{ inputs.graphics_v2_release || false }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$CHANNEL" = "beta" ]; then
+            BUNDLE_ID="store.chotdiy.nemo.nemoApp.beta"
+            APP_NAME="Nemo Beta"
+            IPA_NAME="NemoApp-Beta-v1.2-sideloadly.ipa"
+            ARTIFACT_NAME="NemoApp-iOS-Beta-v1.2-sideloadly"
+            SIGN_STATE="unsigned-sideloadly"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            BUNDLE_ID="store.chotdiy.nemo.nemoApp"
+            APP_NAME="Nemo"
+            IPA_NAME="NemoApp-Stable-v1.1.1-sideloadly.ipa"
+            ARTIFACT_NAME="NemoApp-iOS-Stable-v1.1.1-sideloadly"
+            SIGN_STATE="unsigned-sideloadly"
+          else
+            BUNDLE_ID="store.chotdiy.nemo.nemoApp"
+            APP_NAME="Nemo"
+            IPA_NAME="NemoApp-unsigned.ipa"
+            ARTIFACT_NAME="NemoApp-iOS-unsigned-ipa"
+            SIGN_STATE="unsigned"
+          fi
+          {
+            echo "channel=$CHANNEL"
+            echo "bundle_id=$BUNDLE_ID"
+            echo "app_name=$APP_NAME"
+            echo "en_chips=$EN_CHIPS"
+            echo "gfx_v2=$GFX_V2"
+            echo "ipa_name=$IPA_NAME"
+            echo "artifact_name=$ARTIFACT_NAME"
+            echo "sign_state=$SIGN_STATE"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
 
       - name: Build iOS Runner (no codesign)
         env:
           NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
           NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
+          EN_CHIPS: ${{ steps.meta.outputs.en_chips }}
+          GFX_V2: ${{ steps.meta.outputs.gfx_v2 }}
         run: |
-          DART_DEFINES=()
+          DART_DEFINES=(
+            "--dart-define=NEMO_ENGLISH_REPLY_SUGGESTIONS=$EN_CHIPS"
+            "--dart-define=NEMO_GRAPHICS_V2_RELEASE=$GFX_V2"
+          )
           if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
           if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
           flutter build ios --release --no-codesign "${DART_DEFINES[@]}"
 
-      - name: Package unsigned IPA & provenance manifest
+      - name: Package IPA & provenance manifest
+        env:
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          BUNDLE_ID: ${{ steps.meta.outputs.bundle_id }}
+          APP_NAME: ${{ steps.meta.outputs.app_name }}
+          IPA_NAME: ${{ steps.meta.outputs.ipa_name }}
+          SIGN_STATE: ${{ steps.meta.outputs.sign_state }}
         run: |
           rm -rf build/ios/ipa Payload
           mkdir -p build/ios/ipa Payload
           cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
-          zip -qry build/ios/ipa/NemoApp-unsigned.ipa Payload
+          if [ "$CHANNEL" = "beta" ]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $APP_NAME" Payload/Runner.app/Info.plist
+            /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" Payload/Runner.app/Info.plist
+          fi
+          zip -qry "build/ios/ipa/${IPA_NAME}" Payload
           rm -rf Payload
-          IPA_SHA="$(shasum -a 256 build/ios/ipa/NemoApp-unsigned.ipa | awk '{print $1}')"
+          IPA_SHA="$(shasum -a 256 "build/ios/ipa/${IPA_NAME}" | awk '{print $1}')"
           cat > build/ios/ipa/ios-build-provenance.json <<EOF
           {
             "platform": "ios",
-            "signing_state": "unsigned",
+            "channel": "${CHANNEL}",
+            "bundle_id": "${BUNDLE_ID}",
+            "display_name": "${APP_NAME}",
+            "english_reply_suggestions": ${{ steps.meta.outputs.en_chips }},
+            "graphics_v2_release": ${{ steps.meta.outputs.gfx_v2 }},
+            "signing_state": "${SIGN_STATE}",
             "git_sha": "${GITHUB_SHA}",
             "git_ref": "${GITHUB_REF}",
             "run_id": "${GITHUB_RUN_ID}",
+            "ipa_file": "${IPA_NAME}",
             "ipa_sha256": "${IPA_SHA}"
           }
           EOF
-          ls -lh build/ios/ipa/NemoApp-unsigned.ipa
+          ls -lh "build/ios/ipa/${IPA_NAME}"
           cat build/ios/ipa/ios-build-provenance.json
 
-      - name: Upload NemoApp-iOS-unsigned-ipa artifact
+      - name: Upload iOS QA IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NemoApp-iOS-unsigned-ipa
+          name: ${{ steps.meta.outputs.artifact_name }}
           path: |
-            app/nemo_app/build/ios/ipa/NemoApp-unsigned.ipa
+            app/nemo_app/build/ios/ipa/${{ steps.meta.outputs.ipa_name }}
             app/nemo_app/build/ios/ipa/ios-build-provenance.json
           retention-days: 30
 
@@ -115,7 +197,7 @@ jobs:
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          channel: "stable"
           cache: true
 
       - name: Verify Apple signing secrets & prepare ephemeral keychain
@@ -149,9 +231,14 @@ jobs:
         env:
           NEMO_API_URL: ${{ inputs.nemo_api_url || '' }}
           NEMO_WS_URL: ${{ inputs.nemo_ws_url || '' }}
+          EN_CHIPS: ${{ inputs.english_reply_suggestions || false }}
+          GFX_V2: ${{ inputs.graphics_v2_release || false }}
         run: |
           flutter pub get
-          DART_DEFINES=()
+          DART_DEFINES=(
+            "--dart-define=NEMO_ENGLISH_REPLY_SUGGESTIONS=$EN_CHIPS"
+            "--dart-define=NEMO_GRAPHICS_V2_RELEASE=$GFX_V2"
+          )
           if [ -n "$NEMO_API_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_API_URL=$NEMO_API_URL"); fi
           if [ -n "$NEMO_WS_URL" ]; then DART_DEFINES+=("--dart-define=NEMO_WS_URL=$NEMO_WS_URL"); fi
           flutter build ipa --release --export-options-plist="$RUNNER_TEMP/ExportOptions.plist" "${DART_DEFINES[@]}"

@@ -13,6 +13,9 @@ val hasReleaseKeystore = keystorePropertiesFile.exists()
 if (hasReleaseKeystore) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
+val appIdSuffixProp = (project.findProperty("appIdSuffix") as String?)?.trim().orEmpty()
+val appNameProp = (project.findProperty("appName") as String?)?.trim().orEmpty().ifEmpty { "Nemo" }
+val useDebugSigning = (project.findProperty("useDebugSigning") as String?)?.equals("true", ignoreCase = true) == true
 
 android {
     namespace = "store.chotdiy.nemo.nemo_app"
@@ -27,6 +30,10 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "store.chotdiy.nemo.nemo_app"
+        if (appIdSuffixProp.isNotEmpty()) {
+            applicationIdSuffix = appIdSuffixProp
+        }
+        manifestPlaceholders["appName"] = appNameProp
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -54,7 +61,11 @@ android {
     // Trusted release-android jobs supply android/key.properties only during the build and wipe it afterward.
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release") else null
+            signingConfig = when {
+                hasReleaseKeystore -> signingConfigs.getByName("release")
+                useDebugSigning -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 }
