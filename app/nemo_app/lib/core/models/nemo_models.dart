@@ -282,6 +282,25 @@ class VoiceUsageToday {
       );
 }
 
+class VoiceSyncStatus {
+  const VoiceSyncStatus({
+    required this.status,
+    this.appliedVersion,
+    this.routeSynced = false,
+  });
+
+  final String status;
+  final int? appliedVersion;
+  final bool routeSynced;
+
+  factory VoiceSyncStatus.fromJson(Map<String, dynamic> json) =>
+      VoiceSyncStatus(
+        status: json['status'] as String? ?? 'pending',
+        appliedVersion: (json['applied_version'] as num?)?.toInt(),
+        routeSynced: json['route_synced'] == true,
+      );
+}
+
 class VoiceAssistantConfig {
   const VoiceAssistantConfig({
     required this.deviceId,
@@ -299,6 +318,7 @@ class VoiceAssistantConfig {
     this.configVersion = 1,
     this.gatewayEnabled = true,
     this.usageToday = const VoiceUsageToday(),
+    this.syncStatus,
   });
 
   final String deviceId;
@@ -316,9 +336,11 @@ class VoiceAssistantConfig {
   final int configVersion;
   final bool gatewayEnabled;
   final VoiceUsageToday usageToday;
+  final VoiceSyncStatus? syncStatus;
 
   factory VoiceAssistantConfig.fromJson(Map<String, dynamic> json) {
     final usageRaw = json['usage_today'];
+    final syncRaw = json['sync_status'];
     final catalog = json['voice_catalog'];
     List<String> readVoices(String key) {
       final values = catalog is Map ? catalog[key] : null;
@@ -343,6 +365,9 @@ class VoiceAssistantConfig {
       usageToday: usageRaw is Map
           ? VoiceUsageToday.fromJson(Map<String, dynamic>.from(usageRaw))
           : const VoiceUsageToday(),
+      syncStatus: syncRaw is Map
+          ? VoiceSyncStatus.fromJson(Map<String, dynamic>.from(syncRaw))
+          : null,
     );
   }
 
@@ -357,6 +382,7 @@ class VoiceAssistantConfig {
     bool? wakeGreetingEnabled,
     bool? gatewayEnabled,
     VoiceUsageToday? usageToday,
+    VoiceSyncStatus? syncStatus,
   }) =>
       VoiceAssistantConfig(
         deviceId: deviceId,
@@ -374,6 +400,7 @@ class VoiceAssistantConfig {
         configVersion: configVersion,
         gatewayEnabled: gatewayEnabled ?? this.gatewayEnabled,
         usageToday: usageToday ?? this.usageToday,
+        syncStatus: syncStatus ?? this.syncStatus,
       );
 }
 

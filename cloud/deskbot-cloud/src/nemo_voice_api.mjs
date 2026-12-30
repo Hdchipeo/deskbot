@@ -242,7 +242,7 @@ function resolveEffectiveDeviceUrls(cfg, policy) {
   };
 }
 
-function sanitizeConfig(cfg, policy, usage) {
+function sanitizeConfig(cfg, policy, usage, syncStatus = null) {
   const limitMin = cfg.daily_minutes_override ?? policy.default_device_daily_minutes;
   const limitSec = limitMin * 60;
   const usedSec = Number(usage.duration_sec || 0);
@@ -268,6 +268,7 @@ function sanitizeConfig(cfg, policy, usage) {
     ws_url_override: cfg.ws_url_override ?? null,
     secondary_ws_url: cfg.secondary_ws_url ?? null,
     effective_secondary_ws_url: urls.secondaryUrl || null,
+    ...(syncStatus ? { sync_status: syncStatus } : {}),
     updated_at: cfg.updated_at,
     usage_today: {
       sessions: Number(usage.sessions || 0),
@@ -278,6 +279,48 @@ function sanitizeConfig(cfg, policy, usage) {
       output_tokens: Number(usage.output_tokens || 0),
       barge_in_count: Number(usage.barge_in_count || 0),
     },
+  };
+}
+
+async function loadVoiceSyncStatus(env, db, device, cfg, studioEnabled) {
+  if (!cfg || cfg.mode !== "nemo_pilot") {
+    return { status: "xiaozhi", applied_version: null, route_synced: false };
+  }
+  let routeSynced = false;
+  if (env?.DESKBOT_DO) {
+    try {
+      const st = await env.DESKBOT_DO.getByName(cfg.device_id).getStatus();
+      routeSynced = Boolean(st?.voice_route_sync_ack?.ok);
+    } catch {
+      routeSynced = false;
+    }
+  }
+  if (studioEnabled && device?.ownership_version != null) {
+    try {
+      const applied = await db
+        .prepare(
+          "SELECT status, config_version FROM voice_studio_applied WHERE device_id=? AND ownership_epoch=?",
+        )
+        .bind(cfg.device_id, device.ownership_version)
+        .first();
+      if (applied) {
+        const appliedVer = Number.isInteger(applied.config_version) ? applied.config_version : null;
+        if (appliedVer === cfg.config_version && applied.status === "applied") {
+          return { status: "applied", applied_version: appliedVer, route_synced: routeSynced };
+        }
+        if (appliedVer === cfg.config_version && applied.status === "degraded") {
+          return { status: "degraded", applied_version: appliedVer, route_synced: routeSynced };
+        }
+        return { status: "pending", applied_version: appliedVer, route_synced: routeSynced };
+      }
+    } catch {
+      // Pre-0011 schema fallback: rely on routeSynced only.
+    }
+  }
+  return {
+    status: routeSynced ? "applied" : "pending",
+    applied_version: routeSynced ? cfg.config_version : null,
+    route_synced: routeSynced,
   };
 }
 
@@ -381,7 +424,9 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
     const usage = await loadTodayUsage(db, day, deviceId);
     const voice = await studioVoice();
     if (!admin && !await voiceOwnerStillCurrent(db, device)) return errResp("Device not found or forbidden", 403);
-    return json({ ok: true, day, config: sanitizeConfig(legacyView(current, voice), policy, usage) });
+    const viewCfg = legacyView(current, voice);
+    const syncStatus = await loadVoiceSyncStatus(env, db, device, current, studioEnabled);
+    return json({ ok: true, day, config: sanitizeConfig(viewCfg, policy, usage, syncStatus) });
   }
 
   if (!["PUT", "PATCH"].includes(request.method)) {
@@ -490,19 +535,30 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   )`;
   const ownerScope = admin ? [] : [deviceId, device.owner_user_id, device.ownership_version];
   let next;
+  let clearStudioPreset = false;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (expected !== undefined && current.config_version !== expected) break;
     const value = { ...current, ...changes };
     const managedVoice = await studioVoice();
+    clearStudioPreset = false;
     if (managedVoice) {
-      value.voice = current.voice;
-      // Unversioned clients send a complete form, potentially from before a Studio edit.
+      // Versioned PATCH with an explicit voice choice overrides the Studio preset
+      // atomically so no silent preset rollback occurs; unversioned legacy PUT
+      // continues preserving Studio-managed fields.
       if (expected === undefined) {
+        value.voice = current.voice;
         value.mode = current.mode;
         value.language = current.language;
         value.preset = current.preset;
         value.custom_prompt = current.custom_prompt;
         value.wake_greeting_enabled = current.wake_greeting_enabled;
+      } else if (Object.hasOwn(changes, "voice")) {
+        value.voice = changes.voice;
+        if (changes.voice !== managedVoice) {
+          clearStudioPreset = true;
+        }
+      } else {
+        value.voice = current.voice;
       }
     }
     // Old apps display unknown voices as Default and send that value on unrelated saves.
@@ -510,11 +566,14 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
         VOICE_CATALOG.trial_voices.includes(current.voice)) {
       value.voice = current.voice;
     }
-    if (managedVoice && !rotateToken &&
+    if (managedVoice && !rotateToken && !clearStudioPreset &&
         Object.keys(changes).every(field => value[field] === current[field])) {
       next = current;
       break;
     }
+    const studioClearClause = clearStudioPreset
+      ? ", sound_preset_id=NULL, pinned_revision=NULL, dsp_override=NULL"
+      : "";
     const hasRouteCols = Object.hasOwn(value, "ws_url_override") || Object.hasOwn(changes, "ws_url_override") || Object.hasOwn(changes, "secondary_ws_url");
     if (hasRouteCols) {
       next = await db.prepare(
@@ -531,7 +590,7 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
            daily_minutes_override=excluded.daily_minutes_override,
            ws_url_override=excluded.ws_url_override,
            secondary_ws_url=excluded.secondary_ws_url,
-           token_version=excluded.token_version, config_version=excluded.config_version, updated_at=excluded.updated_at
+           token_version=excluded.token_version, config_version=excluded.config_version, updated_at=excluded.updated_at${studioClearClause}
          WHERE device_voice_configs.config_version=?
          RETURNING *`,
       ).bind(
@@ -555,7 +614,7 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
            custom_prompt=excluded.custom_prompt, idle_seconds=excluded.idle_seconds,
            max_seconds=excluded.max_seconds, wake_greeting_enabled=excluded.wake_greeting_enabled,
            daily_minutes_override=excluded.daily_minutes_override,
-           token_version=excluded.token_version, config_version=excluded.config_version, updated_at=excluded.updated_at
+           token_version=excluded.token_version, config_version=excluded.config_version, updated_at=excluded.updated_at${studioClearClause}
          WHERE device_voice_configs.config_version=?
          RETURNING *`,
       ).bind(
@@ -581,9 +640,10 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
     (current.secondary_ws_url ?? null) !== (next.secondary_ws_url ?? null);
   const transportChanged = current.mode !== next.mode || rotateToken || routeChanged || (admin && body.sync_transport === true);
   const greetingChanged = Boolean(current.wake_greeting_enabled) !== Boolean(next.wake_greeting_enabled);
+  const voiceClearedStudioPreset = !admin && next.mode === "nemo_pilot" && clearStudioPreset;
   const stillCurrent = `SELECT 1 AS current FROM device_voice_configs
     WHERE device_id=? AND mode=? AND token_version=? ${checkOwner}`;
-  if ((transportChanged || greetingChanged) && typeof pushDeviceRpc === "function" &&
+  if ((transportChanged || greetingChanged || voiceClearedStudioPreset) && typeof pushDeviceRpc === "function" &&
       await db.prepare(stillCurrent).bind(deviceId, next.mode, next.token_version, ...ownerScope).first()) {
     try {
       let rpcParams;
@@ -633,12 +693,13 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
   const effectiveVoice = await studioVoice();
   if (!admin && !await voiceOwnerStillCurrent(db, device)) return errResp("Device not found or forbidden", 403);
   if (!admin && next !== current) await notifyVoiceConfig(env, deviceId, device.ownership_version);
+  const syncStatus = await loadVoiceSyncStatus(env, db, device, next, studioEnabled);
   return json({
     ok: true,
     day,
     pushed,
     ...(pushError ? { push_error: pushError } : {}),
-    config: sanitizeConfig(legacyView(next, effectiveVoice), policy, usage),
+    config: sanitizeConfig(legacyView(next, effectiveVoice), policy, usage, syncStatus),
   });
 }
 

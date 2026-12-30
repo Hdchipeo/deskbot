@@ -1,7 +1,7 @@
-# Nemo UI/UX Standard — v1.1.1
-- **Status:** Owner-approved live beta feedback polish · 30 December 2026
-- **Source of approved changes:** Owner live DB-001 beta review (`v1.1.1` polish + isolated `v1.2` English Reply Suggestions feature flag)
-- **Previous versions (provenance):** [`docs/design/history/NEMO_UI_UX_STANDARD_v1.1.md`](history/NEMO_UI_UX_STANDARD_v1.1.md) (`e1de0b1`) · [`docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md`](history/NEMO_UI_UX_STANDARD_v1.0.md) (`94a75e6` / `6a8d47c`)
+# Nemo UI/UX Standard — v1.1.2
+- **Status:** Owner-approved final stable Voice UI & fleet parity standard · 30 December 2026
+- **Source of approved changes:** Owner design correction for consumer Voice UI (`VoiceAssistantCard` across Web/iOS/Android; supersedes previous Voice Studio redesign)
+- **Previous versions (provenance):** [`docs/design/history/NEMO_UI_UX_STANDARD_v1.1.1.md`](history/NEMO_UI_UX_STANDARD_v1.1.1.md) (`f814452`) · [`docs/design/history/NEMO_UI_UX_STANDARD_v1.1.md`](history/NEMO_UI_UX_STANDARD_v1.1.md) (`e1de0b1`) · [`docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md`](history/NEMO_UI_UX_STANDARD_v1.0.md) (`94a75e6` / `6a8d47c`)
 **Canonical repository destination:** `docs/design/NEMO_UI_UX_STANDARD.md`  
 **Applies to:** Nemo consumer Web/PWA, iOS and Android; shared Flutter design system. Admin/Deskbot Studio must preserve its own information architecture while reusing compatible primitives.  
 **Audience:** All engineering, design and coding agents.
@@ -93,15 +93,20 @@ Map the cards to actual existing checklist IDs and actions by audit. Cards are d
 
 Use original Nemo approved assets from repository, product photos/renders or existing graphics. Match real shape, recognizable eyes, colors and scale. For each card use simple polished visual cues rather than generic icon-only lists. Prefer transparent optimized WebP/PNG, SVG for existing vector symbols, static first render; subtle animation only if it improves comprehension and already supported. Respect reduced motion. Do not make the hero dependent on external image URLs, external model calls or paid image regeneration. Record asset provenance and fallback; if no appropriate approved asset, implement a clearly identified temporary original-image layout using available Nemo material and report the gap. No Reachy/EMO asset reuse.
 
-## 4. Voice Studio — consumer standard
+## 4. Voice UI — final stable consumer standard (`VoiceAssistantCard`)
 
-One concise “Giọng của Nemo” section:
-- Restore explicit selectable choices: **Nemo Thân Thiện**, **Nemo Điềm Tĩnh**, and **XiaoZhi (DeepSeek)** (confirm legacy provider/voice mapping in existing code; DeepSeek is not itself a TTS voice).
-- Name + optional genuine preview Play/Pause + centered selected indicator; no redundant tagline such as “Ấm áp và gần gũi”. If genuine preview unavailable, disable or omit Play with concise accessible unavailable state. Do not substitute unrelated TTS.
-- One primary “Áp dụng” only for meaningful draft changes. Single short sync line; “Đang dùng” only after actual matching ACK. Distinguish offline, pending, last confirmed and degraded without exposing internal names.
-- “Cách Nemo trò chuyện”: single collapsed section by default with wake greeting toggle, role, language, personality. Clear short labels; one helper line only when necessary. Preserve existing values and settings. A compact reset action is sufficient.
-- Hide provider, full snapshot hash, model, revision IDs, profile, raw ACK, and debug logs in Admin Studio (authorized). There is no sprawling consumer technical options accordion. If advanced controls are legitimate user features, include only approved plain-language controls with real behavior.
-- Preserve currently approved eye style, both cached Gemini previews, versioned configuration, and explicit XiaoZhi selection independently from fallback. Use the same components on all clients. Do not create a separate style for one platform.
+Supersedes the earlier v1.0/v1.1.1 Voice Studio consumer layout. Use the **exact owner-approved `VoiceAssistantCard` layout** consistently across Web/PWA, iOS, Android, and all authorized devices:
+- Card title **“Trợ lý giọng nói Nemo”** with one truthful status pill (`Nemo Voice` / `DeepSeek` / `Tạm dừng`).
+- Explicit **`Nemo Voice`** (`nemo_pilot`) / **`DeepSeek`** (`xiaozhi`) segmented selector — never force-switch provider or silently map voices.
+- Under `Nemo Voice`, keep all approved controls directly accessible (do **not** collapse voice choices into an advanced settings section):
+  - **Phong cách trò chuyện:** `Trợ lý tiếng Việt` / `Luyện tiếng Anh` chips.
+  - **Giọng đọc:** selectable voice chips from the backend catalog (plus any currently saved non-catalog voice) with genuine **`Nghe thử`** preview button.
+  - **Vai trò & phong cách (tùy chọn):** preset role chips + editable custom prompt field.
+  - **Tự đóng mic khi im lặng:** slider (`10..60 giây`).
+  - **Lời chào khi đánh thức:** toggle bound to `wake_greeting_enabled`.
+- **Daily trial quota UI removed:** Do **not** render the daily trial quota label (`Hôm nay: X / Y phút (Giai đoạn thử nghiệm)`) or its progress bar on consumer surfaces. Keep **backend quota enforcement** strictly active and display a clear, actionable exhaustion banner/error only when quota is actually exhausted (`remaining_sec <= 0` or HTTP `429`).
+- **Truthful sync/ACK line:** Display one concise line reflecting real state (offline / `DeepSeek` / `Đã đồng bộ với Nemo` on confirmed ACK or push / `Đang dùng giọng gốc ổn định` on degraded ACK / pending next session). Hide internal URLs, tokens, snapshot hashes, and debug metadata in Admin Studio.
+- One primary **`Lưu cấu hình`** button using semantic theme tokens (`context.nemoColors`) in both Light and Dark Mode. Preserve existing values, Studio backend capabilities, and versioned CAS/ACK contracts.
 
 ## 5. Interaction and state contracts
 
@@ -142,7 +147,15 @@ These rules refine (and do not replace) the v1.0 tokens, navigation, and hardwar
 - **Truthful chat online/offline status & simplified composer:** Display concise, truthful status (`"Trực tuyến"` / `"Robot ngoại tuyến"` / `"Ngoại tuyến"`) instead of live-sync jargon. Remove the desktop/monitor icon from the default composer row; preserve `"Hiện trên màn hình Nemo"` inside the header overflow menu when the robot is online without removing existing behavior.
 - **v1.2 Feature-Flagged English Reply Suggestions:** When enabled and the user is in an active English-learning conversation (last turn is finalized assistant English, not wake prompt, not sending/partial), render 2–3 short beginner-friendly (A1–A2) reply chips above the composer. Tapping fills an **editable draft** and **never auto-sends**. Zero extra chips in Vietnamese mode, zero fabricated personal facts, zero stale chips after a new user turn, and zero extra blocking network calls. Prefer structured provider `reply_suggestions` when available.
 
+## 10. v1.1.2 Final Stable Voice UI & Fleet Parity Rules (Approved 2026-12-30)
+
+- **Unified `VoiceAssistantCard` across the fleet:** Render the exact owner-approved `VoiceAssistantCard` layout on Web, iOS, and Android for every authorized device — no separate Studio-only layout for consumer accounts, no collapsing voice choices behind advanced drawers, and no fallback to legacy dashboards.
+- **No consumer daily trial quota bar:** Remove the `"Hôm nay: X / Y phút (Giai đoạn thử nghiệm)"` text and progress bar from `VoiceAssistantCard`. Backend quota enforcement (`429 device_quota_exceeded` / `fleet_quota_exceeded`) remains unchanged; show a clear actionable banner/error only when exhausted.
+- **Explicit voice selection & truthful ACKs:** Versioned `PATCH /voice-config` updates containing an explicit `voice` change on Studio-allowlisted devices must honor the chosen voice and clear conflicting `sound_preset_id`/`pinned_revision`/`dsp_override` atomically (while non-voice edits preserve Studio presets and unversioned legacy `PUT` remains protected). Robot connect-time route sync covers all `nemo_pilot` devices (Direct+Tunnel override and Tunnel-only policy URL).
+- **Release isolation:** Keep Graphics V2, Action Engine, and English Reply Suggestions strictly OFF for consumer production until explicitly approved.
+
 ## Changelog
+- v1.1.2 (2026-12-30): Standardized consumer Voice UI on `VoiceAssistantCard` across Web/iOS/Android for all authorized devices (superseding previous Voice Studio consumer redesign); removed daily trial quota label & progress bar while preserving backend quota enforcement and actionable exhaustion errors; added `wake_greeting_enabled` and truthful `sync_status` ACK line; kept Graphics V2/Action Engine/English suggestions OFF for production. Archived v1.1.1 at `docs/design/history/NEMO_UI_UX_STANDARD_v1.1.1.md`.
 - v1.1.1 (2026-12-30): Incorporated live DB-001 beta owner feedback: CAD 3D Quick Start/detail visuals, genuine muted-loop hero (`hero-loop.webp`) with poster & reduced-motion fallback, consumer hiding of unreleased Graphics V2, truthful chat online/offline status & simplified composer (display-on-robot moved to overflow menu), and v1.2 feature-flagged English Reply Suggestions contract. Archived v1.1 at `docs/design/history/NEMO_UI_UX_STANDARD_v1.1.md` (`e1de0b1`).
 - v1.1 (2026-12-29): Added approved consumer polish rules from `Nemo_UI_UX_Polish_Master_Plan_v1.1.md`: consumer-first simplicity under existing tokens, removal of consumer OTA/asset-pack sync controls, one primary action per section, truthful streaming/interruption/reduced-motion chat rules, authentic Nemo photography/CAD-accurate 3D visual rules, and mandatory cross-platform before/after visual evidence. Preserved v1.0 snapshot at `docs/design/history/NEMO_UI_UX_STANDARD_v1.0.md` (`94a75e6` / `6a8d47c`).
 - v1.0 (2026-12-28): Owner-directed initial standard; references original Reachy-inspired visual tokens, new Nemo product-first Overview, Quick Start discovery, minimal Voice Studio with explicit XiaoZhi, accessibility, and agent design governance.

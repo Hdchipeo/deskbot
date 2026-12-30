@@ -8,8 +8,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/nemo_theme.dart';
 import 'calibration_card.dart';
 import 'lyrics_panel.dart';
-import 'voice_studio_api.dart';
-import 'voice_studio_panel.dart';
+import 'voice_assistant_card.dart';
 
 class CustomizeScreen extends ConsumerStatefulWidget {
   const CustomizeScreen({super.key});
@@ -393,19 +392,20 @@ class _CustomizeScreenState extends ConsumerState<CustomizeScreen> {
         ),
         const SizedBox(height: 12),
 
-        // 2. Trợ lý giọng nói Nemo
+        // 2. Trợ lý giọng nói Nemo (owner-approved unified VoiceAssistantCard, Standard v1.1.2)
         if (device.activeDeviceId != null &&
             device.activeDeviceId!.isNotEmpty) ...[
-          VoiceStudioPanel(
+          VoiceAssistantCard(
             key: ValueKey((
               ref.watch(authControllerProvider).user?.id,
               device.activeDeviceId,
               device.activeDevice?.ownershipVersion,
             )),
             deviceId: device.activeDeviceId!,
-            api: VoiceStudioApi(ref.read(apiClientProvider)),
-            ws: ref.watch(wsClientProvider),
             online: device.ready,
+            api: ref.read(apiClientProvider),
+            ws: ref.watch(wsClientProvider),
+            showPreview: true,
           ),
           const SizedBox(height: 12),
         ],

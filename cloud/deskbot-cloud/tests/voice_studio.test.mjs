@@ -571,3 +571,47 @@ test("Voice Studio wake greeting toggle pushes Direct primary + Tunnel secondary
   assert.equal(pushes[0].params.wake_greeting_enabled, true);
   assert.match(pushes[0].params.token, /^nv1\.studio-bot-a\.1\./);
 });
+
+test("versioned PATCH /voice-config honors explicit voice change, clears conflicting Studio preset, and exposes sync_status", async t => {
+  const f = await fixture(t);
+  await check(f.admin(ADMIN, "POST", draft), 201);
+  await publish(f, 1);
+  await check(f.owner(f.a, studio(A), "PATCH", {
+    expected_config_version: 1, sound_preset_id: draft.id,
+  }));
+
+  const legacyPath = `/api/v1/devices/${A}/voice-config`;
+  const before = await check(f.owner(f.a, legacyPath));
+  assert.equal(before.config.voice, "Zephyr");
+  assert.deepEqual(before.config.sync_status, { status: "pending", applied_version: null, route_synced: false });
+
+  // Non-voice versioned PATCH preserves the active Studio preset.
+  const idlePatch = await check(f.owner(f.a, legacyPath, "PATCH", {
+    expected_config_version: 2, idle_seconds: 30,
+  }));
+  assert.equal(idlePatch.config.idle_seconds, 30);
+  const stillStudio = await check(f.owner(f.a, studio(A)));
+  assert.equal(stillStudio.sound_preset_id, draft.id);
+
+  // Explicit voice change clears sound_preset_id/pinned_revision/dsp_override atomically
+  // and pushes RPC so no silent Studio override remains.
+  const { handleOwnerVoiceConfig } = await import("../src/nemo_voice_api.mjs");
+  const pushes = [];
+  const res = await check(handleOwnerVoiceConfig(
+    request(legacyPath, "PATCH", { expected_config_version: 3, voice: "Leda" }, f.a),
+    f.env,
+    { device_id: A, owner_user_id: "owner-a", ownership_version: 1 },
+    async (cmd, params) => { pushes.push({ cmd, params }); return { pushed: true }; },
+  ));
+  assert.equal(res.config.voice, "Leda");
+  assert.equal(res.pushed, true);
+  assert.equal(pushes.length, 1);
+  assert.equal(pushes[0].cmd, "voice_gateway_config");
+  const row = f.sqlite.prepare("SELECT voice, sound_preset_id, pinned_revision, dsp_override FROM device_voice_configs WHERE device_id=?").get(A);
+  assert.equal(row.voice, "Leda");
+  assert.equal(row.sound_preset_id, null);
+  assert.equal(row.pinned_revision, null);
+  assert.equal(row.dsp_override, null);
+  // sync_status must never expose internal tokens or hashes.
+  assert.deepEqual(Object.keys(res.config.sync_status).sort(), ["applied_version", "route_synced", "status"]);
+});

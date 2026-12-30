@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/models/nemo_models.dart';
 import '../../core/network/api_client.dart';
+import '../../core/network/ws_client.dart';
 import '../../core/theme/nemo_theme.dart';
 import 'voice_preview_player.dart';
 
@@ -19,14 +22,16 @@ typedef VoicePreviewHandler = Future<VoicePreviewResult> Function(
   String language,
 );
 
-/// Friendly per-device Voice Assistant settings card.
-/// Never displays API keys, tokens, billing, or top-up controls.
+/// Owner-approved stable per-device Voice Assistant settings card (Standard v1.1.2).
+/// Used uniformly across Web, iOS, and Android for all authorized devices.
+/// Never displays API keys, tokens, billing, or daily trial quota progress bars.
 class VoiceAssistantCard extends StatefulWidget {
   const VoiceAssistantCard({
     super.key,
     required this.deviceId,
     required this.online,
     this.api,
+    this.ws,
     this.loadConfig,
     this.saveConfig,
     this.previewVoice,
@@ -36,6 +41,7 @@ class VoiceAssistantCard extends StatefulWidget {
   final String deviceId;
   final bool online;
   final NemoApiClient? api;
+  final NemoWsClient? ws;
   final VoiceConfigLoader? loadConfig;
   final VoiceConfigSaver? saveConfig;
   final VoicePreviewHandler? previewVoice;
@@ -76,10 +82,13 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
 
   final TextEditingController _promptCtrl = TextEditingController();
   final VoicePreviewPlayer _previewPlayer = VoicePreviewPlayer();
+  StreamSubscription<Map<String, dynamic>>? _events;
+  StreamSubscription<WsConnectionState>? _connection;
   int _reqSeq = 0;
   bool _loading = true;
   bool _saving = false;
   bool _previewing = false;
+  bool _lastPushed = false;
   String? _error;
   VoiceAssistantConfig? _config;
 
@@ -88,15 +97,19 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
   String _language = 'vi-VN';
   String _voice = '';
   double _idleSeconds = 20;
+  bool _wakeGreeting = false;
 
   @override
   void initState() {
     super.initState();
+    _bindSocket();
     _load();
   }
 
   @override
   void dispose() {
+    _events?.cancel();
+    _connection?.cancel();
     _previewPlayer.stop();
     _promptCtrl.dispose();
     super.dispose();
@@ -105,10 +118,50 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
   @override
   void didUpdateWidget(covariant VoiceAssistantCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.ws != widget.ws) {
+      _events?.cancel();
+      _connection?.cancel();
+      _bindSocket();
+    }
     if (oldWidget.deviceId != widget.deviceId) {
       _previewPlayer.stop();
+      _lastPushed = false;
       _load();
+    } else if (oldWidget.online != widget.online && widget.online) {
+      if (!_saving && !_isDirty) {
+        unawaited(_load(silent: true));
+      }
     }
+  }
+
+  void _bindSocket() {
+    final ws = widget.ws;
+    if (ws == null) return;
+    _events = ws.events.listen((event) {
+      if (event['type'] == 'voice_config_updated' &&
+          event['device_id'] == widget.deviceId &&
+          !_saving &&
+          !_isDirty) {
+        unawaited(_load(silent: true));
+      }
+    });
+    _connection = ws.connectionStates.listen((state) {
+      if (state == WsConnectionState.connected && !_saving && !_isDirty) {
+        unawaited(_load(silent: true));
+      }
+    });
+  }
+
+  bool get _isDirty {
+    final cfg = _config;
+    if (cfg == null) return false;
+    return _mode != cfg.mode ||
+        _preset != cfg.preset ||
+        _language != cfg.language ||
+        _voice != cfg.voice ||
+        _promptCtrl.text.trim() != cfg.customPrompt ||
+        _idleSeconds.round() != cfg.idleSeconds ||
+        _wakeGreeting != cfg.wakeGreetingEnabled;
   }
 
   void _applyConfig(VoiceAssistantConfig cfg) {
@@ -119,7 +172,10 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
     _language = cfg.language == 'en-US' ? 'en-US' : 'vi-VN';
     _voice = cfg.voice;
     _idleSeconds = cfg.idleSeconds.clamp(10, 60).toDouble();
-    _promptCtrl.text = cfg.customPrompt;
+    _wakeGreeting = cfg.wakeGreetingEnabled;
+    if (_promptCtrl.text != cfg.customPrompt) {
+      _promptCtrl.text = cfg.customPrompt;
+    }
   }
 
   Future<void> _togglePreview() async {
@@ -187,14 +243,16 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
     );
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool silent = false}) async {
     final targetId = widget.deviceId;
     if (targetId.isEmpty) return;
     final req = ++_reqSeq;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final loader = widget.loadConfig ?? _defaultLoad;
       final cfg = await loader(targetId);
@@ -202,12 +260,25 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
       setState(() {
         _applyConfig(cfg);
         _loading = false;
+        _error = null;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted || req != _reqSeq || widget.deviceId != targetId) return;
+      final status =
+          error is DioException ? error.response?.statusCode : null;
+      final message = switch (status) {
+        401 || 403 => 'Phiên đăng nhập hoặc quyền thiết bị đã thay đổi.',
+        404 => 'Máy chủ chưa hỗ trợ cài đặt giọng nói cho thiết bị này.',
+        429 => 'Đã đạt giới hạn sử dụng lúc này. Thử lại sau hoặc chuyển sang DeepSeek.',
+        _ => 'Chưa tải được cài đặt trợ lý giọng nói. Thử lại sau.',
+      };
       setState(() {
         _loading = false;
-        _error = 'Chưa tải được cài đặt trợ lý giọng nói. Thử lại sau.';
+        if (status == 401 || status == 403 || status == 404) {
+          _config = null;
+          _lastPushed = false;
+        }
+        if (!silent || _config == null) _error = message;
       });
     }
   }
@@ -229,6 +300,8 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
       if (_voice != current.voice) 'voice': _voice,
       if (prompt != current.customPrompt) 'custom_prompt': prompt,
       if (idle != current.idleSeconds) 'idle_seconds': idle,
+      if (_wakeGreeting != current.wakeGreetingEnabled)
+        'wake_greeting_enabled': _wakeGreeting,
     };
     setState(() {
       _saving = true;
@@ -239,6 +312,7 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
       final result = await saver(targetId, payload);
       if (!mounted || req != _reqSeq || widget.deviceId != targetId) return;
       setState(() {
+        _lastPushed = result.pushed;
         _applyConfig(result.config);
         _saving = false;
       });
@@ -256,18 +330,22 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
         );
     } catch (error) {
       if (!mounted || req != _reqSeq || widget.deviceId != targetId) return;
-      final conflict =
-          error is DioException && error.response?.statusCode == 409;
+      final status =
+          error is DioException ? error.response?.statusCode : null;
+      final conflict = status == 409;
+      final message = switch (status) {
+        409 => 'Cấu hình đã đổi trên thiết bị khác. Tải lại trước khi lưu.',
+        429 =>
+          'Đã đạt giới hạn sử dụng lúc này. Thử lại sau hoặc chuyển sang DeepSeek.',
+        401 || 403 => 'Phiên đăng nhập hoặc quyền thiết bị đã thay đổi.',
+        _ => 'Không lưu được cài đặt trợ lý giọng nói',
+      };
       setState(() => _saving = false);
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(
           SnackBar(
-            content: Text(
-              conflict
-                  ? 'Cấu hình đã đổi trên thiết bị khác. Tải lại trước khi lưu.'
-                  : 'Không lưu được cài đặt trợ lý giọng nói',
-            ),
+            content: Text(message),
             action: conflict
                 ? SnackBarAction(label: 'Tải lại', onPressed: _load)
                 : null,
@@ -276,26 +354,61 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
     }
   }
 
+  ({String text, Color color}) _syncLine(
+    VoiceAssistantConfig? cfg,
+    NemoColors c,
+  ) {
+    if (!widget.online) {
+      return (
+        text: 'Ngoại tuyến · Đang hiển thị cấu hình đã lưu',
+        color: c.textSecondary,
+      );
+    }
+    if (_mode == 'xiaozhi') {
+      return (
+        text: _lastPushed
+            ? 'Đã lưu · Đang dùng DeepSeek'
+            : 'Đang dùng DeepSeek · Áp dụng ở phiên kế tiếp',
+        color: c.textSecondary,
+      );
+    }
+    final sync = cfg?.syncStatus;
+    if (sync?.status == 'degraded') {
+      return (
+        text: 'Đang dùng giọng gốc ổn định',
+        color: c.warningInk,
+      );
+    }
+    final ackMatched = sync?.status == 'applied' &&
+        (sync?.appliedVersion == null ||
+            sync?.appliedVersion == cfg?.configVersion);
+    if (ackMatched || _lastPushed) {
+      return (
+        text: 'Đã đồng bộ với Nemo',
+        color: c.successInk,
+      );
+    }
+    return (
+      text: 'Đã lưu · Áp dụng ở phiên Nemo Voice tiếp theo',
+      color: c.textSecondary,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.nemoColors;
     final cfg = _config;
     final gatewayEnabled = cfg?.gatewayEnabled ?? true;
+    final quotaExhausted = cfg != null &&
+        cfg.usageToday.limitSec > 0 &&
+        cfg.usageToday.remainingSec <= 0;
     final statusLabel = !gatewayEnabled
         ? 'Tạm dừng'
         : (_mode == 'nemo_pilot' ? 'Nemo Voice' : 'DeepSeek');
     final statusColor = !gatewayEnabled
         ? c.warningInk
         : (_mode == 'nemo_pilot' ? c.success : c.textSecondary);
-
-    final usedMin = ((cfg?.usageToday.usedSec ?? 0) / 60.0).ceil();
-    final limitSec = cfg?.usageToday.limitSec ?? 1800;
-    final limitMin = limitSec > 0
-        ? (limitSec / 60.0).round()
-        : (cfg?.dailyMinutesLimit ?? 30);
-    final progress = limitSec > 0
-        ? ((cfg?.usageToday.usedSec ?? 0) / limitSec).clamp(0.0, 1.0)
-        : 0.0;
+    final sync = _syncLine(cfg, c);
 
     return Card(
       child: Padding(
@@ -363,6 +476,24 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                   ),
                   child: Text(
                     'Nemo Voice đang tạm bảo trì — robot tự dùng DeepSeek.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: c.warningInk,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              if (quotaExhausted)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: c.warningBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: c.warningBorder),
+                  ),
+                  child: Text(
+                    'Đã hết hạn mức giọng nói hôm nay — Nemo tự chuyển sang DeepSeek và sẽ đặt lại vào ngày mai.',
                     style: TextStyle(
                       fontSize: 13,
                       color: c.warningInk,
@@ -520,12 +651,14 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                 ),
                 const SizedBox(height: 10),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'Tự đóng mic khi im lặng',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    const Expanded(
+                      child: Text(
+                        'Tự đóng mic khi im lặng',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '${_idleSeconds.round()} giây',
                       style: NemoTheme.monoStyle(color: c.accentText),
@@ -539,24 +672,28 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                   divisions: 10,
                   onChanged: (v) => setState(() => _idleSeconds = v),
                 ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Lời chào khi đánh thức',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    'Nemo tự chào ngắn khi bạn gọi tên.',
+                    style: TextStyle(fontSize: 12, color: c.textSecondary),
+                  ),
+                  value: _wakeGreeting,
+                  onChanged: (v) => setState(() => _wakeGreeting = v),
+                ),
               ],
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               Text(
-                'Hôm nay: $usedMin / $limitMin phút (Giai đoạn thử nghiệm)',
+                sync.text,
+                key: const ValueKey('voice-sync-status'),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
-                  color: c.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 7,
-                  backgroundColor: c.border,
-                  color: progress >= 0.9 ? c.danger : c.accent,
+                  color: sync.color,
                 ),
               ),
               const SizedBox(height: 14),

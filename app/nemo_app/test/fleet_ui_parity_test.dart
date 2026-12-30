@@ -12,6 +12,7 @@ import 'package:nemo_app/core/providers/app_providers.dart';
 import 'package:nemo_app/core/storage/token_storage.dart';
 import 'package:nemo_app/core/theme/nemo_theme.dart';
 import 'package:nemo_app/features/auth/auth_controller.dart';
+import 'package:nemo_app/features/customize/customize_screen.dart';
 import 'package:nemo_app/features/customize/voice_assistant_card.dart';
 import 'package:nemo_app/features/customize/voice_studio_api.dart';
 import 'package:nemo_app/features/customize/voice_studio_panel.dart';
@@ -359,6 +360,40 @@ void main() {
     final title = tester.widget<Text>(find.text('Trợ lý giọng nói Nemo'));
     expect(title.style?.color, NemoColors.dark.textPrimary);
     expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await h.dispose();
+  });
+
+  testWidgets('CustomizeScreen renders unified VoiceAssistantCard without quota bar across devices',
+      (tester) async {
+    final h = _ParityHarness(userId: 'owner-db004');
+    h.legacyVoiceMode = 'nemo_pilot';
+    _setViewport(tester, const Size(390, 900));
+    h.device.setActive(
+      const NemoDevice(
+        deviceId: 'deskbot-04',
+        name: 'Nemo 4',
+        ownershipVersion: 3,
+        quickStartEnabled: true,
+        online: true,
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: h.overrides,
+        child: _app(const CustomizeScreen(), theme: NemoTheme.studio()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(VoiceAssistantCard), findsOneWidget);
+    expect(find.byType(VoiceStudioPanel), findsNothing);
+    expect(find.text('Trợ lý giọng nói Nemo'), findsOneWidget);
+    expect(find.textContaining('Hôm nay:'), findsNothing);
+    expect(find.textContaining('Giai đoạn thử nghiệm'), findsNothing);
+    expect(find.textContaining('Graphics V2'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await h.dispose();

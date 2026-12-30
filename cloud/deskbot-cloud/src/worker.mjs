@@ -569,7 +569,7 @@ export class DeskbotSessionDO extends DurableObject {
         .prepare("SELECT * FROM device_voice_configs WHERE device_id=?")
         .bind(deviceId)
         .first();
-      if (!cfg || cfg.mode !== "nemo_pilot" || typeof cfg.ws_url_override !== "string" || !cfg.ws_url_override) {
+      if (!cfg || cfg.mode !== "nemo_pilot") {
         return;
       }
       const { rpcParams } = await buildVoiceGatewayRpcParams(this.env, this.env.NEMO_DB, deviceId, cfg);
