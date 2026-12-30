@@ -1,3 +1,19 @@
+# Nemo Final Stable Voice UI (v1.1.2 / Worker v79) & DB-004 Acceptance — Handoff
+
+- **Branch / Code Commit:** `feat/nemo-ui-ux-polish-v1-1-1` @ **`f10e7c28fde6c15190f97107a129def0087db562`** · Standard: [`docs/design/NEMO_UI_UX_STANDARD.md`](docs/design/NEMO_UI_UX_STANDARD.md) **v1.1.2** (v1.1.1 archived at `docs/design/history/NEMO_UI_UX_STANDARD_v1.1.1.md`)
+- **Live Production Worker:** **`v79`** (`b2cc9d79-f421-42e0-96e8-1b6d04110f25`) @ 100% (`0` binding diffs vs `v78`; rollback pin **`v78`**: `06a83cfe-3f6e-42c9-a30d-8392843f9833`, backup at `~/.nemo_bench_backups/prod_voice_v79_20261230/`)
+- **Live Asset SHA-256:** `/app/main.dart.js` `803c6d7ced02b8356bd99d62378cadd2f6e0c203330d5c82086bb20f19b390de` (`English=false`, `trial quota=0`, `Graphics V2=0`) · `/app/db001-beta/main.dart.js` `1b1589fe755e09ba82f5cc8965b22c01f938c3f5366cae3b791596d6ae4fb0c7` (`English=true`, `trial quota=0`, `Graphics V2=0`)
+- **Automated Tests:** Cloud **`184/184 PASS`** · Flutter **`129/129 PASS`**
+- **DB-004 Minimal Config Applied (`config_version`: `6 → 7`):** `ws_url_override='wss://voice-direct.chotdiy.store:8444/voice'`, `secondary_ws_url='wss://voice.chotdiy.store/voice'`, `wake_greeting_enabled=1` (preserved `mode='nemo_pilot'`, `voice='Zephyr'`, `token_version=2`, `240m/day` quota). `ota_releases` `nemo-30` stays **`enabled=0`**.
+- **Rebuilt Stable Mobile Artifacts (`f10e7c28fde6c15190f97107a129def0087db562`):**
+  - Android Stable APK (`qa-debug`): [`52659202946`](https://github.com/Hdchipeo/deskbot/actions/runs/52659202946) · Artifact `18202458344` · SHA-256 `f27dc95e3482cf261886fa77a6dd0d36b22f0956f94ac20ad75a10c71758233c`
+  - iOS Stable IPA (`sideloadly`): [`52659208923`](https://github.com/Hdchipeo/deskbot/actions/runs/52659208923) · Artifact `18204225463` · SHA-256 `197fb7cc3391279b642d3ef5aca8ebe15286f09abb76730f578c83c3567292aa`
+  - Preserved owner-only DB-001 Beta mobile builds: Android `52647114154` / iOS `52647125586` (`fa9d574`)
+- **Next Actions:** (1) Owner runs short physical QA on `DB-004` (wake greeting, 3 turns, interruption, voice save/ACK). (2) Sign in on open browser pane (`https://nemo.chotdiy.store/app/#/login`) for live read-only Chrome smoke. (3) **HOLD** `DB-002/003` signed `.30` OTA until owner confirms `DB-004` PASS.
+- **Report:** [`docs/design/NEMO_VOICE_UI_DB004_ACCEPTANCE_REPORT.md`](docs/design/NEMO_VOICE_UI_DB004_ACCEPTANCE_REPORT.md)
+
+---
+
 # Nemo Fleet-Wide Stable UI Parity v1.1.1 (`v78`) — Handoff
 
 - **Branch / Code Commit:** `feat/nemo-ui-ux-polish-v1-1-1` @ **`f8144528d5f9c84a10d51a0f295f4c4c7a50a99f`**
