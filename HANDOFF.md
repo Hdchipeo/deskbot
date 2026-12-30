@@ -1,3 +1,18 @@
+# Nemo Fleet-Wide Stable UI Parity v1.1.1 (`v78`) — Handoff
+
+- **Branch / Code Commit:** `feat/nemo-ui-ux-polish-v1-1-1` @ **`f8144528d5f9c84a10d51a0f295f4c4c7a50a99f`**
+- **Live Production Worker:** **`v78`** (`06a83cfe-3f6e-42c9-a30d-8392843f9833`) @ 100% (`0` binding diffs vs `v77`; rollback pin **`v77`**: `a38123bc-b8ef-4886-8fe0-a91a3232a393`, backup at `~/.nemo_bench_backups/prod_fleet_parity_20261230/`)
+- **Live Asset SHA-256:** `/app/main.dart.js` `c4c365a262abf7523e25001f8ce511e12dbf6fff08deb3e3f2ad47b64982bb0f` (`English=false`, `Graphics V2=false`) · `/app/db001-beta/main.dart.js` `6bc4691c347ae03eb37029065c9884922c045de3d8fed47cb06e5cff8df562b9` (`English=true`, `Graphics V2=false`)
+- **Automated Tests:** Cloud **`183/183 PASS`** · Flutter **`126/126 PASS`** (new `fleet_ui_parity_test.dart`, updated `quick_start_test.dart`, `shell_navigation_test.dart`, `nemo_quick_start.test.mjs`)
+- **Rebuilt Stable Mobile Artifacts (`f8144528d5f9c84a10d51a0f295f4c4c7a50a99f`):**
+  - Android Stable APK (`qa-debug`): [`52653922731`](https://github.com/Hdchipeo/deskbot/actions/runs/52653922731) · Artifact `18200722060` · SHA-256 `91b31e61970676edfdb749cd454067c5d6e582525c6b03a504e33979204794d3`
+  - iOS Stable IPA (`sideloadly`): [`52653928212`](https://github.com/Hdchipeo/deskbot/actions/runs/52653928212) · Artifact `18200854145` · SHA-256 `35ccae4f9233a3dcb59f50c311428baf982c1a6f20848c27f6c79927a874652c`
+  - Preserved owner-only DB-001 Beta mobile builds: Android `52647114154` / iOS `52647125586` (`fa9d574`)
+- **Pending Owner Action:** Sign in to DB-001 account in the open browser pane (`https://nemo.chotdiy.store/app/#/login`) to finish live read-only Chrome smoke on `/app/` and `/app/db001-beta/`.
+- **Report:** [`docs/design/NEMO_FLEET_UI_PARITY_REPORT.md`](docs/design/NEMO_FLEET_UI_PARITY_REPORT.md)
+
+---
+
 # Nemo RC3 Overview & UI/UX Standard v1.0 — Handoff
 
 - **Branch / PR:** `nemo_ui_ux_standards` → [Draft PR #9](https://github.com/Hdchipeo/deskbot/pull/9) (`release/nemo-unified-rc3-db001`), code commit **`263d5c3`** (RC3 `4329c3a` + UI/UX v1.0 + wake-greeting hotfix `c7fcd36`, 0 conflicts)
