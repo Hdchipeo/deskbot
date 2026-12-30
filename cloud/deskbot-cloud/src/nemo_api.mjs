@@ -1,5 +1,5 @@
-import { isQuickStartBetaDevice, quickStartBetaScope, quickStartBetaUnavailable } from "./quick_start_beta_gate.mjs";
-import { readQuickStart, recordQuickStartWifi, setQuickStartHidden } from "./nemo_quick_start.mjs";
+import { isQuickStartDevice, isQuickStartEnabled, quickStartUnavailable } from "./quick_start_beta_gate.mjs";
+import { hasQuickStartTable, readQuickStart, recordQuickStartWifi, setQuickStartHidden } from "./nemo_quick_start.mjs";
 import { handleDeviceStudioConfig } from "./voice_studio.mjs";
 import { handleOwnerStudioPreview, handleStudioCatalog } from "./voice_studio_preview.mjs";
 import {
@@ -541,6 +541,7 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
       .bind(auth.userId)
       .all();
     const rows = result?.results || [];
+    const quickStartReady = isQuickStartEnabled(env) && await hasQuickStartTable(env.NEMO_DB);
     const enriched = await Promise.all(
       rows.map(async (dev) => {
         let online = false;
@@ -558,7 +559,7 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
             // Keep offline fallback when DO status lookup fails.
           }
         }
-        const quickStart = isQuickStartBetaDevice(env, { ...dev, owner_user_id: auth.userId });
+        const quickStart = quickStartReady && isQuickStartDevice(env, { ...dev, owner_user_id: auth.userId });
         return { ...dev, online, last_seen_at: lastSeenAt, ...(quickStart && { quick_start_enabled: true }) };
       }),
     );
@@ -703,17 +704,16 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
   const quickStartMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/quick-start$/);
   if (quickStartMatch) {
     const id = quickStartMatch[1];
-    const scope = quickStartBetaScope(env, id);
-    if (!scope || scope.owner !== auth.userId) return quickStartBetaUnavailable();
+    if (!isQuickStartEnabled(env)) return quickStartUnavailable();
     const device = await requireOwnedDevice(env, auth.userId, id);
-    if (!isQuickStartBetaDevice(env, device)) return quickStartBetaUnavailable();
+    if (!device || !isQuickStartDevice(env, device)) return quickStartUnavailable();
     if (!["GET", "PATCH"].includes(request.method)) {
       return jsonResp({ ok: false, error: "Method not allowed" }, 405);
     }
     const db = env.NEMO_DB;
     const hub = env.DESKBOT_DO?.getByName(device.device_id);
     let progress = await readQuickStart(db, device);
-    if (!progress) return quickStartBetaUnavailable();
+    if (!progress) return quickStartUnavailable();
     if (request.method === "PATCH") {
       const body = await readJsonBody(request);
       if (typeof body?.hidden !== "boolean" || body.ownership_version !== device.ownership_version) {
@@ -721,15 +721,15 @@ async function handleNemoApiRequestInner(request, env, deps, { url, path, isPair
       }
       await setQuickStartHidden(db, device, body.hidden);
       progress = await readQuickStart(db, device);
-      if (!progress) return quickStartBetaUnavailable();
-      try { await hub?.notifyQuickStartChanged(device.ownership_version); } catch { /* Next read syncs. */ }
+      if (!progress) return quickStartUnavailable();
+      try { await hub?.notifyQuickStartChanged(device.owner_user_id, device.ownership_version); } catch { /* Next read syncs. */ }
     } else if (!progress.steps.wifi && hub) {
       let connected = false;
       try { connected = await hub.quickStartDeskbotOnline(); } catch { /* Offline fallback. */ }
       if (connected) await recordQuickStartWifi(db, device);
       progress = await readQuickStart(db, device);
     }
-    return progress ? jsonResp(progress) : quickStartBetaUnavailable();
+    return progress ? jsonResp(progress) : quickStartUnavailable();
   }
 
   const voiceCfgMatch = path.match(/^\/api\/v1\/devices\/([a-z0-9][a-z0-9-]{2,22})\/voice-config$/);

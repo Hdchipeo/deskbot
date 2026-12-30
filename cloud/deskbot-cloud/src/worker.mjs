@@ -1,4 +1,4 @@
-import { isQuickStartBetaDevice, quickStartBetaScope } from "./quick_start_beta_gate.mjs";
+import { isQuickStartDevice, isQuickStartEnabled } from "./quick_start_beta_gate.mjs";
 import {
   isQuickStartDeskbot, matchesQuickStartTrial, quickStartOwner, quickStartVoiceEvidence,
   QUICK_START_TRIAL_MS, recordQuickStartVoice,
@@ -29,6 +29,7 @@ import {
 } from "./studio_devices.mjs";
 import { authenticateUser, handleNemoApiRequest, verifyNemoWsAuth, releaseDeviceTransfer } from "./nemo_api.mjs";
 import {
+  buildVoiceGatewayRpcParams,
   handleAdminDeviceVoiceConfig,
   handleOwnerVoiceUsage,
   handleAdminVoicePolicy,
@@ -405,20 +406,28 @@ export class DeskbotSessionDO extends DurableObject {
   }
 
   async quickStartDeskbotOnline() {
-    if (!quickStartBetaScope(this.env, this._getMeta("device_id"))) return false;
+    if (!isQuickStartEnabled(this.env)) return false;
     const session = this._getMeta("session");
     const socket = this._activeDeviceSockets().at(-1);
     return Boolean(socket && this._getMeta("quick_start_profile_session") === session &&
       await this._authorizedSocket(socket) && session === this._getMeta("session"));
   }
 
-  async notifyQuickStartChanged(epoch) {
+  async notifyQuickStartChanged(ownerUserIdOrEpoch, maybeEpoch) {
+    if (!isQuickStartEnabled(this.env)) return;
     const id = this._getMeta("device_id");
-    const scope = quickStartBetaScope(this.env, id);
-    if (!scope || scope.epoch !== epoch) return;
+    let ownerUserId = ownerUserIdOrEpoch;
+    let epoch = maybeEpoch;
+    if (epoch === undefined) {
+      epoch = ownerUserIdOrEpoch;
+      const current = await quickStartOwner(this.env.NEMO_DB, id);
+      if (!current || current.ownership_version !== epoch || !isQuickStartDevice(this.env, current)) return;
+      ownerUserId = current.owner_user_id;
+    }
+    if (typeof ownerUserId !== "string" || !ownerUserId || !Number.isSafeInteger(epoch) || epoch < 1) return;
     for (const client of this._clientSockets()) {
       const proof = client.deserializeAttachment();
-      if (proof?.user === scope.owner && proof.id === id && !proof.studioKeyVersion &&
+      if (proof?.user === ownerUserId && proof.id === id && !proof.studioKeyVersion &&
           proof.epoch === epoch && await this._authorizedClient(client)) {
         try {
           client.send(JSON.stringify({ type: "quick_start_changed", device_id: id, ownership_version: epoch }));
@@ -428,12 +437,12 @@ export class DeskbotSessionDO extends DurableObject {
   }
 
   async quickStartRobotVoice(evidence, source) {
+    if (!isQuickStartEnabled(this.env)) return;
     const id = this._getMeta("device_id");
-    if (!quickStartBetaScope(this.env, id)) return;
     const session = this._getMeta("session");
     const db = this.env.NEMO_DB;
     const device = await quickStartOwner(db, id);
-    if (!isQuickStartBetaDevice(this.env, device) ||
+    if (!isQuickStartDevice(this.env, device) ||
         (source.robotSession ? source.robotSession !== this._getMeta("session") :
       source.epoch !== device.ownership_version)) return;
     if (device.claimed_at != null && evidence.at < (device.claimed_at + 1) * 1000) return;
@@ -463,7 +472,7 @@ export class DeskbotSessionDO extends DurableObject {
         } catch { /* Socket closed. */ }
       }
     }
-    if (changed) await this.notifyQuickStartChanged(device.ownership_version);
+    if (changed) await this.notifyQuickStartChanged(device.owner_user_id, device.ownership_version);
   }
 
   async pushDeviceRpc(cmd, params) {
@@ -531,6 +540,13 @@ export class DeskbotSessionDO extends DurableObject {
     } catch {
       telemetry = null;
     }
+    let voiceRouteSyncAck = null;
+    try {
+      const rawAck = this._getMeta("last_voice_route_ack", "");
+      voiceRouteSyncAck = rawAck ? JSON.parse(rawAck) : null;
+    } catch {
+      voiceRouteSyncAck = null;
+    }
     return {
       device_id: this._getMeta("device_id"),
       online,
@@ -538,7 +554,49 @@ export class DeskbotSessionDO extends DurableObject {
       client_count: this._clientSockets().length,
       storage_mode: this.env.SD_STAGING ? "r2" : "do_sqlite",
       telemetry,
+      voice_route_sync_ack: voiceRouteSyncAck,
     };
+  }
+
+  async _syncDeviceVoiceRouteIfNeeded(ws, session) {
+    if (this._getMeta("voice_route_sync_session") === session) return;
+    this._setMeta("voice_route_sync_session", session);
+    if (!this.env.NEMO_DB) return;
+    const deviceId = this._getMeta("device_id");
+    if (!deviceId) return;
+    try {
+      const cfg = await this.env.NEMO_DB
+        .prepare("SELECT * FROM device_voice_configs WHERE device_id=?")
+        .bind(deviceId)
+        .first();
+      if (!cfg || cfg.mode !== "nemo_pilot" || typeof cfg.ws_url_override !== "string" || !cfg.ws_url_override) {
+        return;
+      }
+      const { rpcParams } = await buildVoiceGatewayRpcParams(this.env, this.env.NEMO_DB, deviceId, cfg);
+      if (!rpcParams || session !== this._getMeta("session") || !(await this._authorizedSocket(ws))) {
+        return;
+      }
+      const reqId = "vrs_" + crypto.randomUUID();
+      this._setMeta("voice_route_sync_req_id", reqId);
+      ws.send(JSON.stringify({
+        type: "rpc",
+        cmd: "voice_gateway_config",
+        params: rpcParams,
+        device_id: deviceId,
+        req_id: reqId,
+      }));
+      logEvent("info", "voice_route_sync_sent", {
+        deviceId,
+        reqId,
+        url: rpcParams.url,
+        secondary_url: rpcParams.secondary_url || "",
+      });
+    } catch (err) {
+      logEvent("warn", "voice_route_sync_failed", {
+        deviceId,
+        error: String(err?.message || err),
+      });
+    }
   }
 
   async getStudioPresence(keyVersion, includeTelemetry = false) {
@@ -883,6 +941,31 @@ export class DeskbotSessionDO extends DurableObject {
     const ack = frame.type === "sd_pull_ack";
     const key = ack ? frame.file_id : frame.req_id;
     if (typeof key !== "string") return;
+    if (!ack && frame.type === "rpc_reply" && key === this._getMeta("voice_route_sync_req_id")) {
+      let data = frame.data;
+      if (typeof data === "string") {
+        try { data = JSON.parse(data); } catch { data = null; }
+      }
+      const safe = data && typeof data === "object" ? data : {};
+      const summary = {
+        ok: Boolean(frame.ok),
+        url: typeof safe.url === "string" ? safe.url : null,
+        secondary_url: typeof safe.secondary_url === "string" ? safe.secondary_url : null,
+        has_token: Boolean(safe.has_token),
+        active_route: typeof safe.active_route === "string" ? safe.active_route : null,
+        active_transport: typeof safe.active_transport === "string" ? safe.active_transport : null,
+        secondary_failover_count: Number.isFinite(safe.secondary_failover_count) ? safe.secondary_failover_count : null,
+        fallback_count: Number.isFinite(safe.fallback_count) ? safe.fallback_count : null,
+        error: frame.error || null,
+        ts: new Date().toISOString(),
+      };
+      this._setMeta("last_voice_route_ack", JSON.stringify(summary));
+      logEvent("info", "voice_route_sync_ack", {
+        deviceId: this._getMeta("device_id"),
+        ...summary,
+      });
+      return;
+    }
     const sql = this.ctx.storage.sql;
     const route = sql.exec(ack ?
       "SELECT * FROM rpc_routes WHERE file_id=? AND expires>?" :
@@ -917,7 +1000,7 @@ export class DeskbotSessionDO extends DurableObject {
       const receivedAt = Date.now();
       if (!(await this._authorizedSocket(ws))) return;
       const session = this._getMeta("session");
-      const quickStart = quickStartBetaScope(this.env, this._getMeta("device_id"));
+      const quickStart = isQuickStartEnabled(this.env);
       const seen = new Date().toISOString();
       const firstHeartbeat = !this._getMeta("studio_heartbeat");
       this._setMeta("device_key_version", ws.deserializeAttachment().version);
@@ -993,6 +1076,7 @@ export class DeskbotSessionDO extends DurableObject {
             } catch {}
           }
         }
+        await this._syncDeviceVoiceRouteIfNeeded(ws, session);
       }
       if (parsed.type === "rpc_reply" || parsed.type === "sd_pull_ack") {
         return this._routeReply(parsed);
@@ -1019,14 +1103,19 @@ export class DeskbotSessionDO extends DurableObject {
     const reject = error => ws.send(JSON.stringify({type:"rpc_reply",req_id:parsed.req_id,
       device_id:id,ok:false,error}));
     if (parsed.cmd === "quick_start_trial") {
-      const scope = quickStartBetaScope(this.env, id);
+      if (!isQuickStartEnabled(this.env)) return reject("Quick Start unavailable");
       const proof = ws.deserializeAttachment();
-      if (!scope || proof?.id !== id || proof.user !== scope.owner ||
-          proof.studioKeyVersion || proof.epoch !== scope.epoch) {
+      if (proof?.id !== id || typeof proof.user !== "string" || !proof.user ||
+          proof.studioKeyVersion || !Number.isSafeInteger(proof.epoch)) {
         return reject("Quick Start unavailable");
       }
       const { trial_id: trialId, action, ownership_version: epoch } = parsed.params ?? {};
-      if (epoch !== scope.epoch ||
+      const device = await quickStartOwner(this.env.NEMO_DB, id);
+      if (!device || device.owner_user_id !== proof.user || device.ownership_version !== proof.epoch ||
+          !isQuickStartDevice(this.env, device)) {
+        return reject("Quick Start unavailable");
+      }
+      if (epoch !== device.ownership_version ||
           typeof trialId !== "string" || !/^[a-z0-9]{1,40}$/.test(trialId)) {
         return reject("Invalid Quick Start trial");
       }
@@ -1259,8 +1348,8 @@ export default {
       return handleInternalGatewayTranscript(request, env, (ev, sourceTimestamp) => {
         const hub = env.DESKBOT_DO?.getByName(ev.device_id);
         const evidence = quickStartVoiceEvidence(ev.message, sourceTimestamp, receivedAt);
-        const quickStart = quickStartBetaScope(env, ev.device_id);
-        if (hub && evidence && quickStart && ev.ownership_epoch === quickStart.epoch) {
+        if (hub && evidence && isQuickStartEnabled(env) &&
+            Number.isSafeInteger(ev.ownership_epoch) && ev.ownership_epoch >= 1) {
           ctx.waitUntil(hub.quickStartRobotVoice(evidence, { epoch: ev.ownership_epoch })
             .catch(() => logEvent("warn", "quick_start_voice_write_failed")));
         }

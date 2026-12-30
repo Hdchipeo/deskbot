@@ -278,14 +278,15 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.nemoColors;
     final cfg = _config;
     final gatewayEnabled = cfg?.gatewayEnabled ?? true;
     final statusLabel = !gatewayEnabled
         ? 'Tạm dừng'
         : (_mode == 'nemo_pilot' ? 'Nemo Voice' : 'DeepSeek');
     final statusColor = !gatewayEnabled
-        ? NemoTheme.warnInk
-        : (_mode == 'nemo_pilot' ? NemoTheme.good : NemoTheme.inkMuted);
+        ? c.warningInk
+        : (_mode == 'nemo_pilot' ? c.success : c.textSecondary);
 
     final usedMin = ((cfg?.usageToday.usedSec ?? 0) / 60.0).ceil();
     final limitSec = cfg?.usageToday.limitSec ?? 1800;
@@ -304,13 +305,13 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
           children: [
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'Trợ lý giọng nói Nemo',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: NemoTheme.ink,
+                      color: c.textPrimary,
                     ),
                   ),
                 ),
@@ -342,8 +343,7 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(_error!,
-                      style: const TextStyle(color: NemoTheme.inkMuted)),
+                  Text(_error!, style: TextStyle(color: c.textSecondary)),
                   const SizedBox(height: 8),
                   OutlinedButton(
                     onPressed: _load,
@@ -357,15 +357,15 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                   margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: NemoTheme.warnBg,
+                    color: c.warningBg,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: NemoTheme.warnBorder),
+                    border: Border.all(color: c.warningBorder),
                   ),
-                  child: const Text(
+                  child: Text(
                     'Nemo Voice đang tạm bảo trì — robot tự dùng DeepSeek.',
                     style: TextStyle(
                       fontSize: 13,
-                      color: NemoTheme.warnInk,
+                      color: c.warningInk,
                       height: 1.35,
                     ),
                   ),
@@ -510,10 +510,10 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                             tooltip: 'Xóa',
                             onPressed: () =>
                                 setState(() => _promptCtrl.clear()),
-                            icon: const Icon(
+                            icon: Icon(
                               CupertinoIcons.clear_circled_solid,
                               size: 18,
-                              color: NemoTheme.inkMuted,
+                              color: c.textSecondary,
                             ),
                           ),
                   ),
@@ -528,7 +528,7 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                     ),
                     Text(
                       '${_idleSeconds.round()} giây',
-                      style: NemoTheme.monoStyle(color: NemoTheme.accentDeep),
+                      style: NemoTheme.monoStyle(color: c.accentText),
                     ),
                   ],
                 ),
@@ -543,10 +543,10 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
               const SizedBox(height: 10),
               Text(
                 'Hôm nay: $usedMin / $limitMin phút (Giai đoạn thử nghiệm)',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
-                  color: NemoTheme.inkMuted,
+                  color: c.textSecondary,
                 ),
               ),
               const SizedBox(height: 6),
@@ -555,8 +555,8 @@ class _VoiceAssistantCardState extends State<VoiceAssistantCard> {
                 child: LinearProgressIndicator(
                   value: progress,
                   minHeight: 7,
-                  backgroundColor: NemoTheme.border,
-                  color: progress >= 0.9 ? NemoTheme.danger : NemoTheme.accent,
+                  backgroundColor: c.border,
+                  color: progress >= 0.9 ? c.danger : c.accent,
                 ),
               ),
               const SizedBox(height: 14),

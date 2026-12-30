@@ -80,8 +80,8 @@ void main() {
       deviceControllerProvider.overrideWith((ref) => device = Fixture(ref))
     ], child: const MaterialApp(home: NemoShellScreen())));
     await tester.pump();
-    final action = find.text('Kịch bản ngẫu nhiên');
-    expect(find.text('Khám phá Nemo'), findsNothing);
+    final action = find.text('Chạy kịch bản');
+    expect(find.text('Khám phá Nemo'), findsOneWidget);
     await tester.ensureVisible(action);
     await tester.tap(action);
     await tester.pump();

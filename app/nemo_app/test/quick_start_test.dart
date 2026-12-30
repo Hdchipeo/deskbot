@@ -214,7 +214,8 @@ Widget _screen(ValueNotifier<QuickStartScope?> scope,
     );
 
 void main() {
-  testWidgets('Default off skips Quick Start and revocation closes its panel',
+  testWidgets(
+      'Default off keeps v1.1.1 read-only guide and revocation degrades safely without old dashboard',
       (tester) async {
     final f = _Fixture();
     final scope = ValueNotifier<QuickStartScope?>(_first);
@@ -225,8 +226,16 @@ void main() {
       child: _screen(scope, reduceMotion: true, dashboard: true),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('Khám phá Nemo'), findsNothing);
+    expect(find.text('Khám phá Nemo'), findsOneWidget);
+    expect(find.text('Hướng dẫn'), findsOneWidget);
+    expect(find.text('Xem hướng dẫn'), findsOneWidget);
+    expect(find.text('Thông báo & nhạc'), findsNothing);
     expect(f.quickStartRequests, 0);
+
+    await _tap(tester, find.text('Xem hướng dẫn'));
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('Thử ngay'), findsNothing);
+    await _tap(tester, find.byTooltip('Đóng hướng dẫn'));
 
     f.device.select(_first, true);
     await tester.pumpAndSettle();
@@ -236,7 +245,10 @@ void main() {
     f.event('quick_start_changed');
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
-    expect(find.text('Khám phá Nemo'), findsNothing);
+    // Stays on v1.1.1 Overview in read-only guide mode; never falls back.
+    expect(find.text('Khám phá Nemo'), findsOneWidget);
+    expect(find.text('Hướng dẫn'), findsOneWidget);
+    expect(find.text('Xem hướng dẫn'), findsOneWidget);
     expect(f.device.commands, isEmpty);
     await _dispose(tester, f, scope);
   });

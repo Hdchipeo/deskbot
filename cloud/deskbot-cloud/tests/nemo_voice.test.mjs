@@ -28,7 +28,7 @@ function makeEnv() {
   sqlite.exec(readFileSync(new URL("../migrations/0006_nemo_voice_gateway.sql", import.meta.url), "utf8"));
   sqlite.exec(readFileSync(new URL("../migrations/0007_voice_transcripts.sql", import.meta.url), "utf8"));
   sqlite.exec(readFileSync(new URL("../migrations/0008_voice_custom_prompt.sql", import.meta.url), "utf8"));
-  for (const file of ["0001_init_nemo_app", "0003_owner_scope", "0010_voice_owner_scope", "0011_voice_studio", "0014_wake_greeting"]) {
+  for (const file of ["0001_init_nemo_app", "0003_owner_scope", "0010_voice_owner_scope", "0011_voice_studio", "0014_wake_greeting", "0015_voice_direct_route"]) {
     sqlite.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
   }
   sqlite.exec(`
@@ -633,4 +633,74 @@ test("wake_greeting_enabled defaults OFF, updates with optimistic lock, pushes R
   sqlite.exec("UPDATE devices SET owner_user_id=NULL WHERE device_id='deskbot-02'");
   const row = sqlite.prepare("SELECT wake_greeting_enabled FROM device_voice_configs WHERE device_id='deskbot-02'").get();
   assert.equal(row.wake_greeting_enabled, 0);
+});
+
+test("0015 per-device direct route override leaves global fleet policy untouched and blocks non-admin", async () => {
+  const { sqlite, env } = makeEnv();
+  const pushed = [];
+  const pushRpc = async (cmd, params) => {
+    pushed.push({ cmd, params });
+    return { pushed: true };
+  };
+
+  // Non-admin owner cannot set ws_url_override or secondary_ws_url.
+  const denied = await handleOwnerVoiceConfig(
+    new Request("https://local/api/v1/devices/deskbot-01/voice-config", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expected_config_version: 1, ws_url_override: "wss://voice-direct.chotdiy.store:8444/voice" }),
+    }),
+    env, OWNER_DEVICE, pushRpc,
+  );
+  assert.equal(denied.status, 403);
+
+  // Admin scopes Direct Primary + Tunnel Secondary strictly to deskbot-01.
+  const adm = await handleAdminDeviceVoiceConfig(
+    new Request("https://local/api/admin/voice/devices/deskbot-01", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "nemo_pilot",
+        ws_url_override: "wss://voice-direct.chotdiy.store:8444/voice",
+        secondary_ws_url: "wss://voice.chotdiy.store/voice",
+      }),
+    }),
+    env, "deskbot-01", pushRpc,
+  );
+  assert.equal(adm.status, 200);
+  const admBody = await adm.json();
+  assert.equal(admBody.config.ws_url, "wss://voice-direct.chotdiy.store:8444/voice");
+  assert.equal(admBody.config.effective_secondary_ws_url, "wss://voice.chotdiy.store/voice");
+  assert.equal(pushed.at(-1).params.url, "wss://voice-direct.chotdiy.store:8444/voice");
+  assert.equal(pushed.at(-1).params.secondary_url, "wss://voice.chotdiy.store/voice");
+  assert.equal(pushed.at(-1).params.failover_threshold, 2);
+
+  // Global policy and deskbot-02 stay on the existing stable Tunnel URL.
+  const pol = sqlite.prepare("SELECT public_ws_url FROM voice_gateway_policy WHERE id=1").get();
+  assert.equal(pol.public_ws_url, "wss://voice.chotdiy.store/voice");
+  const d2 = await handleOwnerVoiceConfig(
+    new Request("https://local/api/v1/devices/deskbot-02/voice-config"),
+    env, OWNER_DEVICE_2, pushRpc,
+  );
+  const d2Body = await d2.json();
+  assert.equal(d2Body.config.ws_url, "wss://voice.chotdiy.store/voice");
+  assert.equal(d2Body.config.effective_secondary_ws_url, null);
+});
+
+test("buildVoiceGatewayRpcParams resolves D1 route overrides when omitted from next", async () => {
+  const { sqlite, env } = makeEnv();
+  const { buildVoiceGatewayRpcParams } = await import("../src/nemo_voice_api.mjs");
+  sqlite.exec(`
+    INSERT INTO device_voice_configs(device_id, mode, token_version, ws_url_override, secondary_ws_url)
+    VALUES ('deskbot-01', 'nemo_pilot', 1, 'wss://voice-direct.chotdiy.store:8444/voice', 'wss://voice.chotdiy.store/voice');
+  `);
+  const { rpcParams } = await buildVoiceGatewayRpcParams(env, env.NEMO_DB, "deskbot-01", {
+    mode: "nemo_pilot",
+    token_version: 1,
+    wake_greeting_enabled: 1,
+  });
+  assert.equal(rpcParams.url, "wss://voice-direct.chotdiy.store:8444/voice");
+  assert.equal(rpcParams.secondary_url, "wss://voice.chotdiy.store/voice");
+  assert.equal(rpcParams.wake_greeting_enabled, true);
+  assert.equal(rpcParams.failover_threshold, 2);
 });

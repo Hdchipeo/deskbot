@@ -9,7 +9,6 @@ import '../../core/theme/nemo_theme.dart';
 import '../quick_start/quick_start_controller.dart';
 import '../quick_start/quick_start_section.dart';
 import 'nemo_home_widgets.dart';
-import 'standard_dashboard_screen.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -23,29 +22,29 @@ class DashboardScreen extends ConsumerWidget {
       authControllerProvider.select((auth) => auth.user?.id),
     );
     final epoch = active?.ownershipVersion;
-    if (active == null ||
-        !active.quickStartEnabled ||
-        userId == null ||
-        epoch == null) {
-      return const StandardDashboardScreen();
-    }
-    final scope = (
-      userId: userId,
-      deviceId: active.deviceId,
-      ownershipVersion: epoch,
-    );
-    final revoked = ref.watch(
-      quickStartProvider(scope).select((value) => value.unavailable),
-    );
-    if (revoked) return const StandardDashboardScreen();
-    return _QuickStartDashboard(key: ValueKey(scope), scope: scope);
+    final QuickStartScope? scope =
+        (active != null &&
+                active.quickStartEnabled &&
+                userId != null &&
+                epoch != null)
+            ? (
+                userId: userId,
+                deviceId: active.deviceId,
+                ownershipVersion: epoch,
+              )
+            : null;
+    // Separate stable v1.1.1 presentation from Quick Start API permissions:
+    // never fall back to StandardDashboardScreen when progress is unavailable.
+    final viewKey =
+        (userId, active?.deviceId, epoch, active?.quickStartEnabled);
+    return _QuickStartDashboard(key: ValueKey(viewKey), scope: scope);
   }
 }
 
 class _QuickStartDashboard extends ConsumerStatefulWidget {
-  const _QuickStartDashboard({super.key, required this.scope});
+  const _QuickStartDashboard({super.key, this.scope});
 
-  final QuickStartScope scope;
+  final QuickStartScope? scope;
 
   @override
   ConsumerState<_QuickStartDashboard> createState() =>

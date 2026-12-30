@@ -89,33 +89,45 @@ class _QuickStartSectionState extends ConsumerState<QuickStartSection>
   }) {
     final c = context.nemoColors;
     final textTheme = Theme.of(context).textTheme;
-    final hidden = progress?.hidden == true;
-    final complete = count == _steps.length;
-    final syncUnknown = progress == null && state?.error == true;
     final scope = widget.scope;
+    final readOnlyGuide = scope == null || state?.unavailable == true;
+    final hidden = !readOnlyGuide && progress?.hidden == true;
+    final complete = !readOnlyGuide && count == _steps.length;
+    final syncUnknown = !readOnlyGuide && progress == null && state?.error == true;
 
-    final Widget badge = syncUnknown
-        ? _ProgressBadge(label: 'Chưa đồng bộ', semantic: 'Chưa đồng bộ tiến độ')
-        : complete
-            ? _ProgressBadge(
-                label: 'Đã xong $count/${_steps.length}',
-                semantic: 'Đã hoàn thành $count trên ${_steps.length} bước',
-                complete: true,
+    final Widget badge = readOnlyGuide
+        ? const _ProgressBadge(
+            label: 'Hướng dẫn',
+            semantic: 'Chế độ hướng dẫn chỉ đọc',
+          )
+        : syncUnknown
+            ? const _ProgressBadge(
+                label: 'Chưa đồng bộ',
+                semantic: 'Chưa đồng bộ tiến độ',
               )
-            : _ProgressBadge(
-                count: count ?? (scope == null ? 0 : null),
-              );
+            : complete
+                ? _ProgressBadge(
+                    label: 'Đã xong $count/${_steps.length}',
+                    semantic:
+                        'Đã hoàn thành $count trên ${_steps.length} bước',
+                    complete: true,
+                  )
+                : _ProgressBadge(count: count);
 
-    final VoidCallback? ctaPressed = hidden
-        ? (state?.saving == true ? null : () => controller?.setHidden(false))
-        : (scope != null && progress == null
-            ? (state?.error == true ? controller?.refresh : null)
-            : () => _open(progress));
-    final String ctaLabel = hidden
-        ? 'Mở lại'
-        : (syncUnknown
-            ? 'Tải lại'
-            : (complete ? 'Khám phá lại' : 'Tiếp tục'));
+    final VoidCallback? ctaPressed = readOnlyGuide
+        ? () => _open(null)
+        : hidden
+            ? (state?.saving == true ? null : () => controller?.setHidden(false))
+            : (progress == null
+                ? (state?.error == true ? controller?.refresh : null)
+                : () => _open(progress));
+    final String ctaLabel = readOnlyGuide
+        ? 'Xem hướng dẫn'
+        : hidden
+            ? 'Mở lại'
+            : (syncUnknown
+                ? 'Tải lại'
+                : (complete ? 'Khám phá lại' : 'Tiếp tục'));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -167,7 +179,7 @@ class _QuickStartSectionState extends ConsumerState<QuickStartSection>
               style: textTheme.bodySmall,
             ),
           ),
-        if (!hidden && count != null && !complete) ...[
+        if (!readOnlyGuide && !hidden && count != null && !complete) ...[
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
@@ -179,7 +191,7 @@ class _QuickStartSectionState extends ConsumerState<QuickStartSection>
             ),
           ),
         ],
-        if (state?.error == true)
+        if (!readOnlyGuide && state?.error == true)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Semantics(
@@ -199,10 +211,15 @@ class _QuickStartSectionState extends ConsumerState<QuickStartSection>
     required QuickStartState? state,
     required QuickStartProgress? progress,
   }) {
-    final steps = progress?.completed ?? const <QuickStartStep>{};
-    final canTalkTrial = state?.online == true && progress?.deskbot == true;
+    final readOnlyGuide = widget.scope == null || state?.unavailable == true;
+    final steps = readOnlyGuide
+        ? const <QuickStartStep>{}
+        : (progress?.completed ?? const <QuickStartStep>{});
+    final canTalkTrial =
+        !readOnlyGuide && state?.online == true && progress?.deskbot == true;
     final needsSetup = !widget.hasDevices ||
-        (progress != null &&
+        (!readOnlyGuide &&
+            progress != null &&
             (!steps.contains(QuickStartStep.paired) ||
                 !steps.contains(QuickStartStep.wifi)));
 
@@ -486,19 +503,28 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
     final state = provider == null ? null : ref.watch(provider);
     final controller = provider == null ? null : ref.read(provider.notifier);
     final progress = state?.progress;
-    final complete = progress?.completed.contains(_step) == true;
+    final readOnlyGuide = scope == null || state?.unavailable == true;
+    final complete =
+        !readOnlyGuide && progress?.completed.contains(_step) == true;
     final position = _step.index;
     final gesture =
         _step == QuickStartStep.explored ? _gesture : QuickStartGesture.voice;
     final gestureStep = position >= QuickStartStep.conversation.index;
-    final hasGuide = gestureStep && progress?.deskbot == true;
-    final canTry =
-        hasGuide && gesture == QuickStartGesture.voice && state?.online == true;
-    final trial = state?.trial ?? TrialStatus.idle;
+    // Always display 3D CAD interaction guides (even in read-only or older
+    // firmware modes); strictly gate live trial RPCs on verified capability.
+    final hasGuide = gestureStep;
+    final canTry = !readOnlyGuide &&
+        gestureStep &&
+        progress?.deskbot == true &&
+        gesture == QuickStartGesture.voice &&
+        state?.online == true;
+    final trial = readOnlyGuide ? TrialStatus.idle : (state?.trial ?? TrialStatus.idle);
     final theme = Theme.of(context);
     if (scope != null && provider != null) {
       ref.listen(provider, (previous, next) {
-        if (next.unavailable || next.progress?.hidden == true) {
+        if ((next.unavailable && !(previous?.unavailable ?? false)) ||
+            next.progress?.hidden == true) {
+          _cancelTrial();
           _closeIfCurrent();
         }
       });
@@ -545,11 +571,13 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                _ProgressBadge(
-                  count: progress?.completed.length ??
-                      (scope == null ? 0 : null),
-                ),
-                if (progress != null)
+                readOnlyGuide
+                    ? const _ProgressBadge(
+                        label: 'Hướng dẫn',
+                        semantic: 'Chế độ hướng dẫn chỉ đọc',
+                      )
+                    : _ProgressBadge(count: progress?.completed.length),
+                if (progress != null && !readOnlyGuide)
                   PopupMenuButton<void>(
                     tooltip: 'Tùy chọn hướng dẫn',
                     icon: const Icon(Icons.more_horiz),
@@ -653,10 +681,21 @@ class _GuidePanelState extends ConsumerState<_GuidePanel> {
                         Semantics(
                             liveRegion: true, child: Text(gesture.reaction)),
                       ],
-                      if (gesture == QuickStartGesture.voice) ...[
+                      if (gesture == QuickStartGesture.voice &&
+                          !readOnlyGuide) ...[
                         const SizedBox(height: 8),
-                        _TrialFeedback(
-                            trial: trial, online: state?.online == true),
+                        if (progress != null && !progress.deskbot)
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              'Chế độ xem hướng dẫn · Cập nhật phần mềm Nemo để thử giọng trực tiếp.',
+                              style: theme.textTheme.bodySmall
+                                  ?.copyWith(color: c.textSecondary),
+                            ),
+                          )
+                        else
+                          _TrialFeedback(
+                              trial: trial, online: state?.online == true),
                       ],
                     ],
                   ],

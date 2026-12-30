@@ -234,7 +234,7 @@ export async function handleDeviceStudioConfig(request, env, device, pushDeviceR
         ...(modeChanged ? { mode: saved.mode } : {}),
         wake_greeting_enabled: Boolean(saved.wake_greeting_enabled),
       };
-      if (modeChanged && typeof buildRpcParams === "function") {
+      if ((modeChanged || saved.mode === "nemo_pilot") && typeof buildRpcParams === "function") {
         const built = await buildRpcParams(env, db, device.device_id, saved);
         rpcParams = built?.rpcParams ?? null;
       }

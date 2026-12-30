@@ -177,6 +177,8 @@ function defaultDeviceConfig(deviceId) {
     max_seconds: 300,
     wake_greeting_enabled: 0,
     daily_minutes_override: null,
+    ws_url_override: null,
+    secondary_ws_url: null,
     token_version: 1,
     config_version: 1,
     updated_at: nowSec(),
@@ -228,10 +230,23 @@ async function loadFleetTodayUsage(db, day) {
   );
 }
 
+function resolveEffectiveDeviceUrls(cfg, policy) {
+  const override = typeof cfg.ws_url_override === "string" && cfg.ws_url_override ? cfg.ws_url_override : null;
+  const secondary = override
+    ? (typeof cfg.secondary_ws_url === "string" && cfg.secondary_ws_url ? cfg.secondary_ws_url : policy.public_ws_url)
+    : "";
+  return {
+    primaryUrl: override || policy.public_ws_url,
+    secondaryUrl: secondary && secondary !== (override || policy.public_ws_url) ? secondary : "",
+    override,
+  };
+}
+
 function sanitizeConfig(cfg, policy, usage) {
   const limitMin = cfg.daily_minutes_override ?? policy.default_device_daily_minutes;
   const limitSec = limitMin * 60;
   const usedSec = Number(usage.duration_sec || 0);
+  const urls = resolveEffectiveDeviceUrls(cfg, policy);
   return {
     device_id: cfg.device_id,
     mode: cfg.mode,
@@ -249,7 +264,10 @@ function sanitizeConfig(cfg, policy, usage) {
     daily_minutes_override: cfg.daily_minutes_override,
     config_version: cfg.config_version,
     gateway_enabled: Boolean(policy.enabled),
-    ws_url: policy.public_ws_url,
+    ws_url: urls.primaryUrl,
+    ws_url_override: cfg.ws_url_override ?? null,
+    secondary_ws_url: cfg.secondary_ws_url ?? null,
+    effective_secondary_ws_url: urls.secondaryUrl || null,
     updated_at: cfg.updated_at,
     usage_today: {
       sessions: Number(usage.sessions || 0),
@@ -278,15 +296,38 @@ export async function buildVoiceGatewayRpcParams(env, db, deviceId, next) {
       deviceId,
       next.token_version ?? 1,
     );
+    let effective = next;
+    if (!Object.hasOwn(next, "ws_url_override") || !Object.hasOwn(next, "secondary_ws_url")) {
+      try {
+        const routeRow = await db
+          .prepare("SELECT ws_url_override, secondary_ws_url FROM device_voice_configs WHERE device_id=?")
+          .bind(deviceId)
+          .first();
+        if (routeRow) {
+          effective = {
+            ...next,
+            ws_url_override: routeRow.ws_url_override ?? null,
+            secondary_ws_url: routeRow.secondary_ws_url ?? null,
+          };
+        }
+      } catch {
+        // Pre-0015 schema fallback: keep global policy URL.
+      }
+    }
+    const urls = resolveEffectiveDeviceUrls(effective, policy);
     return {
       rpcParams: {
         action: "set",
         mode: "nemo_pilot",
-        url: policy.public_ws_url,
+        url: urls.primaryUrl,
+        secondary_url: urls.secondaryUrl,
+        failover_threshold: 2,
+        recovery_probe_sec: 180,
+        stable_hold_sec: 60,
         token,
         protocol_version: 2,
         fallback_to_xiaozhi: true,
-        hello_timeout_ms: policy.public_ws_url.startsWith("wss://") ? 6000 : 3000,
+        hello_timeout_ms: urls.primaryUrl.startsWith("wss://") ? 6000 : 3000,
         cooldown_sec: 30,
         wake_greeting_enabled: Boolean(next.wake_greeting_enabled),
       },
@@ -354,7 +395,7 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
       (!Number.isSafeInteger(expected) || expected < 1)) {
     return errResp("expected_config_version must be a positive integer", 400);
   }
-  if (!admin && ["provider", "model", "max_seconds", "daily_minutes_override", "rotate_token", "sync_transport"]
+  if (!admin && ["provider", "model", "max_seconds", "daily_minutes_override", "rotate_token", "sync_transport", "ws_url_override", "secondary_ws_url"]
       .some((field) => Object.hasOwn(body, field))) {
     return errResp("Field requires admin access", 403);
   }
@@ -430,6 +471,18 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
     }
     changes.daily_minutes_override = body.daily_minutes_override;
   }
+  if (body.ws_url_override !== undefined) {
+    if (body.ws_url_override !== null && !isAllowedWsUrl(body.ws_url_override)) {
+      return errResp("ws_url_override must be null or allowed wss:// / local ws:// URL", 400);
+    }
+    changes.ws_url_override = body.ws_url_override;
+  }
+  if (body.secondary_ws_url !== undefined) {
+    if (body.secondary_ws_url !== null && !isAllowedWsUrl(body.secondary_ws_url)) {
+      return errResp("secondary_ws_url must be null or allowed wss:// / local ws:// URL", 400);
+    }
+    changes.secondary_ws_url = body.secondary_ws_url;
+  }
 
   const rotateToken = body.rotate_token === true;
   const checkOwner = admin ? "" : `AND EXISTS (
@@ -462,27 +515,56 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
       next = current;
       break;
     }
-    next = await db.prepare(
-      `INSERT INTO device_voice_configs
-        (device_id,mode,provider,model,language,voice,preset,custom_prompt,idle_seconds,max_seconds,wake_greeting_enabled,daily_minutes_override,token_version,config_version,updated_at)
-       SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
-       WHERE ( ? = 1 OR EXISTS (SELECT 1 FROM device_voice_configs WHERE device_id=?) )
-         ${checkOwner}
-       ON CONFLICT(device_id) DO UPDATE SET
-         mode=excluded.mode, provider=excluded.provider, model=excluded.model,
-         language=excluded.language, voice=excluded.voice, preset=excluded.preset,
-         custom_prompt=excluded.custom_prompt, idle_seconds=excluded.idle_seconds,
-         max_seconds=excluded.max_seconds, wake_greeting_enabled=excluded.wake_greeting_enabled,
-         daily_minutes_override=excluded.daily_minutes_override,
-         token_version=excluded.token_version, config_version=excluded.config_version, updated_at=excluded.updated_at
-       WHERE device_voice_configs.config_version=?
-       RETURNING *`,
-    ).bind(
-      deviceId, value.mode, value.provider, value.model, value.language, value.voice,
-      value.preset, sanitizeCustomPrompt(value.custom_prompt || ""), value.idle_seconds,
-      value.max_seconds, value.wake_greeting_enabled ? 1 : 0, value.daily_minutes_override, current.token_version + Number(rotateToken),
-      current.config_version + 1, nowSec(), current.config_version, deviceId, ...ownerScope, current.config_version,
-    ).first();
+    const hasRouteCols = Object.hasOwn(value, "ws_url_override") || Object.hasOwn(changes, "ws_url_override") || Object.hasOwn(changes, "secondary_ws_url");
+    if (hasRouteCols) {
+      next = await db.prepare(
+        `INSERT INTO device_voice_configs
+          (device_id,mode,provider,model,language,voice,preset,custom_prompt,idle_seconds,max_seconds,wake_greeting_enabled,daily_minutes_override,ws_url_override,secondary_ws_url,token_version,config_version,updated_at)
+         SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+         WHERE ( ? = 1 OR EXISTS (SELECT 1 FROM device_voice_configs WHERE device_id=?) )
+           ${checkOwner}
+         ON CONFLICT(device_id) DO UPDATE SET
+           mode=excluded.mode, provider=excluded.provider, model=excluded.model,
+           language=excluded.language, voice=excluded.voice, preset=excluded.preset,
+           custom_prompt=excluded.custom_prompt, idle_seconds=excluded.idle_seconds,
+           max_seconds=excluded.max_seconds, wake_greeting_enabled=excluded.wake_greeting_enabled,
+           daily_minutes_override=excluded.daily_minutes_override,
+           ws_url_override=excluded.ws_url_override,
+           secondary_ws_url=excluded.secondary_ws_url,
+           token_version=excluded.token_version, config_version=excluded.config_version, updated_at=excluded.updated_at
+         WHERE device_voice_configs.config_version=?
+         RETURNING *`,
+      ).bind(
+        deviceId, value.mode, value.provider, value.model, value.language, value.voice,
+        value.preset, sanitizeCustomPrompt(value.custom_prompt || ""), value.idle_seconds,
+        value.max_seconds, value.wake_greeting_enabled ? 1 : 0, value.daily_minutes_override,
+        value.ws_url_override ?? null, value.secondary_ws_url ?? null,
+        current.token_version + Number(rotateToken),
+        current.config_version + 1, nowSec(), current.config_version, deviceId, ...ownerScope, current.config_version,
+      ).first();
+    } else {
+      next = await db.prepare(
+        `INSERT INTO device_voice_configs
+          (device_id,mode,provider,model,language,voice,preset,custom_prompt,idle_seconds,max_seconds,wake_greeting_enabled,daily_minutes_override,token_version,config_version,updated_at)
+         SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+         WHERE ( ? = 1 OR EXISTS (SELECT 1 FROM device_voice_configs WHERE device_id=?) )
+           ${checkOwner}
+         ON CONFLICT(device_id) DO UPDATE SET
+           mode=excluded.mode, provider=excluded.provider, model=excluded.model,
+           language=excluded.language, voice=excluded.voice, preset=excluded.preset,
+           custom_prompt=excluded.custom_prompt, idle_seconds=excluded.idle_seconds,
+           max_seconds=excluded.max_seconds, wake_greeting_enabled=excluded.wake_greeting_enabled,
+           daily_minutes_override=excluded.daily_minutes_override,
+           token_version=excluded.token_version, config_version=excluded.config_version, updated_at=excluded.updated_at
+         WHERE device_voice_configs.config_version=?
+         RETURNING *`,
+      ).bind(
+        deviceId, value.mode, value.provider, value.model, value.language, value.voice,
+        value.preset, sanitizeCustomPrompt(value.custom_prompt || ""), value.idle_seconds,
+        value.max_seconds, value.wake_greeting_enabled ? 1 : 0, value.daily_minutes_override, current.token_version + Number(rotateToken),
+        current.config_version + 1, nowSec(), current.config_version, deviceId, ...ownerScope, current.config_version,
+      ).first();
+    }
     if (next) break;
     current = await loadDeviceConfig(db, deviceId);
   }
@@ -495,7 +577,9 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
 
   let pushed = false;
   let pushError = "";
-  const transportChanged = current.mode !== next.mode || rotateToken || (admin && body.sync_transport === true);
+  const routeChanged = (current.ws_url_override ?? null) !== (next.ws_url_override ?? null) ||
+    (current.secondary_ws_url ?? null) !== (next.secondary_ws_url ?? null);
+  const transportChanged = current.mode !== next.mode || rotateToken || routeChanged || (admin && body.sync_transport === true);
   const greetingChanged = Boolean(current.wake_greeting_enabled) !== Boolean(next.wake_greeting_enabled);
   const stillCurrent = `SELECT 1 AS current FROM device_voice_configs
     WHERE device_id=? AND mode=? AND token_version=? ${checkOwner}`;
@@ -512,14 +596,19 @@ async function handleVoiceConfig(request, env, device, pushDeviceRpc, admin) {
             deviceId,
             next.token_version,
           );
+          const urls = resolveEffectiveDeviceUrls(next, policy);
           rpcParams = {
             action: "set",
             mode: "nemo_pilot",
-            url: policy.public_ws_url,
+            url: urls.primaryUrl,
+            secondary_url: urls.secondaryUrl,
+            failover_threshold: 2,
+            recovery_probe_sec: 180,
+            stable_hold_sec: 60,
             token,
             protocol_version: 2,
             fallback_to_xiaozhi: true,
-            hello_timeout_ms: policy.public_ws_url.startsWith("wss://") ? 6000 : 3000,
+            hello_timeout_ms: urls.primaryUrl.startsWith("wss://") ? 6000 : 3000,
             cooldown_sec: 30,
             wake_greeting_enabled: Boolean(next.wake_greeting_enabled),
           };
