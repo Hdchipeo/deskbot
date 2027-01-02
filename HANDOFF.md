@@ -1,3 +1,23 @@
+# Nemo English Suggestions Core (v1.2 Beta Candidate) — Handoff
+
+- **Branch / Code Commit:** `feat/nemo-ui-ux-polish-v1-1-1` @ **`3efe3f66bdf25f052702788d7a0a7f63b60ebbec`** · Standard: [`docs/design/NEMO_UI_UX_STANDARD.md`](docs/design/NEMO_UI_UX_STANDARD.md) **v1.1.2**
+- **Preexisting Dirty Tree Preserved:** `cloud/deskbot-cloud/src/nemo_voice_api.mjs`, `cloud/deskbot-cloud/src/voice_studio.mjs`, `cloud/deskbot-cloud/tests/voice_studio_beta_gate.test.mjs` left 100% untouched (never staged, committed, or deployed).
+- **Live Production Worker State (UNTOUCHED — Coordinated Hold):**
+  - Live `deskbot-cloud` was **NOT deployed** while Intelligence Core (`audit_mcp_integrations` / `feat/nemo-intelligence-v1`) is actively modifying/deploying shared Worker/Gateway files.
+  - Current live `/app/main.dart.js`: `803c6d7ced02b8356bd99d62378cadd2f6e0c203330d5c82086bb20f19b390de` (`English=false`, `Graphics V2=false`).
+  - Current live `/app/db001-beta/main.dart.js`: `35451b0b2bd37dda3cfe1c485c082538a3920f02ee6d7e3eb39333d1e60f4ce6` (Subtitle pilot `v87–v89`, rollback pin for beta static restore).
+- **Isolated Static Web Beta Candidate (Ready for Coordinated Promotion):**
+  - Path: `~/.nemo_bench_backups/english_suggestions_core_20270102/web_beta_candidate/` (`English=true`, `Graphics V2=false`, `practice-turn=0`, `trial quota=0`)
+  - `main.dart.js` SHA-256: `b9ee53821d20f136bb33def2865326d00bce0610a87b7b9f17922d0d1e75a9ef`
+- **Automated Tests:** `flutter analyze` (4 files): **0 errors/warnings** · `flutter test`: **133/133 PASS** (covers `partial→final` merge, interruption/session/dismiss/preset-switch clearing, editable draft never auto-sends, 360 px Dark Mode 200% text scaling ≥48 px target, Vietnamese suppression, prod flag OFF).
+- **Beta Mobile CI Artifacts (`3efe3f66bdf25f052702788d7a0a7f63b60ebbec`, `English=true`, `Graphics V2=false`):**
+  - Android Beta APK (`qa-debug`): [`53325227304`](https://github.com/Hdchipeo/deskbot/actions/runs/53325227304) · Artifact `18477735196` · SHA-256 `a65e717f55a5c16b5849f410d2809b6e5232d790973eb8b677c95946ac9465d2`
+  - iOS Beta IPA (`sideloadly`, `store.chotdiy.nemo.nemoApp.beta`): [`53325235458`](https://github.com/Hdchipeo/deskbot/actions/runs/53325235458) · Artifact `18475984392` · SHA-256 `2914e7711136b1f4558264331ad4cc950639f79855588509320651ee47339784`
+- **Remaining Limitations / Next Actions:** (1) Coordinate static `/app/db001-beta/` promotion onto the confirmed merged production Worker version after Intelligence Core completes. (2) Owner physical QA on Beta APK/IPA and live genuine English final turn on `DB-001` once Motion releases the bench (`.54` Subtitle frozen; no USB/firmware/Gateway mutation).
+- **Report:** [`docs/ui-polish/Nemo_English_Suggestions_Core_Report.md`](docs/ui-polish/Nemo_English_Suggestions_Core_Report.md)
+
+---
+
 # Nemo Final Stable Voice UI (v1.1.2 / Worker v79) & DB-004 Acceptance — Handoff
 
 - **Branch / Code Commit:** `feat/nemo-ui-ux-polish-v1-1-1` @ **`f10e7c28fde6c15190f97107a129def0087db562`** · Standard: [`docs/design/NEMO_UI_UX_STANDARD.md`](docs/design/NEMO_UI_UX_STANDARD.md) **v1.1.2** (v1.1.1 archived at `docs/design/history/NEMO_UI_UX_STANDARD_v1.1.1.md`)
