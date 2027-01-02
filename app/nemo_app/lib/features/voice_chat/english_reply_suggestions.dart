@@ -134,22 +134,41 @@ List<String>? _extractABChoice(String question) {
 /// above the composer strictly during active English-learning conversations.
 ///
 /// Safety & UX guarantees:
-/// - Returns `[]` when disabled, offline, sending, partial, empty, user's turn, or wake prompt.
+/// - Returns `[]` when disabled, offline, sending, partial, interrupted, empty,
+///   user's turn, wake prompt, dismissed turn, or mismatched session.
 /// - Returns `[]` in Vietnamese mode.
 /// - Prefers sanitized structured `reply_suggestions` from backend/provider when present.
 /// - Recognizes explicit A-or-B choice questions with direct answers + one natural follow-up.
+/// - Provides non-fabricating beginner replies during active English Practice mode.
 /// - Never emits generic yes/no replies to choice (`or`) or open-ended (`what/why/how/...`) questions.
-/// - Suppresses chips whenever intent cannot be inferred reliably.
+/// - Suppresses chips whenever intent cannot be inferred reliably outside English Practice.
 /// - Zero fabricated personal facts and zero extra blocking network calls.
 List<String> buildEnglishReplySuggestions({
   required List<VoiceTranscriptMessage> messages,
   required bool sending,
   bool enabled = true,
   bool online = true,
+  bool englishPracticeMode = false,
+  String? activeSessionId,
+  String? dismissedTurnId,
 }) {
   if (!enabled || !online || sending || messages.isEmpty) return const [];
   final last = messages.last;
-  if (last.isUser || last.partial || isKnownWakePrompt(last)) {
+  if (last.isUser ||
+      last.partial ||
+      last.interrupted ||
+      isKnownWakePrompt(last)) {
+    return const [];
+  }
+  if (dismissedTurnId != null &&
+      dismissedTurnId.isNotEmpty &&
+      last.id == dismissedTurnId) {
+    return const [];
+  }
+  if (activeSessionId != null &&
+      activeSessionId.isNotEmpty &&
+      last.sessionId.isNotEmpty &&
+      last.sessionId != activeSessionId) {
     return const [];
   }
   final text = last.text.trim();
@@ -168,6 +187,11 @@ List<String> buildEnglishReplySuggestions({
     return structured;
   }
 
+  const practiceSupport = [
+    'Could you repeat that?',
+    'Can you give me an example?',
+    'Please speak a bit slower.',
+  ];
   final question = _lastQuestionSentence(text);
   final lower = text.toLowerCase();
 
@@ -176,10 +200,11 @@ List<String> buildEnglishReplySuggestions({
     final choiceChips = _extractABChoice(question);
     if (choiceChips != null) return choiceChips;
 
-    // Never offer generic yes/no to any remaining "or" choice or open-ended question.
     final qLower = question.toLowerCase();
+
+    // Never offer generic yes/no to any remaining "or" choice question.
     if (RegExp(r'\bor\b').hasMatch(qLower) && !RegExp(r'\bor not\b').hasMatch(qLower)) {
-      return const [];
+      return englishPracticeMode ? practiceSupport : const [];
     }
     if (RegExp(r'\b(how are you|how is your day|how’s your day|how\x27s your day)\b')
         .hasMatch(qLower)) {
@@ -189,8 +214,55 @@ List<String> buildEnglishReplySuggestions({
         'Let’s practice English.',
       ];
     }
+
+    // Contextual beginner-friendly English Practice prompts (never fabricate personal facts).
+    if (englishPracticeMode) {
+      if (RegExp(r'\b(what.*name|who are you|introduce yourself)\b').hasMatch(qLower)) {
+        return const [
+          'Nice to meet you!',
+          'My name is ...',
+          'Let’s practice introductions.',
+        ];
+      }
+      if (RegExp(r'\b(where.*from|where.*live)\b').hasMatch(qLower)) {
+        return const [
+          'I am from ...',
+          'I live in ...',
+          'How about you?',
+        ];
+      }
+      if (RegExp(r'\b(weekend|yesterday|today)\b').hasMatch(qLower)) {
+        return const [
+          'It was relaxing.',
+          'I stayed home.',
+          'Ask me another question.',
+        ];
+      }
+      if (RegExp(r'\b(hobbies|free time|like doing|favorite)\b').hasMatch(qLower)) {
+        return const [
+          'I like reading.',
+          'I enjoy music.',
+          'What about you?',
+        ];
+      }
+      if (RegExp(r'\b(food|eat|drink|breakfast|lunch|dinner)\b').hasMatch(qLower)) {
+        return const [
+          'I like simple food.',
+          'What do you recommend?',
+          'Let’s talk about drinks.',
+        ];
+      }
+      if (RegExp(r'\b(travel|weather|work|study|job|school)\b').hasMatch(qLower)) {
+        return const [
+          'Tell me more about it.',
+          'Can you give me an example?',
+          'Please ask a simpler question.',
+        ];
+      }
+    }
+
     if (_whWordRe.hasMatch(qLower)) {
-      return const [];
+      return englishPracticeMode ? practiceSupport : const [];
     }
 
     // 3. Explicit beginner yes/no readiness or confirmation question.
@@ -205,7 +277,7 @@ List<String> buildEnglishReplySuggestions({
       ];
     }
 
-    return const [];
+    return englishPracticeMode ? practiceSupport : const [];
   }
 
   // 4. Greeting / check-in statement without a question mark.
@@ -228,6 +300,19 @@ List<String> buildEnglishReplySuggestions({
     ];
   }
 
-  // 6. Suppress chips when intent cannot be inferred reliably.
+  // 6. Active English Practice continuation or learner support.
+  if (englishPracticeMode) {
+    if (RegExp(r'\b(story|once upon|garden|great job|well done|keep going)\b')
+        .hasMatch(lower)) {
+      return const [
+        'What happened next?',
+        'Tell me more.',
+        'Let’s try another one.',
+      ];
+    }
+    return practiceSupport;
+  }
+
+  // 7. Suppress chips outside English Practice when intent cannot be inferred reliably.
   return const [];
 }

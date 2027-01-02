@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,10 +26,19 @@ bool isKnownWakePrompt(VoiceTranscriptMessage message) {
 /// synced between the active Deskbot Nemo robot and its owner, plus interactive
 /// text chat with Nemo powered by Workers AI.
 class VoiceChatScreen extends ConsumerStatefulWidget {
-  const VoiceChatScreen({super.key, this.enableEnglishReplySuggestions});
+  const VoiceChatScreen({
+    super.key,
+    this.enableEnglishReplySuggestions,
+    this.voicePresetLoader,
+  });
 
   /// Optional override for tests/staged toggles; defaults to [AppConfig.englishReplySuggestionsEnabled].
   final bool? enableEnglishReplySuggestions;
+
+  /// Optional async reader returning the active device's voice preset
+  /// (e.g. `'english_practice'` or `'vi_general'`). Defaults to owner-scoped
+  /// `GET /api/v1/devices/:id/voice-config`.
+  final Future<String?> Function(String deviceId)? voicePresetLoader;
 
   @override
   ConsumerState<VoiceChatScreen> createState() => _VoiceChatScreenState();
@@ -37,7 +48,13 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _inputController = TextEditingController();
   final FocusNode _inputFocus = FocusNode();
+  StreamSubscription<Map<String, dynamic>>? _wsSub;
   String? _loadedDeviceId;
+  int? _loadedOwnershipVersion;
+  String? _voicePreset;
+  String? _activeSessionId;
+  String? _dismissedTurnId;
+  int _presetReqSeq = 0;
   int _lastMsgCount = 0;
   String _lastTailSignature = '';
   bool _lastSending = false;
@@ -45,6 +62,10 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
   bool _isNearBottom = true;
   bool _showNewMessagesPill = false;
   bool _pendingUserScroll = false;
+
+  bool get _suggestionsFeatureEnabled =>
+      widget.enableEnglishReplySuggestions ??
+      AppConfig.englishReplySuggestionsEnabled;
 
   @override
   void initState() {
@@ -56,16 +77,64 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
         setState(() => _hasDraft = next);
       }
     });
+    _wsSub = ref.read(wsClientProvider).events.listen(_onWsEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLoaded());
   }
 
   @override
   void dispose() {
+    _wsSub?.cancel();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _inputController.dispose();
     _inputFocus.dispose();
     super.dispose();
+  }
+
+  void _onWsEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    if (event['type'] == 'voice_config_updated' &&
+        event['device_id'] == _loadedDeviceId &&
+        _loadedDeviceId != null) {
+      unawaited(_loadVoicePreset(_loadedDeviceId!, cancelOnPresetChange: true));
+    }
+  }
+
+  Future<void> _loadVoicePreset(
+    String deviceId, {
+    bool cancelOnPresetChange = false,
+  }) async {
+    if (!_suggestionsFeatureEnabled || deviceId.isEmpty) return;
+    final seq = ++_presetReqSeq;
+    String? nextPreset;
+    try {
+      if (widget.voicePresetLoader != null) {
+        nextPreset = await widget.voicePresetLoader!(deviceId);
+      } else {
+        final resp = await ref.read(apiClientProvider).raw.get<Map<String, dynamic>>(
+              '/api/v1/devices/${Uri.encodeComponent(deviceId)}/voice-config',
+            );
+        final raw = resp.data?['config'];
+        if (raw is Map && raw['preset'] is String) {
+          nextPreset = raw['preset'] as String;
+        }
+      }
+    } catch (_) {
+      // Non-blocking: never interfere with chat, audio, or subtitles.
+      return;
+    }
+    if (!mounted || seq != _presetReqSeq || deviceId != _loadedDeviceId) return;
+    if (nextPreset != _voicePreset) {
+      final tailId = ref.read(voiceChatControllerProvider).messages.isEmpty
+          ? null
+          : ref.read(voiceChatControllerProvider).messages.last.id;
+      setState(() {
+        _voicePreset = nextPreset;
+        if (cancelOnPresetChange && tailId != null) {
+          _dismissedTurnId = tailId;
+        }
+      });
+    }
   }
 
   void _onScroll() {
@@ -82,10 +151,29 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
 
   void _ensureLoaded() {
     if (!mounted) return;
-    final activeId = ref.read(deviceControllerProvider).activeDeviceId;
-    if (activeId != null && activeId.isNotEmpty && activeId != _loadedDeviceId) {
+    final dev = ref.read(deviceControllerProvider);
+    final activeId = dev.activeDeviceId;
+    final epoch = dev.activeDevice?.ownershipVersion;
+    final deviceChanged = activeId != _loadedDeviceId;
+    final epochChanged = epoch != _loadedOwnershipVersion;
+    if (activeId != null &&
+        activeId.isNotEmpty &&
+        (deviceChanged || epochChanged)) {
       _loadedDeviceId = activeId;
+      _loadedOwnershipVersion = epoch;
+      _voicePreset = null;
+      _activeSessionId = null;
+      _dismissedTurnId = null;
+      _lastMsgCount = 0;
+      _lastTailSignature = '';
       ref.read(voiceChatControllerProvider.notifier).ensureLoaded();
+      unawaited(_loadVoicePreset(activeId));
+    } else if (activeId == null || activeId.isEmpty) {
+      _loadedDeviceId = null;
+      _loadedOwnershipVersion = null;
+      _voicePreset = null;
+      _activeSessionId = null;
+      _dismissedTurnId = null;
     }
   }
 
@@ -115,6 +203,9 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
     if (text.isEmpty) return;
     final chatState = ref.read(voiceChatControllerProvider);
     if (chatState.sending) return;
+    if (chatState.messages.isNotEmpty) {
+      _dismissedTurnId = chatState.messages.last.id;
+    }
     _inputController.clear();
     _pendingUserScroll = true;
     final ok =
@@ -214,8 +305,9 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
     final devState = ref.watch(deviceControllerProvider);
     final chatState = ref.watch(voiceChatControllerProvider);
     final activeId = devState.activeDeviceId;
+    final activeEpoch = devState.activeDevice?.ownershipVersion;
 
-    if (activeId != _loadedDeviceId) {
+    if (activeId != _loadedDeviceId || activeEpoch != _loadedOwnershipVersion) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLoaded());
     }
 
@@ -258,13 +350,23 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
     final canSend = canCompose && _hasDraft && !chatState.sending;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final isOnline = devState.ready || devState.wsState.name == 'connected';
+    // Track latest active session so older-session turns never resurface chips.
+    for (var i = chatState.messages.length - 1; i >= 0; i--) {
+      final candidate = chatState.messages[i];
+      if (!isKnownWakePrompt(candidate) && candidate.sessionId.isNotEmpty) {
+        _activeSessionId = candidate.sessionId;
+        break;
+      }
+    }
     final suggestions = canCompose
         ? buildEnglishReplySuggestions(
             messages: chatState.messages,
             sending: chatState.sending,
-            enabled: widget.enableEnglishReplySuggestions ??
-                AppConfig.englishReplySuggestionsEnabled,
+            enabled: _suggestionsFeatureEnabled,
             online: isOnline,
+            englishPracticeMode: _voicePreset == 'english_practice',
+            activeSessionId: _activeSessionId,
+            dismissedTurnId: _dismissedTurnId,
           )
         : const <String>[];
 
@@ -647,8 +749,7 @@ class _VoiceChatScreenState extends ConsumerState<VoiceChatScreen> {
                         color: colors.accent.withValues(alpha: 0.35),
                       ),
                       shape: const StadiumBorder(),
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
                       onPressed: () {
                         final draft = suggestions[i];
                         _inputController.value = TextEditingValue(

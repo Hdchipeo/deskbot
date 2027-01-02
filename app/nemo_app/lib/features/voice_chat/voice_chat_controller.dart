@@ -170,6 +170,7 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
           text: m.text,
           interrupted: true,
           partial: false,
+          replySuggestions: const [],
           createdAtMs: m.createdAtMs,
         );
       }
@@ -220,6 +221,11 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
         final nextText = existing.isUser && m.isUser && m.text.isEmpty
             ? existing.text
             : m.text;
+        final nextSuggestions = (m.partial || m.interrupted)
+            ? const <String>[]
+            : (m.replySuggestions.isNotEmpty
+                ? m.replySuggestions
+                : existing.replySuggestions);
         map[m.id] = VoiceTranscriptMessage(
           id: m.id,
           deviceId: m.deviceId,
@@ -228,6 +234,7 @@ class VoiceChatController extends StateNotifier<VoiceChatState> {
           text: nextText,
           interrupted: m.interrupted,
           partial: m.partial,
+          replySuggestions: nextSuggestions,
           createdAtMs: existing.createdAtMs,
         );
       } else {
